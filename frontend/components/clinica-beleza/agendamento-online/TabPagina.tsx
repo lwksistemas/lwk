@@ -12,6 +12,7 @@ import {
   SecondaryButton,
   TextArea,
   TextInput,
+  ToggleRow,
   useConfigDraft,
 } from "./ui";
 
@@ -24,6 +25,8 @@ const CAMPOS = [
   "cor_secundaria",
   "endereco_publico",
   "telefone_publico",
+  "whatsapp_secretaria",
+  "botao_whatsapp_ativo",
   "politica_privacidade",
 ] as const;
 
@@ -194,6 +197,29 @@ export function TabPagina({
           onChange={(v) => set("texto_apresentacao", v)}
           hint='Padrão: "Agende seu atendimento de forma prática, rápida e segura."'
         />
+        <div className="rounded-2xl border border-[#f0e4e6] bg-[#fffafb] p-4 dark:border-gray-700 dark:bg-gray-900/40">
+          <p className="mb-3 text-sm font-semibold text-gray-900 dark:text-gray-100">
+            Contato da secretária (WhatsApp)
+          </p>
+          <p className="mb-3 text-xs text-[#8a6e74]">
+            Número usado no cabeçalho e no botão da página pública.
+          </p>
+          <div className="space-y-3">
+            <ToggleRow
+              label="Exibir botões de WhatsApp"
+              checked={Boolean(draft.botao_whatsapp_ativo)}
+              onChange={(v) => set("botao_whatsapp_ativo", v)}
+              primary={primary}
+            />
+            <TextInput
+              label="WhatsApp da secretária"
+              value={draft.whatsapp_secretaria}
+              onChange={(v) => set("whatsapp_secretaria", v)}
+              hint="Se vazio, usa o telefone público acima. Formato: DDD + número."
+              placeholder="11999999999"
+            />
+          </div>
+        </div>
         <TextArea
           label="Política de privacidade"
           hint="Exibida no formulário de dados pessoais."

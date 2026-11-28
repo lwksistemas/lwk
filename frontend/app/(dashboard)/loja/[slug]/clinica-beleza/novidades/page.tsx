@@ -364,7 +364,7 @@ export default function ClinicaBelezaNovidadesPage() {
                       <div className="min-w-0 flex-1">
                         <p className="font-semibold text-gray-900 dark:text-gray-100">{n.titulo}</p>
                         <p className="truncate text-xs text-[#8a6e74]">
-                          {n.modo_exibicao === "banner" ? "Modo A · Banner" : "Modo B · Com infos"}
+                          {n.modo_exibicao === "banner" ? "Banner completo" : "Propaganda personalizada"}
                           {" · "}
                           {n.ativo ? "Ativa" : "Inativa"}
                           {n.data_inicio || n.data_fim
@@ -454,9 +454,14 @@ export default function ClinicaBelezaNovidadesPage() {
                     onChange={(e) => setForm({ ...form, modo_exibicao: e.target.value as NovidadeModo })}
                     className="w-full rounded-xl border border-[#e8d9dc] px-3 py-2"
                   >
-                    <option value="banner">Modo A — Banner completo (só imagem)</option>
-                    <option value="info">Modo B — Imagem com informações</option>
+                    <option value="banner">Banner completo — propaganda pronta (só imagem)</option>
+                    <option value="info">Propaganda personalizada — foto + textos do sistema</option>
                   </select>
+                  <p className="mt-1 text-xs text-[#8a6e74]">
+                    {modo === "banner"
+                      ? "Use uma arte pronta com textos e preços. O sistema não duplica informações."
+                      : "Use uma foto da modelo sem textos. Título, preços e benefícios vêm dos campos abaixo."}
+                  </p>
                 </label>
 
                 <label className="block text-sm sm:col-span-2">
@@ -465,13 +470,18 @@ export default function ClinicaBelezaNovidadesPage() {
                     value={form.titulo || ""}
                     onChange={(e) => setForm({ ...form, titulo: e.target.value })}
                     className="w-full rounded-xl border border-[#e8d9dc] px-3 py-2"
+                    disabled={modo === "banner"}
                   />
                 </label>
 
                 <div className="sm:col-span-2">
                   <ImageUploadMedia
-                    label="Imagem do slide"
-                    description="Recomendado: 1080×1350 (retrato) ou 1200×800 (paisagem)."
+                    label={modo === "banner" ? "Banner completo" : "Foto da modelo (sem textos)"}
+                    description={
+                      modo === "banner"
+                        ? "Proporção sugerida: 1280×1000 ou 1600×1250 (≈1,28:1). Outras proporções são exibidas por completo, sem corte."
+                        : "Foto vertical/paisagem sem textos promocionais. O sistema sobrepõe título, preços e botão."
+                    }
                     folder="fotos"
                     value={form.imagem_url || ""}
                     onChange={(url) => setForm({ ...form, imagem_url: url })}

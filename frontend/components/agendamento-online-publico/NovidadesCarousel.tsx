@@ -54,13 +54,13 @@ export function NovidadesCarousel({
   return (
     <div
       id="ao-novidades"
-      className={`relative flex h-full min-h-[360px] flex-col overflow-hidden rounded-[1.5rem] bg-white shadow-[0_12px_40px_-18px_rgba(0,0,0,0.35)] ring-1 ring-black/5 ${className}`}
+      className={`relative h-full min-h-[min(520px,calc(100dvh-9.5rem))] w-full overflow-hidden rounded-[1.5rem] shadow-[0_16px_44px_-20px_rgba(0,0,0,0.4)] ring-1 ring-black/5 ${className}`}
     >
       {modoBanner ? (
         <button
           type="button"
           onClick={handleCta}
-          className="relative flex min-h-[360px] flex-1 items-center justify-center bg-[#faf7f8] p-2"
+          className="absolute inset-0 flex items-center justify-center bg-[#f7f2f4]"
           aria-label={item.titulo || "Ver propaganda"}
         >
           {item.imagem_url ? (
@@ -68,35 +68,55 @@ export function NovidadesCarousel({
             <img
               src={item.imagem_url}
               alt={item.titulo || "Novidade"}
-              className="max-h-full max-w-full object-contain"
+              className="h-full w-full object-contain"
             />
           ) : (
             <span className="text-sm text-gray-400">Sem imagem</span>
           )}
         </button>
       ) : (
-        <div className="grid min-h-[360px] flex-1 lg:grid-cols-2">
+        <div className="absolute inset-0">
+          {item.imagem_url ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              src={item.imagem_url}
+              alt=""
+              aria-hidden
+              className="absolute inset-0 h-full w-full object-cover object-[72%_center]"
+            />
+          ) : (
+            <div
+              className="absolute inset-0"
+              style={{
+                background: `linear-gradient(135deg, ${primary} 0%, color-mix(in srgb, ${primary} 55%, #3b0764) 100%)`,
+              }}
+            />
+          )}
+          {/* Degradê integrado: textos à esquerda, foto nítida à direita — sem filtro rosa sobre a imagem */}
           <div
-            className="relative z-[1] flex flex-col justify-between gap-5 p-5 text-white sm:p-6 lg:p-7"
+            className="absolute inset-0"
             style={{
-              background: `linear-gradient(165deg, ${primary} 0%, color-mix(in srgb, ${primary} 68%, #3b0764) 100%)`,
+              background: `linear-gradient(105deg, ${primary} 0%, ${primary} 34%, color-mix(in srgb, ${primary} 78%, transparent) 52%, transparent 68%)`,
             }}
-          >
-            <div>
+          />
+          <div className="absolute inset-0 flex flex-col justify-between p-5 text-white sm:p-6 lg:p-7 lg:pr-[42%]">
+            <div className="max-w-md">
               {item.selo ? (
-                <span className="inline-flex items-center gap-1.5 rounded-full bg-white/18 px-3 py-1 text-xs font-semibold uppercase tracking-wide">
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-white/35 bg-white/15 px-3 py-1 text-xs font-semibold uppercase tracking-wide backdrop-blur-sm">
                   <Megaphone className="h-3.5 w-3.5" />
                   {item.selo}
                 </span>
               ) : null}
               {item.titulo ? (
-                <h3 className="mt-4 text-2xl font-bold leading-tight sm:text-[1.75rem]">{item.titulo}</h3>
+                <h3 className="mt-4 text-2xl font-extrabold leading-tight drop-shadow-sm sm:text-3xl lg:text-[2rem]">
+                  {item.titulo}
+                </h3>
               ) : null}
               {item.descricao ? (
-                <p className="mt-2 text-sm leading-relaxed text-white/92 sm:text-base">{item.descricao}</p>
+                <p className="mt-2 text-sm leading-relaxed text-white/95 sm:text-[15px]">{item.descricao}</p>
               ) : null}
               {item.beneficios?.length ? (
-                <ul className="mt-4 space-y-1.5 text-sm text-white/95">
+                <ul className="mt-3 space-y-1.5 text-sm text-white/95">
                   {item.beneficios.slice(0, 4).map((b) => (
                     <li key={b} className="flex items-center gap-2">
                       <span className="h-1.5 w-1.5 rounded-full bg-amber-300" />
@@ -106,7 +126,7 @@ export function NovidadesCarousel({
                 </ul>
               ) : null}
               {(item.condicao_especial || item.preco_por || item.preco_de) ? (
-                <div className="mt-5 inline-block rounded-2xl border-2 border-amber-300/85 bg-black/20 px-4 py-3">
+                <div className="mt-5 inline-block rounded-2xl border-2 border-amber-300/90 bg-black/25 px-4 py-3 backdrop-blur-[2px]">
                   {item.condicao_especial ? (
                     <p className="text-xs font-semibold uppercase tracking-wide text-amber-100">
                       {item.condicao_especial}
@@ -129,32 +149,18 @@ export function NovidadesCarousel({
                 </div>
               ) : null}
             </div>
-            <div>
+            <div className="mt-4">
               <button
                 type="button"
                 onClick={handleCta}
-                className="inline-flex min-h-11 items-center justify-center gap-2 rounded-full bg-white px-5 text-sm font-semibold shadow transition hover:opacity-95"
+                className="inline-flex min-h-12 items-center justify-center gap-2 rounded-full bg-white px-6 text-[15px] font-semibold shadow-md transition hover:opacity-95"
                 style={{ color: primary }}
               >
-                <CalendarCheck className="h-4 w-4" />
+                <CalendarCheck className="h-5 w-5" />
                 {item.botao_texto || "Agende agora"}
-                <ChevronRight className="h-4 w-4" />
+                <ChevronRight className="h-5 w-5" />
               </button>
             </div>
-          </div>
-          <div className="relative min-h-[220px] bg-[#f4f0f2] lg:min-h-0">
-            {item.imagem_url ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img
-                src={item.imagem_url}
-                alt={item.titulo || "Novidade"}
-                className="absolute inset-0 h-full w-full object-contain object-center"
-              />
-            ) : (
-              <div className="flex h-full min-h-[220px] items-center justify-center text-sm text-gray-400">
-                Sem imagem
-              </div>
-            )}
           </div>
         </div>
       )}
@@ -165,7 +171,7 @@ export function NovidadesCarousel({
             type="button"
             aria-label="Anterior"
             onClick={() => ir(-1)}
-            className="absolute left-3 top-1/2 z-[2] flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full bg-white/90 text-gray-800 shadow-md backdrop-blur hover:bg-white"
+            className="absolute left-3 top-1/2 z-[3] flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full bg-white/92 text-gray-800 shadow-md backdrop-blur hover:bg-white"
           >
             <ChevronLeft className="h-5 w-5" />
           </button>
@@ -173,11 +179,11 @@ export function NovidadesCarousel({
             type="button"
             aria-label="Próximo"
             onClick={() => ir(1)}
-            className="absolute right-3 top-1/2 z-[2] flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full bg-white/90 text-gray-800 shadow-md backdrop-blur hover:bg-white"
+            className="absolute right-3 top-1/2 z-[3] flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full bg-white/92 text-gray-800 shadow-md backdrop-blur hover:bg-white"
           >
             <ChevronRight className="h-5 w-5" />
           </button>
-          <div className="absolute bottom-3 left-0 right-0 z-[2] flex justify-center gap-1.5">
+          <div className="absolute bottom-3 left-0 right-0 z-[3] flex justify-center gap-1.5">
             {itens.map((n, i) => (
               <button
                 key={n.id}
@@ -185,7 +191,7 @@ export function NovidadesCarousel({
                 aria-label={`Slide ${i + 1}`}
                 onClick={() => setIdx(i)}
                 className={`h-2.5 rounded-full transition-all ${
-                  i === idx ? "w-7" : "w-2.5 bg-white/75 ring-1 ring-black/10"
+                  i === idx ? "w-7" : "w-2.5 bg-white/80 ring-1 ring-black/15"
                 }`}
                 style={i === idx ? { backgroundColor: primary } : undefined}
               />

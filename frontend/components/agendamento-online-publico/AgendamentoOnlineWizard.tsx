@@ -101,6 +101,7 @@ function BotaoPrimario({
   loading,
   className = "",
   type = "button",
+  style,
 }: {
   children: ReactNode;
   onClick?: () => void;
@@ -108,6 +109,7 @@ function BotaoPrimario({
   loading?: boolean;
   className?: string;
   type?: "button" | "submit";
+  style?: CSSProperties;
 }) {
   return (
     <button
@@ -115,7 +117,7 @@ function BotaoPrimario({
       onClick={onClick}
       disabled={disabled || loading}
       className={`inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-full px-6 text-base font-semibold text-white shadow-md transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50 ${className}`}
-      style={primaryBg}
+      style={{ ...primaryBg, ...style }}
     >
       {loading ? <Loader2 className="h-5 w-5 animate-spin" /> : null}
       {children}
@@ -477,19 +479,20 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
         nome={nomeClinica}
         whatsappHref={whatsappHref}
         step={step}
+        hasNovidades={novidadesAtivo && novidades.length > 0}
         onInicio={() => irPara(0)}
         onAgendar={iniciar}
         onVoltar={voltar}
       />
 
-      <main className="relative z-[1] w-full px-3 pb-28 pt-4 sm:px-5 sm:pt-5">
+      <main className="relative z-[1] w-full px-3 pb-28 pt-4 sm:px-5 sm:pt-5 lg:px-6">
         {step >= 0 && step <= 6 ? (
           <div
-            className={`grid gap-4 lg:gap-5 ${
-              mostrarNovidades ? "lg:grid-cols-2 lg:items-stretch" : "max-w-4xl"
+            className={`grid gap-5 lg:gap-6 ${
+              mostrarNovidades ? "lg:grid-cols-2 lg:items-stretch" : "mx-auto max-w-4xl"
             }`}
           >
-            <div className="min-w-0 order-1">
+            <div className="order-1 min-w-0">
               {step === 0 ? (
                 <Boas
                   info={info}
@@ -829,18 +832,20 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
               )}
             </div>
             {mostrarNovidades ? (
-              <div className="order-2 min-h-[320px] min-w-0 lg:sticky lg:top-24 lg:self-start">
+              <div className="order-2 min-h-[360px] min-w-0 lg:sticky lg:top-24 lg:self-start">
                 <NovidadesCarousel
                   itens={novidades}
                   intervaloSegundos={novidadesIntervalo}
                   primary={primaria}
                   onAgendar={iniciar}
-                  className="h-full min-h-[420px] lg:min-h-[560px]"
+                  className="h-full min-h-[480px] lg:min-h-[600px]"
                 />
               </div>
             ) : null}
           </div>
         ) : null}
+
+        {step === 0 ? <BarraConfianca /> : null}
 
         {step === 7 && resultado && (
           <div className="py-6 text-center">
@@ -988,21 +993,27 @@ function Avatar({ nome, url, size }: { nome: string; url?: string; size: number 
   );
 }
 
-function LogoClinica({ info, size }: { info: PublicoInfo; size: number }) {
+function LogoClinica({
+  info,
+  height = 48,
+  className = "",
+}: {
+  info: PublicoInfo;
+  height?: number;
+  className?: string;
+}) {
   if (info.logo_url) {
     // eslint-disable-next-line @next/next/no-img-element
     return (
       <img
         src={info.logo_url}
         alt={info.nome || "Logo"}
-        width={size}
-        height={size}
-        className="shrink-0 rounded-full bg-white object-contain p-0.5 ring-1 ring-pink-100"
-        style={{ width: size, height: size }}
+        className={`shrink-0 object-contain object-left ${className}`}
+        style={{ height, width: "auto", maxWidth: height * 3.2 }}
       />
     );
   }
-  return <Avatar nome={info.nome || "C"} size={size} />;
+  return <Avatar nome={info.nome || "C"} size={height} />;
 }
 
 function CabecalhoPublico({
@@ -1010,6 +1021,7 @@ function CabecalhoPublico({
   nome,
   whatsappHref,
   step,
+  hasNovidades,
   onInicio,
   onAgendar,
   onVoltar,
@@ -1018,6 +1030,7 @@ function CabecalhoPublico({
   nome: string;
   whatsappHref: string;
   step: Step;
+  hasNovidades: boolean;
   onInicio: () => void;
   onAgendar: () => void;
   onVoltar: () => void;
@@ -1025,22 +1038,41 @@ function CabecalhoPublico({
   const nav = [
     { id: "inicio", label: "Início", icon: Home, onClick: onInicio },
     { id: "agenda", label: "Agendamento Online", icon: CalendarDays, onClick: onAgendar },
-    { id: "novidades", label: "Novidades", icon: Megaphone, onClick: () => document.getElementById("ao-novidades")?.scrollIntoView({ behavior: "smooth" }) },
-    { id: "sobre", label: "Sobre a Clínica", icon: Info, onClick: () => document.getElementById("ao-sobre")?.scrollIntoView({ behavior: "smooth" }) },
-    { id: "contato", label: "Contato", icon: MapPin, onClick: () => document.getElementById("ao-contato")?.scrollIntoView({ behavior: "smooth" }) },
+    {
+      id: "novidades",
+      label: "Novidades",
+      icon: Megaphone,
+      onClick: () => document.getElementById("ao-novidades")?.scrollIntoView({ behavior: "smooth" }),
+    },
+    {
+      id: "sobre",
+      label: "Sobre a Clínica",
+      icon: Info,
+      onClick: () => document.getElementById("ao-sobre")?.scrollIntoView({ behavior: "smooth" }),
+    },
+    {
+      id: "contato",
+      label: "Contato",
+      icon: MapPin,
+      onClick: () => document.getElementById("ao-contato")?.scrollIntoView({ behavior: "smooth" }),
+    },
   ] as const;
 
   return (
-    <header className="sticky top-0 z-30 border-b border-pink-100 bg-white/95 backdrop-blur">
-      <div className="flex w-full flex-wrap items-center gap-3 px-3 py-3 sm:px-5">
+    <header className="sticky top-0 z-30 border-b border-pink-100/80 bg-white/95 shadow-sm backdrop-blur">
+      <div className="flex w-full flex-wrap items-center gap-3 px-3 py-3.5 sm:px-5 lg:px-6">
         {step > 0 && step < 7 ? (
           <button type="button" onClick={onVoltar} aria-label="Voltar" className="rounded-full p-2 hover:bg-pink-50 lg:hidden">
             <ArrowLeft className="h-5 w-5" />
           </button>
         ) : null}
-        <button type="button" onClick={onInicio} className="flex min-w-0 items-center gap-2">
-          <LogoClinica info={info} size={40} />
-          <span className="truncate text-sm font-bold text-gray-900 sm:text-base">{nome}</span>
+        <button type="button" onClick={onInicio} className="flex min-w-0 max-w-[min(100%,22rem)] items-center gap-2.5 sm:max-w-sm">
+          <LogoClinica info={info} height={52} />
+          {info.logo_url ? (
+            <span className="sr-only">{nome}</span>
+          ) : (
+            <span className="truncate text-base font-bold tracking-tight text-gray-900 sm:text-lg">{nome}</span>
+          )}
         </button>
         <nav className="order-3 flex w-full gap-1 overflow-x-auto pb-1 lg:order-none lg:mx-auto lg:w-auto lg:justify-center [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
           {nav.map((n) => {
@@ -1053,15 +1085,17 @@ function CabecalhoPublico({
                 key={n.id}
                 type="button"
                 onClick={n.onClick}
-                className={`inline-flex shrink-0 items-center gap-1.5 rounded-full px-3 py-1.5 text-sm font-medium ${
+                className={`inline-flex shrink-0 items-center gap-2 rounded-full px-3.5 py-2 text-[15px] font-medium transition ${
                   ativo ? "text-[var(--ao-primary)]" : "text-gray-600 hover:bg-pink-50"
                 }`}
                 style={ativo ? { boxShadow: "inset 0 -2px 0 var(--ao-primary)" } : undefined}
               >
-                <Icon className="h-4 w-4" />
+                <Icon className="h-[18px] w-[18px]" />
                 {n.label}
-                {n.id === "novidades" ? (
-                  <span className="rounded-full bg-rose-600 px-1.5 py-0.5 text-[10px] font-bold uppercase text-white">Novo</span>
+                {n.id === "novidades" && hasNovidades ? (
+                  <span className="rounded-full bg-rose-600 px-1.5 py-0.5 text-[10px] font-bold uppercase leading-none text-white">
+                    Novo
+                  </span>
                 ) : null}
               </button>
             );
@@ -1072,10 +1106,10 @@ function CabecalhoPublico({
             href={whatsappHref}
             target="_blank"
             rel="noopener noreferrer"
-            className="ml-auto inline-flex items-center gap-2 rounded-full px-4 py-2 text-sm font-semibold text-white shadow-sm"
+            className="ml-auto inline-flex items-center gap-2 rounded-full px-5 py-2.5 text-[15px] font-semibold text-white shadow-md transition hover:opacity-95"
             style={primaryBg}
           >
-            <MessageCircle className="h-4 w-4" />
+            <MessageCircle className="h-5 w-5 text-[#25D366]" fill="currentColor" />
             <span className="hidden sm:inline">Falar com a Secretária</span>
           </a>
         ) : null}
@@ -1121,6 +1155,34 @@ function StepperPassos({ step }: { step: number }) {
   );
 }
 
+function BarraConfianca() {
+  return (
+    <ul
+      id="ao-sobre"
+      className="mt-5 grid w-full gap-0 overflow-hidden rounded-2xl sm:grid-cols-3"
+      style={{ backgroundColor: "color-mix(in srgb, var(--ao-primary) 12%, white)" }}
+    >
+      {BENEFICIOS.map((b) => {
+        const Icon = b.icon;
+        return (
+          <li
+            key={b.texto}
+            className="flex items-center justify-center gap-3 border-black/5 px-4 py-4 text-sm font-medium text-gray-700 sm:border-r sm:last:border-r-0"
+          >
+            <span
+              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-white/80"
+              style={primaryText}
+            >
+              <Icon className="h-5 w-5" />
+            </span>
+            {b.texto}
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
 function Boas({
   info,
   nome,
@@ -1137,90 +1199,105 @@ function Boas({
 
   return (
     <div className="space-y-4">
-      <section className="overflow-hidden rounded-[1.5rem] border border-pink-100 bg-white/95 shadow-sm">
-        <div className="relative">
-          {info.banner_url ? (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img
-              src={info.banner_url}
-              alt=""
-              className="absolute inset-0 h-full w-full object-cover opacity-20"
-            />
-          ) : null}
-          <div className="relative p-5 sm:p-7">
-            <div className="mb-4 flex items-center gap-3">
-              <LogoClinica info={info} size={56} />
-              <div className="min-w-0">
-                <p className="truncate text-sm font-semibold text-gray-700">{nome}</p>
-                <h1 className="text-2xl font-bold sm:text-3xl" style={primaryText}>
-                  Agendamento Online
-                </h1>
-              </div>
-            </div>
-            <p className="text-sm text-gray-600 sm:text-base">{apresentacao}</p>
+      <section
+        className="relative overflow-hidden rounded-[1.75rem] border border-pink-100/80 shadow-[0_12px_40px_-18px_rgba(190,24,93,0.35)]"
+        style={{
+          background: `linear-gradient(115deg, color-mix(in srgb, var(--ao-primary) 18%, white) 0%, #fff 42%, color-mix(in srgb, var(--ao-secondary) 10%, white) 100%)`,
+        }}
+      >
+        {info.banner_url ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img
+            src={info.banner_url}
+            alt=""
+            aria-hidden
+            className="pointer-events-none absolute inset-y-0 left-0 hidden h-full w-[42%] object-cover object-center opacity-55 sm:block"
+            style={{
+              maskImage: "linear-gradient(90deg, black 35%, transparent 100%)",
+              WebkitMaskImage: "linear-gradient(90deg, black 35%, transparent 100%)",
+            }}
+          />
+        ) : null}
 
-            <h2 className="mb-4 mt-6 text-lg font-bold">Como agendar?</h2>
-            <ol className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+        <div className="relative z-[1] flex flex-col gap-6 p-5 sm:p-7 lg:p-8">
+          <div className="flex flex-col gap-3 sm:max-w-[58%]">
+            <LogoClinica info={info} height={64} />
+            {!info.logo_url ? (
+              <p className="text-sm font-semibold text-gray-700">{nome}</p>
+            ) : null}
+            <h1
+              className="text-3xl font-bold leading-tight tracking-tight sm:text-4xl"
+              style={primaryText}
+            >
+              Agendamento Online
+            </h1>
+            <p className="max-w-md text-sm leading-relaxed text-gray-600 sm:text-base">{apresentacao}</p>
+          </div>
+
+          <div className="rounded-[1.35rem] border border-white/70 bg-white/90 p-4 shadow-sm backdrop-blur-sm sm:p-5">
+            <h2 className="mb-5 text-center text-lg font-bold text-gray-900 sm:text-xl">Como agendar?</h2>
+            <ol className="flex flex-wrap items-start justify-center gap-y-4 sm:flex-nowrap sm:gap-0">
               {ROTULOS_PASSOS.map((p, i) => {
                 const Icon = p.icon;
+                const ultimo = i === ROTULOS_PASSOS.length - 1;
                 return (
-                  <li key={p.titulo} className="flex flex-col items-center rounded-2xl px-2 py-3 text-center" style={softBg}>
-                    <span className="mb-2 flex h-11 w-11 items-center justify-center rounded-2xl text-white" style={primaryBg}>
-                      <Icon className="h-5 w-5" />
-                    </span>
-                    <span className="text-[10px] font-bold uppercase tracking-wide" style={primaryText}>
-                      {String(i + 1).padStart(2, "0")}
-                    </span>
-                    <span className="mt-1 text-xs font-medium leading-snug text-gray-800">{p.desc}</span>
+                  <li key={p.titulo} className="flex items-start">
+                    <div className="flex w-[5.6rem] flex-col items-center px-1 text-center sm:w-[6.2rem]">
+                      <span
+                        className="mb-2 flex h-12 w-12 items-center justify-center rounded-full shadow-sm"
+                        style={softBg}
+                      >
+                        <Icon className="h-5 w-5" style={primaryText} />
+                      </span>
+                      <span className="text-[10px] font-bold uppercase tracking-wide" style={primaryText}>
+                        {String(i + 1).padStart(2, "0")}
+                      </span>
+                      <span className="mt-1 text-[11px] font-medium leading-snug text-gray-700 sm:text-xs">
+                        {p.desc}
+                      </span>
+                    </div>
+                    {!ultimo ? (
+                      <ChevronRight
+                        className="mt-3.5 hidden h-4 w-4 shrink-0 text-pink-300 sm:block"
+                        aria-hidden
+                      />
+                    ) : null}
                   </li>
                 );
               })}
             </ol>
+          </div>
 
-            <div className="mt-6 flex flex-col gap-3">
-              <BotaoPrimario onClick={onIniciar} className="!rounded-2xl">
-                <CalendarCheck className="h-5 w-5" /> Iniciar Agendamento
-                <ChevronRight className="h-5 w-5" />
-              </BotaoPrimario>
-              {whatsappHref ? (
-                <>
-                  <div className="flex items-center gap-3 text-xs uppercase tracking-wide text-gray-400">
-                    <span className="h-px flex-1 bg-pink-100" /> ou <span className="h-px flex-1 bg-pink-100" />
-                  </div>
-                  <a
-                    href={whatsappHref}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-2xl border-2 border-emerald-500 bg-white px-6 text-base font-semibold text-emerald-700 transition hover:bg-emerald-50"
-                  >
-                    <MessageCircle className="h-5 w-5" /> Falar com a Secretária no WhatsApp
-                  </a>
-                </>
-              ) : null}
-            </div>
+          <div className="mx-auto flex w-full max-w-md flex-col items-center gap-3">
+            <BotaoPrimario
+              onClick={onIniciar}
+              className="!min-h-[3.25rem] !w-auto !rounded-full px-8 text-base shadow-lg sm:px-10 sm:text-lg"
+              style={{
+                background: `linear-gradient(135deg, var(--ao-primary) 0%, var(--ao-secondary) 100%)`,
+              }}
+            >
+              <CalendarCheck className="h-5 w-5" /> Iniciar Agendamento
+              <ChevronRight className="h-5 w-5" />
+            </BotaoPrimario>
+            {whatsappHref ? (
+              <>
+                <div className="flex w-full items-center gap-3 text-xs uppercase tracking-wide text-gray-400">
+                  <span className="h-px flex-1 bg-pink-200/80" /> ou <span className="h-px flex-1 bg-pink-200/80" />
+                </div>
+                <a
+                  href={whatsappHref}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-full border border-emerald-400/70 bg-white px-6 text-[15px] font-semibold text-emerald-700 shadow-sm transition hover:bg-emerald-50"
+                >
+                  <MessageCircle className="h-5 w-5 text-[#25D366]" fill="currentColor" />
+                  Falar com a Secretária no WhatsApp
+                </a>
+              </>
+            ) : null}
           </div>
         </div>
       </section>
-
-      <ul
-        id="ao-sobre"
-        className="grid w-full gap-0 overflow-hidden rounded-[1.25rem] border border-pink-100 bg-white sm:grid-cols-3"
-      >
-        {BENEFICIOS.map((b) => {
-          const Icon = b.icon;
-          return (
-            <li
-              key={b.texto}
-              className="flex items-center gap-3 border-pink-100 px-4 py-4 text-sm font-medium text-gray-700 sm:border-r sm:last:border-r-0"
-            >
-              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full" style={softBg}>
-                <Icon className="h-5 w-5" style={primaryText} />
-              </span>
-              {b.texto}
-            </li>
-          );
-        })}
-      </ul>
 
       {(info.endereco || info.telefone) ? (
         <div id="ao-contato" className="space-y-1 px-2 py-2 text-center text-xs text-gray-500">

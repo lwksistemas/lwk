@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { Copy, ExternalLink, MessageCircle, QrCode } from "lucide-react";
+import { ImageUploadMedia } from "@/components/ImageUploadMedia";
 import { useToast } from "@/components/ui/Toast";
 import type { AgendamentoOnlineConfig } from "@/lib/clinica-beleza-api/agendamento-online";
 import {
@@ -142,22 +143,56 @@ export function TabPagina({
 
       <SectionCard title="Identidade da página" description="Deixe em branco para usar os dados da clínica.">
         <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-          <TextInput label="Nome exibido" value={draft.nome_publico} onChange={(v) => set("nome_publico", v)} />
+          <TextInput
+            label="Nome comercial / fantasia"
+            value={draft.nome_publico}
+            onChange={(v) => set("nome_publico", v)}
+            hint="Preferencialmente o nome fantasia exibido ao público."
+          />
           <TextInput
             label="Telefone / WhatsApp público"
             value={draft.telefone_publico}
             onChange={(v) => set("telefone_publico", v)}
           />
-          <TextInput label="URL do logo" value={draft.logo_url} onChange={(v) => set("logo_url", v)} placeholder="https://" />
-          <TextInput label="URL do banner" value={draft.banner_url} onChange={(v) => set("banner_url", v)} placeholder="https://" />
           <ColorInput label="Cor primária" value={draft.cor_primaria} onChange={(v) => set("cor_primaria", v)} fallback="#ec4899" />
           <ColorInput label="Cor secundária" value={draft.cor_secundaria} onChange={(v) => set("cor_secundaria", v)} fallback="#db2777" />
+        </div>
+        <div className="grid gap-4 lg:grid-cols-2">
+          <Field label="Logomarca completa">
+            <ImageUploadMedia
+              value={draft.logo_url}
+              onChange={(url) => set("logo_url", url)}
+              folder="logos"
+              description="Sem recorte circular. Use a marca completa da clínica."
+            />
+            <TextInput
+              label="Ou cole a URL do logo"
+              value={draft.logo_url}
+              onChange={(v) => set("logo_url", v)}
+              placeholder="https://"
+            />
+          </Field>
+          <Field label="Imagem da modelo (lado esquerdo)">
+            <ImageUploadMedia
+              value={draft.banner_url}
+              onChange={(url) => set("banner_url", url)}
+              folder="fotos"
+              description="Foto de estética exibida no fundo da apresentação do agendamento."
+            />
+            <TextInput
+              label="Ou cole a URL da imagem"
+              value={draft.banner_url}
+              onChange={(v) => set("banner_url", v)}
+              placeholder="https://"
+            />
+          </Field>
         </div>
         <TextInput label="Endereço" value={draft.endereco_publico} onChange={(v) => set("endereco_publico", v)} />
         <TextArea
           label="Texto de apresentação"
           value={draft.texto_apresentacao}
           onChange={(v) => set("texto_apresentacao", v)}
+          hint='Padrão: "Agende seu atendimento de forma prática, rápida e segura."'
         />
         <TextArea
           label="Política de privacidade"

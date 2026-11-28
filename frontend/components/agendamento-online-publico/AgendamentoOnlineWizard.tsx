@@ -1,6 +1,15 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import {
+  forwardRef,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type ReactNode,
+} from "react";
 import {
   AlertCircle,
   ArrowLeft,
@@ -46,6 +55,7 @@ import {
 } from "@/lib/agendamento-online-format";
 import { Calendario, parseYmd } from "./Calendario";
 import { NovidadesCarousel } from "./NovidadesCarousel";
+import { NOVIDADE_BANNER_ASPECT } from "./novidade-banner";
 
 type Step = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7;
 
@@ -187,8 +197,15 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
   const [novidadesIntervalo, setNovidadesIntervalo] = useState(5);
   const [novidadesAtivo, setNovidadesAtivo] = useState(false);
   const [desktop, setDesktop] = useState(false);
+  /** Dimensões dos quadros (desktop + novidades), preservando 1,28:1 e preenchendo a janela. */
+  const [quadroH, setQuadroH] = useState<number | null>(null);
+  const [quadroMaxW, setQuadroMaxW] = useState<number | null>(null);
+  const [espacoTopo, setEspacoTopo] = useState(0);
 
   const topoRef = useRef<HTMLDivElement>(null);
+  const headerRef = useRef<HTMLElement>(null);
+  const confiancaRef = useRef<HTMLUListElement>(null);
+  const mainRef = useRef<HTMLElement>(null);
 
   const temCategorias = categorias.length > 0;
 
@@ -235,6 +252,60 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
     mq.addEventListener("change", sync);
     return () => mq.removeEventListener("change", sync);
   }, []);
+
+  const mostrarNovidadesLayout = novidadesAtivo && novidades.length > 0 && step < 7;
+
+  useEffect(() => {
+    if (!desktop || !mostrarNovidadesLayout) {
+      setQuadroH(null);
+      setQuadroMaxW(null);
+      setEspacoTopo(0);
+      return;
+    }
+
+    const MARGEM_INFERIOR = 12;
+    const PAD_TOP_MIN = 8;
+    const GAP_CONFIANCA = 12;
+    const GAP_COLS = 20;
+
+    const medir = () => {
+      const vh = window.innerHeight;
+      const headerH = headerRef.current?.offsetHeight ?? 72;
+      const trustH = confiancaRef.current?.offsetHeight ?? 44;
+      const mainPadX = (() => {
+        const w = window.innerWidth;
+        if (w >= 1280) return 32;
+        if (w >= 1024) return 24;
+        return 20;
+      })();
+      const availW = Math.max(320, window.innerWidth - mainPadX * 2);
+      const colW = (availW - GAP_COLS) / 2;
+      const hPorLargura = colW / NOVIDADE_BANNER_ASPECT;
+      const availMain = vh - headerH - PAD_TOP_MIN - MARGEM_INFERIOR;
+      const hPorAltura = availMain - trustH - GAP_CONFIANCA;
+      const h = Math.max(260, Math.min(hPorLargura, hPorAltura));
+      const maxW = Math.min(availW, h * NOVIDADE_BANNER_ASPECT * 2 + GAP_COLS);
+      const sobra = Math.max(0, hPorAltura - h);
+      setQuadroH(Math.round(h));
+      setQuadroMaxW(Math.round(maxW));
+      // Sobra de altura sobe para o topo; margem inferior fica só em pb-3.
+      setEspacoTopo(Math.round(PAD_TOP_MIN + sobra));
+    };
+
+    medir();
+    // Remedir após layout da faixa de confiança
+    const t = window.setTimeout(medir, 50);
+    const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(medir) : null;
+    if (headerRef.current) ro?.observe(headerRef.current);
+    if (confiancaRef.current) ro?.observe(confiancaRef.current);
+    if (mainRef.current) ro?.observe(mainRef.current);
+    window.addEventListener("resize", medir);
+    return () => {
+      window.clearTimeout(t);
+      ro?.disconnect();
+      window.removeEventListener("resize", medir);
+    };
+  }, [desktop, mostrarNovidadesLayout, step]);
 
   const chaveProcs = categoria?.slug ?? "";
 
@@ -476,18 +547,25 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
   /* --------------------------------- Layout --------------------------------- */
 
   const iniciar = () => irPara(temCategorias ? 1 : 2);
-  const mostrarNovidades = novidadesAtivo && novidades.length > 0 && step < 7;
-  const quadroAspect =
-    mostrarNovidades && desktop ? ({ aspectRatio: "1.28 / 1" } as CSSProperties) : undefined;
+  const mostrarNovidades = mostrarNovidadesLayout;
+  const layoutViewport = Boolean(desktop && mostrarNovidades && quadroH);
+  const quadroStyle: CSSProperties | undefined = layoutViewport
+    ? { height: quadroH! }
+    : mostrarNovidades && desktop
+      ? { aspectRatio: `${NOVIDADE_BANNER_ASPECT} / 1` }
+      : undefined;
 
   return (
     <div
-      className="relative min-h-[100dvh] overflow-x-hidden bg-[radial-gradient(120%_80%_at_10%_-10%,#fce7f3_0%,#fff5f8_35%,#ffffff_70%)] text-gray-900"
+      className={`relative flex flex-col overflow-x-hidden bg-[radial-gradient(120%_80%_at_10%_-10%,#fce7f3_0%,#fff5f8_35%,#ffffff_70%)] text-gray-900 ${
+        layoutViewport ? "h-[100dvh] overflow-y-hidden" : "min-h-[100dvh]"
+      }`}
       style={rootStyle}
     >
       <FundoOndas />
       <div ref={topoRef} />
       <CabecalhoPublico
+        ref={headerRef}
         info={info}
         nome={nomeClinica}
         whatsappHref={whatsappHref}
@@ -498,14 +576,25 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
         onVoltar={voltar}
       />
 
-      <main className="relative z-[1] w-full px-3 pb-8 pt-3 sm:px-5 sm:pt-4 lg:px-6 xl:px-8">
+      <main
+        ref={mainRef}
+        className={`relative z-[1] flex w-full min-h-0 flex-1 flex-col px-3 sm:px-5 lg:px-6 xl:px-8 ${
+          layoutViewport ? "pb-3" : "pb-8 pt-3 sm:pt-4"
+        }`}
+        style={layoutViewport ? { paddingTop: espacoTopo || 8 } : undefined}
+      >
         {step >= 0 && step <= 6 ? (
           <div
-            className={`grid gap-4 lg:items-start lg:gap-5 ${
+            className={`grid gap-4 lg:items-stretch lg:gap-5 ${
               mostrarNovidades ? "lg:grid-cols-2" : "mx-auto max-w-4xl"
-            }`}
+            } ${layoutViewport ? "mx-auto min-h-0 w-full shrink-0" : ""}`}
+            style={
+              layoutViewport && quadroMaxW
+                ? { height: quadroH!, maxWidth: quadroMaxW }
+                : undefined
+            }
           >
-            <div className="order-1 flex min-w-0 flex-col" style={quadroAspect}>
+            <div className="order-1 flex min-w-0 flex-col" style={quadroStyle}>
               {step === 0 ? (
                 <Boas info={info} onIniciar={iniciar} />
               ) : (
@@ -858,7 +947,7 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
             {mostrarNovidades ? (
               <div
                 className="order-2 relative min-w-0 overflow-hidden rounded-[1.5rem] shadow-[0_16px_44px_-20px_rgba(0,0,0,0.35)] ring-1 ring-black/5"
-                style={{ aspectRatio: "1.28 / 1" }}
+                style={quadroStyle ?? { aspectRatio: `${NOVIDADE_BANNER_ASPECT} / 1` }}
               >
                 <div className="absolute inset-0">
                   <NovidadesCarousel
@@ -876,7 +965,7 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
           </div>
         ) : null}
 
-        {step < 7 ? <BarraConfianca /> : null}
+        {step < 7 ? <BarraConfianca ref={confiancaRef} /> : null}
 
         {step === 7 && resultado && (
           <div className="py-6 text-center">
@@ -1060,24 +1149,22 @@ function LogoClinica({
   return <Avatar nome={info.nome || "C"} size={height} />;
 }
 
-function CabecalhoPublico({
-  info,
-  nome,
-  whatsappHref,
-  step,
-  hasNovidades,
-  onInicio,
-  onAgendar,
-}: {
-  info: PublicoInfo;
-  nome: string;
-  whatsappHref: string;
-  step: Step;
-  hasNovidades: boolean;
-  onInicio: () => void;
-  onAgendar: () => void;
-  onVoltar: () => void;
-}) {
+const CabecalhoPublico = forwardRef<
+  HTMLElement,
+  {
+    info: PublicoInfo;
+    nome: string;
+    whatsappHref: string;
+    step: Step;
+    hasNovidades: boolean;
+    onInicio: () => void;
+    onAgendar: () => void;
+    onVoltar: () => void;
+  }
+>(function CabecalhoPublico(
+  { info, nome, whatsappHref, step, hasNovidades, onInicio, onAgendar },
+  ref,
+) {
   const nav = [
     { id: "inicio", label: "Início", icon: Home, onClick: onInicio },
     { id: "agenda", label: "Agendamento Online", icon: CalendarDays, onClick: onAgendar },
@@ -1102,7 +1189,10 @@ function CabecalhoPublico({
   ] as const;
 
   return (
-    <header className="sticky top-0 z-30 border-b border-pink-100/80 bg-white/95 shadow-sm backdrop-blur">
+    <header
+      ref={ref}
+      className="sticky top-0 z-30 shrink-0 border-b border-pink-100/80 bg-white/95 shadow-sm backdrop-blur"
+    >
       <div className="flex w-full flex-wrap items-center gap-3 px-3 py-3 sm:px-5 lg:px-6">
         <button type="button" onClick={onInicio} className="flex min-w-0 max-w-[min(100%,22rem)] items-center gap-2.5 sm:max-w-sm">
           <LogoClinica info={info} height={52} />
@@ -1160,7 +1250,7 @@ function CabecalhoPublico({
       ) : null}
     </header>
   );
-}
+});
 
 function StepperPassos({ step }: { step: number }) {
   return (
@@ -1194,11 +1284,12 @@ function StepperPassos({ step }: { step: number }) {
   );
 }
 
-function BarraConfianca() {
+const BarraConfianca = forwardRef<HTMLUListElement>(function BarraConfianca(_props, ref) {
   return (
     <ul
+      ref={ref}
       id="ao-sobre"
-      className="mt-4 grid w-full gap-0 overflow-hidden rounded-xl sm:grid-cols-3"
+      className="mt-3 grid w-full shrink-0 gap-0 overflow-hidden rounded-xl sm:mt-4 sm:grid-cols-3"
       style={{ backgroundColor: "color-mix(in srgb, var(--ao-primary) 10%, white)" }}
     >
       {BENEFICIOS.map((b) => {
@@ -1220,7 +1311,7 @@ function BarraConfianca() {
       })}
     </ul>
   );
-}
+});
 
 function Boas({
   info,
@@ -1256,54 +1347,58 @@ function Boas({
           />
         </svg>
 
-        <div className="relative z-[1] flex h-full min-h-0 flex-col overflow-y-auto p-5 sm:p-6 lg:p-7">
-          <div className="min-w-0">
+        <div className="relative z-[1] flex h-full min-h-0 flex-col justify-between gap-4 overflow-y-auto p-5 sm:gap-5 sm:p-6 lg:gap-6 lg:p-7">
+          <div className="min-w-0 shrink-0">
             <h1
               className="text-[1.85rem] font-bold leading-[1.08] tracking-tight text-gray-900 sm:text-4xl lg:text-[2.35rem]"
               style={primaryText}
             >
               Agendamento Online
             </h1>
-            <p className="mt-2 max-w-xl text-[14px] leading-snug text-gray-600 sm:text-[15px]">
+            <p className="mt-2.5 max-w-xl text-[14px] leading-snug text-gray-600 sm:mt-3 sm:text-[15px]">
               {apresentacao}
             </p>
           </div>
 
-          <div className="mt-4 rounded-[1.35rem] border border-white/80 bg-white/92 p-4 shadow-sm backdrop-blur-sm sm:mt-5 sm:p-5">
-            <h2 className="mb-4 text-center text-xl font-bold text-gray-900 sm:text-2xl">Como agendar?</h2>
-            <ol className="flex flex-wrap items-start justify-between gap-y-4 sm:flex-nowrap sm:gap-0">
-              {ROTULOS_PASSOS.map((p, i) => {
-                const Icon = p.icon;
-                const ultimo = i === ROTULOS_PASSOS.length - 1;
-                return (
-                  <li key={p.titulo} className="flex flex-1 items-start justify-center">
-                    <div className="flex w-[6.5rem] flex-col items-center px-0.5 text-center sm:w-auto sm:max-w-[7.2rem]">
-                      <span
-                        className="mb-2 flex h-12 w-12 items-center justify-center rounded-full shadow-sm ring-1 ring-black/5 sm:h-14 sm:w-14"
-                        style={softBg}
-                      >
-                        <Icon className="h-5 w-5 sm:h-6 sm:w-6" style={primaryText} strokeWidth={2.1} />
-                      </span>
-                      <span className="text-[11px] font-bold uppercase tracking-wide" style={primaryText}>
-                        {String(i + 1).padStart(2, "0")}
-                      </span>
-                      <span className="mt-1 text-xs font-semibold leading-snug text-gray-800 sm:text-[13px]">
-                        {p.desc}
-                      </span>
-                    </div>
-                    {!ultimo ? (
-                      <ChevronRight
-                        className="mt-4 hidden h-5 w-5 shrink-0 text-pink-300 lg:block"
-                        aria-hidden
-                      />
-                    ) : null}
-                  </li>
-                );
-              })}
-            </ol>
+          <div className="flex min-h-0 flex-1 flex-col justify-center">
+            <div className="rounded-[1.35rem] border border-white/80 bg-white/92 p-4 shadow-sm backdrop-blur-sm sm:p-5 lg:p-6">
+              <h2 className="mb-4 text-center text-xl font-bold text-gray-900 sm:mb-5 sm:text-2xl">
+                Como agendar?
+              </h2>
+              <ol className="flex flex-wrap items-start justify-between gap-y-4 sm:flex-nowrap sm:gap-0">
+                {ROTULOS_PASSOS.map((p, i) => {
+                  const Icon = p.icon;
+                  const ultimo = i === ROTULOS_PASSOS.length - 1;
+                  return (
+                    <li key={p.titulo} className="flex flex-1 items-start justify-center">
+                      <div className="flex w-[6.5rem] flex-col items-center px-0.5 text-center sm:w-auto sm:max-w-[7.2rem]">
+                        <span
+                          className="mb-2 flex h-12 w-12 items-center justify-center rounded-full shadow-sm ring-1 ring-black/5 sm:h-14 sm:w-14"
+                          style={softBg}
+                        >
+                          <Icon className="h-5 w-5 sm:h-6 sm:w-6" style={primaryText} strokeWidth={2.1} />
+                        </span>
+                        <span className="text-[11px] font-bold uppercase tracking-wide" style={primaryText}>
+                          {String(i + 1).padStart(2, "0")}
+                        </span>
+                        <span className="mt-1 text-xs font-semibold leading-snug text-gray-800 sm:text-[13px]">
+                          {p.desc}
+                        </span>
+                      </div>
+                      {!ultimo ? (
+                        <ChevronRight
+                          className="mt-4 hidden h-5 w-5 shrink-0 text-pink-300 lg:block"
+                          aria-hidden
+                        />
+                      ) : null}
+                    </li>
+                  );
+                })}
+              </ol>
+            </div>
           </div>
 
-          <div className="mx-auto mt-auto flex w-full max-w-lg justify-center pt-5">
+          <div className="mx-auto flex w-full max-w-lg shrink-0 justify-center">
             <BotaoPrimario
               onClick={onIniciar}
               className="!min-h-14 !w-full !rounded-full px-8 text-lg shadow-lg sm:!max-w-md"

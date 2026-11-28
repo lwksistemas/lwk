@@ -13,6 +13,149 @@ type Props = {
   className?: string;
 };
 
+/** Banner completo: só a arte importada — sem textos, preços, selo ou botão do sistema. */
+function BannerCompletoSlide({
+  item,
+  onClick,
+}: {
+  item: Novidade;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="absolute inset-0 block bg-white p-0"
+      aria-label={item.titulo || "Ver propaganda e agendar"}
+      style={{ background: "#fff" }}
+    >
+      {item.imagem_url ? (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img
+          src={item.imagem_url}
+          alt={item.titulo || "Novidade"}
+          draggable={false}
+          style={{
+            width: "100%",
+            height: "100%",
+            /* cover preenche o quadro; arte na proporção recomendada (~1,28:1) não perde conteúdo */
+            objectFit: "cover",
+            objectPosition: "center",
+            opacity: 1,
+            filter: "none",
+            mixBlendMode: "normal",
+            display: "block",
+          }}
+        />
+      ) : (
+        <span className="flex h-full items-center justify-center text-sm text-gray-400">Sem imagem</span>
+      )}
+    </button>
+  );
+}
+
+/** Propaganda personalizada: foto + campos do cadastro (selo, textos, preços, CTA). */
+function PropagandaPersonalizadaSlide({
+  item,
+  primary,
+  onClick,
+}: {
+  item: Novidade;
+  primary: string;
+  onClick: () => void;
+}) {
+  return (
+    <div className="absolute inset-0">
+      {item.imagem_url ? (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img
+          src={item.imagem_url}
+          alt=""
+          aria-hidden
+          className="absolute inset-0 h-full w-full object-cover object-[72%_center]"
+          style={{ opacity: 1, filter: "none", mixBlendMode: "normal" }}
+        />
+      ) : (
+        <div
+          className="absolute inset-0"
+          style={{
+            background: `linear-gradient(135deg, ${primary} 0%, color-mix(in srgb, ${primary} 55%, #3b0764) 100%)`,
+          }}
+        />
+      )}
+      <div
+        className="absolute inset-0"
+        style={{
+          background: `linear-gradient(105deg, ${primary} 0%, ${primary} 34%, color-mix(in srgb, ${primary} 78%, transparent) 52%, transparent 68%)`,
+        }}
+      />
+      <div className="absolute inset-0 flex flex-col justify-between p-5 text-white sm:p-6 lg:p-7 lg:pr-[42%]">
+        <div className="max-w-md">
+          {item.selo ? (
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-white/35 bg-white/15 px-3 py-1 text-xs font-semibold uppercase tracking-wide backdrop-blur-sm">
+              <Megaphone className="h-3.5 w-3.5" />
+              {item.selo}
+            </span>
+          ) : null}
+          {item.titulo ? (
+            <h3 className="mt-4 text-2xl font-extrabold leading-tight drop-shadow-sm sm:text-3xl lg:text-[2rem]">
+              {item.titulo}
+            </h3>
+          ) : null}
+          {item.descricao ? (
+            <p className="mt-2 text-sm leading-relaxed text-white/95 sm:text-[15px]">{item.descricao}</p>
+          ) : null}
+          {item.beneficios?.length ? (
+            <ul className="mt-3 space-y-1.5 text-sm text-white/95">
+              {item.beneficios.slice(0, 4).map((b) => (
+                <li key={b} className="flex items-center gap-2">
+                  <span className="h-1.5 w-1.5 rounded-full bg-amber-300" />
+                  {b}
+                </li>
+              ))}
+            </ul>
+          ) : null}
+          {(item.condicao_especial || item.preco_por || item.preco_de) ? (
+            <div className="mt-5 inline-block rounded-2xl border-2 border-amber-300/90 bg-black/25 px-4 py-3 backdrop-blur-[2px]">
+              {item.condicao_especial ? (
+                <p className="text-xs font-semibold uppercase tracking-wide text-amber-100">
+                  {item.condicao_especial}
+                </p>
+              ) : (
+                <p className="text-xs font-semibold uppercase tracking-wide text-amber-100">
+                  Condição especial
+                </p>
+              )}
+              {(item.preco_de || item.preco_por) ? (
+                <p className="mt-1 text-lg font-bold text-amber-50">
+                  {item.preco_de ? (
+                    <span className="mr-2 text-sm font-medium text-white/55 line-through">
+                      {formatarPrecoBRL(item.preco_de)}
+                    </span>
+                  ) : null}
+                  {item.preco_por ? formatarPrecoBRL(item.preco_por) : null}
+                </p>
+              ) : null}
+            </div>
+          ) : null}
+        </div>
+        <div className="mt-4">
+          <button
+            type="button"
+            onClick={onClick}
+            className="inline-flex min-h-12 items-center justify-center gap-2 rounded-full bg-white px-6 text-[15px] font-semibold shadow-md transition hover:opacity-95"
+            style={{ color: primary }}
+          >
+            <CalendarCheck className="h-5 w-5" />
+            {item.botao_texto || "Agende agora"}
+            <ChevronRight className="h-5 w-5" />
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export function NovidadesCarousel({
   itens,
   intervaloSegundos = 5,
@@ -38,7 +181,7 @@ export function NovidadesCarousel({
   if (!itens.length) return null;
 
   const item = itens[Math.min(idx, itens.length - 1)] || itens[0];
-  const modoBanner = (item.modo_exibicao || "info") === "banner";
+  const modoBanner = (item.modo_exibicao || "banner") === "banner";
   const ir = (delta: number) => {
     setIdx((i) => (i + delta + itens.length) % itens.length);
   };
@@ -55,115 +198,12 @@ export function NovidadesCarousel({
     <div className={`flex h-full min-h-[min(520px,calc(100dvh-9.5rem))] w-full flex-col ${className}`}>
       <div
         id="ao-novidades"
-        className="relative min-h-0 flex-1 overflow-hidden rounded-[1.5rem] shadow-[0_16px_44px_-20px_rgba(0,0,0,0.4)] ring-1 ring-black/5"
+        className="relative min-h-0 flex-1 overflow-hidden rounded-[1.5rem] bg-white shadow-[0_16px_44px_-20px_rgba(0,0,0,0.4)] ring-1 ring-black/5"
       >
         {modoBanner ? (
-          <button
-            type="button"
-            onClick={handleCta}
-            className="absolute inset-0 block bg-white"
-            aria-label={item.titulo || "Ver propaganda e agendar"}
-          >
-            {item.imagem_url ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img
-                src={item.imagem_url}
-                alt={item.titulo || "Novidade"}
-                className="h-full w-full object-contain object-center"
-              />
-            ) : (
-              <span className="flex h-full items-center justify-center text-sm text-gray-400">Sem imagem</span>
-            )}
-          </button>
+          <BannerCompletoSlide item={item} onClick={handleCta} />
         ) : (
-          <div className="absolute inset-0">
-            {item.imagem_url ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img
-                src={item.imagem_url}
-                alt=""
-                aria-hidden
-                className="absolute inset-0 h-full w-full object-cover object-[72%_center]"
-              />
-            ) : (
-              <div
-                className="absolute inset-0"
-                style={{
-                  background: `linear-gradient(135deg, ${primary} 0%, color-mix(in srgb, ${primary} 55%, #3b0764) 100%)`,
-                }}
-              />
-            )}
-            {/* Só no modo personalizado: degradê à esquerda para legibilidade dos textos do sistema */}
-            <div
-              className="absolute inset-0"
-              style={{
-                background: `linear-gradient(105deg, ${primary} 0%, ${primary} 34%, color-mix(in srgb, ${primary} 78%, transparent) 52%, transparent 68%)`,
-              }}
-            />
-            <div className="absolute inset-0 flex flex-col justify-between p-5 text-white sm:p-6 lg:p-7 lg:pr-[42%]">
-              <div className="max-w-md">
-                {item.selo ? (
-                  <span className="inline-flex items-center gap-1.5 rounded-full border border-white/35 bg-white/15 px-3 py-1 text-xs font-semibold uppercase tracking-wide backdrop-blur-sm">
-                    <Megaphone className="h-3.5 w-3.5" />
-                    {item.selo}
-                  </span>
-                ) : null}
-                {item.titulo ? (
-                  <h3 className="mt-4 text-2xl font-extrabold leading-tight drop-shadow-sm sm:text-3xl lg:text-[2rem]">
-                    {item.titulo}
-                  </h3>
-                ) : null}
-                {item.descricao ? (
-                  <p className="mt-2 text-sm leading-relaxed text-white/95 sm:text-[15px]">{item.descricao}</p>
-                ) : null}
-                {item.beneficios?.length ? (
-                  <ul className="mt-3 space-y-1.5 text-sm text-white/95">
-                    {item.beneficios.slice(0, 4).map((b) => (
-                      <li key={b} className="flex items-center gap-2">
-                        <span className="h-1.5 w-1.5 rounded-full bg-amber-300" />
-                        {b}
-                      </li>
-                    ))}
-                  </ul>
-                ) : null}
-                {(item.condicao_especial || item.preco_por || item.preco_de) ? (
-                  <div className="mt-5 inline-block rounded-2xl border-2 border-amber-300/90 bg-black/25 px-4 py-3 backdrop-blur-[2px]">
-                    {item.condicao_especial ? (
-                      <p className="text-xs font-semibold uppercase tracking-wide text-amber-100">
-                        {item.condicao_especial}
-                      </p>
-                    ) : (
-                      <p className="text-xs font-semibold uppercase tracking-wide text-amber-100">
-                        Condição especial
-                      </p>
-                    )}
-                    {(item.preco_de || item.preco_por) ? (
-                      <p className="mt-1 text-lg font-bold text-amber-50">
-                        {item.preco_de ? (
-                          <span className="mr-2 text-sm font-medium text-white/55 line-through">
-                            {formatarPrecoBRL(item.preco_de)}
-                          </span>
-                        ) : null}
-                        {item.preco_por ? formatarPrecoBRL(item.preco_por) : null}
-                      </p>
-                    ) : null}
-                  </div>
-                ) : null}
-              </div>
-              <div className="mt-4">
-                <button
-                  type="button"
-                  onClick={handleCta}
-                  className="inline-flex min-h-12 items-center justify-center gap-2 rounded-full bg-white px-6 text-[15px] font-semibold shadow-md transition hover:opacity-95"
-                  style={{ color: primary }}
-                >
-                  <CalendarCheck className="h-5 w-5" />
-                  {item.botao_texto || "Agende agora"}
-                  <ChevronRight className="h-5 w-5" />
-                </button>
-              </div>
-            </div>
-          </div>
+          <PropagandaPersonalizadaSlide item={item} primary={primary} onClick={handleCta} />
         )}
 
         {itens.length > 1 ? (

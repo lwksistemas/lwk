@@ -422,9 +422,8 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
 
   const whatsappNumero = telefoneParaWhatsApp(info?.whatsapp || info?.telefone);
   const whatsappHref = whatsappNumero
-    ? `https://wa.me/${whatsappNumero}?text=${encodeURIComponent(`Olá! Gostaria de agendar um horário em ${info?.nome ?? "sua clínica"}.`)}`
+    ? `https://wa.me/${whatsappNumero}?text=${encodeURIComponent(`Olá! Preciso de ajuda com o agendamento online de ${info?.nome ?? "sua clínica"}.`)}`
     : "";
-  const mostrarWhatsAppFlutuante = Boolean(info?.botao_whatsapp_ativo && whatsappHref);
 
   /* --------------------------------- Estados -------------------------------- */
 
@@ -495,12 +494,7 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
           >
             <div className="order-1 flex min-w-0 flex-col">
               {step === 0 ? (
-                <Boas
-                  info={info}
-                  nome={nomeClinica}
-                  onIniciar={iniciar}
-                  whatsappHref={whatsappHref}
-                />
+                <Boas info={info} onIniciar={iniciar} />
               ) : (
                 <div className="rounded-[1.5rem] border border-pink-100 bg-white/95 p-4 shadow-sm sm:p-5">
                   <StepperPassos step={step} />
@@ -881,18 +875,6 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
         )}
       </main>
 
-      {mostrarWhatsAppFlutuante ? (
-        <a
-          href={whatsappHref}
-          target="_blank"
-          rel="noopener noreferrer"
-          aria-label="Falar pelo WhatsApp"
-          className="fixed bottom-5 right-4 z-30 flex h-14 w-14 items-center justify-center rounded-full bg-[#25D366] text-white shadow-lg transition hover:scale-105"
-          style={{ marginBottom: "env(safe-area-inset-bottom)" }}
-        >
-          <MessageCircle className="h-7 w-7" />
-        </a>
-      ) : null}
     </div>
   );
 }
@@ -1112,8 +1094,9 @@ function CabecalhoPublico({
               background: "linear-gradient(135deg, var(--ao-primary) 0%, var(--ao-secondary) 100%)",
             }}
           >
-            <MessageCircle className="h-5 w-5 text-[#25D366]" fill="currentColor" />
-            <span className="hidden sm:inline">Falar com a Secretária</span>
+            <MessageCircle className="h-5 w-5" fill="currentColor" />
+            <span className="hidden sm:inline">Ajuda</span>
+            <span className="sm:hidden">Ajuda</span>
           </a>
         ) : null}
       </div>
@@ -1186,15 +1169,49 @@ function BarraConfianca() {
   );
 }
 
+function IlustracaoCalendario() {
+  return (
+    <svg
+      viewBox="0 0 160 160"
+      className="h-24 w-24 shrink-0 sm:h-28 sm:w-28 lg:h-32 lg:w-32"
+      aria-hidden
+    >
+      <defs>
+        <linearGradient id="ao-cal-grad" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stopColor="var(--ao-primary)" />
+          <stop offset="100%" stopColor="var(--ao-secondary)" />
+        </linearGradient>
+      </defs>
+      <rect x="28" y="36" width="104" height="96" rx="16" fill="#fff" stroke="url(#ao-cal-grad)" strokeWidth="4" />
+      <rect x="28" y="36" width="104" height="28" rx="14" fill="url(#ao-cal-grad)" />
+      <rect x="28" y="50" width="104" height="14" fill="url(#ao-cal-grad)" />
+      <circle cx="52" cy="30" r="7" fill="var(--ao-secondary)" />
+      <circle cx="108" cy="30" r="7" fill="var(--ao-secondary)" />
+      <rect x="48" y="72" width="18" height="14" rx="3" fill="color-mix(in srgb, var(--ao-primary) 18%, white)" />
+      <rect x="72" y="72" width="18" height="14" rx="3" fill="color-mix(in srgb, var(--ao-primary) 18%, white)" />
+      <rect x="96" y="72" width="18" height="14" rx="3" fill="color-mix(in srgb, var(--ao-primary) 28%, white)" />
+      <rect x="48" y="94" width="18" height="14" rx="3" fill="color-mix(in srgb, var(--ao-primary) 18%, white)" />
+      <rect x="72" y="94" width="18" height="14" rx="3" fill="url(#ao-cal-grad)" />
+      <rect x="96" y="94" width="18" height="14" rx="3" fill="color-mix(in srgb, var(--ao-primary) 18%, white)" />
+      <circle cx="118" cy="118" r="22" fill="url(#ao-cal-grad)" />
+      <path
+        d="M108 118.5 114.5 125l14-16"
+        fill="none"
+        stroke="#fff"
+        strokeWidth="4"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
 function Boas({
   info,
   onIniciar,
-  whatsappHref,
 }: {
   info: PublicoInfo;
-  nome?: string;
   onIniciar: () => void;
-  whatsappHref: string;
 }) {
   const apresentacao =
     info.texto_apresentacao?.trim() || "Agende seu atendimento de forma prática, rápida e segura.";
@@ -1202,42 +1219,50 @@ function Boas({
   return (
     <div className="flex h-full flex-col">
       <section
-        className="relative flex h-full flex-col overflow-hidden rounded-[1.75rem] border border-pink-100/70 shadow-[0_14px_40px_-18px_rgba(190,24,93,0.32)]"
+        className="relative flex h-full flex-col overflow-hidden rounded-[1.75rem] border border-pink-100/70 shadow-[0_14px_40px_-18px_rgba(190,24,93,0.28)]"
         style={{
-          background: `linear-gradient(118deg, color-mix(in srgb, var(--ao-primary) 22%, #fff) 0%, #fff 48%, color-mix(in srgb, var(--ao-secondary) 12%, #fff) 100%)`,
+          background: `linear-gradient(165deg, #fff 0%, color-mix(in srgb, var(--ao-primary) 10%, #fff) 48%, color-mix(in srgb, var(--ao-primary) 18%, #fff) 100%)`,
         }}
       >
-        {info.banner_url ? (
-          <>
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
-              src={info.banner_url}
-              alt=""
-              aria-hidden
-              className="pointer-events-none absolute inset-y-0 left-0 hidden h-full w-[48%] object-cover object-[30%_center] sm:block"
-            />
-            <div
-              className="pointer-events-none absolute inset-y-0 left-0 hidden w-[55%] sm:block"
-              style={{
-                background:
-                  "linear-gradient(90deg, transparent 0%, transparent 28%, color-mix(in srgb, var(--ao-primary) 18%, white) 58%, white 100%)",
-              }}
-            />
-          </>
-        ) : null}
+        <svg
+          className="pointer-events-none absolute inset-0 h-full w-full opacity-40"
+          viewBox="0 0 600 700"
+          preserveAspectRatio="none"
+          aria-hidden
+        >
+          <path
+            d="M0 120 C140 40 260 200 420 90 C520 20 600 80 600 80 L600 0 L0 0 Z"
+            fill="color-mix(in srgb, var(--ao-primary) 16%, white)"
+          />
+          <path
+            d="M0 700 C180 560 320 640 600 520 L600 700 Z"
+            fill="color-mix(in srgb, var(--ao-secondary) 14%, white)"
+          />
+        </svg>
 
-        <div className="relative z-[1] flex flex-col gap-4 p-4 sm:gap-5 sm:p-6 lg:p-7">
-          <div className={`flex flex-col gap-2 ${info.banner_url ? "sm:ml-[38%] sm:max-w-none" : "max-w-xl"}`}>
-            <h1
-              className="text-[2rem] font-extrabold leading-[1.1] tracking-tight sm:text-4xl lg:text-[2.6rem]"
-              style={primaryText}
-            >
-              Agendamento Online
-            </h1>
-            <p className="max-w-lg text-[15px] leading-relaxed text-gray-600 sm:text-base">{apresentacao}</p>
+        <div className="relative z-[1] flex h-full flex-col justify-between gap-5 p-5 sm:p-6 lg:p-7">
+          <div className="flex items-start justify-between gap-4">
+            <div className="min-w-0 flex-1">
+              <h1
+                className="font-serif text-[2rem] font-bold leading-[1.08] tracking-tight sm:text-4xl lg:text-[2.55rem]"
+                style={primaryText}
+              >
+                Agendamento Online
+              </h1>
+              <p
+                className="mt-3 inline-block max-w-md rounded-xl px-3 py-2 text-[14px] leading-snug sm:text-[15px]"
+                style={{
+                  backgroundColor: "color-mix(in srgb, var(--ao-primary) 12%, white)",
+                  color: "color-mix(in srgb, var(--ao-primary) 55%, #4b5563)",
+                }}
+              >
+                {apresentacao}
+              </p>
+            </div>
+            <IlustracaoCalendario />
           </div>
 
-          <div className="rounded-[1.35rem] border border-[#f0e4e7] bg-white/95 p-4 shadow-sm sm:p-5">
+          <div className="rounded-[1.35rem] border border-white/80 bg-white/92 p-4 shadow-sm backdrop-blur-sm sm:p-5">
             <h2 className="mb-5 text-center text-xl font-bold text-gray-900 sm:text-2xl">Como agendar?</h2>
             <ol className="flex flex-wrap items-start justify-between gap-y-5 sm:flex-nowrap sm:gap-0">
               {ROTULOS_PASSOS.map((p, i) => {
@@ -1247,7 +1272,7 @@ function Boas({
                   <li key={p.titulo} className="flex flex-1 items-start justify-center">
                     <div className="flex w-[6.5rem] flex-col items-center px-0.5 text-center sm:w-auto sm:max-w-[7.2rem]">
                       <span
-                        className="mb-2.5 flex h-14 w-14 items-center justify-center rounded-full shadow-sm"
+                        className="mb-2.5 flex h-14 w-14 items-center justify-center rounded-full shadow-sm ring-1 ring-black/5"
                         style={softBg}
                       >
                         <Icon className="h-6 w-6" style={primaryText} strokeWidth={2.1} />
@@ -1270,7 +1295,7 @@ function Boas({
               })}
             </ol>
 
-            <div className="mx-auto mt-6 flex w-full max-w-lg flex-col items-center gap-3">
+            <div className="mx-auto mt-7 flex w-full max-w-lg justify-center">
               <BotaoPrimario
                 onClick={onIniciar}
                 className="!min-h-14 !w-full !rounded-full px-8 text-lg shadow-lg sm:!max-w-md"
@@ -1281,43 +1306,15 @@ function Boas({
                 <CalendarCheck className="h-6 w-6" /> Iniciar Agendamento
                 <ChevronRight className="h-6 w-6" />
               </BotaoPrimario>
-              {whatsappHref ? (
-                <>
-                  <div className="flex w-full max-w-md items-center gap-3 text-xs uppercase tracking-wide text-gray-400">
-                    <span className="h-px flex-1 bg-pink-200/80" /> ou <span className="h-px flex-1 bg-pink-200/80" />
-                  </div>
-                  <a
-                    href={whatsappHref}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex min-h-12 w-full max-w-md items-center justify-center gap-2 rounded-full border border-emerald-400/80 bg-white px-6 text-[15px] font-semibold text-emerald-700 shadow-sm transition hover:bg-emerald-50"
-                  >
-                    <MessageCircle className="h-5 w-5 text-[#25D366]" fill="currentColor" />
-                    Falar com a Secretária no WhatsApp
-                  </a>
-                </>
-              ) : null}
             </div>
           </div>
         </div>
       </section>
 
-      {(info.endereco || info.telefone) ? (
-        <div id="ao-contato" className="mt-2 space-y-1 px-2 py-2 text-center text-xs text-gray-500">
-          {info.endereco ? (
-            <p className="inline-flex items-center justify-center gap-1">
-              <MapPin className="h-3.5 w-3.5" /> {info.endereco}
-            </p>
-          ) : null}
-          {info.telefone ? (
-            <p className="inline-flex items-center justify-center gap-1">
-              <Phone className="h-3.5 w-3.5" /> {info.telefone}
-            </p>
-          ) : null}
-        </div>
-      ) : (
-        <div id="ao-contato" className="sr-only" />
-      )}
+      {/* Âncora de contato do menu — endereço opcional, sem telefone visível */}
+      <div id="ao-contato" className="sr-only">
+        {info.endereco || "Contato"}
+      </div>
     </div>
   );
 }

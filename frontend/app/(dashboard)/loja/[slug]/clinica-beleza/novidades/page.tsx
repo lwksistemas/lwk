@@ -34,7 +34,7 @@ const VAZIO: NovidadePayload = {
   titulo: "",
   descricao: "",
   imagem_url: "",
-  modo_exibicao: "info",
+  modo_exibicao: "banner",
   procedure_id: null,
   selo: "Novidades",
   condicao_especial: "",
@@ -454,13 +454,13 @@ export default function ClinicaBelezaNovidadesPage() {
                     onChange={(e) => setForm({ ...form, modo_exibicao: e.target.value as NovidadeModo })}
                     className="w-full rounded-xl border border-[#e8d9dc] px-3 py-2"
                   >
-                    <option value="banner">Banner completo — propaganda pronta (só imagem)</option>
-                    <option value="info">Propaganda personalizada — foto + textos do sistema</option>
+                    <option value="banner">Banner completo — só a arte importada</option>
+                    <option value="info">Banner personalizado — foto + textos do sistema</option>
                   </select>
                   <p className="mt-1 text-xs text-[#8a6e74]">
                     {modo === "banner"
-                      ? "Use uma arte pronta com textos e preços. O sistema não duplica informações."
-                      : "Use uma foto da modelo sem textos. Título, preços e benefícios vêm dos campos abaixo."}
+                      ? "Exibe somente a imagem (sem textos/botões do sistema). Proporção recomendada: 1280×1000 ou 1600×1250 (≈1,28:1) para preencher o quadro."
+                      : "Foto sem textos promocionais. Título, descrição, preços, benefícios e botão vêm dos campos abaixo."}
                   </p>
                 </label>
 

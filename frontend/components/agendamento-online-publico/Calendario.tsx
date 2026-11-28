@@ -52,16 +52,16 @@ export function Calendario({
   ];
 
   return (
-    <div className="rounded-3xl border border-pink-100 bg-white p-3 shadow-sm sm:p-4">
-      <div className="mb-3 flex items-center justify-between">
+    <div className="rounded-2xl border border-pink-100 bg-white p-2.5 shadow-sm sm:p-3">
+      <div className="mb-1.5 flex items-center justify-between">
         <button
           type="button"
           onClick={() => setCursor(new Date(ano, mes - 1, 1))}
           disabled={!podeVoltar}
           aria-label="Mês anterior"
-          className="rounded-full p-2 text-gray-700 hover:bg-gray-100 disabled:opacity-30"
+          className="rounded-full p-1.5 text-gray-700 hover:bg-gray-100 disabled:opacity-30"
         >
-          <ChevronLeft className="h-5 w-5" />
+          <ChevronLeft className="h-4 w-4" />
         </button>
         <p className="text-sm font-semibold text-gray-900">
           {MESES[mes]} {ano}
@@ -71,19 +71,19 @@ export function Calendario({
           onClick={() => setCursor(new Date(ano, mes + 1, 1))}
           disabled={!podeAvancar}
           aria-label="Próximo mês"
-          className="rounded-full p-2 text-gray-700 hover:bg-gray-100 disabled:opacity-30"
+          className="rounded-full p-1.5 text-gray-700 hover:bg-gray-100 disabled:opacity-30"
         >
-          <ChevronRight className="h-5 w-5" />
+          <ChevronRight className="h-4 w-4" />
         </button>
       </div>
-      <div className="grid grid-cols-7 gap-1 text-center text-[11px] font-medium text-gray-400">
+      <div className="grid grid-cols-7 gap-0.5 text-center text-[10px] font-medium text-gray-400">
         {SEMANA.map((d, i) => (
-          <span key={i} className="py-1">{d}</span>
+          <span key={i} className="py-0.5">{d}</span>
         ))}
       </div>
-      <div className="grid grid-cols-7 gap-1">
+      <div className="grid grid-cols-7 gap-0.5">
         {celulas.map((dia, i) => {
-          if (dia === null) return <span key={`v-${i}`} />;
+          if (dia === null) return <span key={`v-${i}`} className="h-7" />;
           const chave = `${ano}-${pad(mes + 1)}-${pad(dia)}`;
           const livre = disponiveis.has(chave);
           const ativo = chave === selecionado;
@@ -95,7 +95,7 @@ export function Calendario({
               onClick={() => onSelect(chave)}
               aria-pressed={ativo}
               aria-label={`${dia} de ${MESES[mes]}${livre ? "" : " (indisponível)"}`}
-              className={`aspect-square rounded-full text-sm font-medium transition ${
+              className={`mx-auto flex h-7 w-7 items-center justify-center rounded-full text-[11px] font-medium transition sm:h-8 sm:w-8 sm:text-xs ${
                 ativo ? "text-white shadow" : livre ? "text-gray-900 hover:bg-pink-50" : "cursor-not-allowed text-gray-300"
               }`}
               style={

@@ -25,9 +25,8 @@ function BannerCompletoSlide({
     <button
       type="button"
       onClick={onClick}
-      className="absolute inset-0 block bg-white p-0"
+      className="absolute inset-0 block bg-[#f7f2f4] p-0"
       aria-label={item.titulo || "Ver propaganda e agendar"}
-      style={{ background: "#fff" }}
     >
       {item.imagem_url ? (
         // eslint-disable-next-line @next/next/no-img-element
@@ -38,8 +37,7 @@ function BannerCompletoSlide({
           style={{
             width: "100%",
             height: "100%",
-            /* cover preenche o quadro; arte na proporção recomendada (~1,28:1) não perde conteúdo */
-            objectFit: "cover",
+            objectFit: "contain",
             objectPosition: "center",
             opacity: 1,
             filter: "none",
@@ -195,10 +193,11 @@ export function NovidadesCarousel({
   };
 
   return (
-    <div className={`flex h-full min-h-[min(520px,calc(100dvh-9.5rem))] w-full flex-col ${className}`}>
+    <div className={`flex w-full flex-col ${className}`}>
       <div
         id="ao-novidades"
-        className="relative min-h-0 flex-1 overflow-hidden rounded-[1.5rem] bg-white shadow-[0_16px_44px_-20px_rgba(0,0,0,0.4)] ring-1 ring-black/5"
+        className="relative w-full overflow-hidden rounded-[1.5rem] bg-[#f7f2f4] shadow-[0_16px_44px_-20px_rgba(0,0,0,0.35)] ring-1 ring-black/5"
+        style={{ aspectRatio: "1.28 / 1" }}
       >
         {modoBanner ? (
           <BannerCompletoSlide item={item} onClick={handleCta} />

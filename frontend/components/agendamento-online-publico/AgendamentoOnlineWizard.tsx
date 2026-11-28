@@ -12,13 +12,9 @@ import {
   ChevronRight,
   Clock,
   ClipboardList,
-  Home,
-  Info,
   Loader2,
   Lock,
   MapPin,
-  Megaphone,
-  MessageCircle,
   Phone,
   Search,
   ShieldCheck,
@@ -485,10 +481,10 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
         onVoltar={voltar}
       />
 
-      <main className="relative z-[1] w-full px-3 pb-24 pt-3 sm:px-5 sm:pt-4 lg:px-6 xl:px-8">
+      <main className="relative z-[1] w-full px-3 pb-8 pt-3 sm:px-5 sm:pt-4 lg:px-6 xl:px-8">
         {step >= 0 && step <= 6 ? (
           <div
-            className={`grid gap-4 lg:items-stretch lg:gap-5 ${
+            className={`grid gap-4 lg:items-start lg:gap-5 ${
               mostrarNovidades ? "lg:grid-cols-2" : "mx-auto max-w-4xl"
             }`}
           >
@@ -639,15 +635,18 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
             ) : !dias ? (
               <Carregando />
             ) : dias.itens.length === 0 ? (
-              <p className="py-10 text-center text-sm text-gray-500">
-                Não há horários livres para este profissional no período. Tente outro profissional.
-              </p>
+              <>
+                <p className="py-8 text-center text-sm text-gray-500">
+                  Não há horários livres para este profissional no período. Tente outro profissional.
+                </p>
+                <NavEtapa onVoltar={voltar} />
+              </>
             ) : (
-              <div className="space-y-4">
+              <div className="space-y-3">
                 <Calendario diasDisponiveis={dias.itens} selecionado={dia} onSelect={escolherDia} />
                 {dia ? (
-                  <Card>
-                    <p className="mb-3 text-sm font-semibold capitalize">{dataExtenso(dia)}</p>
+                  <div className="rounded-2xl border border-pink-100 bg-white p-3 shadow-sm">
+                    <p className="mb-2 text-sm font-semibold capitalize">{dataExtenso(dia)}</p>
                     {erroPasso ? (
                       <Aviso onRetry={() => carregarSlots(dia)}>{erroPasso}</Aviso>
                     ) : !slots || slots.chave !== `${chaveDias}:${dia}` ? (
@@ -655,7 +654,7 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
                     ) : slots.itens.length === 0 ? (
                       <p className="text-sm text-gray-500">Sem horários livres neste dia. Escolha outra data.</p>
                     ) : (
-                      <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
+                      <div className="grid grid-cols-4 gap-1.5 sm:grid-cols-5">
                         {slots.itens.map((h) => {
                           const ativo = hora === h;
                           return (
@@ -664,7 +663,7 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
                               type="button"
                               aria-pressed={ativo}
                               onClick={() => setHora(h)}
-                              className={`rounded-full border py-2.5 text-sm font-semibold transition ${
+                              className={`rounded-full border py-1.5 text-xs font-semibold transition sm:text-sm ${
                                 ativo ? "text-white shadow" : "border-pink-200 bg-white text-gray-800 hover:bg-pink-50"
                               }`}
                               style={ativo ? primaryBg : undefined}
@@ -675,15 +674,15 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
                         })}
                       </div>
                     )}
-                  </Card>
+                  </div>
                 ) : (
                   <p className="text-center text-sm text-gray-500">Selecione um dia destacado no calendário.</p>
                 )}
-                <BarraInferior>
+                <NavEtapa onVoltar={voltar}>
                   <BotaoPrimario disabled={!dia || !hora} onClick={() => irPara(5)}>
                     Continuar
                   </BotaoPrimario>
-                </BarraInferior>
+                </NavEtapa>
               </div>
             )}
           </Secao>
@@ -774,9 +773,9 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
                 ) : null}
               </Card>
 
-              <BarraInferior>
+              <NavEtapa onVoltar={voltar}>
                 <BotaoPrimario type="submit">Revisar agendamento</BotaoPrimario>
-              </BarraInferior>
+              </NavEtapa>
             </form>
           </Secao>
         )}
@@ -816,31 +815,33 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
                 </button>
               </div>
             ) : null}
-            <BarraInferior>
+            <NavEtapa onVoltar={voltar}>
               <BotaoPrimario onClick={confirmar} loading={enviando}>
                 Confirmar agendamento
               </BotaoPrimario>
-            </BarraInferior>
+            </NavEtapa>
           </Secao>
         )}
+
+        {step >= 1 && step <= 3 ? <NavEtapa onVoltar={voltar} /> : null}
                 </div>
               )}
             </div>
             {mostrarNovidades ? (
-              <div className="order-2 flex min-h-[min(520px,calc(100dvh-9.5rem))] min-w-0 flex-col lg:min-h-0">
+              <div className="order-2 min-w-0 self-start lg:sticky lg:top-24">
                 <NovidadesCarousel
                   itens={novidades}
                   intervaloSegundos={novidadesIntervalo}
                   primary={primaria}
                   onAgendar={iniciar}
-                  className="min-h-full flex-1"
+                  className="w-full"
                 />
               </div>
             ) : null}
           </div>
         ) : null}
 
-        {step === 0 ? <BarraConfianca /> : null}
+        {step < 7 ? <BarraConfianca /> : null}
 
         {step === 7 && resultado && (
           <div className="py-6 text-center">
@@ -867,7 +868,7 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
                   className="inline-flex min-h-12 items-center justify-center gap-2 rounded-full border border-pink-200 bg-white px-6 text-sm font-semibold"
                   style={primaryText}
                 >
-                  <MessageCircle className="h-5 w-5" /> Falar com a clínica
+                  <IconeWhatsApp className="h-5 w-5" /> Falar com a clínica
                 </a>
               ) : null}
             </div>
@@ -931,11 +932,36 @@ function Linha({
   );
 }
 
-function BarraInferior({ children }: { children: ReactNode }) {
+function NavEtapa({
+  onVoltar,
+  children,
+}: {
+  onVoltar?: () => void;
+  children?: ReactNode;
+}) {
   return (
-    <div className="fixed inset-x-0 bottom-0 z-10 border-t border-pink-100 bg-white/95 p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur">
-      <div className="w-full pr-16 sm:px-2">{children}</div>
+    <div className="mt-5 flex items-center gap-3 border-t border-pink-100 pt-4">
+      {onVoltar ? (
+        <button
+          type="button"
+          onClick={onVoltar}
+          className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-full border border-pink-200 bg-white px-4 text-sm font-semibold text-gray-700 transition hover:bg-pink-50"
+        >
+          <ArrowLeft className="h-4 w-4" />
+          Voltar
+        </button>
+      ) : null}
+      {children ? <div className="min-w-0 flex-1">{children}</div> : <div className="flex-1" />}
     </div>
+  );
+}
+
+function IconeWhatsApp({ className = "h-5 w-5" }: { className?: string }) {
+  return (
+    <svg className={className} viewBox="0 0 24 24" aria-hidden fill="currentColor">
+      <path d="M17.472 14.382c-.297-.139-1.633-.807-1.887-.899-.253-.093-.437-.139-.62.139-.184.279-.713.899-.873 1.085-.16.186-.32.209-.593.07-.272-.14-1.452-.535-2.767-1.706-1.024-.93-1.714-2.078-1.914-2.43-.2-.351-.021-.542.15-.714.154-.153.343-.4.515-.6.172-.2.229-.343.343-.572.114-.229.057-.429-.029-.6-.086-.171-.62-1.495-.85-2.047-.224-.54-.451-.466-.62-.475l-.528-.01c-.186 0-.486.07-.74.343-.253.279-.966.943-.966 2.3 0 1.357.99 2.67 1.127 2.856.137.186 2.055 3.14 4.979 4.405.696.268 1.24.428 1.664.549.699.222 1.336.191 1.839.116.561-.084 1.633-.668 1.863-1.313.23-.645.23-1.197.161-1.312-.069-.114-.253-.186-.53-.325z" />
+      <path d="M12.04 2C6.58 2 2.15 6.43 2.15 11.89c0 1.75.46 3.45 1.33 4.95L2 22l5.3-1.39c1.44.79 3.07 1.2 4.74 1.2h.01c5.46 0 9.89-4.43 9.89-9.89C21.94 6.43 17.5 2 12.04 2zm0 18.11h-.01c-1.48 0-2.93-.4-4.2-1.15l-.3-.18-3.12.82.83-3.04-.2-.31a8.22 8.22 0 0 1-1.26-4.36c0-4.54 3.7-8.24 8.25-8.24 4.54 0 8.24 3.7 8.24 8.24 0 4.55-3.7 8.24-8.23 8.24z" />
+    </svg>
   );
 }
 
@@ -1004,10 +1030,7 @@ function CabecalhoPublico({
   nome,
   whatsappHref,
   step,
-  hasNovidades,
   onInicio,
-  onAgendar,
-  onVoltar,
 }: {
   info: PublicoInfo;
   nome: string;
@@ -1018,37 +1041,9 @@ function CabecalhoPublico({
   onAgendar: () => void;
   onVoltar: () => void;
 }) {
-  const nav = [
-    { id: "inicio", label: "Início", icon: Home, onClick: onInicio },
-    { id: "agenda", label: "Agendamento Online", icon: CalendarDays, onClick: onAgendar },
-    {
-      id: "novidades",
-      label: "Novidades",
-      icon: Megaphone,
-      onClick: () => document.getElementById("ao-novidades")?.scrollIntoView({ behavior: "smooth" }),
-    },
-    {
-      id: "sobre",
-      label: "Sobre a Clínica",
-      icon: Info,
-      onClick: () => document.getElementById("ao-sobre")?.scrollIntoView({ behavior: "smooth" }),
-    },
-    {
-      id: "contato",
-      label: "Contato",
-      icon: MapPin,
-      onClick: () => document.getElementById("ao-contato")?.scrollIntoView({ behavior: "smooth" }),
-    },
-  ] as const;
-
   return (
     <header className="sticky top-0 z-30 border-b border-pink-100/80 bg-white/95 shadow-sm backdrop-blur">
-      <div className="flex w-full flex-wrap items-center gap-3 px-3 py-3.5 sm:px-5 lg:px-6">
-        {step > 0 && step < 7 ? (
-          <button type="button" onClick={onVoltar} aria-label="Voltar" className="rounded-full p-2 hover:bg-pink-50 lg:hidden">
-            <ArrowLeft className="h-5 w-5" />
-          </button>
-        ) : null}
+      <div className="flex w-full items-center gap-3 px-3 py-3 sm:px-5 lg:px-6">
         <button type="button" onClick={onInicio} className="flex min-w-0 max-w-[min(100%,22rem)] items-center gap-2.5 sm:max-w-sm">
           <LogoClinica info={info} height={52} />
           {info.logo_url ? (
@@ -1057,46 +1052,17 @@ function CabecalhoPublico({
             <span className="truncate text-base font-bold tracking-tight text-gray-900 sm:text-lg">{nome}</span>
           )}
         </button>
-        <nav className="order-3 flex w-full gap-1 overflow-x-auto pb-1 lg:order-none lg:mx-auto lg:w-auto lg:justify-center [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-          {nav.map((n) => {
-            const Icon = n.icon;
-            const ativo =
-              (n.id === "inicio" && step === 0) ||
-              (n.id === "agenda" && step > 0 && step < 7);
-            return (
-              <button
-                key={n.id}
-                type="button"
-                onClick={n.onClick}
-                className={`inline-flex shrink-0 items-center gap-2 rounded-full px-3.5 py-2 text-[15px] font-medium transition ${
-                  ativo ? "text-[var(--ao-primary)]" : "text-gray-600 hover:bg-pink-50"
-                }`}
-                style={ativo ? { boxShadow: "inset 0 -2px 0 var(--ao-primary)" } : undefined}
-              >
-                <Icon className="h-[18px] w-[18px]" />
-                {n.label}
-                {n.id === "novidades" && hasNovidades ? (
-                  <span className="rounded-full bg-rose-600 px-1.5 py-0.5 text-[10px] font-bold uppercase leading-none text-white">
-                    Novo
-                  </span>
-                ) : null}
-              </button>
-            );
-          })}
-        </nav>
         {whatsappHref ? (
           <a
             href={whatsappHref}
             target="_blank"
             rel="noopener noreferrer"
-            className="ml-auto inline-flex items-center gap-2 rounded-full px-5 py-2.5 text-[15px] font-semibold text-white shadow-md transition hover:opacity-95"
-            style={{
-              background: "linear-gradient(135deg, var(--ao-primary) 0%, var(--ao-secondary) 100%)",
-            }}
+            className="ml-auto inline-flex items-center gap-2 rounded-full px-4 py-2.5 text-[15px] font-semibold text-white shadow-md transition hover:opacity-95 sm:px-5"
+            style={{ background: "#25D366" }}
+            aria-label="Ajuda pelo WhatsApp"
           >
-            <MessageCircle className="h-5 w-5" fill="currentColor" />
-            <span className="hidden sm:inline">Ajuda</span>
-            <span className="sm:hidden">Ajuda</span>
+            <IconeWhatsApp className="h-5 w-5" />
+            Ajuda
           </a>
         ) : null}
       </div>
@@ -1145,21 +1111,21 @@ function BarraConfianca() {
   return (
     <ul
       id="ao-sobre"
-      className="mt-4 grid w-full gap-0 overflow-hidden rounded-2xl sm:grid-cols-3"
-      style={{ backgroundColor: "color-mix(in srgb, var(--ao-primary) 14%, white)" }}
+      className="mt-4 grid w-full gap-0 overflow-hidden rounded-xl sm:grid-cols-3"
+      style={{ backgroundColor: "color-mix(in srgb, var(--ao-primary) 10%, white)" }}
     >
       {BENEFICIOS.map((b) => {
         const Icon = b.icon;
         return (
           <li
             key={b.texto}
-            className="flex items-center justify-center gap-3 border-black/5 px-4 py-3.5 text-[15px] font-medium text-gray-700 sm:border-r sm:last:border-r-0"
+            className="flex items-center justify-center gap-2 border-black/5 px-3 py-2.5 text-xs font-medium text-gray-600 sm:border-r sm:last:border-r-0 sm:text-[13px]"
           >
             <span
-              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-white/90 shadow-sm"
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-white/90 shadow-sm"
               style={primaryText}
             >
-              <Icon className="h-5 w-5" strokeWidth={2.25} />
+              <Icon className="h-4 w-4" strokeWidth={2.25} />
             </span>
             {b.texto}
           </li>
@@ -1244,18 +1210,12 @@ function Boas({
           <div className="flex items-start justify-between gap-4">
             <div className="min-w-0 flex-1">
               <h1
-                className="font-serif text-[2rem] font-bold leading-[1.08] tracking-tight sm:text-4xl lg:text-[2.55rem]"
+                className="text-[2rem] font-bold leading-[1.08] tracking-tight text-gray-900 sm:text-4xl lg:text-[2.55rem]"
                 style={primaryText}
               >
                 Agendamento Online
               </h1>
-              <p
-                className="mt-3 inline-block max-w-md rounded-xl px-3 py-2 text-[14px] leading-snug sm:text-[15px]"
-                style={{
-                  backgroundColor: "color-mix(in srgb, var(--ao-primary) 12%, white)",
-                  color: "color-mix(in srgb, var(--ao-primary) 55%, #4b5563)",
-                }}
-              >
+              <p className="mt-3 max-w-md text-[14px] leading-snug text-gray-600 sm:text-[15px]">
                 {apresentacao}
               </p>
             </div>

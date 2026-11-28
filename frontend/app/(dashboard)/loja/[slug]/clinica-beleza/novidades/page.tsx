@@ -164,12 +164,20 @@ export default function ClinicaBelezaNovidadesPage() {
   }, [form, beneficiosTxt, modal?.item?.id]);
 
   const salvar = async () => {
-    if (!form.titulo?.trim()) {
-      toast.error("Informe o título.");
+    const modoAtual = (form.modo_exibicao as NovidadeModo) || "info";
+    const tituloFinal =
+      form.titulo?.trim() ||
+      (modoAtual === "banner" ? "Banner promocional" : "");
+    if (!tituloFinal) {
+      toast.error("Informe o título da novidade.");
       return;
     }
-    if ((form.modo_exibicao || "info") === "banner" && !form.imagem_url?.trim()) {
-      toast.error("No modo Banner completo, envie a imagem.");
+    if (!form.imagem_url?.trim()) {
+      toast.error(
+        modoAtual === "banner"
+          ? "No modo Banner completo, envie a imagem."
+          : "Envie a foto da propaganda.",
+      );
       return;
     }
     if (form.preco_de && form.preco_por && Number(form.preco_por) >= Number(form.preco_de)) {
@@ -180,7 +188,8 @@ export default function ClinicaBelezaNovidadesPage() {
     try {
       const payload: NovidadePayload = {
         ...form,
-        titulo: form.titulo.trim(),
+        titulo: tituloFinal,
+        modo_exibicao: modoAtual,
         beneficios: beneficiosTxt
           .split("\n")
           .map((l) => l.trim())
@@ -472,13 +481,25 @@ export default function ClinicaBelezaNovidadesPage() {
                 </label>
 
                 <label className="block text-sm sm:col-span-2">
-                  <span className="mb-1 block font-medium">Título</span>
+                  <span className="mb-1 block font-medium">
+                    {modo === "banner" ? "Título (nome interno)" : "Título"}
+                  </span>
                   <input
                     value={form.titulo || ""}
                     onChange={(e) => setForm({ ...form, titulo: e.target.value })}
                     className="w-full rounded-xl border border-[#e8d9dc] px-3 py-2"
-                    disabled={modo === "banner"}
+                    placeholder={
+                      modo === "banner"
+                        ? "Ex.: Limpeza de Pele — março"
+                        : "Ex.: Bioestimulador de Colágeno"
+                    }
                   />
+                  {modo === "banner" ? (
+                    <p className="mt-1 text-xs text-[#8a6e74]">
+                      No banner completo o título não aparece na arte; serve para identificar a publicação na lista.
+                      Se deixar em branco, será salvo como “Banner promocional”.
+                    </p>
+                  ) : null}
                 </label>
 
                 <div className="sm:col-span-2 space-y-3">

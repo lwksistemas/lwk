@@ -8,11 +8,15 @@ export type NovidadeConfig = {
   intervalo_carrossel: number;
 };
 
+export type NovidadeModo = "banner" | "info";
+
 export type Novidade = {
   id: number;
   titulo: string;
   descricao: string;
   imagem_url: string;
+  modo_exibicao: NovidadeModo;
+  procedure_id: number | null;
   selo: string;
   condicao_especial: string;
   preco_de: string | null;

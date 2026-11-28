@@ -48,12 +48,23 @@ def _beneficios_list(value) -> list[str]:
     return []
 
 
+def _int_or_none(value):
+    if value in (None, ""):
+        return None
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return None
+
+
 def serialize_novidade(item: Novidade) -> dict:
     return {
         "id": item.id,
         "titulo": item.titulo,
         "descricao": item.descricao,
         "imagem_url": item.imagem_url,
+        "modo_exibicao": item.modo_exibicao or Novidade.MODO_INFO,
+        "procedure_id": item.procedure_id,
         "selo": item.selo,
         "condicao_especial": item.condicao_especial,
         "preco_de": str(item.preco_de) if item.preco_de is not None else None,
@@ -85,13 +96,31 @@ def aplicar_campos_novidade(item: Novidade, data: dict) -> Novidade:
     ]
     for campo in campos_str:
         if campo in data:
-            setattr(item, campo, (data.get(campo) or "") if campo != "titulo" else (data.get(campo) or item.titulo))
+            setattr(
+                item,
+                campo,
+                (data.get(campo) or "") if campo != "titulo" else (data.get(campo) or item.titulo),
+            )
     if "titulo" in data and not str(data.get("titulo") or "").strip():
         raise ValueError("Informe o título da novidade.")
+
+    if "modo_exibicao" in data:
+        modo = str(data.get("modo_exibicao") or Novidade.MODO_INFO).strip().lower()
+        if modo not in (Novidade.MODO_BANNER, Novidade.MODO_INFO):
+            raise ValueError("Modo de exibição inválido.")
+        item.modo_exibicao = modo
+
+    if "procedure_id" in data:
+        item.procedure_id = _int_or_none(data.get("procedure_id"))
+
     if "preco_de" in data:
         item.preco_de = _decimal_or_none(data.get("preco_de"))
     if "preco_por" in data:
         item.preco_por = _decimal_or_none(data.get("preco_por"))
+
+    if item.preco_de is not None and item.preco_por is not None and item.preco_por >= item.preco_de:
+        raise ValueError("O preço promocional deve ser menor que o preço original.")
+
     if "beneficios" in data:
         item.beneficios = _beneficios_list(data.get("beneficios"))
     if "ordem" in data:
@@ -105,6 +134,13 @@ def aplicar_campos_novidade(item: Novidade, data: dict) -> Novidade:
         item.data_inicio = _date_or_none(data.get("data_inicio"))
     if "data_fim" in data:
         item.data_fim = _date_or_none(data.get("data_fim"))
+
+    if item.data_inicio and item.data_fim and item.data_fim < item.data_inicio:
+        raise ValueError("A data de término deve ser igual ou posterior ao início.")
+
+    if (item.modo_exibicao or Novidade.MODO_INFO) == Novidade.MODO_BANNER and not (item.imagem_url or "").strip():
+        raise ValueError("No modo Banner completo, envie a imagem da propaganda.")
+
     return item
 
 

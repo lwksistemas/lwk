@@ -1,9 +1,13 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import Link from "next/link";
+import { useParams } from "next/navigation";
 import {
   ArrowDown,
   ArrowUp,
+  ExternalLink,
+  Eye,
   Loader2,
   Newspaper,
   Plus,
@@ -13,13 +17,16 @@ import {
 import { ClinicaBelezaPageContent } from "@/components/clinica-beleza/ClinicaBelezaPageContent";
 import { ClinicaBelezaStandardPageHeader } from "@/components/clinica-beleza/ClinicaBelezaPageHeaderContext";
 import { useClinicaBelezaTheme } from "@/components/clinica-beleza/ClinicaBelezaThemeContext";
+import { NovidadesCarousel } from "@/components/agendamento-online-publico/NovidadesCarousel";
 import { ImageUploadMedia } from "@/components/ImageUploadMedia";
 import { useToast } from "@/components/ui/Toast";
+import { ClinicaBelezaAPI } from "@/lib/clinica-beleza-api/client";
 import {
   mensagemErroNovidade,
   novidadesAdminApi,
   type Novidade,
   type NovidadeConfig,
+  type NovidadeModo,
   type NovidadePayload,
 } from "@/lib/clinica-beleza-api/novidades";
 
@@ -27,6 +34,8 @@ const VAZIO: NovidadePayload = {
   titulo: "",
   descricao: "",
   imagem_url: "",
+  modo_exibicao: "info",
+  procedure_id: null,
   selo: "Novidades",
   condicao_especial: "",
   preco_de: null,
@@ -35,13 +44,19 @@ const VAZIO: NovidadePayload = {
   botao_url: "",
   beneficios: [],
   ativo: true,
+  data_inicio: null,
+  data_fim: null,
 };
 
+type ProcOpt = { id: number; nome: string };
+
 export default function ClinicaBelezaNovidadesPage() {
+  const slug = (useParams()?.slug as string) ?? "";
   const { primary } = useClinicaBelezaTheme();
   const toast = useToast();
   const [cfg, setCfg] = useState<NovidadeConfig | null>(null);
   const [itens, setItens] = useState<Novidade[]>([]);
+  const [procs, setProcs] = useState<ProcOpt[]>([]);
   const [busca, setBusca] = useState("");
   const [filtro, setFiltro] = useState<"all" | "ativo" | "inativo">("all");
   const [loading, setLoading] = useState(true);
@@ -49,16 +64,24 @@ export default function ClinicaBelezaNovidadesPage() {
   const [modal, setModal] = useState<null | { mode: "novo" | "editar"; item?: Novidade }>(null);
   const [form, setForm] = useState<NovidadePayload>(VAZIO);
   const [beneficiosTxt, setBeneficiosTxt] = useState("");
+  const [previewAberto, setPreviewAberto] = useState(false);
+
+  const linkPublico = `/loja/${slug}/agendamento-online`;
 
   const carregar = useCallback(async () => {
     setLoading(true);
     try {
-      const [c, lista] = await Promise.all([
+      const [c, lista, procedimentos] = await Promise.all([
         novidadesAdminApi.getConfig(),
         novidadesAdminApi.list(),
+        ClinicaBelezaAPI.procedures.list({ page_size: 200 }).catch(() => ({ results: [] as { id: number; nome: string }[] })),
       ]);
       setCfg(c);
       setItens(lista);
+      const rows = Array.isArray(procedimentos)
+        ? procedimentos
+        : (procedimentos as { results?: { id: number; nome: string }[] }).results || [];
+      setProcs(rows.map((p) => ({ id: p.id, nome: p.nome })));
     } catch (err) {
       toast.error(mensagemErroNovidade(err, "Não foi possível carregar as novidades."));
     } finally {
@@ -83,6 +106,7 @@ export default function ClinicaBelezaNovidadesPage() {
   const abrirNovo = () => {
     setForm(VAZIO);
     setBeneficiosTxt("");
+    setPreviewAberto(false);
     setModal({ mode: "novo" });
   };
 
@@ -91,6 +115,8 @@ export default function ClinicaBelezaNovidadesPage() {
       titulo: item.titulo,
       descricao: item.descricao,
       imagem_url: item.imagem_url,
+      modo_exibicao: item.modo_exibicao || "info",
+      procedure_id: item.procedure_id,
       selo: item.selo,
       condicao_especial: item.condicao_especial,
       preco_de: item.preco_de,
@@ -104,12 +130,46 @@ export default function ClinicaBelezaNovidadesPage() {
       ordem: item.ordem,
     });
     setBeneficiosTxt((item.beneficios || []).join("\n"));
+    setPreviewAberto(false);
     setModal({ mode: "editar", item });
   };
+
+  const previewItem = useMemo((): Novidade => {
+    return {
+      id: modal?.item?.id || 0,
+      titulo: form.titulo || "Título da novidade",
+      descricao: form.descricao || "",
+      imagem_url: form.imagem_url || "",
+      modo_exibicao: (form.modo_exibicao as NovidadeModo) || "info",
+      procedure_id: form.procedure_id ?? null,
+      selo: form.selo || "Novidades",
+      condicao_especial: form.condicao_especial || "",
+      preco_de: form.preco_de ?? null,
+      preco_por: form.preco_por ?? null,
+      botao_texto: form.botao_texto || "Agende agora",
+      botao_url: form.botao_url || "",
+      beneficios: beneficiosTxt
+        .split("\n")
+        .map((l) => l.trim())
+        .filter(Boolean),
+      ordem: form.ordem || 0,
+      ativo: Boolean(form.ativo),
+      data_inicio: form.data_inicio ?? null,
+      data_fim: form.data_fim ?? null,
+    };
+  }, [form, beneficiosTxt, modal?.item?.id]);
 
   const salvar = async () => {
     if (!form.titulo?.trim()) {
       toast.error("Informe o título.");
+      return;
+    }
+    if ((form.modo_exibicao || "info") === "banner" && !form.imagem_url?.trim()) {
+      toast.error("No modo Banner completo, envie a imagem.");
+      return;
+    }
+    if (form.preco_de && form.preco_por && Number(form.preco_por) >= Number(form.preco_de)) {
+      toast.error("O preço promocional deve ser menor que o preço original.");
       return;
     }
     setSaving(true);
@@ -149,6 +209,15 @@ export default function ClinicaBelezaNovidadesPage() {
     }
   };
 
+  const alternarAtivo = async (item: Novidade) => {
+    try {
+      await novidadesAdminApi.update(item.id, { ativo: !item.ativo });
+      await carregar();
+    } catch (err) {
+      toast.error(mensagemErroNovidade(err, "Não foi possível alterar o status."));
+    }
+  };
+
   const mover = async (item: Novidade, dir: "up" | "down") => {
     const idx = itens.findIndex((n) => n.id === item.id);
     const swapIdx = dir === "up" ? idx - 1 : idx + 1;
@@ -175,6 +244,8 @@ export default function ClinicaBelezaNovidadesPage() {
     }
   };
 
+  const modo = (form.modo_exibicao as NovidadeModo) || "info";
+
   return (
     <>
       <ClinicaBelezaStandardPageHeader
@@ -191,10 +262,22 @@ export default function ClinicaBelezaNovidadesPage() {
         ) : (
           <div className="space-y-4">
             <section className="rounded-3xl border border-[#f0e4e6] bg-white p-4 dark:border-gray-700 dark:bg-gray-800 sm:p-5">
-              <h2 className="text-base font-semibold text-gray-900 dark:text-gray-100">Carrossel público</h2>
-              <p className="mt-0.5 text-sm text-[#8a6e74]">
-                As novidades ativas aparecem ao lado do fluxo de agendamento online.
-              </p>
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <h2 className="text-base font-semibold text-gray-900 dark:text-gray-100">Carrossel público</h2>
+                  <p className="mt-0.5 text-sm text-[#8a6e74]">
+                    As novidades ativas aparecem ao lado do fluxo de agendamento online.
+                  </p>
+                </div>
+                <Link
+                  href={linkPublico}
+                  target="_blank"
+                  className="inline-flex items-center gap-1.5 rounded-full border border-[#e8d9dc] px-3 py-1.5 text-sm font-medium"
+                  style={{ color: primary }}
+                >
+                  <ExternalLink className="h-4 w-4" /> Ver página pública
+                </Link>
+              </div>
               <div className="mt-4 flex flex-wrap items-center gap-4">
                 <label className="flex items-center gap-2 text-sm font-medium">
                   <input
@@ -221,6 +304,10 @@ export default function ClinicaBelezaNovidadesPage() {
                   />
                 </label>
               </div>
+              <p className="mt-3 text-xs text-[#8a6e74]">
+                Dimensões recomendadas: <strong>1080 × 1350 px</strong> (retrato) ou <strong>1200 × 800 px</strong> (paisagem).
+                PNG/JPG até 5 MB. No modo Banner, a arte já deve trazer textos e preços.
+              </p>
             </section>
 
             <section className="rounded-3xl border border-[#f0e4e6] bg-white p-4 dark:border-gray-700 dark:bg-gray-800 sm:p-5">
@@ -268,7 +355,7 @@ export default function ClinicaBelezaNovidadesPage() {
                     >
                       {n.imagem_url ? (
                         // eslint-disable-next-line @next/next/no-img-element
-                        <img src={n.imagem_url} alt="" className="h-16 w-24 rounded-xl object-cover" />
+                        <img src={n.imagem_url} alt="" className="h-16 w-24 rounded-xl object-contain bg-[#f7f2f4]" />
                       ) : (
                         <div className="flex h-16 w-24 items-center justify-center rounded-xl bg-pink-50 text-xs text-pink-400">
                           Sem imagem
@@ -277,11 +364,26 @@ export default function ClinicaBelezaNovidadesPage() {
                       <div className="min-w-0 flex-1">
                         <p className="font-semibold text-gray-900 dark:text-gray-100">{n.titulo}</p>
                         <p className="truncate text-xs text-[#8a6e74]">
+                          {n.modo_exibicao === "banner" ? "Modo A · Banner" : "Modo B · Com infos"}
+                          {" · "}
                           {n.ativo ? "Ativa" : "Inativa"}
-                          {n.condicao_especial ? ` · ${n.condicao_especial}` : ""}
+                          {n.data_inicio || n.data_fim
+                            ? ` · ${n.data_inicio || "…"} → ${n.data_fim || "…"}`
+                            : ""}
                         </p>
                       </div>
-                      <div className="flex items-center gap-1">
+                      <div className="flex flex-wrap items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => void alternarAtivo(n)}
+                          className="rounded-full px-3 py-1.5 text-xs font-semibold"
+                          style={{
+                            backgroundColor: n.ativo ? `${primary}18` : "#f3f4f6",
+                            color: n.ativo ? primary : "#6b7280",
+                          }}
+                        >
+                          {n.ativo ? "Desativar" : "Ativar"}
+                        </button>
                         <button
                           type="button"
                           aria-label="Subir"
@@ -328,105 +430,190 @@ export default function ClinicaBelezaNovidadesPage() {
 
       {modal ? (
         <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 p-0 sm:items-center sm:p-4">
-          <div className="max-h-[92dvh] w-full max-w-2xl overflow-y-auto rounded-t-3xl bg-white p-5 shadow-xl dark:bg-gray-800 sm:rounded-3xl">
-            <h3 className="text-lg font-semibold">
-              {modal.mode === "novo" ? "Nova novidade" : "Editar novidade"}
-            </h3>
-            <div className="mt-4 grid gap-3 sm:grid-cols-2">
-              <label className="block text-sm sm:col-span-2">
-                <span className="mb-1 block font-medium">Título</span>
-                <input
-                  value={form.titulo || ""}
-                  onChange={(e) => setForm({ ...form, titulo: e.target.value })}
-                  className="w-full rounded-xl border border-[#e8d9dc] px-3 py-2"
-                />
-              </label>
-              <label className="block text-sm sm:col-span-2">
-                <span className="mb-1 block font-medium">Descrição</span>
-                <textarea
-                  rows={3}
-                  value={form.descricao || ""}
-                  onChange={(e) => setForm({ ...form, descricao: e.target.value })}
-                  className="w-full rounded-xl border border-[#e8d9dc] px-3 py-2"
-                />
-              </label>
-              <label className="block text-sm">
-                <span className="mb-1 block font-medium">Selo</span>
-                <input
-                  value={form.selo || ""}
-                  onChange={(e) => setForm({ ...form, selo: e.target.value })}
-                  className="w-full rounded-xl border border-[#e8d9dc] px-3 py-2"
-                />
-              </label>
-              <label className="block text-sm">
-                <span className="mb-1 block font-medium">Condição especial</span>
-                <input
-                  value={form.condicao_especial || ""}
-                  onChange={(e) => setForm({ ...form, condicao_especial: e.target.value })}
-                  className="w-full rounded-xl border border-[#e8d9dc] px-3 py-2"
-                  placeholder="Ex.: 10% OFF na primeira sessão"
-                />
-              </label>
-              <label className="block text-sm">
-                <span className="mb-1 block font-medium">Preço de</span>
-                <input
-                  value={form.preco_de || ""}
-                  onChange={(e) => setForm({ ...form, preco_de: e.target.value || null })}
-                  className="w-full rounded-xl border border-[#e8d9dc] px-3 py-2"
-                />
-              </label>
-              <label className="block text-sm">
-                <span className="mb-1 block font-medium">Preço por</span>
-                <input
-                  value={form.preco_por || ""}
-                  onChange={(e) => setForm({ ...form, preco_por: e.target.value || null })}
-                  className="w-full rounded-xl border border-[#e8d9dc] px-3 py-2"
-                />
-              </label>
-              <label className="block text-sm">
-                <span className="mb-1 block font-medium">Texto do botão</span>
-                <input
-                  value={form.botao_texto || ""}
-                  onChange={(e) => setForm({ ...form, botao_texto: e.target.value })}
-                  className="w-full rounded-xl border border-[#e8d9dc] px-3 py-2"
-                />
-              </label>
-              <label className="block text-sm">
-                <span className="mb-1 block font-medium">URL do botão (opcional)</span>
-                <input
-                  value={form.botao_url || ""}
-                  onChange={(e) => setForm({ ...form, botao_url: e.target.value })}
-                  className="w-full rounded-xl border border-[#e8d9dc] px-3 py-2"
-                  placeholder="Vazio = inicia o agendamento"
-                />
-              </label>
-              <div className="sm:col-span-2">
-                <ImageUploadMedia
-                  label="Imagem do slide"
-                  folder="fotos"
-                  value={form.imagem_url || ""}
-                  onChange={(url) => setForm({ ...form, imagem_url: url })}
-                />
-              </div>
-              <label className="block text-sm sm:col-span-2">
-                <span className="mb-1 block font-medium">Benefícios (um por linha)</span>
-                <textarea
-                  rows={3}
-                  value={beneficiosTxt}
-                  onChange={(e) => setBeneficiosTxt(e.target.value)}
-                  className="w-full rounded-xl border border-[#e8d9dc] px-3 py-2"
-                />
-              </label>
-              <label className="flex items-center gap-2 text-sm sm:col-span-2">
-                <input
-                  type="checkbox"
-                  checked={Boolean(form.ativo)}
-                  onChange={(e) => setForm({ ...form, ativo: e.target.checked })}
-                  style={{ accentColor: primary }}
-                />
-                Publicação ativa
-              </label>
+          <div className="max-h-[94dvh] w-full max-w-5xl overflow-y-auto rounded-t-3xl bg-white p-5 shadow-xl dark:bg-gray-800 sm:rounded-3xl">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-lg font-semibold">
+                {modal.mode === "novo" ? "Nova novidade" : "Editar novidade"}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setPreviewAberto((v) => !v)}
+                className="inline-flex items-center gap-1.5 rounded-full border border-[#e8d9dc] px-3 py-1.5 text-sm font-medium"
+                style={{ color: primary }}
+              >
+                <Eye className="h-4 w-4" /> {previewAberto ? "Ocultar prévia" : "Pré-visualizar"}
+              </button>
             </div>
+
+            <div className={`mt-4 grid gap-5 ${previewAberto ? "lg:grid-cols-2" : ""}`}>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <label className="block text-sm sm:col-span-2">
+                  <span className="mb-1 block font-medium">Modo de exibição</span>
+                  <select
+                    value={modo}
+                    onChange={(e) => setForm({ ...form, modo_exibicao: e.target.value as NovidadeModo })}
+                    className="w-full rounded-xl border border-[#e8d9dc] px-3 py-2"
+                  >
+                    <option value="banner">Modo A — Banner completo (só imagem)</option>
+                    <option value="info">Modo B — Imagem com informações</option>
+                  </select>
+                </label>
+
+                <label className="block text-sm sm:col-span-2">
+                  <span className="mb-1 block font-medium">Título</span>
+                  <input
+                    value={form.titulo || ""}
+                    onChange={(e) => setForm({ ...form, titulo: e.target.value })}
+                    className="w-full rounded-xl border border-[#e8d9dc] px-3 py-2"
+                  />
+                </label>
+
+                <div className="sm:col-span-2">
+                  <ImageUploadMedia
+                    label="Imagem do slide"
+                    description="Recomendado: 1080×1350 (retrato) ou 1200×800 (paisagem)."
+                    folder="fotos"
+                    value={form.imagem_url || ""}
+                    onChange={(url) => setForm({ ...form, imagem_url: url })}
+                  />
+                </div>
+
+                <label className="block text-sm sm:col-span-2">
+                  <span className="mb-1 block font-medium">Ação ao clicar (URL opcional)</span>
+                  <input
+                    value={form.botao_url || ""}
+                    onChange={(e) => setForm({ ...form, botao_url: e.target.value })}
+                    className="w-full rounded-xl border border-[#e8d9dc] px-3 py-2"
+                    placeholder="Vazio = inicia o agendamento na página"
+                  />
+                </label>
+
+                {modo === "info" ? (
+                  <>
+                    <label className="block text-sm sm:col-span-2">
+                      <span className="mb-1 block font-medium">Descrição</span>
+                      <textarea
+                        rows={3}
+                        value={form.descricao || ""}
+                        onChange={(e) => setForm({ ...form, descricao: e.target.value })}
+                        className="w-full rounded-xl border border-[#e8d9dc] px-3 py-2"
+                      />
+                    </label>
+                    <label className="block text-sm">
+                      <span className="mb-1 block font-medium">Selo</span>
+                      <input
+                        value={form.selo || ""}
+                        onChange={(e) => setForm({ ...form, selo: e.target.value })}
+                        className="w-full rounded-xl border border-[#e8d9dc] px-3 py-2"
+                      />
+                    </label>
+                    <label className="block text-sm">
+                      <span className="mb-1 block font-medium">Condição especial</span>
+                      <input
+                        value={form.condicao_especial || ""}
+                        onChange={(e) => setForm({ ...form, condicao_especial: e.target.value })}
+                        className="w-full rounded-xl border border-[#e8d9dc] px-3 py-2"
+                        placeholder="Ex.: 10% OFF na primeira sessão"
+                      />
+                    </label>
+                    <label className="block text-sm">
+                      <span className="mb-1 block font-medium">Preço original</span>
+                      <input
+                        value={form.preco_de || ""}
+                        onChange={(e) => setForm({ ...form, preco_de: e.target.value || null })}
+                        className="w-full rounded-xl border border-[#e8d9dc] px-3 py-2"
+                      />
+                    </label>
+                    <label className="block text-sm">
+                      <span className="mb-1 block font-medium">Preço promocional</span>
+                      <input
+                        value={form.preco_por || ""}
+                        onChange={(e) => setForm({ ...form, preco_por: e.target.value || null })}
+                        className="w-full rounded-xl border border-[#e8d9dc] px-3 py-2"
+                      />
+                    </label>
+                    <label className="block text-sm sm:col-span-2">
+                      <span className="mb-1 block font-medium">Texto do botão</span>
+                      <input
+                        value={form.botao_texto || ""}
+                        onChange={(e) => setForm({ ...form, botao_texto: e.target.value })}
+                        className="w-full rounded-xl border border-[#e8d9dc] px-3 py-2"
+                      />
+                    </label>
+                    <label className="block text-sm sm:col-span-2">
+                      <span className="mb-1 block font-medium">Benefícios (um por linha)</span>
+                      <textarea
+                        rows={3}
+                        value={beneficiosTxt}
+                        onChange={(e) => setBeneficiosTxt(e.target.value)}
+                        className="w-full rounded-xl border border-[#e8d9dc] px-3 py-2"
+                      />
+                    </label>
+                  </>
+                ) : null}
+
+                <label className="block text-sm">
+                  <span className="mb-1 block font-medium">Início da publicação</span>
+                  <input
+                    type="date"
+                    value={form.data_inicio || ""}
+                    onChange={(e) => setForm({ ...form, data_inicio: e.target.value || null })}
+                    className="w-full rounded-xl border border-[#e8d9dc] px-3 py-2"
+                  />
+                </label>
+                <label className="block text-sm">
+                  <span className="mb-1 block font-medium">Término da publicação</span>
+                  <input
+                    type="date"
+                    value={form.data_fim || ""}
+                    onChange={(e) => setForm({ ...form, data_fim: e.target.value || null })}
+                    className="w-full rounded-xl border border-[#e8d9dc] px-3 py-2"
+                  />
+                </label>
+                <label className="block text-sm sm:col-span-2">
+                  <span className="mb-1 block font-medium">Procedimento vinculado (opcional)</span>
+                  <select
+                    value={form.procedure_id ?? ""}
+                    onChange={(e) =>
+                      setForm({
+                        ...form,
+                        procedure_id: e.target.value ? Number(e.target.value) : null,
+                      })
+                    }
+                    className="w-full rounded-xl border border-[#e8d9dc] px-3 py-2"
+                  >
+                    <option value="">Nenhum</option>
+                    {procs.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.nome}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="flex items-center gap-2 text-sm sm:col-span-2">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(form.ativo)}
+                    onChange={(e) => setForm({ ...form, ativo: e.target.checked })}
+                    style={{ accentColor: primary }}
+                  />
+                  Publicação ativa
+                </label>
+              </div>
+
+              {previewAberto ? (
+                <div className="min-h-[360px]">
+                  <p className="mb-2 text-sm font-medium text-[#8a6e74]">Pré-visualização</p>
+                  <NovidadesCarousel
+                    itens={[previewItem]}
+                    intervaloSegundos={8}
+                    primary={primary}
+                    className="min-h-[420px]"
+                  />
+                </div>
+              ) : null}
+            </div>
+
             <div className="mt-5 flex justify-end gap-2">
               <button
                 type="button"

@@ -34,9 +34,27 @@ class NovidadeConfig(LojaIsolationMixin, models.Model):
 class Novidade(LojaIsolationMixin, models.Model):
     """Slide de novidade/promoção da clínica."""
 
+    MODO_BANNER = "banner"
+    MODO_INFO = "info"
+    MODO_CHOICES = (
+        (MODO_BANNER, "Modo A — Banner completo"),
+        (MODO_INFO, "Modo B — Imagem com informações"),
+    )
+
     titulo = models.CharField(max_length=200)
     descricao = models.TextField(blank=True, default="")
     imagem_url = models.URLField(max_length=500, blank=True, default="")
+    modo_exibicao = models.CharField(
+        max_length=20,
+        choices=MODO_CHOICES,
+        default=MODO_INFO,
+        help_text="Banner completo (só imagem) ou imagem com textos/valores.",
+    )
+    procedure_id = models.IntegerField(
+        null=True,
+        blank=True,
+        help_text="Procedimento vinculado à propaganda (opcional).",
+    )
     selo = models.CharField(
         max_length=40,
         blank=True,

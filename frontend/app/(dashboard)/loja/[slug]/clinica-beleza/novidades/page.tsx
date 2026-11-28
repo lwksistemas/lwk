@@ -309,9 +309,11 @@ export default function ClinicaBelezaNovidadesPage() {
                 </label>
               </div>
               <p className="mt-3 text-xs text-[#8a6e74]">
-                Dimensões recomendadas do quadro público: <strong>{NOVIDADE_BANNER_LABEL}</strong>.
-                PNG/JPG até 5 MB. No modo Banner, a arte já deve trazer textos e preços. Use o
-                enquadramento ao editar para preencher o quadro sem faixas vazias e sem cortar o conteúdo importante.
+                Formato padrão do quadro público: <strong>{NOVIDADE_BANNER_LABEL}</strong>.
+                PNG/JPG até 5 MB. No modo Banner, a arte já deve trazer textos e preços.
+                Sempre use o <strong>enquadramento + pré-visualização</strong> antes de salvar: a arte
+                completa permanece visível na página pública; o fundo do quadro é preenchido com a
+                própria imagem (sem faixas vazias e sem cortar logomarcas, preços ou botões).
               </p>
             </section>
 

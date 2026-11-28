@@ -100,6 +100,7 @@ function BotaoPrimario({
   loading,
   className = "",
   type = "button",
+  form,
   style,
 }: {
   children: ReactNode;
@@ -108,11 +109,13 @@ function BotaoPrimario({
   loading?: boolean;
   className?: string;
   type?: "button" | "submit";
+  form?: string;
   style?: CSSProperties;
 }) {
   return (
     <button
       type={type}
+      form={form}
       onClick={onClick}
       disabled={disabled || loading}
       className={`inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-full px-6 text-base font-semibold text-white shadow-md transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50 ${className}`}
@@ -506,9 +509,11 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
               {step === 0 ? (
                 <Boas info={info} onIniciar={iniciar} />
               ) : (
-                <div className="flex h-full min-h-0 flex-col overflow-hidden rounded-[1.5rem] border border-pink-100 bg-white/95 p-4 shadow-sm sm:p-5">
-                  <div className="flex min-h-0 flex-1 flex-col overflow-y-auto pr-0.5 [scrollbar-width:thin]">
-                  <StepperPassos step={step} />
+                <div className="flex h-full min-h-0 flex-col overflow-hidden rounded-[1.5rem] border border-pink-100 bg-white/95 shadow-sm">
+                  <div className="shrink-0 border-b border-pink-50 px-4 pt-4 sm:px-5 sm:pt-5">
+                    <StepperPassos step={step} />
+                  </div>
+                  <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3 pb-5 sm:px-5 [scrollbar-width:thin]">
                   {step === 1 && (
           <Secao titulo="Escolha uma categoria" desc="Que tipo de atendimento você procura?">
             <div className="grid gap-3 sm:grid-cols-2">
@@ -650,12 +655,9 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
             ) : !dias ? (
               <Carregando />
             ) : dias.itens.length === 0 ? (
-              <>
-                <p className="py-8 text-center text-sm text-gray-500">
-                  Não há horários livres para este profissional no período. Tente outro profissional.
-                </p>
-                <NavEtapa onVoltar={voltar} />
-              </>
+              <p className="py-8 text-center text-sm text-gray-500">
+                Não há horários livres para este profissional no período. Tente outro profissional.
+              </p>
             ) : (
               <div className="space-y-3">
                 <Calendario diasDisponiveis={dias.itens} selecionado={dia} onSelect={escolherDia} />
@@ -693,11 +695,6 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
                 ) : (
                   <p className="text-center text-sm text-gray-500">Selecione um dia destacado no calendário.</p>
                 )}
-                <NavEtapa onVoltar={voltar}>
-                  <BotaoPrimario disabled={!dia || !hora} onClick={() => irPara(5)}>
-                    Continuar
-                  </BotaoPrimario>
-                </NavEtapa>
               </div>
             )}
           </Secao>
@@ -706,6 +703,7 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
         {step === 5 && (
           <Secao titulo="Seus dados" desc="Usaremos para confirmar seu agendamento.">
             <form
+              id="ao-form-dados"
               noValidate
               onSubmit={(e) => {
                 e.preventDefault();
@@ -788,9 +786,6 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
                 ) : null}
               </Card>
 
-              <NavEtapa onVoltar={voltar}>
-                <BotaoPrimario type="submit">Revisar agendamento</BotaoPrimario>
-              </NavEtapa>
             </form>
           </Secao>
         )}
@@ -830,15 +825,32 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
                 </button>
               </div>
             ) : null}
-            <NavEtapa onVoltar={voltar}>
-              <BotaoPrimario onClick={confirmar} loading={enviando}>
-                Confirmar agendamento
-              </BotaoPrimario>
-            </NavEtapa>
           </Secao>
         )}
-
-        {step >= 1 && step <= 3 ? <NavEtapa onVoltar={voltar} /> : null}
+                  </div>
+                  <div className="shrink-0 bg-white/95 px-4 pb-4 pt-3 sm:px-5 sm:pb-5">
+                    {step >= 1 && step <= 3 ? <NavEtapa onVoltar={voltar} /> : null}
+                    {step === 4 ? (
+                      <NavEtapa onVoltar={voltar}>
+                        <BotaoPrimario disabled={!dia || !hora} onClick={() => irPara(5)}>
+                          Continuar
+                        </BotaoPrimario>
+                      </NavEtapa>
+                    ) : null}
+                    {step === 5 ? (
+                      <NavEtapa onVoltar={voltar}>
+                        <BotaoPrimario type="submit" form="ao-form-dados">
+                          Revisar agendamento
+                        </BotaoPrimario>
+                      </NavEtapa>
+                    ) : null}
+                    {step === 6 ? (
+                      <NavEtapa onVoltar={voltar}>
+                        <BotaoPrimario onClick={confirmar} loading={enviando}>
+                          Confirmar agendamento
+                        </BotaoPrimario>
+                      </NavEtapa>
+                    ) : null}
                   </div>
                 </div>
               )}
@@ -910,10 +922,10 @@ const inputCls =
 
 function Secao({ titulo, desc, children }: { titulo: string; desc?: string; children: ReactNode }) {
   return (
-    <section className="flex min-h-0 flex-1 flex-col">
+    <section>
       <h1 className="text-xl font-bold sm:text-2xl">{titulo}</h1>
       {desc ? <p className="mb-4 mt-1 text-sm text-gray-500">{desc}</p> : <div className="mb-4" />}
-      <div className="flex min-h-0 flex-1 flex-col">{children}</div>
+      {children}
     </section>
   );
 }
@@ -963,7 +975,7 @@ function NavEtapa({
   children?: ReactNode;
 }) {
   return (
-    <div className="mt-auto flex items-center gap-3 border-t border-pink-100 pt-4">
+    <div className="flex items-center gap-3 border-t border-pink-100 pt-3">
       {onVoltar ? (
         <button
           type="button"
@@ -1152,7 +1164,7 @@ function CabecalhoPublico({
 
 function StepperPassos({ step }: { step: number }) {
   return (
-    <ol className="mb-5 flex gap-1 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+    <ol className="mb-3 flex gap-1 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
       {ROTULOS_PASSOS.map((p, i) => {
         const n = i + 1;
         const feito = step > n;
@@ -1210,43 +1222,6 @@ function BarraConfianca() {
   );
 }
 
-function IlustracaoCalendario() {
-  return (
-    <svg
-      viewBox="0 0 160 160"
-      className="h-24 w-24 shrink-0 sm:h-28 sm:w-28 lg:h-32 lg:w-32"
-      aria-hidden
-    >
-      <defs>
-        <linearGradient id="ao-cal-grad" x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0%" stopColor="var(--ao-primary)" />
-          <stop offset="100%" stopColor="var(--ao-secondary)" />
-        </linearGradient>
-      </defs>
-      <rect x="28" y="36" width="104" height="96" rx="16" fill="#fff" stroke="url(#ao-cal-grad)" strokeWidth="4" />
-      <rect x="28" y="36" width="104" height="28" rx="14" fill="url(#ao-cal-grad)" />
-      <rect x="28" y="50" width="104" height="14" fill="url(#ao-cal-grad)" />
-      <circle cx="52" cy="30" r="7" fill="var(--ao-secondary)" />
-      <circle cx="108" cy="30" r="7" fill="var(--ao-secondary)" />
-      <rect x="48" y="72" width="18" height="14" rx="3" fill="color-mix(in srgb, var(--ao-primary) 18%, white)" />
-      <rect x="72" y="72" width="18" height="14" rx="3" fill="color-mix(in srgb, var(--ao-primary) 18%, white)" />
-      <rect x="96" y="72" width="18" height="14" rx="3" fill="color-mix(in srgb, var(--ao-primary) 28%, white)" />
-      <rect x="48" y="94" width="18" height="14" rx="3" fill="color-mix(in srgb, var(--ao-primary) 18%, white)" />
-      <rect x="72" y="94" width="18" height="14" rx="3" fill="url(#ao-cal-grad)" />
-      <rect x="96" y="94" width="18" height="14" rx="3" fill="color-mix(in srgb, var(--ao-primary) 18%, white)" />
-      <circle cx="118" cy="118" r="22" fill="url(#ao-cal-grad)" />
-      <path
-        d="M108 118.5 114.5 125l14-16"
-        fill="none"
-        stroke="#fff"
-        strokeWidth="4"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
-  );
-}
-
 function Boas({
   info,
   onIniciar,
@@ -1281,24 +1256,21 @@ function Boas({
           />
         </svg>
 
-        <div className="relative z-[1] flex h-full min-h-0 flex-col justify-between gap-4 overflow-y-auto p-5 sm:gap-5 sm:p-6 lg:p-7">
-          <div className="flex items-start justify-between gap-4">
-            <div className="min-w-0 flex-1">
-              <h1
-                className="text-[1.85rem] font-bold leading-[1.08] tracking-tight text-gray-900 sm:text-4xl lg:text-[2.35rem]"
-                style={primaryText}
-              >
-                Agendamento Online
-              </h1>
-              <p className="mt-3 max-w-md text-[14px] leading-snug text-gray-600 sm:text-[15px]">
-                {apresentacao}
-              </p>
-            </div>
-            <IlustracaoCalendario />
+        <div className="relative z-[1] flex h-full min-h-0 flex-col overflow-y-auto p-5 sm:p-6 lg:p-7">
+          <div className="min-w-0">
+            <h1
+              className="text-[1.85rem] font-bold leading-[1.08] tracking-tight text-gray-900 sm:text-4xl lg:text-[2.35rem]"
+              style={primaryText}
+            >
+              Agendamento Online
+            </h1>
+            <p className="mt-2 max-w-xl text-[14px] leading-snug text-gray-600 sm:text-[15px]">
+              {apresentacao}
+            </p>
           </div>
 
-          <div className="rounded-[1.35rem] border border-white/80 bg-white/92 p-4 shadow-sm backdrop-blur-sm sm:p-5">
-            <h2 className="mb-4 text-center text-xl font-bold text-gray-900 sm:mb-5 sm:text-2xl">Como agendar?</h2>
+          <div className="mt-4 rounded-[1.35rem] border border-white/80 bg-white/92 p-4 shadow-sm backdrop-blur-sm sm:mt-5 sm:p-5">
+            <h2 className="mb-4 text-center text-xl font-bold text-gray-900 sm:text-2xl">Como agendar?</h2>
             <ol className="flex flex-wrap items-start justify-between gap-y-4 sm:flex-nowrap sm:gap-0">
               {ROTULOS_PASSOS.map((p, i) => {
                 const Icon = p.icon;
@@ -1307,7 +1279,7 @@ function Boas({
                   <li key={p.titulo} className="flex flex-1 items-start justify-center">
                     <div className="flex w-[6.5rem] flex-col items-center px-0.5 text-center sm:w-auto sm:max-w-[7.2rem]">
                       <span
-                        className="mb-2 flex h-12 w-12 items-center justify-center rounded-full shadow-sm ring-1 ring-black/5 sm:mb-2.5 sm:h-14 sm:w-14"
+                        className="mb-2 flex h-12 w-12 items-center justify-center rounded-full shadow-sm ring-1 ring-black/5 sm:h-14 sm:w-14"
                         style={softBg}
                       >
                         <Icon className="h-5 w-5 sm:h-6 sm:w-6" style={primaryText} strokeWidth={2.1} />
@@ -1329,19 +1301,19 @@ function Boas({
                 );
               })}
             </ol>
+          </div>
 
-            <div className="mx-auto mt-5 flex w-full max-w-lg justify-center sm:mt-7">
-              <BotaoPrimario
-                onClick={onIniciar}
-                className="!min-h-14 !w-full !rounded-full px-8 text-lg shadow-lg sm:!max-w-md"
-                style={{
-                  background: `linear-gradient(135deg, var(--ao-primary) 0%, var(--ao-secondary) 100%)`,
-                }}
-              >
-                <CalendarCheck className="h-6 w-6" /> Iniciar Agendamento
-                <ChevronRight className="h-6 w-6" />
-              </BotaoPrimario>
-            </div>
+          <div className="mx-auto mt-auto flex w-full max-w-lg justify-center pt-5">
+            <BotaoPrimario
+              onClick={onIniciar}
+              className="!min-h-14 !w-full !rounded-full px-8 text-lg shadow-lg sm:!max-w-md"
+              style={{
+                background: `linear-gradient(135deg, var(--ao-primary) 0%, var(--ao-secondary) 100%)`,
+              }}
+            >
+              <CalendarCheck className="h-6 w-6" /> Iniciar Agendamento
+              <ChevronRight className="h-6 w-6" />
+            </BotaoPrimario>
           </div>
         </div>
       </section>

@@ -421,10 +421,10 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
   }, [procs, busca]);
 
   const whatsappNumero = telefoneParaWhatsApp(info?.whatsapp || info?.telefone);
-  const whatsappHref =
-    info?.botao_whatsapp_ativo !== false && whatsappNumero
-      ? `https://wa.me/${whatsappNumero}?text=${encodeURIComponent(`Olá! Gostaria de agendar um horário em ${info?.nome ?? "sua clínica"}.`)}`
-      : "";
+  const whatsappHref = whatsappNumero
+    ? `https://wa.me/${whatsappNumero}?text=${encodeURIComponent(`Olá! Gostaria de agendar um horário em ${info?.nome ?? "sua clínica"}.`)}`
+    : "";
+  const mostrarWhatsAppFlutuante = Boolean(info?.botao_whatsapp_ativo && whatsappHref);
 
   /* --------------------------------- Estados -------------------------------- */
 
@@ -881,7 +881,7 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
         )}
       </main>
 
-      {info.botao_whatsapp_ativo && whatsappHref ? (
+      {mostrarWhatsAppFlutuante ? (
         <a
           href={whatsappHref}
           target="_blank"
@@ -1188,12 +1188,11 @@ function BarraConfianca() {
 
 function Boas({
   info,
-  nome,
   onIniciar,
   whatsappHref,
 }: {
   info: PublicoInfo;
-  nome: string;
+  nome?: string;
   onIniciar: () => void;
   whatsappHref: string;
 }) {
@@ -1229,10 +1228,6 @@ function Boas({
 
         <div className="relative z-[1] flex flex-col gap-4 p-4 sm:gap-5 sm:p-6 lg:p-7">
           <div className={`flex flex-col gap-2 ${info.banner_url ? "sm:ml-[38%] sm:max-w-none" : "max-w-xl"}`}>
-            <LogoClinica info={info} height={58} />
-            {!info.logo_url ? (
-              <p className="text-sm font-semibold text-gray-700">{nome}</p>
-            ) : null}
             <h1
               className="text-[2rem] font-extrabold leading-[1.1] tracking-tight sm:text-4xl lg:text-[2.6rem]"
               style={primaryText}

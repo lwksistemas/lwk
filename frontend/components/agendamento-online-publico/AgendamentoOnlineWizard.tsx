@@ -12,9 +12,12 @@ import {
   ChevronRight,
   Clock,
   ClipboardList,
+  Home,
+  Info,
   Loader2,
   Lock,
   MapPin,
+  Megaphone,
   Phone,
   Search,
   ShieldCheck,
@@ -180,6 +183,7 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
   const [novidades, setNovidades] = useState<Novidade[]>([]);
   const [novidadesIntervalo, setNovidadesIntervalo] = useState(5);
   const [novidadesAtivo, setNovidadesAtivo] = useState(false);
+  const [desktop, setDesktop] = useState(false);
 
   const topoRef = useRef<HTMLDivElement>(null);
 
@@ -220,6 +224,14 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
       vivo = false;
     };
   }, [slug]);
+
+  useEffect(() => {
+    const mq = window.matchMedia("(min-width: 1024px)");
+    const sync = () => setDesktop(mq.matches);
+    sync();
+    mq.addEventListener("change", sync);
+    return () => mq.removeEventListener("change", sync);
+  }, []);
 
   const chaveProcs = categoria?.slug ?? "";
 
@@ -462,6 +474,8 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
 
   const iniciar = () => irPara(temCategorias ? 1 : 2);
   const mostrarNovidades = novidadesAtivo && novidades.length > 0 && step < 7;
+  const quadroAspect =
+    mostrarNovidades && desktop ? ({ aspectRatio: "1.28 / 1" } as CSSProperties) : undefined;
 
   return (
     <div
@@ -488,11 +502,12 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
               mostrarNovidades ? "lg:grid-cols-2" : "mx-auto max-w-4xl"
             }`}
           >
-            <div className="order-1 flex min-w-0 flex-col">
+            <div className="order-1 flex min-w-0 flex-col" style={quadroAspect}>
               {step === 0 ? (
                 <Boas info={info} onIniciar={iniciar} />
               ) : (
-                <div className="rounded-[1.5rem] border border-pink-100 bg-white/95 p-4 shadow-sm sm:p-5">
+                <div className="flex h-full min-h-0 flex-col overflow-hidden rounded-[1.5rem] border border-pink-100 bg-white/95 p-4 shadow-sm sm:p-5">
+                  <div className="flex min-h-0 flex-1 flex-col overflow-y-auto pr-0.5 [scrollbar-width:thin]">
                   <StepperPassos step={step} />
                   {step === 1 && (
           <Secao titulo="Escolha uma categoria" desc="Que tipo de atendimento você procura?">
@@ -824,18 +839,26 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
         )}
 
         {step >= 1 && step <= 3 ? <NavEtapa onVoltar={voltar} /> : null}
+                  </div>
                 </div>
               )}
             </div>
             {mostrarNovidades ? (
-              <div className="order-2 min-w-0 self-start lg:sticky lg:top-24">
-                <NovidadesCarousel
-                  itens={novidades}
-                  intervaloSegundos={novidadesIntervalo}
-                  primary={primaria}
-                  onAgendar={iniciar}
-                  className="w-full"
-                />
+              <div
+                className="order-2 relative min-w-0 overflow-hidden rounded-[1.5rem] shadow-[0_16px_44px_-20px_rgba(0,0,0,0.35)] ring-1 ring-black/5"
+                style={{ aspectRatio: "1.28 / 1" }}
+              >
+                <div className="absolute inset-0">
+                  <NovidadesCarousel
+                    itens={novidades}
+                    intervaloSegundos={novidadesIntervalo}
+                    primary={primaria}
+                    onAgendar={iniciar}
+                    fillHeight
+                    className="h-full w-full"
+                    framed
+                  />
+                </div>
               </div>
             ) : null}
           </div>
@@ -887,10 +910,10 @@ const inputCls =
 
 function Secao({ titulo, desc, children }: { titulo: string; desc?: string; children: ReactNode }) {
   return (
-    <section>
+    <section className="flex min-h-0 flex-1 flex-col">
       <h1 className="text-xl font-bold sm:text-2xl">{titulo}</h1>
       {desc ? <p className="mb-4 mt-1 text-sm text-gray-500">{desc}</p> : <div className="mb-4" />}
-      {children}
+      <div className="flex min-h-0 flex-1 flex-col">{children}</div>
     </section>
   );
 }
@@ -940,7 +963,7 @@ function NavEtapa({
   children?: ReactNode;
 }) {
   return (
-    <div className="mt-5 flex items-center gap-3 border-t border-pink-100 pt-4">
+    <div className="mt-auto flex items-center gap-3 border-t border-pink-100 pt-4">
       {onVoltar ? (
         <button
           type="button"
@@ -1030,7 +1053,9 @@ function CabecalhoPublico({
   nome,
   whatsappHref,
   step,
+  hasNovidades,
   onInicio,
+  onAgendar,
 }: {
   info: PublicoInfo;
   nome: string;
@@ -1041,9 +1066,32 @@ function CabecalhoPublico({
   onAgendar: () => void;
   onVoltar: () => void;
 }) {
+  const nav = [
+    { id: "inicio", label: "Início", icon: Home, onClick: onInicio },
+    { id: "agenda", label: "Agendamento Online", icon: CalendarDays, onClick: onAgendar },
+    {
+      id: "novidades",
+      label: "Novidades",
+      icon: Megaphone,
+      onClick: () => document.getElementById("ao-novidades")?.scrollIntoView({ behavior: "smooth" }),
+    },
+    {
+      id: "sobre",
+      label: "Sobre a Clínica",
+      icon: Info,
+      onClick: () => document.getElementById("ao-sobre")?.scrollIntoView({ behavior: "smooth" }),
+    },
+    {
+      id: "contato",
+      label: "Contato",
+      icon: MapPin,
+      onClick: () => document.getElementById("ao-contato")?.scrollIntoView({ behavior: "smooth" }),
+    },
+  ] as const;
+
   return (
     <header className="sticky top-0 z-30 border-b border-pink-100/80 bg-white/95 shadow-sm backdrop-blur">
-      <div className="flex w-full items-center gap-3 px-3 py-3 sm:px-5 lg:px-6">
+      <div className="flex w-full flex-wrap items-center gap-3 px-3 py-3 sm:px-5 lg:px-6">
         <button type="button" onClick={onInicio} className="flex min-w-0 max-w-[min(100%,22rem)] items-center gap-2.5 sm:max-w-sm">
           <LogoClinica info={info} height={52} />
           {info.logo_url ? (
@@ -1052,6 +1100,33 @@ function CabecalhoPublico({
             <span className="truncate text-base font-bold tracking-tight text-gray-900 sm:text-lg">{nome}</span>
           )}
         </button>
+        <nav className="order-3 flex w-full gap-1 overflow-x-auto pb-1 lg:order-none lg:mx-auto lg:w-auto lg:justify-center [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+          {nav.map((n) => {
+            const Icon = n.icon;
+            const ativo =
+              (n.id === "inicio" && step === 0) ||
+              (n.id === "agenda" && step > 0 && step < 7);
+            return (
+              <button
+                key={n.id}
+                type="button"
+                onClick={n.onClick}
+                className={`inline-flex shrink-0 items-center gap-2 rounded-full px-3.5 py-2 text-[15px] font-medium transition ${
+                  ativo ? "text-[var(--ao-primary)]" : "text-gray-600 hover:bg-pink-50"
+                }`}
+                style={ativo ? { boxShadow: "inset 0 -2px 0 var(--ao-primary)" } : undefined}
+              >
+                <Icon className="h-[18px] w-[18px]" />
+                {n.label}
+                {n.id === "novidades" && hasNovidades ? (
+                  <span className="rounded-full bg-rose-600 px-1.5 py-0.5 text-[10px] font-bold uppercase leading-none text-white">
+                    Novo
+                  </span>
+                ) : null}
+              </button>
+            );
+          })}
+        </nav>
         {whatsappHref ? (
           <a
             href={whatsappHref}
@@ -1183,9 +1258,9 @@ function Boas({
     info.texto_apresentacao?.trim() || "Agende seu atendimento de forma prática, rápida e segura.";
 
   return (
-    <div className="flex h-full flex-col">
+    <div className="flex h-full min-h-0 flex-col">
       <section
-        className="relative flex h-full flex-col overflow-hidden rounded-[1.75rem] border border-pink-100/70 shadow-[0_14px_40px_-18px_rgba(190,24,93,0.28)]"
+        className="relative flex h-full min-h-0 flex-col overflow-hidden rounded-[1.5rem] border border-pink-100/70 shadow-[0_14px_40px_-18px_rgba(190,24,93,0.28)]"
         style={{
           background: `linear-gradient(165deg, #fff 0%, color-mix(in srgb, var(--ao-primary) 10%, #fff) 48%, color-mix(in srgb, var(--ao-primary) 18%, #fff) 100%)`,
         }}
@@ -1206,11 +1281,11 @@ function Boas({
           />
         </svg>
 
-        <div className="relative z-[1] flex h-full flex-col justify-between gap-5 p-5 sm:p-6 lg:p-7">
+        <div className="relative z-[1] flex h-full min-h-0 flex-col justify-between gap-4 overflow-y-auto p-5 sm:gap-5 sm:p-6 lg:p-7">
           <div className="flex items-start justify-between gap-4">
             <div className="min-w-0 flex-1">
               <h1
-                className="text-[2rem] font-bold leading-[1.08] tracking-tight text-gray-900 sm:text-4xl lg:text-[2.55rem]"
+                className="text-[1.85rem] font-bold leading-[1.08] tracking-tight text-gray-900 sm:text-4xl lg:text-[2.35rem]"
                 style={primaryText}
               >
                 Agendamento Online
@@ -1223,8 +1298,8 @@ function Boas({
           </div>
 
           <div className="rounded-[1.35rem] border border-white/80 bg-white/92 p-4 shadow-sm backdrop-blur-sm sm:p-5">
-            <h2 className="mb-5 text-center text-xl font-bold text-gray-900 sm:text-2xl">Como agendar?</h2>
-            <ol className="flex flex-wrap items-start justify-between gap-y-5 sm:flex-nowrap sm:gap-0">
+            <h2 className="mb-4 text-center text-xl font-bold text-gray-900 sm:mb-5 sm:text-2xl">Como agendar?</h2>
+            <ol className="flex flex-wrap items-start justify-between gap-y-4 sm:flex-nowrap sm:gap-0">
               {ROTULOS_PASSOS.map((p, i) => {
                 const Icon = p.icon;
                 const ultimo = i === ROTULOS_PASSOS.length - 1;
@@ -1232,10 +1307,10 @@ function Boas({
                   <li key={p.titulo} className="flex flex-1 items-start justify-center">
                     <div className="flex w-[6.5rem] flex-col items-center px-0.5 text-center sm:w-auto sm:max-w-[7.2rem]">
                       <span
-                        className="mb-2.5 flex h-14 w-14 items-center justify-center rounded-full shadow-sm ring-1 ring-black/5"
+                        className="mb-2 flex h-12 w-12 items-center justify-center rounded-full shadow-sm ring-1 ring-black/5 sm:mb-2.5 sm:h-14 sm:w-14"
                         style={softBg}
                       >
-                        <Icon className="h-6 w-6" style={primaryText} strokeWidth={2.1} />
+                        <Icon className="h-5 w-5 sm:h-6 sm:w-6" style={primaryText} strokeWidth={2.1} />
                       </span>
                       <span className="text-[11px] font-bold uppercase tracking-wide" style={primaryText}>
                         {String(i + 1).padStart(2, "0")}
@@ -1255,7 +1330,7 @@ function Boas({
               })}
             </ol>
 
-            <div className="mx-auto mt-7 flex w-full max-w-lg justify-center">
+            <div className="mx-auto mt-5 flex w-full max-w-lg justify-center sm:mt-7">
               <BotaoPrimario
                 onClick={onIniciar}
                 className="!min-h-14 !w-full !rounded-full px-8 text-lg shadow-lg sm:!max-w-md"

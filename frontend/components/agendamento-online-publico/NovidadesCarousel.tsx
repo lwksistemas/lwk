@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { CalendarCheck, ChevronLeft, ChevronRight, Megaphone } from "lucide-react";
 import type { Novidade } from "@/lib/clinica-beleza-api/novidades";
 import { formatarPrecoBRL } from "@/lib/agendamento-online-format";
+import { NOVIDADE_BANNER_ASPECT } from "./novidade-banner";
 
 type Props = {
   itens: Novidade[];
@@ -11,9 +12,13 @@ type Props = {
   primary: string;
   onAgendar?: () => void;
   className?: string;
+  /** Preenche a altura do container pai (desktop alinhado). */
+  fillHeight?: boolean;
+  /** Quando o pai já aplica borda/sombra/arredondamento. */
+  framed?: boolean;
 };
 
-/** Banner completo: só a arte importada — sem textos, preços, selo ou botão do sistema. */
+/** Banner completo: arte importada preenchendo o quadro (sem faixas). */
 function BannerCompletoSlide({
   item,
   onClick,
@@ -25,7 +30,7 @@ function BannerCompletoSlide({
     <button
       type="button"
       onClick={onClick}
-      className="absolute inset-0 block bg-[#f7f2f4] p-0"
+      className="absolute inset-0 block bg-transparent p-0"
       aria-label={item.titulo || "Ver propaganda e agendar"}
     >
       {item.imagem_url ? (
@@ -37,7 +42,7 @@ function BannerCompletoSlide({
           style={{
             width: "100%",
             height: "100%",
-            objectFit: "contain",
+            objectFit: "cover",
             objectPosition: "center",
             opacity: 1,
             filter: "none",
@@ -46,13 +51,15 @@ function BannerCompletoSlide({
           }}
         />
       ) : (
-        <span className="flex h-full items-center justify-center text-sm text-gray-400">Sem imagem</span>
+        <span className="flex h-full items-center justify-center bg-[#f7f2f4] text-sm text-gray-400">
+          Sem imagem
+        </span>
       )}
     </button>
   );
 }
 
-/** Propaganda personalizada: foto + campos do cadastro (selo, textos, preços, CTA). */
+/** Propaganda personalizada: foto + campos do cadastro. */
 function PropagandaPersonalizadaSlide({
   item,
   primary,
@@ -160,6 +167,8 @@ export function NovidadesCarousel({
   primary,
   onAgendar,
   className = "",
+  fillHeight = false,
+  framed = false,
 }: Props) {
   const [idx, setIdx] = useState(0);
 
@@ -193,11 +202,15 @@ export function NovidadesCarousel({
   };
 
   return (
-    <div className={`flex w-full flex-col ${className}`}>
+    <div className={`flex w-full flex-col ${fillHeight ? "h-full min-h-0" : ""} ${className}`}>
       <div
         id="ao-novidades"
-        className="relative w-full overflow-hidden rounded-[1.5rem] bg-[#f7f2f4] shadow-[0_16px_44px_-20px_rgba(0,0,0,0.35)] ring-1 ring-black/5"
-        style={{ aspectRatio: "1.28 / 1" }}
+        className={`relative w-full overflow-hidden bg-black ${
+          framed
+            ? "h-full rounded-none shadow-none ring-0"
+            : "rounded-[1.5rem] shadow-[0_16px_44px_-20px_rgba(0,0,0,0.35)] ring-1 ring-black/5"
+        } ${fillHeight ? "h-full min-h-0 flex-1" : ""}`}
+        style={fillHeight ? { height: "100%" } : { aspectRatio: `${NOVIDADE_BANNER_ASPECT} / 1` }}
       >
         {modoBanner ? (
           <BannerCompletoSlide item={item} onClick={handleCta} />
@@ -223,26 +236,26 @@ export function NovidadesCarousel({
             >
               <ChevronRight className="h-5 w-5" />
             </button>
+            <div
+              className="absolute bottom-3 left-0 right-0 z-[3] flex justify-center gap-1.5"
+              aria-label="Indicadores do carrossel"
+            >
+              {itens.map((n, i) => (
+                <button
+                  key={n.id}
+                  type="button"
+                  aria-label={`Slide ${i + 1}`}
+                  onClick={() => setIdx(i)}
+                  className={`h-2.5 rounded-full transition-all ${
+                    i === idx ? "w-7 bg-white" : "w-2.5 bg-white/50"
+                  }`}
+                  style={i === idx ? { backgroundColor: primary } : undefined}
+                />
+              ))}
+            </div>
           </>
         ) : null}
       </div>
-
-      {itens.length > 1 ? (
-        <div className="mt-3 flex justify-center gap-1.5" aria-label="Indicadores do carrossel">
-          {itens.map((n, i) => (
-            <button
-              key={n.id}
-              type="button"
-              aria-label={`Slide ${i + 1}`}
-              onClick={() => setIdx(i)}
-              className={`h-2.5 rounded-full transition-all ${
-                i === idx ? "w-7" : "w-2.5 bg-pink-200"
-              }`}
-              style={i === idx ? { backgroundColor: primary } : undefined}
-            />
-          ))}
-        </div>
-      ) : null}
     </div>
   );
 }

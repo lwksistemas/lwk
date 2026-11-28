@@ -18,6 +18,10 @@ import { ClinicaBelezaPageContent } from "@/components/clinica-beleza/ClinicaBel
 import { ClinicaBelezaStandardPageHeader } from "@/components/clinica-beleza/ClinicaBelezaPageHeaderContext";
 import { useClinicaBelezaTheme } from "@/components/clinica-beleza/ClinicaBelezaThemeContext";
 import { NovidadesCarousel } from "@/components/agendamento-online-publico/NovidadesCarousel";
+import {
+  NOVIDADE_BANNER_LABEL,
+} from "@/components/agendamento-online-publico/novidade-banner";
+import { BannerEnquadramento } from "@/components/clinica-beleza/BannerEnquadramento";
 import { ImageUploadMedia } from "@/components/ImageUploadMedia";
 import { useToast } from "@/components/ui/Toast";
 import { ClinicaBelezaAPI } from "@/lib/clinica-beleza-api/client";
@@ -305,8 +309,9 @@ export default function ClinicaBelezaNovidadesPage() {
                 </label>
               </div>
               <p className="mt-3 text-xs text-[#8a6e74]">
-                Dimensões recomendadas: <strong>1080 × 1350 px</strong> (retrato) ou <strong>1200 × 800 px</strong> (paisagem).
-                PNG/JPG até 5 MB. No modo Banner, a arte já deve trazer textos e preços.
+                Dimensões recomendadas do quadro público: <strong>{NOVIDADE_BANNER_LABEL}</strong>.
+                PNG/JPG até 5 MB. No modo Banner, a arte já deve trazer textos e preços. Use o
+                enquadramento ao editar para preencher o quadro sem faixas vazias e sem cortar o conteúdo importante.
               </p>
             </section>
 
@@ -474,18 +479,25 @@ export default function ClinicaBelezaNovidadesPage() {
                   />
                 </label>
 
-                <div className="sm:col-span-2">
+                <div className="sm:col-span-2 space-y-3">
                   <ImageUploadMedia
                     label={modo === "banner" ? "Banner completo" : "Foto da modelo (sem textos)"}
                     description={
                       modo === "banner"
-                        ? "Proporção sugerida: 1280×1000 ou 1600×1250 (≈1,28:1). Outras proporções são exibidas por completo, sem corte."
-                        : "Foto vertical/paisagem sem textos promocionais. O sistema sobrepõe título, preços e botão."
+                        ? `Importe a arte e ajuste o enquadramento na proporção ${NOVIDADE_BANNER_LABEL} para preencher o quadro público.`
+                        : "Foto sem textos promocionais. O sistema sobrepõe título, preços e botão. Ajuste o enquadramento na proporção do quadro."
                     }
                     folder="fotos"
                     value={form.imagem_url || ""}
                     onChange={(url) => setForm({ ...form, imagem_url: url })}
                   />
+                  {form.imagem_url ? (
+                    <BannerEnquadramento
+                      imagemUrl={form.imagem_url}
+                      primary={primary}
+                      onAplicado={(url) => setForm({ ...form, imagem_url: url })}
+                    />
+                  ) : null}
                 </div>
 
                 <label className="block text-sm sm:col-span-2">
@@ -612,14 +624,19 @@ export default function ClinicaBelezaNovidadesPage() {
               </div>
 
               {previewAberto ? (
-                <div className="min-h-[360px]">
-                  <p className="mb-2 text-sm font-medium text-[#8a6e74]">Pré-visualização</p>
-                  <NovidadesCarousel
-                    itens={[previewItem]}
-                    intervaloSegundos={8}
-                    primary={primary}
-                    className="min-h-[420px]"
-                  />
+                <div>
+                  <p className="mb-2 text-sm font-medium text-[#8a6e74]">
+                    Pré-visualização no quadro público ({NOVIDADE_BANNER_LABEL})
+                  </p>
+                  <div className="aspect-[1.28/1] w-full">
+                    <NovidadesCarousel
+                      itens={[previewItem]}
+                      intervaloSegundos={8}
+                      primary={primary}
+                      fillHeight
+                      className="h-full w-full"
+                    />
+                  </div>
                 </div>
               ) : null}
             </div>

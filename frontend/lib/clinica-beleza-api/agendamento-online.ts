@@ -117,6 +117,7 @@ export type PublicoProfissional = {
 };
 
 export type PublicoCriarPayload = {
+  cpf: string;
   nome: string;
   telefone: string;
   email?: string;
@@ -126,6 +127,16 @@ export type PublicoCriarPayload = {
   procedure: number;
   date_ymd: string;
   time: string;
+};
+
+export type PublicoPacienteLookup = {
+  found: boolean;
+  patient_id?: number;
+  cpf: string;
+  nome: string;
+  telefone: string;
+  email: string;
+  data_nascimento: string;
 };
 
 export type PublicoCriarResultado = {
@@ -216,6 +227,17 @@ export const agendamentoOnlinePublicoApi = {
     publicGet<{ dias: string[] }>(slug, "disponibilidade/", { professional, procedure }),
   slots: (slug: string, professional: number, procedure: number, date: string) =>
     publicGet<{ date: string; slots: string[] }>(slug, "disponibilidade/", { professional, procedure, date }),
+  buscarPaciente: async (slug: string, cpf: string) => {
+    const { data } = await axios.post<PublicoPacienteLookup>(
+      `${publicBase(slug)}/paciente/lookup/`,
+      { cpf },
+      {
+        timeout: 15000,
+        headers: { "Content-Type": "application/json" },
+      },
+    );
+    return data;
+  },
   criar: async (slug: string, payload: PublicoCriarPayload) => {
     const { data } = await axios.post<PublicoCriarResultado>(`${publicBase(slug)}/criar/`, payload, {
       timeout: 20000,

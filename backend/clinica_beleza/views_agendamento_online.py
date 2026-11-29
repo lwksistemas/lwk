@@ -17,6 +17,7 @@ from tenants.middleware import _configure_tenant_db_for_loja, get_current_loja_i
 from .agendamento_online_service import (
     AgendamentoOnlineError,
     categorias_com_procedimentos,
+    buscar_paciente_publico_por_cpf,
     config_publica_ativa,
     criar_agendamento_online,
     dias_com_vaga,
@@ -436,10 +437,11 @@ class AgendamentoOnlinePublicoCriarView(APIView):
             return Response({"error": "Agendamento online desativado."}, status=403)
 
         data = request.data or {}
+        cpf = (data.get("cpf") or "").strip()
         nome = (data.get("nome") or "").strip()
         telefone = (data.get("telefone") or data.get("celular") or "").strip()
-        if not nome or not telefone:
-            return Response({"error": "Nome e celular são obrigatórios."}, status=400)
+        if not cpf or not nome or not telefone:
+            return Response({"error": "CPF, nome e celular são obrigatórios."}, status=400)
         try:
             professional_id = int(data.get("professional"))
             procedure_id = int(data.get("procedure"))
@@ -466,6 +468,7 @@ class AgendamentoOnlinePublicoCriarView(APIView):
                 professional_id=professional_id,
                 procedure_id=procedure_id,
                 date_start=date_start,
+                cpf=cpf,
                 nome=nome,
                 telefone=telefone,
                 email=(data.get("email") or "").strip(),
@@ -497,3 +500,21 @@ class AgendamentoOnlinePublicoCriarView(APIView):
             "procedure_nome": getattr(appointment.procedure, "nome", ""),
             "origem": appointment.origem,
         }, status=201)
+
+
+class AgendamentoOnlinePublicoPacienteLookupView(APIView):
+    permission_classes = [AllowAny]
+    authentication_classes = []
+
+    def post(self, request, slug):
+        loja = _loja_from_slug(slug)
+        if not loja or not _ativar_tenant(loja):
+            return Response({"error": "Indisponível."}, status=404)
+        if not config_publica_ativa(loja.id):
+            return Response({"error": "Agendamento online desativado."}, status=403)
+
+        cpf = (request.data or {}).get("cpf") or ""
+        try:
+            return Response(buscar_paciente_publico_por_cpf(cpf))
+        except AgendamentoOnlineError as exc:
+            return Response({"error": exc.message}, status=400)

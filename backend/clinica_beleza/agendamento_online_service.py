@@ -7,7 +7,14 @@ from decimal import Decimal
 from django.db import transaction
 from django.utils import timezone
 
-from .agenda_service import AgendaValidationError, validar_disponibilidade_janela
+from core.cpf_utils import normalizar_cpf, somente_digitos_documento
+from core.validators import validate_cpf
+
+from .agenda_service import (
+    AgendaValidationError,
+    agendamento_igual_no_minuto,
+    validar_disponibilidade_janela,
+)
 from .duracao_consulta import calcular_duracao_novo_agendamento, tempo_consulta_base_minutos
 from .models import (
     AgendamentoOnlineConfig,
@@ -54,27 +61,15 @@ def _parse_hm(value: str) -> time:
     return time(int(h), int(m))
 
 
-def periodos_online_do_dia(professional: Professional, dia: datetime.date) -> list[tuple[time, time]]:
-    """Janelas em que o cliente pode marcar (já descontando almoço se usar expediente)."""
-    vinculo = AgendamentoOnlineProfissional.objects.filter(
-        professional=professional, liberado=True, bloqueado_temporariamente=False,
-    ).first()
-    if not vinculo:
-        return []
-
+def _periodos_expediente_do_dia(professional: Professional, dia: datetime.date) -> list[tuple[time, time]]:
+    """Janelas do expediente do profissional, já excluindo o intervalo configurado."""
     weekday = dia.weekday()  # 0=segunda
-    if vinculo.usar_horarios_exclusivos:
-        return [
-            (h.hora_inicio, h.hora_fim)
-            for h in vinculo.horarios.filter(dia_semana=weekday, ativo=True).order_by("hora_inicio")
-            if h.hora_fim > h.hora_inicio
-        ]
-
     ht = HorarioTrabalhoProfissional.objects.filter(
         professional=professional, dia_semana=weekday, ativo=True,
     ).first()
     if not ht:
         return []
+
     periodos = []
     if ht.intervalo_inicio and ht.intervalo_fim and ht.intervalo_fim > ht.intervalo_inicio:
         if ht.intervalo_inicio > ht.hora_entrada:
@@ -86,6 +81,47 @@ def periodos_online_do_dia(professional: Professional, dia: datetime.date) -> li
     return [(a, b) for a, b in periodos if b > a]
 
 
+def _interseccao_periodos(
+    base: list[tuple[time, time]],
+    limites: list[tuple[time, time]],
+) -> list[tuple[time, time]]:
+    saida: list[tuple[time, time]] = []
+    for ini_a, fim_a in base:
+        for ini_b, fim_b in limites:
+            ini = max(ini_a, ini_b)
+            fim = min(fim_a, fim_b)
+            if fim > ini:
+                saida.append((ini, fim))
+    return saida
+
+
+def periodos_online_do_dia(professional: Professional, dia: datetime.date) -> list[tuple[time, time]]:
+    """Janelas em que o cliente pode marcar.
+
+    Se o profissional usar horários exclusivos no online, eles continuam
+    limitados pelo expediente/intervalo do profissional quando esse expediente
+    existir, para o online nunca abrir acima do cadastro principal.
+    """
+    vinculo = AgendamentoOnlineProfissional.objects.filter(
+        professional=professional, liberado=True, bloqueado_temporariamente=False,
+    ).first()
+    if not vinculo:
+        return []
+
+    expediente = _periodos_expediente_do_dia(professional, dia)
+    weekday = dia.weekday()  # 0=segunda
+    if vinculo.usar_horarios_exclusivos:
+        exclusivos = [
+            (h.hora_inicio, h.hora_fim)
+            for h in vinculo.horarios.filter(dia_semana=weekday, ativo=True).order_by("hora_inicio")
+            if h.hora_fim > h.hora_inicio
+        ]
+        if not expediente:
+            return exclusivos
+        return _interseccao_periodos(exclusivos, expediente)
+    return expediente
+
+
 def duracao_slot(professional: Professional, procedure: Procedure | None) -> int:
     return calcular_duracao_novo_agendamento(
         professional=professional,
@@ -94,12 +130,22 @@ def duracao_slot(professional: Professional, procedure: Procedure | None) -> int
     )
 
 
+def intervalo_slots_online(professional: Professional, config: AgendamentoOnlineConfig) -> int:
+    """Passo dos slots públicos, sem exceder a grade do profissional."""
+    intervalo_cfg = int(config.intervalo_slots_minutos or 30)
+    intervalo_prof = int(getattr(professional, "intervalo_agenda_minutos", 0) or 0)
+    if intervalo_prof > 0:
+        return max(5, min(intervalo_cfg, intervalo_prof))
+    return max(5, intervalo_cfg)
+
+
 def gerar_slots_dia(
     *,
     professional: Professional,
     procedure: Procedure,
     dia: datetime.date,
     config: AgendamentoOnlineConfig,
+    primeiro_disponivel_apenas: bool = False,
 ) -> list[str]:
     """Lista de HH:MM disponíveis no dia, considerando duração e conflitos."""
     tz = timezone.get_current_timezone()
@@ -112,7 +158,7 @@ def gerar_slots_dia(
         return []
 
     duracao = duracao_slot(professional, procedure)
-    step = max(5, int(config.intervalo_slots_minutos or 30))
+    step = intervalo_slots_online(professional, config)
     minimo = agora + timedelta(hours=int(config.antecedencia_minima_horas or 0))
     slots = []
 
@@ -127,6 +173,8 @@ def gerar_slots_dia(
                         professional, cursor, fim, appointment_id=None, evento="AGENDAMENTO_CRIADO",
                     )
                     slots.append(cursor.strftime("%H:%M"))
+                    if primeiro_disponivel_apenas:
+                        return slots
                 except AgendaValidationError:
                     pass
             cursor += timedelta(minutes=step)
@@ -145,7 +193,13 @@ def dias_com_vaga(
     saida = []
     dia = hoje if config.permitir_mesmo_dia else hoje + timedelta(days=1)
     while dia <= fim:
-        if gerar_slots_dia(professional=professional, procedure=procedure, dia=dia, config=config):
+        if gerar_slots_dia(
+            professional=professional,
+            procedure=procedure,
+            dia=dia,
+            config=config,
+            primeiro_disponivel_apenas=True,
+        ):
             saida.append(dia.isoformat())
         dia += timedelta(days=1)
     return saida
@@ -232,34 +286,64 @@ def serializar_profissional_publico(vinculo: AgendamentoOnlineProfissional) -> d
 def buscar_ou_criar_paciente_seguro(
     *,
     loja_id: int,
+    cpf: str,
     nome: str,
     telefone: str,
     email: str = "",
     data_nascimento=None,
 ) -> Patient:
-    """Evita duplicata por telefone; não expõe lista de pacientes."""
+    """Evita duplicata priorizando CPF e, como fallback, telefone."""
+    cpf_digits = somente_digitos_documento(cpf)
+    if len(cpf_digits) != 11:
+        raise AgendamentoOnlineError("Informe um CPF válido.", "cpf")
+    try:
+        validate_cpf(cpf_digits)
+    except Exception:
+        raise AgendamentoOnlineError("Informe um CPF válido.", "cpf")
+    cpf_norm = normalizar_cpf(cpf_digits)
+
     digits = "".join(c for c in (telefone or "") if c.isdigit())
     if len(digits) < 10:
         raise AgendamentoOnlineError("Informe um celular válido com DDD.", "telefone")
     sufixo = digits[-9:]
+
     existente = None
-    for candidato in Patient.objects.filter(is_active=True, telefone__icontains=sufixo[-8:]).order_by("id")[:20]:
-        cand_digits = "".join(c for c in (candidato.telefone or "") if c.isdigit())
-        if cand_digits == digits or cand_digits[-9:] == digits[-9:]:
+    for candidato in Patient.objects.filter(is_active=True, cpf__icontains=cpf_digits[-6:]).order_by("id")[:20]:
+        if somente_digitos_documento(getattr(candidato, "cpf", "")) == cpf_digits:
             existente = candidato
             break
+
+    if existente is None:
+        for candidato in Patient.objects.filter(is_active=True, telefone__icontains=sufixo[-8:]).order_by("id")[:20]:
+            cand_digits = "".join(c for c in (candidato.telefone or "") if c.isdigit())
+            cand_cpf = somente_digitos_documento(getattr(candidato, "cpf", ""))
+            if cand_cpf and cand_cpf != cpf_digits:
+                continue
+            if cand_digits == digits or cand_digits[-9:] == digits[-9:]:
+                existente = candidato
+                break
     if existente:
         mudou = False
+        if cpf_norm and not getattr(existente, "cpf", None):
+            existente.cpf = cpf_norm
+            mudou = True
         if nome and not existente.nome:
             existente.nome = nome.strip()
             mudou = True
+        if telefone and not getattr(existente, "telefone", None):
+            existente.telefone = telefone.strip()
+            mudou = True
         if email and not getattr(existente, "email", None):
             existente.email = email.strip()
+            mudou = True
+        if data_nascimento and not getattr(existente, "data_nascimento", None):
+            existente.data_nascimento = data_nascimento
             mudou = True
         if mudou:
             existente.save()
         return existente
     return Patient.objects.create(
+        cpf=cpf_norm,
         nome=nome.strip(),
         telefone=telefone.strip(),
         email=(email or "").strip() or None,
@@ -267,6 +351,38 @@ def buscar_ou_criar_paciente_seguro(
         loja_id=loja_id,
         is_active=True,
     )
+
+
+def buscar_paciente_publico_por_cpf(cpf: str) -> dict | None:
+    """Busca um paciente existente por CPF para reaproveitar o cadastro no online."""
+    cpf_digits = somente_digitos_documento(cpf)
+    if len(cpf_digits) != 11:
+        raise AgendamentoOnlineError("Informe um CPF válido.", "cpf")
+    try:
+        validate_cpf(cpf_digits)
+    except Exception:
+        raise AgendamentoOnlineError("Informe um CPF válido.", "cpf")
+
+    for paciente in Patient.objects.filter(is_active=True, cpf__icontains=cpf_digits[-6:]).order_by("id")[:20]:
+        if somente_digitos_documento(getattr(paciente, "cpf", "")) != cpf_digits:
+            continue
+        return {
+            "found": True,
+            "patient_id": paciente.id,
+            "cpf": normalizar_cpf(cpf_digits),
+            "nome": getattr(paciente, "nome", "") or "",
+            "telefone": getattr(paciente, "telefone", "") or "",
+            "email": getattr(paciente, "email", "") or "",
+            "data_nascimento": paciente.data_nascimento.isoformat() if getattr(paciente, "data_nascimento", None) else "",
+        }
+    return {
+        "found": False,
+        "cpf": normalizar_cpf(cpf_digits),
+        "nome": "",
+        "telefone": "",
+        "email": "",
+        "data_nascimento": "",
+    }
 
 
 @transaction.atomic
@@ -277,6 +393,7 @@ def criar_agendamento_online(
     professional_id: int,
     procedure_id: int,
     date_start: datetime,
+    cpf: str,
     nome: str,
     telefone: str,
     email: str = "",
@@ -310,10 +427,29 @@ def criar_agendamento_online(
     if ids_ok and professional_id not in ids_ok:
         raise AgendamentoOnlineError("Este profissional não realiza o procedimento escolhido.")
 
-    professional = vinculo_prof.professional
+    professional = (
+        Professional.objects.select_for_update()
+        .filter(pk=professional_id, is_active=True)
+        .first()
+    )
+    if not professional:
+        raise AgendamentoOnlineError("Profissional indisponível para agendamento online.")
     procedure = vinculo_proc.procedure
     duracao = duracao_slot(professional, procedure)
     date_end = date_start + timedelta(minutes=duracao)
+
+    patient = buscar_ou_criar_paciente_seguro(
+        loja_id=loja_id,
+        cpf=cpf,
+        nome=nome,
+        telefone=telefone,
+        email=email,
+        data_nascimento=data_nascimento,
+    )
+
+    existente = agendamento_igual_no_minuto(professional, patient, date_start)
+    if existente is not None:
+        return existente
 
     # Slot precisa estar na janela online do dia
     dia = timezone.localtime(date_start).date()
@@ -323,17 +459,15 @@ def criar_agendamento_online(
     ):
         raise AgendamentoOnlineError("Horário indisponível. Escolha outro horário.")
 
-    validar_disponibilidade_janela(
-        professional, date_start, date_end, appointment_id=None, evento="AGENDAMENTO_CRIADO",
-    )
-
-    patient = buscar_ou_criar_paciente_seguro(
-        loja_id=loja_id,
-        nome=nome,
-        telefone=telefone,
-        email=email,
-        data_nascimento=data_nascimento,
-    )
+    try:
+        validar_disponibilidade_janela(
+            professional, date_start, date_end, appointment_id=None, evento="AGENDAMENTO_CRIADO",
+        )
+    except AgendaValidationError as exc:
+        existente = agendamento_igual_no_minuto(professional, patient, date_start)
+        if existente is not None:
+            return existente
+        raise exc
 
     status = (
         "SCHEDULED"

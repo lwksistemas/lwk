@@ -4,10 +4,11 @@ from __future__ import annotations
 from datetime import datetime, timedelta, time
 from decimal import Decimal
 
-from django.db import transaction
 from django.db.models import F, Value
 from django.db.models.functions import Coalesce, Replace
 from django.utils import timezone
+
+from .estoque_service import tenant_atomic
 
 from core.cpf_utils import normalizar_cpf, somente_digitos_documento
 from core.validators import validate_cpf
@@ -515,7 +516,6 @@ def buscar_paciente_publico(
     return _serializar_paciente_publico(None, cpf_digits)
 
 
-@transaction.atomic
 def criar_agendamento_online(
     *,
     loja_id: int,
@@ -530,104 +530,106 @@ def criar_agendamento_online(
     observacoes: str = "",
     data_nascimento=None,
 ) -> Appointment:
-    vinculo_proc = (
-        AgendamentoOnlineProcedimento.objects.filter(
-            procedure_id=procedure_id, liberado=True, procedure__is_active=True,
+    # atomic no alias do tenant: select_for_update falha se o atomic for só no default.
+    with tenant_atomic():
+        vinculo_proc = (
+            AgendamentoOnlineProcedimento.objects.filter(
+                procedure_id=procedure_id, liberado=True, procedure__is_active=True,
+            )
+            .select_related("procedure")
+            .first()
         )
-        .select_related("procedure")
-        .first()
-    )
-    if not vinculo_proc:
-        raise AgendamentoOnlineError("Procedimento indisponível para agendamento online.")
+        if not vinculo_proc:
+            raise AgendamentoOnlineError("Procedimento indisponível para agendamento online.")
 
-    vinculo_prof = (
-        AgendamentoOnlineProfissional.objects.filter(
-            professional_id=professional_id,
-            liberado=True,
-            bloqueado_temporariamente=False,
-            professional__is_active=True,
+        vinculo_prof = (
+            AgendamentoOnlineProfissional.objects.filter(
+                professional_id=professional_id,
+                liberado=True,
+                bloqueado_temporariamente=False,
+                professional__is_active=True,
+            )
+            .select_related("professional")
+            .first()
         )
-        .select_related("professional")
-        .first()
-    )
-    if not vinculo_prof:
-        raise AgendamentoOnlineError("Profissional indisponível para agendamento online.")
+        if not vinculo_prof:
+            raise AgendamentoOnlineError("Profissional indisponível para agendamento online.")
 
-    ids_ok = list(vinculo_proc.profissionais.values_list("id", flat=True))
-    if ids_ok and professional_id not in ids_ok:
-        raise AgendamentoOnlineError("Este profissional não realiza o procedimento escolhido.")
+        ids_ok = list(vinculo_proc.profissionais.values_list("id", flat=True))
+        if ids_ok and professional_id not in ids_ok:
+            raise AgendamentoOnlineError("Este profissional não realiza o procedimento escolhido.")
 
-    professional = (
-        Professional.objects.select_for_update()
-        .filter(pk=professional_id, is_active=True)
-        .first()
-    )
-    if not professional:
-        raise AgendamentoOnlineError("Profissional indisponível para agendamento online.")
-    procedure = vinculo_proc.procedure
-    duracao = duracao_slot(professional, procedure)
-    date_end = date_start + timedelta(minutes=duracao)
-
-    patient = buscar_ou_criar_paciente_seguro(
-        loja_id=loja_id,
-        cpf=cpf,
-        nome=nome,
-        telefone=telefone,
-        email=email,
-        data_nascimento=data_nascimento,
-    )
-
-    existente = agendamento_igual_no_minuto(professional, patient, date_start)
-    if existente is not None:
-        return existente
-
-    # Slot precisa estar na janela online do dia
-    dia = timezone.localtime(date_start).date()
-    hm = timezone.localtime(date_start).strftime("%H:%M")
-    if hm not in gerar_slots_dia(
-        professional=professional, procedure=procedure, dia=dia, config=config,
-    ):
-        raise AgendamentoOnlineError("Horário indisponível. Escolha outro horário.")
-
-    try:
-        validar_disponibilidade_janela(
-            professional, date_start, date_end, appointment_id=None, evento="AGENDAMENTO_CRIADO",
+        professional = (
+            Professional.objects.select_for_update()
+            .filter(pk=professional_id, is_active=True)
+            .first()
         )
-    except AgendaValidationError as exc:
+        if not professional:
+            raise AgendamentoOnlineError("Profissional indisponível para agendamento online.")
+        procedure = vinculo_proc.procedure
+        duracao = duracao_slot(professional, procedure)
+        date_end = date_start + timedelta(minutes=duracao)
+
+        patient = buscar_ou_criar_paciente_seguro(
+            loja_id=loja_id,
+            cpf=cpf,
+            nome=nome,
+            telefone=telefone,
+            email=email,
+            data_nascimento=data_nascimento,
+        )
+
         existente = agendamento_igual_no_minuto(professional, patient, date_start)
         if existente is not None:
             return existente
-        raise exc
 
-    status = (
-        "SCHEDULED"
-        if config.modo_confirmacao == AgendamentoOnlineConfig.MODO_SECRETARIA
-        else "SCHEDULED"
-    )
-    # Ambos começam como SCHEDULED; modo secretaria = pendente de aprovação operacional
-    # (status legado PENDING ainda existe; usamos SCHEDULED + origem online).
+        # Slot precisa estar na janela online do dia
+        dia = timezone.localtime(date_start).date()
+        hm = timezone.localtime(date_start).strftime("%H:%M")
+        if hm not in gerar_slots_dia(
+            professional=professional, procedure=procedure, dia=dia, config=config,
+        ):
+            raise AgendamentoOnlineError("Horário indisponível. Escolha outro horário.")
 
-    from .agenda_service import criar_agendamento
-    from .convenio_service import criar_appointment_procedures
+        try:
+            validar_disponibilidade_janela(
+                professional, date_start, date_end, appointment_id=None, evento="AGENDAMENTO_CRIADO",
+            )
+        except AgendaValidationError as exc:
+            existente = agendamento_igual_no_minuto(professional, patient, date_start)
+            if existente is not None:
+                return existente
+            raise exc
 
-    appointment = criar_agendamento(
-        {
-            "date": date_start,
-            "status": status,
-            "patient": patient,
-            "professional": professional,
-            "procedure": procedure,
-            "notes": (observacoes or "").strip() or None,
-            "duracao_minutos": duracao,
-            "origem": Appointment.ORIGEM_ONLINE,
-            "_procedures_list": [procedure],
-        },
-        user=None,
-        request=None,
-    )
-    if appointment.origem != Appointment.ORIGEM_ONLINE:
-        appointment.origem = Appointment.ORIGEM_ONLINE
-        appointment.save(update_fields=["origem", "updated_at"])
-    if not appointment.appointment_procedures.exists():
-        criar_appointment_procedures(appointment, [procedure])
-    return appointment
+        status = (
+            "SCHEDULED"
+            if config.modo_confirmacao == AgendamentoOnlineConfig.MODO_SECRETARIA
+            else "SCHEDULED"
+        )
+        # Ambos começam como SCHEDULED; modo secretaria = pendente de aprovação operacional
+        # (status legado PENDING ainda existe; usamos SCHEDULED + origem online).
+
+        from .agenda_service import criar_agendamento
+        from .convenio_service import criar_appointment_procedures
+
+        appointment = criar_agendamento(
+            {
+                "date": date_start,
+                "status": status,
+                "patient": patient,
+                "professional": professional,
+                "procedure": procedure,
+                "notes": (observacoes or "").strip() or None,
+                "duracao_minutos": duracao,
+                "origem": Appointment.ORIGEM_ONLINE,
+                "_procedures_list": [procedure],
+            },
+            user=None,
+            request=None,
+        )
+        if appointment.origem != Appointment.ORIGEM_ONLINE:
+            appointment.origem = Appointment.ORIGEM_ONLINE
+            appointment.save(update_fields=["origem", "updated_at"])
+        if not appointment.appointment_procedures.exists():
+            criar_appointment_procedures(appointment, [procedure])
+        return appointment

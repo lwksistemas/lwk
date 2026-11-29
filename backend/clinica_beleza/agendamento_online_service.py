@@ -5,6 +5,8 @@ from datetime import datetime, timedelta, time
 from decimal import Decimal
 
 from django.db import transaction
+from django.db.models import F, Value
+from django.db.models.functions import Coalesce, Replace
 from django.utils import timezone
 
 from core.cpf_utils import normalizar_cpf, somente_digitos_documento
@@ -28,6 +30,8 @@ from .models import (
     Procedure,
     Professional,
 )
+
+_PUNCT_TO_STRIP = (".", "-", "/", "(", ")", " ", "+")
 
 
 class AgendamentoOnlineError(Exception):
@@ -59,6 +63,13 @@ def _hm(t: time) -> str:
 def _parse_hm(value: str) -> time:
     h, m = (value or "00:00")[:5].split(":")
     return time(int(h), int(m))
+
+
+def _cpf_digits_expr():
+    expr = Coalesce(F("cpf"), Value(""))
+    for ch in _PUNCT_TO_STRIP:
+        expr = Replace(expr, Value(ch), Value(""))
+    return expr
 
 
 def _periodos_expediente_do_dia(professional: Professional, dia: datetime.date) -> list[tuple[time, time]]:
@@ -307,11 +318,13 @@ def buscar_ou_criar_paciente_seguro(
         raise AgendamentoOnlineError("Informe um celular válido com DDD.", "telefone")
     sufixo = digits[-9:]
 
-    existente = None
-    for candidato in Patient.objects.filter(is_active=True, cpf__icontains=cpf_digits[-6:]).order_by("id")[:20]:
-        if somente_digitos_documento(getattr(candidato, "cpf", "")) == cpf_digits:
-            existente = candidato
-            break
+    existente = (
+        Patient.objects.filter(is_active=True)
+        .annotate(_cpf_digits=_cpf_digits_expr())
+        .filter(_cpf_digits=cpf_digits)
+        .order_by("id")
+        .first()
+    )
 
     if existente is None:
         for candidato in Patient.objects.filter(is_active=True, telefone__icontains=sufixo[-8:]).order_by("id")[:20]:
@@ -363,9 +376,14 @@ def buscar_paciente_publico_por_cpf(cpf: str) -> dict | None:
     except Exception:
         raise AgendamentoOnlineError("Informe um CPF válido.", "cpf")
 
-    for paciente in Patient.objects.filter(is_active=True, cpf__icontains=cpf_digits[-6:]).order_by("id")[:20]:
-        if somente_digitos_documento(getattr(paciente, "cpf", "")) != cpf_digits:
-            continue
+    paciente = (
+        Patient.objects.filter(is_active=True)
+        .annotate(_cpf_digits=_cpf_digits_expr())
+        .filter(_cpf_digits=cpf_digits)
+        .order_by("id")
+        .first()
+    )
+    if paciente:
         return {
             "found": True,
             "patient_id": paciente.id,

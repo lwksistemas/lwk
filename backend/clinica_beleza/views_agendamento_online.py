@@ -41,14 +41,9 @@ logger = logging.getLogger(__name__)
 
 
 def _loja_from_slug(slug: str):
-    from superadmin.models import Loja
+    from superadmin.loja_utils import resolve_loja_by_slug_or_atalho
 
-    return (
-        Loja.objects.using("default")
-        .select_related("plano")
-        .filter(slug=slug, is_active=True)
-        .first()
-    )
+    return resolve_loja_by_slug_or_atalho(slug, is_active=True)
 
 
 def _ativar_tenant(loja) -> bool:
@@ -101,7 +96,20 @@ def _serialize_config(cfg, request=None) -> dict:
                 slug = getattr(loja, "slug", "") or ""
             except Exception:
                 slug = ""
-    link = f"/loja/{slug}/agendamento-online" if slug else ""
+    atalho = ""
+    if request is not None:
+        atalho = getattr(getattr(request, "loja", None), "atalho", "") or ""
+    if not atalho and cfg.loja_id:
+        try:
+            from superadmin.models import Loja
+            loja = Loja.objects.using("default").filter(pk=cfg.loja_id).first()
+            atalho = getattr(loja, "atalho", "") or ""
+            if not slug:
+                slug = getattr(loja, "slug", "") or ""
+        except Exception:
+            atalho = ""
+    public_id = atalho or slug
+    link = f"/loja/{public_id}/agendamento-online" if public_id else ""
     return {
         "id": cfg.id,
         "ativo": cfg.ativo,
@@ -316,6 +324,7 @@ class AgendamentoOnlinePublicoInfoView(APIView):
         return Response({
             "disponivel": True,
             "slug": slug,
+            "atalho": getattr(loja, "atalho", "") or "",
             "nome": cfg.nome_publico or loja.nome,
             "texto_apresentacao": cfg.texto_apresentacao
                 or "Agende seu atendimento de forma prática, rápida e segura.",

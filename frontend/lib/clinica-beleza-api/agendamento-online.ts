@@ -74,6 +74,7 @@ export type PublicoInfo = {
   disponivel: boolean;
   error?: string;
   slug?: string;
+  atalho?: string;
   nome?: string;
   texto_apresentacao?: string;
   logo_url?: string;

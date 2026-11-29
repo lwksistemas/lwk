@@ -10,6 +10,7 @@ import {
   type CSSProperties,
   type ReactNode,
 } from "react";
+import { useRouter } from "next/navigation";
 import {
   AlertCircle,
   ArrowLeft,
@@ -163,6 +164,7 @@ function Aviso({ children, onRetry }: { children: ReactNode; onRetry?: () => voi
 }
 
 export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
+  const router = useRouter();
   const [info, setInfo] = useState<PublicoInfo | null>(null);
   const [infoErro, setInfoErro] = useState("");
   const [step, setStep] = useState<Step>(0);
@@ -222,6 +224,11 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
       try {
         const data = await api.info(slug);
         if (!vivo) return;
+        const isNumericSlug = /^\d{11,14}$/.test(slug);
+        if (isNumericSlug && data.atalho) {
+          router.replace(`/loja/${data.atalho}/agendamento-online`);
+          return;
+        }
         setInfo(data);
         if (data.disponivel) {
           try {
@@ -248,7 +255,7 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
     return () => {
       vivo = false;
     };
-  }, [slug]);
+  }, [router, slug]);
 
   useEffect(() => {
     const mq = window.matchMedia("(min-width: 1024px)");

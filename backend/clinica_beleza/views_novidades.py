@@ -21,14 +21,9 @@ from .permissions import CLINICA_ADMIN
 
 
 def _loja_from_slug(slug: str):
-    from superadmin.models import Loja
+    from superadmin.loja_utils import resolve_loja_by_slug_or_atalho
 
-    return (
-        Loja.objects.using("default")
-        .select_related("plano")
-        .filter(slug=slug, is_active=True)
-        .first()
-    )
+    return resolve_loja_by_slug_or_atalho(slug, is_active=True)
 
 
 def _ativar_tenant(loja) -> bool:

@@ -477,6 +477,13 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
     }
   }, [cpf, slug]);
 
+  useEffect(() => {
+    const digits = apenasDigitos(cpf);
+    if (digits.length === 11 && cpfValido(digits) && ultimoCpfConsultadoRef.current !== digits) {
+      void buscarCadastroPaciente();
+    }
+  }, [buscarCadastroPaciente, cpf]);
+
   const validarForm = () => {
     const e: Record<string, string> = {};
     const cpfDigits = apenasDigitos(cpf);

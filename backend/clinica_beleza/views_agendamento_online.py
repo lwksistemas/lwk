@@ -17,7 +17,7 @@ from tenants.middleware import _configure_tenant_db_for_loja, get_current_loja_i
 from .agendamento_online_service import (
     AgendamentoOnlineError,
     categorias_com_procedimentos,
-    buscar_paciente_publico_por_cpf,
+    buscar_paciente_publico,
     config_publica_ativa,
     criar_agendamento_online,
     dias_com_vaga,
@@ -449,8 +449,16 @@ class AgendamentoOnlinePublicoCriarView(APIView):
         cpf = (data.get("cpf") or "").strip()
         nome = (data.get("nome") or "").strip()
         telefone = (data.get("telefone") or data.get("celular") or "").strip()
-        if not cpf or not nome or not telefone:
-            return Response({"error": "CPF, nome e celular são obrigatórios."}, status=400)
+        email = (data.get("email") or "").strip()
+        nascimento_raw = (data.get("data_nascimento") or "").strip()
+        if not cpf or not nome or not telefone or not email or not nascimento_raw:
+            return Response(
+                {"error": "CPF, nome, celular, e-mail e data de nascimento são obrigatórios."},
+                status=400,
+            )
+        nascimento = parse_date(str(nascimento_raw))
+        if not nascimento:
+            return Response({"error": "Informe uma data de nascimento válida."}, status=400)
         try:
             professional_id = int(data.get("professional"))
             procedure_id = int(data.get("procedure"))
@@ -466,10 +474,6 @@ class AgendamentoOnlinePublicoCriarView(APIView):
         if is_naive(date_start):
             date_start = make_aware(date_start, get_current_timezone())
 
-        nascimento = None
-        if data.get("data_nascimento"):
-            nascimento = parse_date(str(data.get("data_nascimento")))
-
         try:
             appointment = criar_agendamento_online(
                 loja_id=loja.id,
@@ -480,7 +484,7 @@ class AgendamentoOnlinePublicoCriarView(APIView):
                 cpf=cpf,
                 nome=nome,
                 telefone=telefone,
-                email=(data.get("email") or "").strip(),
+                email=email,
                 observacoes=(data.get("observacoes") or "").strip(),
                 data_nascimento=nascimento,
             )
@@ -522,8 +526,15 @@ class AgendamentoOnlinePublicoPacienteLookupView(APIView):
         if not config_publica_ativa(loja.id):
             return Response({"error": "Agendamento online desativado."}, status=403)
 
-        cpf = (request.data or {}).get("cpf") or ""
+        data = request.data or {}
         try:
-            return Response(buscar_paciente_publico_por_cpf(cpf))
+            return Response(
+                buscar_paciente_publico(
+                    cpf=(data.get("cpf") or "").strip(),
+                    nome=(data.get("nome") or "").strip(),
+                    telefone=(data.get("telefone") or data.get("celular") or "").strip(),
+                    email=(data.get("email") or "").strip(),
+                )
+            )
         except AgendamentoOnlineError as exc:
             return Response({"error": exc.message}, status=400)

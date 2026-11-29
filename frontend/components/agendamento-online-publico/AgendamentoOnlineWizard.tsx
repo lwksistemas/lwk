@@ -195,7 +195,8 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
   const [errosForm, setErrosForm] = useState<Record<string, string>>({});
   const [buscandoPaciente, setBuscandoPaciente] = useState(false);
   const [statusPaciente, setStatusPaciente] = useState("");
-  const ultimoCpfConsultadoRef = useRef("");
+  const [pacienteEncontrado, setPacienteEncontrado] = useState(false);
+  const ultimaConsultaRef = useRef("");
 
   const [enviando, setEnviando] = useState(false);
   const [erroEnvio, setErroEnvio] = useState("");
@@ -268,7 +269,8 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
   useEffect(() => {
     const digits = apenasDigitos(cpf);
     if (digits.length < 11) {
-      ultimoCpfConsultadoRef.current = "";
+      ultimaConsultaRef.current = "";
+      setPacienteEncontrado(false);
       setStatusPaciente("");
     }
   }, [cpf]);
@@ -451,49 +453,80 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
     setHora("");
   };
 
-  const buscarCadastroPaciente = useCallback(async () => {
-    const digits = apenasDigitos(cpf);
-    if (digits.length !== 11 || !cpfValido(digits)) return;
-    if (ultimoCpfConsultadoRef.current === digits) return;
+  const buscarCadastroPaciente = useCallback(async (forcar = false) => {
+    const cpfDigits = apenasDigitos(cpf);
+    const telDigits = apenasDigitos(telefone);
+    const emailLimpo = email.trim();
+    const nomeLimpo = nome.trim();
+    const temCpf = cpfDigits.length === 11 && cpfValido(cpfDigits);
+    const temTel = telDigits.length >= 10;
+    const temEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailLimpo);
+    if (!temCpf && !temTel && !temEmail) return;
+
+    const chave = [cpfDigits || "-", telDigits || "-", emailLimpo.toLowerCase() || "-", nomeLimpo.toLowerCase() || "-"].join("|");
+    if (!forcar && ultimaConsultaRef.current === chave) return;
+
     setBuscandoPaciente(true);
     setStatusPaciente("");
     try {
-      const paciente = await api.buscarPaciente(slug, digits);
-      ultimoCpfConsultadoRef.current = digits;
+      const paciente = await api.buscarPaciente(slug, {
+        cpf: temCpf ? cpfDigits : undefined,
+        nome: nomeLimpo || undefined,
+        telefone: temTel ? telefoneInternacionalBr(telefone) : undefined,
+        email: temEmail ? emailLimpo : undefined,
+      });
+      ultimaConsultaRef.current = chave;
       if (paciente.found) {
-        setCpf(formatCpfCnpj(paciente.cpf || digits));
-        setNome(paciente.nome || "");
-        setTelefone(mascaraCelular(paciente.telefone || ""));
-        setEmail(paciente.email || "");
-        setNascimento(paciente.data_nascimento || "");
+        setPacienteEncontrado(true);
+        if (paciente.cpf) setCpf(formatCpfCnpj(paciente.cpf));
+        if (paciente.nome) setNome(paciente.nome);
+        if (paciente.telefone) setTelefone(mascaraCelular(paciente.telefone));
+        if (paciente.email) setEmail(paciente.email);
+        if (paciente.data_nascimento) setNascimento(paciente.data_nascimento);
         setStatusPaciente(
-          `Cadastro encontrado na clínica: ${paciente.nome || "paciente"}. Os dados foram preenchidos automaticamente.`,
+          `Cadastro encontrado na clínica: ${paciente.nome || "paciente"}. Confira e complete os dados obrigatórios.`,
         );
       } else {
-        setStatusPaciente("CPF não encontrado na clínica. Vamos cadastrar seus dados neste agendamento.");
+        setPacienteEncontrado(false);
+        setStatusPaciente(
+          temCpf
+            ? "Cadastro não encontrado. Preencha todos os dados obrigatórios para concluir o cadastro."
+            : "Não encontramos este cadastro. Continue preenchendo CPF, nome, celular, e-mail e nascimento.",
+        );
       }
     } catch (err) {
+      setPacienteEncontrado(false);
       setStatusPaciente(mensagemErroAgendamentoOnline(err, "Não foi possível consultar seu cadastro agora."));
     } finally {
       setBuscandoPaciente(false);
     }
-  }, [cpf, slug]);
+  }, [cpf, email, nome, slug, telefone]);
 
   useEffect(() => {
-    const digits = apenasDigitos(cpf);
-    if (digits.length === 11 && cpfValido(digits) && ultimoCpfConsultadoRef.current !== digits) {
+    const cpfDigits = apenasDigitos(cpf);
+    const telDigits = apenasDigitos(telefone);
+    const emailLimpo = email.trim();
+    const temCpf = cpfDigits.length === 11 && cpfValido(cpfDigits);
+    const temTel = telDigits.length >= 10;
+    const temEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailLimpo);
+    if (!temCpf && !temTel && !temEmail) return;
+    if (pacienteEncontrado && temCpf) return;
+    const t = window.setTimeout(() => {
       void buscarCadastroPaciente();
-    }
-  }, [buscarCadastroPaciente, cpf]);
+    }, temCpf ? 250 : 450);
+    return () => window.clearTimeout(t);
+  }, [buscarCadastroPaciente, cpf, email, pacienteEncontrado, telefone]);
 
   const validarForm = () => {
     const e: Record<string, string> = {};
     const cpfDigits = apenasDigitos(cpf);
     if (cpfDigits.length !== 11 || !cpfValido(cpfDigits)) e.cpf = "Informe um CPF válido.";
     if (nome.trim().split(/\s+/).filter(Boolean).length < 2) e.nome = "Informe nome e sobrenome.";
-    const digitos = telefone.replace(/\D/g, "");
+    const digitos = apenasDigitos(telefone);
     if (digitos.length < 10) e.telefone = "Informe um celular válido com DDD.";
-    if (email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) e.email = "E-mail inválido.";
+    if (!email.trim()) e.email = "Informe o e-mail.";
+    else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) e.email = "E-mail inválido.";
+    if (!nascimento) e.nascimento = "Informe a data de nascimento.";
     if (!aceite) e.aceite = "Aceite os termos para continuar.";
     setErrosForm(e);
     return Object.keys(e).length === 0;
@@ -508,8 +541,8 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
         cpf: apenasDigitos(cpf),
         nome: nome.trim(),
         telefone: telefoneInternacionalBr(telefone),
-        email: email.trim() || undefined,
-        data_nascimento: nascimento || undefined,
+        email: email.trim(),
+        data_nascimento: nascimento,
         observacoes: observacoes.trim() || undefined,
         professional: profissional.id,
         procedure: procedimento.id,
@@ -542,7 +575,8 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
     setNascimento("");
     setAceite(false);
     setStatusPaciente("");
-    ultimoCpfConsultadoRef.current = "";
+    setPacienteEncontrado(false);
+    ultimaConsultaRef.current = "";
     setObservacoes("");
     setResultado(null);
     setErroEnvio("");
@@ -869,15 +903,18 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
                 <Campo label="CPF *" erro={errosForm.cpf}>
                   <input
                     value={cpf}
-                    onChange={(e) => setCpf(formatCpfCnpj(e.target.value))}
-                    onBlur={() => void buscarCadastroPaciente()}
+                    onChange={(e) => {
+                      setPacienteEncontrado(false);
+                      setCpf(formatCpfCnpj(e.target.value));
+                    }}
+                    onBlur={() => void buscarCadastroPaciente(true)}
                     inputMode="numeric"
                     autoComplete="off"
                     className={inputCls}
                     placeholder="000.000.000-00"
                   />
                   <p className="mt-1 text-xs text-gray-500">
-                    Informe primeiro o CPF para localizar seu cadastro na clínica antes de continuar.
+                    Preencha CPF, nome, celular, e-mail e nascimento. O sistema localiza o cadastro na clínica ao digitar esses dados.
                   </p>
                   {buscandoPaciente ? (
                     <p className="mt-1 text-xs text-gray-500">Consultando cadastro na clínica...</p>
@@ -898,6 +935,7 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
                   <input
                     value={nome}
                     onChange={(e) => setNome(e.target.value)}
+                    onBlur={() => void buscarCadastroPaciente()}
                     autoComplete="name"
                     className={inputCls}
                     placeholder="Maria Silva"
@@ -907,23 +945,25 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
                   <input
                     value={telefone}
                     onChange={(e) => setTelefone(mascaraCelular(e.target.value))}
+                    onBlur={() => void buscarCadastroPaciente()}
                     inputMode="tel"
                     autoComplete="tel"
                     className={inputCls}
                     placeholder="(11) 99999-8888"
                   />
                 </Campo>
-                <Campo label="E-mail (opcional)" erro={errosForm.email}>
+                <Campo label="E-mail *" erro={errosForm.email}>
                   <input
                     type="email"
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
+                    onBlur={() => void buscarCadastroPaciente()}
                     autoComplete="email"
                     className={inputCls}
                     placeholder="voce@email.com"
                   />
                 </Campo>
-                <Campo label="Data de nascimento (opcional)">
+                <Campo label="Data de nascimento *" erro={errosForm.nascimento}>
                   <input
                     type="date"
                     value={nascimento}
@@ -931,6 +971,7 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
                     onChange={(e) => setNascimento(e.target.value)}
                     autoComplete="bday"
                     className={inputCls}
+                    required
                   />
                 </Campo>
                 <Campo label="Observações (opcional)">

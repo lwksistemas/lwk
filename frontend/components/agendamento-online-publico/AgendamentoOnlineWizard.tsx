@@ -54,7 +54,7 @@ import {
   mascaraCelular,
   telefoneParaWhatsApp,
 } from "@/lib/agendamento-online-format";
-import { apenasDigitos, cpfValido, formatCpfCnpj } from "@/lib/format-br";
+import { apenasDigitos, cpfValido, formatCpfCnpj, telefoneInternacionalBr } from "@/lib/format-br";
 import { Calendario, parseYmd } from "./Calendario";
 import { NovidadesCarousel } from "./NovidadesCarousel";
 import { NOVIDADE_BANNER_ASPECT } from "./novidade-banner";
@@ -462,11 +462,13 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
       ultimoCpfConsultadoRef.current = digits;
       if (paciente.found) {
         setCpf(formatCpfCnpj(paciente.cpf || digits));
-        setNome((atual) => atual || paciente.nome || "");
-        setTelefone((atual) => atual || mascaraCelular(paciente.telefone || ""));
-        setEmail((atual) => atual || paciente.email || "");
-        setNascimento((atual) => atual || paciente.data_nascimento || "");
-        setStatusPaciente("Cadastro encontrado na clínica. Conferimos e preenchemos os dados já existentes.");
+        setNome(paciente.nome || "");
+        setTelefone(mascaraCelular(paciente.telefone || ""));
+        setEmail(paciente.email || "");
+        setNascimento(paciente.data_nascimento || "");
+        setStatusPaciente(
+          `Cadastro encontrado na clínica: ${paciente.nome || "paciente"}. Os dados foram preenchidos automaticamente.`,
+        );
       } else {
         setStatusPaciente("CPF não encontrado na clínica. Vamos cadastrar seus dados neste agendamento.");
       }
@@ -505,7 +507,7 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
       const r = await api.criar(slug, {
         cpf: apenasDigitos(cpf),
         nome: nome.trim(),
-        telefone: telefone.replace(/\D/g, ""),
+        telefone: telefoneInternacionalBr(telefone),
         email: email.trim() || undefined,
         data_nascimento: nascimento || undefined,
         observacoes: observacoes.trim() || undefined,
@@ -878,10 +880,18 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
                     Informe primeiro o CPF para localizar seu cadastro na clínica antes de continuar.
                   </p>
                   {buscandoPaciente ? (
-                    <p className="mt-1 text-xs text-gray-500">Consultando cadastro...</p>
+                    <p className="mt-1 text-xs text-gray-500">Consultando cadastro na clínica...</p>
                   ) : null}
                   {!buscandoPaciente && statusPaciente ? (
-                    <p className="mt-1 text-xs text-gray-600">{statusPaciente}</p>
+                    <p
+                      className={`mt-1 text-xs ${
+                        statusPaciente.startsWith("Cadastro encontrado")
+                          ? "font-medium text-emerald-700"
+                          : "text-gray-600"
+                      }`}
+                    >
+                      {statusPaciente}
+                    </p>
                   ) : null}
                 </Campo>
                 <Campo label="Nome completo *" erro={errosForm.nome}>

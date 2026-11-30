@@ -38,14 +38,24 @@ def _ids_lojas_ativas():
 
 
 def queryset_excluir_integracoes(qs):
-    """Remove webhooks e integrações automáticas do histórico exibido/rankeado."""
-    return qs.exclude(
+    """Remove webhooks e integrações automáticas do histórico exibido/rankeado.
+
+    Mantém visíveis os agendamentos feitos pela página pública (mesmo quando
+    o log antigo ficou como nao-autenticado@sistema).
+    """
+    publico_agendamento = (
+        Q(url__contains="/agendamento-online/publico/")
+        | Q(url__contains="/confirmar-agendamento/")
+        | Q(usuario_email="agendamento-online@publico")
+    )
+    ruido = (
         Q(recurso__in=RECURSOS_INTEGRACAO)
         | Q(url__contains="/whatsapp/evolution/webhook")
         | Q(usuario_email__endswith="@webhook")
         | Q(usuario_email__in=EMAILS_USUARIO_IGNORAR_RANKING)
-        | Q(usuario_nome__in=NOMES_USUARIO_IGNORAR_RANKING),
+        | Q(usuario_nome__in=NOMES_USUARIO_IGNORAR_RANKING)
     )
+    return qs.exclude(ruido & ~publico_agendamento)
 
 
 def queryset_excluir_lojas_removidas(qs):

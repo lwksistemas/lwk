@@ -88,6 +88,11 @@ class HistoricoAcessoMiddleware:
         if request.path in getattr(self, "ignore_exact_paths", set()):
             return False
 
+        # Lookup de CPF no online: muitos POSTs por digitação; manter só /criar/
+        path = request.path or ""
+        if "/agendamento-online/publico/" in path and path.rstrip("/").endswith("/paciente/lookup"):
+            return False
+
         # Ignorar OPTIONS (CORS preflight)
         if request.method == "OPTIONS":
             return False
@@ -224,6 +229,12 @@ class HistoricoAcessoMiddleware:
             return "WhatsApp (conectar)"
         if "/whatsapp/config/disconnect" in path:
             return "WhatsApp (desconectar)"
+        if "/agendamento-online/publico/" in path and path.rstrip("/").endswith("/criar"):
+            return "Agendamento online"
+        if "/agendamento-online/publico/" in path:
+            return "Agendamento online"
+        if "/confirmar-agendamento/" in path:
+            return "Confirmação de agenda"
 
         # Remover /api/ do início
         path = path.replace("/api/", "")

@@ -247,10 +247,100 @@ def _identidade_paciente_link_publico(
     return None
 
 
-def _identidade_por_path_publico(path: str, loja_id_ctx: int | None) -> tuple[object | None, str, str, int | None] | None:
+def _loja_id_de_slug_publico(slug: str) -> int | None:
+    slug = (slug or "").strip()
+    if not slug:
+        return None
+    try:
+        from superadmin.loja_utils import resolve_loja_by_slug_or_atalho
+
+        loja = resolve_loja_by_slug_or_atalho(slug, is_active=True)
+        return loja.id if loja else None
+    except Exception as exc:
+        logger.debug("historico_usuario slug loja: %s", exc)
+        return None
+
+
+def _slug_agendamento_online_publico(path: str) -> str:
+    """Extrai o slug/atalho de /api/clinica-beleza/agendamento-online/publico/<slug>/..."""
+    marcador = "/agendamento-online/publico/"
+    idx = path.find(marcador)
+    if idx < 0:
+        return ""
+    resto = path[idx + len(marcador):].strip("/")
+    if not resto:
+        return ""
+    return unquote(resto.split("/")[0])
+
+
+def _nome_do_body_agendamento(request) -> str:
+    try:
+        body = request.body or b""
+        if not body:
+            return ""
+        data = json.loads(body.decode("utf-8"))
+        if not isinstance(data, dict):
+            return ""
+        for chave in ("nome", "paciente_nome", "name"):
+            val = (data.get(chave) or "").strip()
+            if val:
+                return val[:120]
+    except Exception:
+        pass
+    return ""
+
+
+def _identidade_agendamento_online_publico(
+    request, path: str, loja_id_ctx: int | None,
+) -> tuple[object | None, str, str, int | None] | None:
+    """Paciente criando/consultando agendamento pela página pública."""
+    if "/agendamento-online/publico/" not in path:
+        return None
+    slug = _slug_agendamento_online_publico(path)
+    loja_id = loja_id_ctx or _loja_id_de_slug_publico(slug)
+    nome = _nome_do_body_agendamento(request)
+    if path.rstrip("/").endswith("/criar"):
+        if nome:
+            return None, "agendamento-online@publico", f"Paciente: {nome}", loja_id
+        return None, "agendamento-online@publico", "Paciente (agendamento online)", loja_id
+    if path.rstrip("/").endswith("/paciente/lookup"):
+        return None, "agendamento-online@publico", "Paciente (consulta CPF online)", loja_id
+    return None, "agendamento-online@publico", "Paciente (agendamento online)", loja_id
+
+
+def _identidade_confirmar_agendamento_publico(
+    path: str, loja_id_ctx: int | None,
+) -> tuple[object | None, str, str, int | None] | None:
+    """Cliente confirmando/cancelando pelo link do WhatsApp."""
+    if "/confirmar-agendamento/" not in path:
+        return None
+    token = _extrair_token_publico(path, "/confirmar-agendamento/")
+    if not token:
+        return None, "agendamento-online@publico", "Paciente (confirmação de agenda)", loja_id_ctx
+    try:
+        from clinica_beleza.agenda_confirmacao_service import decodificar_token_confirmacao
+
+        payload = decodificar_token_confirmacao(token)
+    except Exception:
+        payload = None
+    if not payload:
+        return None, "agendamento-online@publico", "Paciente (confirmação de agenda)", loja_id_ctx
+    loja_id = loja_id_ctx or payload.get("loja_id")
+    return None, "agendamento-online@publico", "Paciente (confirmação de agenda)", loja_id
+
+
+def _identidade_por_path_publico(
+    request, path: str, loja_id_ctx: int | None,
+) -> tuple[object | None, str, str, int | None] | None:
     """Verifica paths públicos conhecidos e retorna identidade ou None se não reconhecido."""
     if path.startswith("/api/asaas/"):
         return None, "api@asaas.sistema", "Integração Asaas", loja_id_ctx
+    online = _identidade_agendamento_online_publico(request, path, loja_id_ctx)
+    if online is not None:
+        return online
+    confirmar = _identidade_confirmar_agendamento_publico(path, loja_id_ctx)
+    if confirmar is not None:
+        return confirmar
     return _identidade_paciente_link_publico(path, loja_id_ctx)
 
 
@@ -278,7 +368,7 @@ def resolver_identidade_historico(request) -> tuple[object | None, str, str, int
             return None, email, f"Recuperação de senha: {email}", None
         return None, "recuperacao@publico", "Recuperação de senha (loja)", None
 
-    res = _identidade_por_path_publico(path, loja_id_ctx)
+    res = _identidade_por_path_publico(request, path, loja_id_ctx)
     if res is not None:
         return res
 

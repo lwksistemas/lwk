@@ -16,6 +16,7 @@ import {
   ArrowLeft,
   Award,
   CalendarCheck,
+  CalendarClock,
   CalendarDays,
   Check,
   CheckCircle2,
@@ -36,6 +37,7 @@ import {
   Sparkles,
   Stethoscope,
   User,
+  XCircle,
 } from "lucide-react";
 import {
   agendamentoOnlinePublicoApi as api,
@@ -237,6 +239,14 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
   const [enviando, setEnviando] = useState(false);
   const [erroEnvio, setErroEnvio] = useState("");
   const [resultado, setResultado] = useState<PublicoCriarResultado | null>(null);
+  const [cancelando, setCancelando] = useState(false);
+  const [reagendando, setReagendando] = useState(false);
+  const [modoReagendar, setModoReagendar] = useState(false);
+  const [erroAcao, setErroAcao] = useState("");
+  const [diasReagendar, setDiasReagendar] = useState<string[] | null>(null);
+  const [slotsReagendar, setSlotsReagendar] = useState<{ dia: string; itens: string[] } | null>(null);
+  const [diaReagendar, setDiaReagendar] = useState("");
+  const [horaReagendar, setHoraReagendar] = useState("");
   const [novidades, setNovidades] = useState<Novidade[]>([]);
   const [novidadesIntervalo, setNovidadesIntervalo] = useState(5);
   const [novidadesAtivo, setNovidadesAtivo] = useState(false);
@@ -708,6 +718,101 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
     return `https://wa.me/?text=${encodeURIComponent(textoCompartilharConfirmacao)}`;
   }, [textoCompartilharConfirmacao]);
 
+  const aplicarResultadoComprovante = useCallback(
+    (r: PublicoCriarResultado) => {
+      setResultado(r);
+      confirmacaoTokenRef.current = r.confirmacao_token || confirmacaoTokenRef.current;
+      if (r.date_ymd) setDia(r.date_ymd);
+      if (r.time) setHora(r.time);
+      if (r.confirmacao_token) {
+        router.replace(`/loja/${slug}/agendamento-online?c=${encodeURIComponent(r.confirmacao_token)}`);
+      }
+    },
+    [router, slug],
+  );
+
+  const paramProcReagendar = useMemo((): number | "avaliacao" | null => {
+    if (!resultado) return null;
+    if (resultado.procedure_id) return resultado.procedure_id;
+    if (!resultado.procedure_id && resultado.procedure_nome) return "avaliacao";
+    return null;
+  }, [resultado]);
+
+  const carregarDiasReagendar = useCallback(async () => {
+    if (!resultado?.professional_id || paramProcReagendar == null) return;
+    setErroAcao("");
+    setDiasReagendar(null);
+    setSlotsReagendar(null);
+    setDiaReagendar("");
+    setHoraReagendar("");
+    try {
+      const r = await api.dias(slug, resultado.professional_id, paramProcReagendar, resultado.id);
+      setDiasReagendar(r.dias);
+    } catch (err) {
+      setErroAcao(mensagemErroAgendamentoOnline(err, "Não foi possível carregar as datas."));
+    }
+  }, [paramProcReagendar, resultado, slug]);
+
+  const carregarSlotsReagendar = useCallback(
+    async (diaSel: string) => {
+      if (!resultado?.professional_id || paramProcReagendar == null || !diaSel) return;
+      setSlotsReagendar(null);
+      setErroAcao("");
+      try {
+        const r = await api.slots(
+          slug,
+          resultado.professional_id,
+          paramProcReagendar,
+          diaSel,
+          resultado.id,
+        );
+        setSlotsReagendar({ dia: diaSel, itens: r.slots });
+      } catch (err) {
+        setErroAcao(mensagemErroAgendamentoOnline(err, "Não foi possível carregar os horários."));
+      }
+    },
+    [paramProcReagendar, resultado, slug],
+  );
+
+  const abrirReagendar = () => {
+    setModoReagendar(true);
+    setErroAcao("");
+    void carregarDiasReagendar();
+  };
+
+  const cancelarAgendamento = async () => {
+    const token = confirmacaoTokenRef.current || resultado?.confirmacao_token || "";
+    if (!token || !resultado?.pode_cancelar) return;
+    if (!window.confirm("Tem certeza que deseja cancelar este agendamento?")) return;
+    setCancelando(true);
+    setErroAcao("");
+    try {
+      const r = await api.cancelar(slug, token);
+      setModoReagendar(false);
+      aplicarResultadoComprovante(r);
+    } catch (err) {
+      setErroAcao(mensagemErroAgendamentoOnline(err, "Não foi possível cancelar."));
+    } finally {
+      setCancelando(false);
+    }
+  };
+
+  const confirmarReagendamento = async () => {
+    const token = confirmacaoTokenRef.current || resultado?.confirmacao_token || "";
+    if (!token || !diaReagendar || !horaReagendar) return;
+    setReagendando(true);
+    setErroAcao("");
+    try {
+      const r = await api.reagendar(slug, token, { date_ymd: diaReagendar, time: horaReagendar });
+      setModoReagendar(false);
+      aplicarResultadoComprovante(r);
+    } catch (err) {
+      setErroAcao(mensagemErroAgendamentoOnline(err, "Não foi possível reagendar."));
+    } finally {
+      setReagendando(false);
+    }
+  };
+
   const reiniciar = () => {
     setCategoria(null);
     setProcedimento(null);
@@ -729,6 +834,12 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
     setObservacoes("");
     setResultado(null);
     setErroEnvio("");
+    setErroAcao("");
+    setModoReagendar(false);
+    setDiasReagendar(null);
+    setSlotsReagendar(null);
+    setDiaReagendar("");
+    setHoraReagendar("");
     setDias(null);
     setSlots(null);
     router.replace(`/loja/${slug}/agendamento-online`);
@@ -1355,12 +1466,24 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
                 </div>
                 <div
                   className="mx-auto flex h-14 w-14 items-center justify-center rounded-full text-white shadow-lg sm:h-16 sm:w-16"
-                  style={primaryBg}
+                  style={
+                    resultado.status === "CANCELLED"
+                      ? { backgroundColor: "#dc2626" }
+                      : primaryBg
+                  }
                 >
-                  <Check className="h-7 w-7 sm:h-8 sm:w-8" strokeWidth={3} />
+                  {resultado.status === "CANCELLED" ? (
+                    <XCircle className="h-7 w-7 sm:h-8 sm:w-8" strokeWidth={2.5} />
+                  ) : (
+                    <Check className="h-7 w-7 sm:h-8 sm:w-8" strokeWidth={3} />
+                  )}
                 </div>
                 <h1 className="mt-3 text-2xl font-bold tracking-tight text-gray-900 sm:text-3xl">
-                  {resultado.pendente_aprovacao ? "Solicitação enviada!" : "Agendamento confirmado!"}
+                  {resultado.status === "CANCELLED"
+                    ? "Agendamento cancelado"
+                    : resultado.pendente_aprovacao
+                      ? "Solicitação enviada!"
+                      : "Agendamento confirmado!"}
                 </h1>
                 <p className="mx-auto mt-1.5 max-w-xl text-sm text-gray-600 sm:text-[15px]">{resultado.mensagem}</p>
                 <button
@@ -1415,6 +1538,112 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
               </div>
 
               <div className="flex flex-col gap-3 border-t border-pink-50 bg-[#fffafb]/80 px-4 py-4 sm:px-6 sm:py-5">
+                {resultado.status !== "CANCELLED" && (resultado.pode_cancelar || resultado.pode_reagendar) ? (
+                  <div className="space-y-3">
+                    <div className="flex flex-col gap-2 sm:flex-row">
+                      {resultado.pode_reagendar ? (
+                        <button
+                          type="button"
+                          onClick={() => (modoReagendar ? setModoReagendar(false) : abrirReagendar())}
+                          className="inline-flex min-h-11 flex-1 items-center justify-center gap-2 rounded-full border border-pink-200 bg-white px-4 text-sm font-semibold"
+                          style={primaryText}
+                        >
+                          <CalendarClock className="h-4 w-4" />
+                          {modoReagendar ? "Fechar reagendamento" : "Reagendar"}
+                        </button>
+                      ) : null}
+                      {resultado.pode_cancelar ? (
+                        <button
+                          type="button"
+                          onClick={() => void cancelarAgendamento()}
+                          disabled={cancelando}
+                          className="inline-flex min-h-11 flex-1 items-center justify-center gap-2 rounded-full border border-red-200 bg-white px-4 text-sm font-semibold text-red-600 disabled:opacity-60"
+                        >
+                          {cancelando ? <Loader2 className="h-4 w-4 animate-spin" /> : <XCircle className="h-4 w-4" />}
+                          Cancelar agendamento
+                        </button>
+                      ) : null}
+                    </div>
+                    {resultado.prazo_horas ? (
+                      <p className="text-center text-[11px] text-gray-500">
+                        Alterações permitidas até {resultado.prazo_horas} hora(s) antes do horário marcado.
+                      </p>
+                    ) : null}
+                  </div>
+                ) : null}
+                {resultado.status !== "CANCELLED"
+                  && !resultado.pode_cancelar
+                  && !resultado.pode_reagendar
+                  && resultado.motivo_bloqueio_acao ? (
+                  <p className="rounded-2xl bg-amber-50 px-3 py-2 text-center text-xs text-amber-800">
+                    {resultado.motivo_bloqueio_acao}
+                  </p>
+                ) : null}
+
+                {modoReagendar && resultado.pode_reagendar ? (
+                  <div className="rounded-2xl border border-pink-100 bg-white p-3 shadow-sm sm:p-4">
+                    <p className="mb-3 text-sm font-semibold text-gray-900">Escolha a nova data e horário</p>
+                    {erroAcao ? <Aviso>{erroAcao}</Aviso> : null}
+                    {!diasReagendar ? (
+                      <Carregando texto="Buscando datas…" />
+                    ) : diasReagendar.length === 0 ? (
+                      <p className="py-4 text-center text-sm text-gray-500">
+                        Não há horários livres no período. Fale com a clínica.
+                      </p>
+                    ) : (
+                      <div className="space-y-3">
+                        <Calendario
+                          diasDisponiveis={diasReagendar}
+                          selecionado={diaReagendar}
+                          onSelect={(d) => {
+                            setDiaReagendar(d);
+                            setHoraReagendar("");
+                            void carregarSlotsReagendar(d);
+                          }}
+                        />
+                        {diaReagendar ? (
+                          <div>
+                            <p className="mb-2 text-sm font-semibold capitalize">{dataExtenso(diaReagendar)}</p>
+                            {!slotsReagendar || slotsReagendar.dia !== diaReagendar ? (
+                              <Carregando texto="Buscando horários…" />
+                            ) : slotsReagendar.itens.length === 0 ? (
+                              <p className="text-sm text-gray-500">Sem horários neste dia.</p>
+                            ) : (
+                              <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
+                                {slotsReagendar.itens.map((h) => {
+                                  const ativo = horaReagendar === h;
+                                  return (
+                                    <button
+                                      key={h}
+                                      type="button"
+                                      onClick={() => setHoraReagendar(h)}
+                                      className={`rounded-full border py-2 text-sm font-semibold ${
+                                        ativo ? "text-white" : "border-pink-100 bg-white text-gray-800"
+                                      }`}
+                                      style={ativo ? primaryBg : undefined}
+                                    >
+                                      {h}
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            )}
+                          </div>
+                        ) : null}
+                        <BotaoPrimario
+                          disabled={!diaReagendar || !horaReagendar}
+                          loading={reagendando}
+                          onClick={() => void confirmarReagendamento()}
+                        >
+                          Confirmar novo horário
+                        </BotaoPrimario>
+                      </div>
+                    )}
+                  </div>
+                ) : null}
+
+                {erroAcao && !modoReagendar ? <Aviso>{erroAcao}</Aviso> : null}
+
                 <div className="flex flex-col gap-3 sm:flex-row">
                   <BotaoPrimario onClick={reiniciar} className="sm:flex-1">
                     Fazer novo agendamento
@@ -1435,7 +1664,7 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
                     </a>
                   ) : null}
                 </div>
-                {compartilharWhatsAppHref ? (
+                {compartilharWhatsAppHref && resultado.status !== "CANCELLED" ? (
                   <a
                     href={compartilharWhatsAppHref}
                     target="_blank"

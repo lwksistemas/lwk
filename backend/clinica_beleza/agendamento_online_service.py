@@ -16,6 +16,7 @@ from core.validators import validate_cpf
 from .agenda_service import (
     AgendaValidationError,
     agendamento_igual_no_minuto,
+    atualizar_agendamento,
     validar_disponibilidade_janela,
 )
 from .duracao_consulta import calcular_duracao_novo_agendamento, tempo_consulta_base_minutos
@@ -227,10 +228,12 @@ def gerar_slots_dia(
     dia: datetime.date,
     config: AgendamentoOnlineConfig,
     primeiro_disponivel_apenas: bool = False,
+    excluir_appointment_id: int | None = None,
 ) -> list[str]:
     """Lista de HH:MM disponíveis no dia, considerando duração e conflitos.
 
     procedure=None = avaliação sem procedimento (só tempo base do profissional).
+    excluir_appointment_id: ao reagendar, ignora o próprio horário atual.
     """
     tz = timezone.get_current_timezone()
     agora = timezone.localtime()
@@ -254,7 +257,11 @@ def gerar_slots_dia(
                 fim = cursor + timedelta(minutes=duracao)
                 try:
                     validar_disponibilidade_janela(
-                        professional, cursor, fim, appointment_id=None, evento="AGENDAMENTO_CRIADO",
+                        professional,
+                        cursor,
+                        fim,
+                        appointment_id=excluir_appointment_id,
+                        evento="AGENDAMENTO_CRIADO",
                     )
                     slots.append(cursor.strftime("%H:%M"))
                     if primeiro_disponivel_apenas:
@@ -270,6 +277,7 @@ def dias_com_vaga(
     professional: Professional,
     procedure: Procedure | None,
     config: AgendamentoOnlineConfig,
+    excluir_appointment_id: int | None = None,
 ) -> list[str]:
     hoje = timezone.localtime().date()
     fim = hoje + timedelta(days=int(config.dias_futuros or 30))
@@ -282,10 +290,109 @@ def dias_com_vaga(
             dia=dia,
             config=config,
             primeiro_disponivel_apenas=True,
+            excluir_appointment_id=excluir_appointment_id,
         ):
             saida.append(dia.isoformat())
         dia += timedelta(days=1)
     return saida
+
+
+STATUS_CLIENTE_PODE_ALTERAR = frozenset({
+    "SCHEDULED",
+    "PENDING",
+    "CLIENT_CONFIRMED",
+    "PHONE_CONFIRMED",
+})
+
+
+def dentro_do_prazo_cliente(appointment: Appointment, config: AgendamentoOnlineConfig) -> bool:
+    """True se ainda há pelo menos `prazo_cancelamento_horas` até o horário marcado."""
+    if not appointment.date:
+        return False
+    prazo = int(getattr(config, "prazo_cancelamento_horas", 24) or 0)
+    limite = timezone.localtime(appointment.date) - timedelta(hours=prazo)
+    return timezone.localtime() <= limite
+
+
+def acoes_cliente_online(appointment: Appointment, config: AgendamentoOnlineConfig | None) -> dict:
+    """Flags e motivo para cancelar/reagendar no comprovante público."""
+    prazo = int(getattr(config, "prazo_cancelamento_horas", 24) or 24) if config else 24
+    base = {
+        "pode_cancelar": False,
+        "pode_reagendar": False,
+        "prazo_horas": prazo,
+        "motivo_bloqueio_acao": "",
+    }
+    if not config:
+        base["motivo_bloqueio_acao"] = "Agendamento online indisponível."
+        return base
+    if appointment.status == "CANCELLED":
+        base["motivo_bloqueio_acao"] = "Este agendamento já foi cancelado."
+        return base
+    if appointment.status in ("COMPLETED", "NO_SHOW", "IN_PROGRESS", "CONFIRMED"):
+        base["motivo_bloqueio_acao"] = "Este agendamento não pode mais ser alterado pelo cliente."
+        return base
+    if appointment.status not in STATUS_CLIENTE_PODE_ALTERAR:
+        base["motivo_bloqueio_acao"] = "Este agendamento não pode mais ser alterado pelo cliente."
+        return base
+    if not dentro_do_prazo_cliente(appointment, config):
+        base["motivo_bloqueio_acao"] = (
+            f"Alterações só são permitidas com pelo menos {prazo} hora(s) de antecedência."
+        )
+        return base
+    base["pode_cancelar"] = bool(config.permitir_cancelamento_cliente)
+    base["pode_reagendar"] = bool(config.permitir_reagendamento_cliente)
+    if not base["pode_cancelar"] and not base["pode_reagendar"]:
+        base["motivo_bloqueio_acao"] = "A clínica não permite cancelamento ou reagendamento pelo cliente."
+    return base
+
+
+def cancelar_agendamento_online(
+    *,
+    appointment: Appointment,
+    config: AgendamentoOnlineConfig,
+) -> Appointment:
+    acoes = acoes_cliente_online(appointment, config)
+    if not acoes["pode_cancelar"]:
+        raise AgendamentoOnlineError(
+            acoes["motivo_bloqueio_acao"] or "Cancelamento não permitido.",
+            code="cancelamento_bloqueado",
+        )
+    atualizar_agendamento(appointment, new_status="CANCELLED", user=None, request=None)
+    appointment.refresh_from_db()
+    return appointment
+
+
+def reagendar_agendamento_online(
+    *,
+    appointment: Appointment,
+    config: AgendamentoOnlineConfig,
+    date_start: datetime,
+) -> Appointment:
+    acoes = acoes_cliente_online(appointment, config)
+    if not acoes["pode_reagendar"]:
+        raise AgendamentoOnlineError(
+            acoes["motivo_bloqueio_acao"] or "Reagendamento não permitido.",
+            code="reagendamento_bloqueado",
+        )
+    professional = appointment.professional
+    if not professional or not professional.is_active:
+        raise AgendamentoOnlineError("Profissional indisponível.")
+    procedure = appointment.procedure if appointment.procedure_id else None
+    dia = timezone.localtime(date_start).date()
+    hm = timezone.localtime(date_start).strftime("%H:%M")
+    slots = gerar_slots_dia(
+        professional=professional,
+        procedure=procedure,
+        dia=dia,
+        config=config,
+        excluir_appointment_id=appointment.id,
+    )
+    if hm not in slots:
+        raise AgendamentoOnlineError("Horário indisponível. Escolha outro horário.")
+    atualizar_agendamento(appointment, new_date=date_start, user=None, request=None)
+    appointment.refresh_from_db()
+    return appointment
 
 
 def profissionais_para_consulta_avaliacao():

@@ -16,8 +16,10 @@ from tenants.middleware import _configure_tenant_db_for_loja, get_current_loja_i
 
 from .agendamento_online_service import (
     AgendamentoOnlineError,
+    acoes_cliente_online,
     categorias_com_procedimentos,
     buscar_paciente_publico,
+    cancelar_agendamento_online,
     config_publica_ativa,
     criar_agendamento_online,
     dias_com_vaga,
@@ -27,6 +29,7 @@ from .agendamento_online_service import (
     loja_tem_avaliacao_online,
     profissionais_para_consulta_avaliacao,
     profissionais_para_procedimento,
+    reagendar_agendamento_online,
     serializar_procedimento_publico,
     serializar_profissional_publico,
 )
@@ -413,6 +416,114 @@ def _consulta_avaliacao_solicitada(request) -> bool:
     return str(raw).strip().lower() in {"1", "true", "sim", "yes"}
 
 
+def _resolver_appointment_por_token(loja, token: str):
+    from .agenda_confirmacao_service import (
+        decodificar_token_confirmacao,
+        token_confirmacao_desatualizado,
+    )
+
+    payload = decodificar_token_confirmacao(token)
+    if not payload:
+        return None, Response(
+            {"error": "Este link de confirmação é inválido ou expirou.", "codigo": "link_invalido"},
+            status=404,
+        )
+    if int(payload.get("loja_id") or 0) != int(loja.id):
+        return None, Response(
+            {
+                "error": "Este link de confirmação não pertence a esta clínica.",
+                "codigo": "link_invalido",
+            },
+            status=404,
+        )
+    appointment = (
+        Appointment.objects.select_related("professional", "procedure", "patient")
+        .filter(pk=payload.get("doc_id"), origem=Appointment.ORIGEM_ONLINE)
+        .first()
+    )
+    if not appointment:
+        return None, Response(
+            {
+                "error": (
+                    "Este agendamento foi excluído ou não está mais disponível. "
+                    "Fale com a clínica se precisar remarcar."
+                ),
+                "codigo": "agendamento_excluido",
+            },
+            status=404,
+        )
+    if token_confirmacao_desatualizado(payload, appointment):
+        return None, Response(
+            {
+                "error": (
+                    "Este agendamento foi alterado. O link anterior não vale mais — "
+                    "consulte a clínica ou use o novo comprovante enviado no WhatsApp."
+                ),
+                "codigo": "link_substituido",
+            },
+            status=404,
+        )
+    return appointment, None
+
+
+def _serializar_comprovante(loja, appointment, cfg, token: str, *, mensagem: str | None = None) -> dict:
+    from django.utils.timezone import localtime
+
+    from .agenda_confirmacao_service import (
+        gerar_token_confirmacao,
+        url_comprovante_agendamento_online,
+    )
+
+    dt = localtime(appointment.date) if appointment.date else None
+    pendente = bool(cfg and cfg.modo_confirmacao == "secretaria")
+    if appointment.status == "CANCELLED":
+        msg = mensagem or "Este agendamento foi cancelado."
+        pendente = False
+    elif appointment.status in ("COMPLETED", "NO_SHOW"):
+        msg = mensagem or "Este agendamento já foi concluído."
+        pendente = False
+    elif pendente:
+        msg = mensagem or (
+            "Solicitação de agendamento enviada com sucesso! Aguarde a confirmação da clínica."
+        )
+    else:
+        msg = mensagem or "Agendamento realizado com sucesso!"
+
+    token_out = gerar_token_confirmacao(
+        loja.id,
+        appointment.id,
+        generation=getattr(appointment, "confirmacao_generation", None),
+    )
+
+    procedure_nome = ""
+    if appointment.procedure_id and appointment.procedure:
+        procedure_nome = appointment.procedure.nome or ""
+    elif not appointment.procedure_id:
+        procedure_nome = "Avaliação"
+
+    acoes = acoes_cliente_online(appointment, cfg)
+    return {
+        "id": appointment.id,
+        "numero": appointment.id,
+        "status": appointment.status,
+        "pendente_aprovacao": pendente,
+        "mensagem": msg,
+        "date": appointment.date.isoformat() if appointment.date else "",
+        "date_ymd": dt.date().isoformat() if dt else "",
+        "time": dt.strftime("%H:%M") if dt else "",
+        "professional_id": appointment.professional_id,
+        "professional_nome": getattr(appointment.professional, "nome", "") or "",
+        "professional_especialidade": getattr(appointment.professional, "especialidade", "") or "",
+        "procedure_id": appointment.procedure_id,
+        "procedure_nome": procedure_nome,
+        "origem": appointment.origem,
+        "confirmacao_token": token_out,
+        "confirmacao_url": url_comprovante_agendamento_online(loja, token_out),
+        "clinica_nome": (cfg.nome_publico if cfg and cfg.nome_publico else None) or loja.nome,
+        **acoes,
+    }
+
+
 class AgendamentoOnlinePublicoProfissionaisView(APIView):
     permission_classes = [AllowAny]
     authentication_classes = []
@@ -488,6 +599,13 @@ class AgendamentoOnlinePublicoDisponibilidadeView(APIView):
         professional = Professional.objects.filter(pk=professional_id, is_active=True).first()
         if not professional:
             return Response({"error": "Dados inválidos."}, status=400)
+        excluir_id = None
+        raw_excluir = request.query_params.get("exclude_appointment")
+        if raw_excluir not in (None, ""):
+            try:
+                excluir_id = int(raw_excluir)
+            except (TypeError, ValueError):
+                return Response({"error": "exclude_appointment inválido."}, status=400)
         dia_raw = request.query_params.get("date")
         if dia_raw:
             dia = parse_date(dia_raw)
@@ -496,11 +614,20 @@ class AgendamentoOnlinePublicoDisponibilidadeView(APIView):
             return Response({
                 "date": dia.isoformat(),
                 "slots": gerar_slots_dia(
-                    professional=professional, procedure=procedure, dia=dia, config=cfg,
+                    professional=professional,
+                    procedure=procedure,
+                    dia=dia,
+                    config=cfg,
+                    excluir_appointment_id=excluir_id,
                 ),
             })
         return Response({
-            "dias": dias_com_vaga(professional=professional, procedure=procedure, config=cfg),
+            "dias": dias_com_vaga(
+                professional=professional,
+                procedure=procedure,
+                config=cfg,
+                excluir_appointment_id=excluir_id,
+            ),
         })
 
 
@@ -574,46 +701,14 @@ class AgendamentoOnlinePublicoCriarView(APIView):
             logger.exception("Erro ao criar agendamento online")
             return Response({"error": "Não foi possível concluir o agendamento."}, status=500)
 
-        pendente = cfg.modo_confirmacao == "secretaria"
-        from .agenda_confirmacao_service import (
-            gerar_token_confirmacao,
-            url_comprovante_agendamento_online,
+        return Response(
+            _serializar_comprovante(loja, appointment, cfg, "", mensagem=None),
+            status=201,
         )
-
-        token = gerar_token_confirmacao(
-            loja.id,
-            appointment.id,
-            generation=getattr(appointment, "confirmacao_generation", None),
-        )
-        procedure_nome = ""
-        if appointment.procedure_id and appointment.procedure:
-            procedure_nome = appointment.procedure.nome or ""
-        elif not appointment.procedure_id:
-            procedure_nome = "Avaliação"
-        return Response({
-            "id": appointment.id,
-            "numero": appointment.id,
-            "status": appointment.status,
-            "pendente_aprovacao": pendente,
-            "mensagem": (
-                "Solicitação de agendamento enviada com sucesso! Aguarde a confirmação da clínica."
-                if pendente
-                else "Agendamento realizado com sucesso!"
-            ),
-            "date": appointment.date.isoformat(),
-            "professional_nome": getattr(appointment.professional, "nome", ""),
-            "procedure_nome": procedure_nome,
-            "origem": appointment.origem,
-            "confirmacao_token": token,
-            "confirmacao_url": url_comprovante_agendamento_online(loja, token),
-        }, status=201)
 
 
 class AgendamentoOnlinePublicoConfirmacaoView(APIView):
-    """GET /clinica-beleza/agendamento-online/publico/<slug>/confirmacao/<token>/
-
-    Consulta somente leitura da confirmação (não cria nem altera agendamento).
-    """
+    """GET /clinica-beleza/agendamento-online/publico/<slug>/confirmacao/<token>/"""
 
     permission_classes = [AllowAny]
     authentication_classes = []
@@ -622,96 +717,100 @@ class AgendamentoOnlinePublicoConfirmacaoView(APIView):
         loja = _loja_from_slug(slug)
         if not loja or not _ativar_tenant(loja):
             return Response({"error": "Indisponível."}, status=404)
-
-        from .agenda_confirmacao_service import (
-            decodificar_token_confirmacao,
-            token_confirmacao_desatualizado,
-            url_comprovante_agendamento_online,
-        )
-
-        payload = decodificar_token_confirmacao(token)
-        if not payload:
-            return Response(
-                {
-                    "error": "Este link de confirmação é inválido ou expirou.",
-                    "codigo": "link_invalido",
-                },
-                status=404,
-            )
-        if int(payload.get("loja_id") or 0) != int(loja.id):
-            return Response(
-                {
-                    "error": "Este link de confirmação não pertence a esta clínica.",
-                    "codigo": "link_invalido",
-                },
-                status=404,
-            )
-
-        appointment = (
-            Appointment.objects.select_related("professional", "procedure", "patient")
-            .filter(pk=payload.get("doc_id"), origem=Appointment.ORIGEM_ONLINE)
-            .first()
-        )
-        if not appointment:
-            return Response(
-                {
-                    "error": (
-                        "Este agendamento foi excluído ou não está mais disponível. "
-                        "Fale com a clínica se precisar remarcar."
-                    ),
-                    "codigo": "agendamento_excluido",
-                },
-                status=404,
-            )
-        if token_confirmacao_desatualizado(payload, appointment):
-            return Response(
-                {
-                    "error": (
-                        "Este agendamento foi alterado. O link anterior não vale mais — "
-                        "consulte a clínica ou use o novo comprovante enviado no WhatsApp."
-                    ),
-                    "codigo": "link_substituido",
-                },
-                status=404,
-            )
-
-        from django.utils.timezone import localtime
-
-        dt = localtime(appointment.date) if appointment.date else None
+        appointment, erro = _resolver_appointment_por_token(loja, token)
+        if erro:
+            return erro
         cfg = config_publica_ativa(loja.id)
-        pendente = bool(cfg and cfg.modo_confirmacao == "secretaria")
-        if appointment.status == "CANCELLED":
-            mensagem = "Este agendamento foi cancelado."
-            pendente = False
-        elif appointment.status in ("COMPLETED", "NO_SHOW"):
-            mensagem = "Este agendamento já foi concluído."
-            pendente = False
-        elif pendente:
-            mensagem = "Solicitação de agendamento enviada com sucesso! Aguarde a confirmação da clínica."
-        else:
-            mensagem = "Agendamento realizado com sucesso!"
+        return Response(_serializar_comprovante(loja, appointment, cfg, token))
 
-        return Response({
-            "id": appointment.id,
-            "numero": appointment.id,
-            "status": appointment.status,
-            "pendente_aprovacao": pendente,
-            "mensagem": mensagem,
-            "date": appointment.date.isoformat() if appointment.date else "",
-            "date_ymd": dt.date().isoformat() if dt else "",
-            "time": dt.strftime("%H:%M") if dt else "",
-            "professional_nome": getattr(appointment.professional, "nome", "") or "",
-            "professional_especialidade": getattr(appointment.professional, "especialidade", "") or "",
-            "procedure_nome": (
-                (getattr(appointment.procedure, "nome", "") or "")
-                if appointment.procedure_id
-                else "Avaliação"
-            ),
-            "origem": appointment.origem,
-            "confirmacao_token": token,
-            "confirmacao_url": url_comprovante_agendamento_online(loja, token),
-            "clinica_nome": (cfg.nome_publico if cfg and cfg.nome_publico else None) or loja.nome,
-        })
+
+class AgendamentoOnlinePublicoCancelarView(APIView):
+    """POST .../confirmacao/<token>/cancelar/"""
+
+    permission_classes = [AllowAny]
+    authentication_classes = []
+
+    def post(self, request, slug, token):
+        loja = _loja_from_slug(slug)
+        if not loja or not _ativar_tenant(loja):
+            return Response({"error": "Indisponível."}, status=404)
+        cfg = config_publica_ativa(loja.id)
+        if not cfg:
+            return Response({"error": "Agendamento online desativado."}, status=403)
+        appointment, erro = _resolver_appointment_por_token(loja, token)
+        if erro:
+            return erro
+        try:
+            appointment = cancelar_agendamento_online(appointment=appointment, config=cfg)
+        except AgendamentoOnlineError as exc:
+            return Response({"error": exc.message, "codigo": exc.code}, status=400)
+        except Exception as exc:
+            from .agenda_service import AgendaValidationError
+            if isinstance(exc, AgendaValidationError):
+                return Response({"error": exc.message}, status=400)
+            logger.exception("Erro ao cancelar agendamento online")
+            return Response({"error": "Não foi possível cancelar o agendamento."}, status=500)
+        return Response(
+            _serializar_comprovante(
+                loja,
+                appointment,
+                cfg,
+                token,
+                mensagem="Agendamento cancelado com sucesso.",
+            )
+        )
+
+
+class AgendamentoOnlinePublicoReagendarView(APIView):
+    """POST .../confirmacao/<token>/reagendar/  body: date_ymd + time"""
+
+    permission_classes = [AllowAny]
+    authentication_classes = []
+
+    def post(self, request, slug, token):
+        loja = _loja_from_slug(slug)
+        if not loja or not _ativar_tenant(loja):
+            return Response({"error": "Indisponível."}, status=404)
+        cfg = config_publica_ativa(loja.id)
+        if not cfg:
+            return Response({"error": "Agendamento online desativado."}, status=403)
+        appointment, erro = _resolver_appointment_por_token(loja, token)
+        if erro:
+            return erro
+
+        data = request.data or {}
+        date_raw = data.get("date") or data.get("data")
+        date_start = parse_datetime(str(date_raw)) if date_raw else None
+        if date_start is None and data.get("date_ymd") and data.get("time"):
+            date_start = parse_datetime(f"{data['date_ymd']}T{data['time']}:00")
+        if date_start is None:
+            return Response({"error": "Data/hora inválida."}, status=400)
+        if is_naive(date_start):
+            date_start = make_aware(date_start, get_current_timezone())
+
+        try:
+            appointment = reagendar_agendamento_online(
+                appointment=appointment,
+                config=cfg,
+                date_start=date_start,
+            )
+        except AgendamentoOnlineError as exc:
+            return Response({"error": exc.message, "codigo": exc.code}, status=400)
+        except Exception as exc:
+            from .agenda_service import AgendaValidationError
+            if isinstance(exc, AgendaValidationError):
+                return Response({"error": exc.message}, status=400)
+            logger.exception("Erro ao reagendar agendamento online")
+            return Response({"error": "Não foi possível reagendar."}, status=500)
+
+        payload = _serializar_comprovante(
+            loja,
+            appointment,
+            cfg,
+            token,
+            mensagem="Agendamento reagendado com sucesso.",
+        )
+        return Response(payload)
 
 
 class AgendamentoOnlinePublicoPacienteLookupView(APIView):

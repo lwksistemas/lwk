@@ -163,13 +163,19 @@ export type PublicoCriarResultado = {
   date: string;
   date_ymd?: string;
   time?: string;
+  professional_id?: number | null;
   professional_nome: string;
   professional_especialidade?: string;
+  procedure_id?: number | null;
   procedure_nome: string;
   confirmacao_token?: string;
   /** Link curto para consultar o comprovante (WhatsApp / compartilhar). */
   confirmacao_url?: string;
   clinica_nome?: string;
+  pode_cancelar?: boolean;
+  pode_reagendar?: boolean;
+  prazo_horas?: number;
+  motivo_bloqueio_acao?: string;
 };
 
 /* ------------------------------------------------------------------ */
@@ -249,22 +255,31 @@ export const agendamentoOnlinePublicoApi = {
       "profissionais/",
       procedure === "avaliacao" ? { consulta_avaliacao: 1 } : { procedure },
     ),
-  dias: (slug: string, professional: number, procedure: number | "avaliacao") =>
-    publicGet<{ dias: string[] }>(
-      slug,
-      "disponibilidade/",
-      procedure === "avaliacao"
+  dias: (
+    slug: string,
+    professional: number,
+    procedure: number | "avaliacao",
+    excludeAppointment?: number,
+  ) =>
+    publicGet<{ dias: string[] }>(slug, "disponibilidade/", {
+      ...(procedure === "avaliacao"
         ? { professional, consulta_avaliacao: 1 }
-        : { professional, procedure },
-    ),
-  slots: (slug: string, professional: number, procedure: number | "avaliacao", date: string) =>
-    publicGet<{ date: string; slots: string[] }>(
-      slug,
-      "disponibilidade/",
-      procedure === "avaliacao"
+        : { professional, procedure }),
+      ...(excludeAppointment ? { exclude_appointment: excludeAppointment } : {}),
+    }),
+  slots: (
+    slug: string,
+    professional: number,
+    procedure: number | "avaliacao",
+    date: string,
+    excludeAppointment?: number,
+  ) =>
+    publicGet<{ date: string; slots: string[] }>(slug, "disponibilidade/", {
+      ...(procedure === "avaliacao"
         ? { professional, consulta_avaliacao: 1, date }
-        : { professional, procedure, date },
-    ),
+        : { professional, procedure, date }),
+      ...(excludeAppointment ? { exclude_appointment: excludeAppointment } : {}),
+    }),
   buscarPaciente: async (slug: string, payload: string | PublicoPacienteLookupPayload) => {
     const body = typeof payload === "string" ? { cpf: payload } : payload;
     const { data } = await axios.post<PublicoPacienteLookup>(
@@ -290,6 +305,28 @@ export const agendamentoOnlinePublicoApi = {
       {
         timeout: 15000,
         params: { _t: Date.now() },
+      },
+    );
+    return data;
+  },
+  cancelar: async (slug: string, token: string) => {
+    const { data } = await axios.post<PublicoCriarResultado>(
+      `${publicBase(slug)}/confirmacao/${encodeURIComponent(token)}/cancelar/`,
+      {},
+      {
+        timeout: 20000,
+        headers: { "Content-Type": "application/json" },
+      },
+    );
+    return data;
+  },
+  reagendar: async (slug: string, token: string, payload: { date_ymd: string; time: string }) => {
+    const { data } = await axios.post<PublicoCriarResultado>(
+      `${publicBase(slug)}/confirmacao/${encodeURIComponent(token)}/reagendar/`,
+      payload,
+      {
+        timeout: 20000,
+        headers: { "Content-Type": "application/json" },
       },
     );
     return data;

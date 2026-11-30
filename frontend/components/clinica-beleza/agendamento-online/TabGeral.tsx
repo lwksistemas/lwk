@@ -98,15 +98,20 @@ export function TabGeral({
         />
       </SectionCard>
 
-      <SectionCard title="Cancelamento e reagendamento">
+      <SectionCard
+        title="Cancelamento e reagendamento"
+        description="Aparece no comprovante do cliente (link do agendamento), enquanto ainda houver antecedência."
+      >
         <ToggleRow
           label="Permitir cancelamento pelo cliente"
+          hint="Botão Cancelar no comprovante público."
           checked={draft.permitir_cancelamento_cliente}
           onChange={(v) => set("permitir_cancelamento_cliente", v)}
           primary={primary}
         />
         <ToggleRow
           label="Permitir reagendamento pelo cliente"
+          hint="Botão Reagendar no comprovante, com nova data/horário do mesmo profissional."
           checked={draft.permitir_reagendamento_cliente}
           onChange={(v) => set("permitir_reagendamento_cliente", v)}
           primary={primary}
@@ -114,7 +119,7 @@ export function TabGeral({
         <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
           <NumberInput
             label="Prazo para cancelar/reagendar (horas)"
-            hint="Horas mínimas antes do horário marcado."
+            hint="Horas mínimas antes do horário marcado. Ex.: 24 = só até 1 dia antes."
             value={draft.prazo_cancelamento_horas}
             onChange={(v) => set("prazo_cancelamento_horas", v)}
           />

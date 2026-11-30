@@ -59,6 +59,7 @@ import {
   telefoneParaWhatsApp,
 } from "@/lib/agendamento-online-format";
 import { apenasDigitos, cpfValido, formatCpfCnpj, telefoneInternacionalBr } from "@/lib/format-br";
+import { pathAgendamentoOnline, urlComprovanteAgendamento } from "@/lib/dominio-customizado";
 import { Calendario, parseYmd } from "./Calendario";
 import { NovidadesCarousel } from "./NovidadesCarousel";
 import { NOVIDADE_BANNER_ASPECT } from "./novidade-banner";
@@ -278,7 +279,11 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
         const isNumericSlug = /^\d{11,14}$/.test(slug);
         if (isNumericSlug && data.atalho) {
           const qs = tokenConfirmacaoUrl ? `?c=${encodeURIComponent(tokenConfirmacaoUrl)}` : "";
-          router.replace(`/loja/${data.atalho}/agendamento-online${qs}`);
+          router.replace(
+            pathAgendamentoOnline(data.atalho, {
+              confirmacaoToken: tokenConfirmacaoUrl || undefined,
+            }) || `/loja/${data.atalho}/agendamento-online${qs}`,
+          );
           return;
         }
         setInfo(data);
@@ -644,7 +649,7 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
       setResultado(r);
       confirmacaoTokenRef.current = r.confirmacao_token || "";
       if (r.confirmacao_token) {
-        router.replace(`/loja/${slug}/agendamento-online?c=${encodeURIComponent(r.confirmacao_token)}`);
+        router.replace(pathAgendamentoOnline(slug, { confirmacaoToken: r.confirmacao_token }));
       }
       irPara(7);
     } catch (err) {
@@ -662,7 +667,7 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
     if (curto) return curto;
     const token = confirmacaoTokenRef.current || resultado?.confirmacao_token || "";
     if (typeof window === "undefined" || !token) return "";
-    return `${window.location.origin}/loja/${slug}/agendamento-online?c=${encodeURIComponent(token)}`;
+    return urlComprovanteAgendamento(slug, token);
   }, [resultado?.confirmacao_token, resultado?.confirmacao_url, slug, step]);
 
   const textoCompartilharConfirmacao = useMemo(() => {
@@ -725,7 +730,7 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
       if (r.date_ymd) setDia(r.date_ymd);
       if (r.time) setHora(r.time);
       if (r.confirmacao_token) {
-        router.replace(`/loja/${slug}/agendamento-online?c=${encodeURIComponent(r.confirmacao_token)}`);
+        router.replace(pathAgendamentoOnline(slug, { confirmacaoToken: r.confirmacao_token }));
       }
     },
     [router, slug],
@@ -842,7 +847,7 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
     setHoraReagendar("");
     setDias(null);
     setSlots(null);
-    router.replace(`/loja/${slug}/agendamento-online`);
+    router.replace(pathAgendamentoOnline(slug));
     irPara(0);
   };
 
@@ -911,7 +916,7 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
                 setConfirmacaoErro("");
                 confirmacaoTokenRef.current = "";
                 setResultado(null);
-                router.replace(`/loja/${slug}/agendamento-online`);
+                router.replace(pathAgendamentoOnline(slug));
                 setStep(0);
               }}
               className="inline-flex min-h-12 items-center justify-center gap-2 rounded-full border border-pink-200 bg-white px-6 text-sm font-semibold text-gray-700"

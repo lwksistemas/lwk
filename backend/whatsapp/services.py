@@ -722,7 +722,7 @@ def enviar_confirmacao_agendamento(agendamento, user=None, config=None, reagenda
             modulo=modulo,
             generation=getattr(agendamento, "confirmacao_generation", None),
         )
-        link = url_confirmacao_frontend(token)
+        link = url_confirmacao_frontend(token, loja_id=loja_id)
 
     msg = msg_confirmacao(agendamento, link_confirmacao=link, config=config, reagendado=reagendado)
 

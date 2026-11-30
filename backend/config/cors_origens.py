@@ -37,4 +37,10 @@ def montar_origens_cors(ambiente, extras):
         if host == "beta.lwksistemas.com.br" and ambiente != "staging":
             continue
         origens.append(origem)
+    try:
+        from core.loja_public_url import listar_origens_dominios_customizados
+
+        origens.extend(listar_origens_dominios_customizados())
+    except Exception:
+        pass
     return list(dict.fromkeys(origens))

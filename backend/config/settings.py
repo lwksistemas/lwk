@@ -47,6 +47,7 @@ INSTALLED_APPS = [
 ]
 
 MIDDLEWARE = [
+    "config.cors_fallback_middleware.CorsFallbackMiddleware",
     "corsheaders.middleware.CorsMiddleware",
     "django.middleware.gzip.GZipMiddleware",  # ✅ OTIMIZAÇÃO: Compressão de resposta
     "django.middleware.security.SecurityMiddleware",

@@ -83,7 +83,7 @@ def enviar_whatsapp_link_assinatura(
 
     nome, _ = adapter.get_destinatario_parte1(documento)
     loja_nome = _get_loja_nome(loja_id)
-    link = _build_link_assinatura(assinatura.token, adapter.get_pagina_assinatura_path())
+    link = _build_link_assinatura(assinatura.token, adapter.get_pagina_assinatura_path(), loja_id=loja_id)
     tipo_doc = adapter.get_titulo(documento)
     label_tipo = adapter.get_tipo_documento_label(documento)
 

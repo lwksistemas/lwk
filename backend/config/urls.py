@@ -4,6 +4,7 @@ from django.http import HttpResponse, HttpResponseNotFound, HttpResponseRedirect
 from django.urls import include, path
 
 from core.media_views import media_delete, media_upload
+from core.views_dominio import DominioCustomizadoResolveView
 
 
 def favicon_empty(_request):
@@ -101,6 +102,11 @@ urlpatterns = [
     # API de mídia
     path("api/media/upload/", media_upload, name="media-upload"),
     path("api/media/delete/", media_delete, name="media-delete"),
+    path(
+        "api/core/dominio-customizado/",
+        DominioCustomizadoResolveView.as_view(),
+        name="dominio-customizado-resolve",
+    ),
 
     # ✅ NOVO v1421: Redirecionamento por atalho (deve vir por último)
     # Esta rota captura atalhos simples como /felix, /harmonis, etc.

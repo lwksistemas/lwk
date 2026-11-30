@@ -27,6 +27,15 @@ export function getApiRootForHost(host: string): string | null {
   if (h === 'lwksistemas.com.br' || h === 'www.lwksistemas.com.br') {
     return PRODUCTION_API_ROOT;
   }
+  // Domínio próprio da clínica (agenda.*) → API de produção
+  if (
+    h &&
+    h !== 'localhost' &&
+    h !== '127.0.0.1' &&
+    !h.endsWith('.lwksistemas.com.br')
+  ) {
+    return PRODUCTION_API_ROOT;
+  }
   return null;
 }
 
@@ -54,6 +63,9 @@ function resolveApiRootFromHost(): string | null {
     return window.location.origin;
   }
   if (host === 'lwksistemas.com.br' || host === 'www.lwksistemas.com.br') {
+    return PRODUCTION_API_ROOT;
+  }
+  if (host && host !== 'localhost' && host !== '127.0.0.1' && !host.endsWith('.lwksistemas.com.br')) {
     return PRODUCTION_API_ROOT;
   }
   return null;

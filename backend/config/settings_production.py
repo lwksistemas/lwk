@@ -74,8 +74,9 @@ INSTALLED_APPS = [
 # MIDDLEWARE - JWT deve rodar ANTES do TenantMiddleware para X-Loja-ID funcionar
 # CorsFallbackMiddleware: garante CORS em respostas /api/ quando corsheaders não adiciona (ex: 401/500)
 MIDDLEWARE = [
-    "corsheaders.middleware.CorsMiddleware",
+    # Fallback antes do corsheaders: libera Origin de dominio_customizado (plano Completo)
     "config.cors_fallback_middleware.CorsFallbackMiddleware",
+    "corsheaders.middleware.CorsMiddleware",
     "django.middleware.security.SecurityMiddleware",
     "django.middleware.gzip.GZipMiddleware",
     "whitenoise.middleware.WhiteNoiseMiddleware",

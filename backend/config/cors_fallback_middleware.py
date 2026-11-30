@@ -31,10 +31,7 @@ class CorsFallbackMiddleware(MiddlewareMixin):
         if not origin:
             return None
 
-        allowed = getattr(settings, "CORS_ALLOWED_ORIGINS", [])
-        if not isinstance(allowed, (list, tuple)):
-            allowed = []
-        if origin not in allowed:
+        if not _origem_permitida(origin):
             return None
 
         response = HttpResponse(status=200)
@@ -64,10 +61,7 @@ class CorsFallbackMiddleware(MiddlewareMixin):
         if not origin:
             return response
 
-        allowed = getattr(settings, "CORS_ALLOWED_ORIGINS", [])
-        if not isinstance(allowed, (list, tuple)):
-            allowed = []
-        if origin not in allowed:
+        if not _origem_permitida(origin):
             return response
 
         # Se já tem o header, não sobrescrever
@@ -78,3 +72,17 @@ class CorsFallbackMiddleware(MiddlewareMixin):
         response["Access-Control-Allow-Credentials"] = "true"
         response["Access-Control-Expose-Headers"] = "Content-Type, Authorization"
         return response
+
+
+def _origem_permitida(origin: str) -> bool:
+    allowed = getattr(settings, "CORS_ALLOWED_ORIGINS", [])
+    if not isinstance(allowed, (list, tuple)):
+        allowed = []
+    if origin in allowed:
+        return True
+    try:
+        from core.loja_public_url import origem_dominio_customizado_permitida
+
+        return origem_dominio_customizado_permitida(origin)
+    except Exception:
+        return False

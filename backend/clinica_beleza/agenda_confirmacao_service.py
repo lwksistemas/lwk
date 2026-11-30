@@ -93,8 +93,17 @@ def decodificar_token_confirmacao(token: str) -> dict | None:
     return payload
 
 
-def url_confirmacao_frontend(token: str) -> str:
-    base = getattr(settings, "FRONTEND_URL", "https://lwksistemas.com.br").rstrip("/")
+def url_confirmacao_frontend(token: str, loja=None, *, loja_id: int | None = None) -> str:
+    from core.loja_public_url import loja_public_base_url
+
+    resolved_loja_id = loja_id
+    if resolved_loja_id is None and loja is not None:
+        resolved_loja_id = getattr(loja, "id", None) or getattr(loja, "pk", None)
+    if resolved_loja_id is None:
+        payload = decodificar_token_confirmacao(token)
+        if payload:
+            resolved_loja_id = payload.get("loja_id")
+    base = loja_public_base_url(loja, loja_id=resolved_loja_id)
     token_encoded = quote(token, safe="")
     full_url = f"{base}/confirmar-agendamento/{token_encoded}"
     # Encurtar para WhatsApp (evita URL enorme)
@@ -107,11 +116,17 @@ def url_confirmacao_frontend(token: str) -> str:
 
 def url_comprovante_agendamento_online(loja, token: str) -> str:
     """Link curto para consultar o comprovante do agendamento online (tela ?c=)."""
-    base = getattr(settings, "FRONTEND_URL", "https://lwksistemas.com.br").rstrip("/")
-    path_slug = (getattr(loja, "atalho", None) or "").strip() or (getattr(loja, "slug", None) or "").strip()
-    if not path_slug or not token:
+    from core.loja_public_url import loja_public_base_url, loja_usa_dominio_customizado, path_agendamento_online
+
+    if not token:
         return ""
-    full_url = f"{base}/loja/{path_slug}/agendamento-online?c={quote(token, safe='')}"
+    if loja_usa_dominio_customizado(loja):
+        full_url = f"{loja_public_base_url(loja)}/agendamento-online?c={quote(token, safe='')}"
+    else:
+        path = path_agendamento_online(loja)
+        if not path:
+            return ""
+        full_url = f"{loja_public_base_url(loja)}{path}?c={quote(token, safe='')}"
     try:
         from core.short_link import build_short_url
         return build_short_url(full_url, ttl_days=TOKEN_EXPIRACAO_DIAS)

@@ -88,6 +88,7 @@ export function TabPagina({
 
   const linkCompleto = useMemo(() => {
     const path = cfg.link_publico || `/loja/${slug}/agendamento-online`;
+    if (path.startsWith("http://") || path.startsWith("https://")) return path;
     if (typeof window === "undefined") return path;
     return `${window.location.origin}${path}`;
   }, [cfg.link_publico, slug]);

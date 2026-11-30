@@ -12,6 +12,25 @@ from .financeiro import FinanceiroLojaSerializer
 logger = logging.getLogger(__name__)
 
 
+def _validar_dominio_customizado(value, *, instance=None):
+    from core.loja_public_url import host_valido_dominio, normalizar_host
+
+    raw = (value or "").strip()
+    if not raw:
+        return None
+    host = normalizar_host(raw)
+    if not host_valido_dominio(host):
+        raise serializers.ValidationError(
+            "Informe só o host, sem https:// (ex.: agenda.clinicaharmonis.com.br)."
+        )
+    qs = Loja.objects.filter(dominio_customizado__iexact=host)
+    if instance is not None:
+        qs = qs.exclude(pk=instance.pk)
+    if qs.exists():
+        raise serializers.ValidationError("Este domínio já está em uso por outra loja.")
+    return host
+
+
 def _enviar_boleto_do_cadastro(loja, financeiro) -> None:
     """Manda o boleto da primeira cobrança. A senha continua só depois do pagamento."""
     url = (getattr(financeiro, "boleto_url", None) or "").strip()
@@ -59,11 +78,22 @@ class LojaSerializer(
         data.pop("senha_provisoria", None)
         return data
 
+    def validate_dominio_customizado(self, value):
+        return _validar_dominio_customizado(value, instance=self.instance)
+
     def update(self, instance, validated_data):
         new_email = validated_data.pop("owner_email_edit", None)
         new_username = validated_data.pop("owner_username_edit", None)
         new_name = validated_data.pop("owner_name_edit", None)
+        dominio_alterado = "dominio_customizado" in validated_data
         instance = super().update(instance, validated_data)
+        if dominio_alterado:
+            try:
+                from core.loja_public_url import invalidar_cache_dominios_customizados
+
+                invalidar_cache_dominios_customizados()
+            except Exception:
+                pass
         if instance.owner:
             update_fields = []
             if new_email and new_email.strip():
@@ -211,6 +241,9 @@ class LojaCreateSerializer(
                 "Escolha outro, por exemplo clinica-felix ou felix-beleza.",
             )
         return atalho
+
+    def validate_dominio_customizado(self, value):
+        return _validar_dominio_customizado(value, instance=self.instance)
 
     def _validate_cep_enriquecer(self, attrs: dict) -> dict:
         """Tenta enriquecer CEP e normaliza campos de endereço. Retorna attrs modificado."""

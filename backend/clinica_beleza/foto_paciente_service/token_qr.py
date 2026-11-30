@@ -56,9 +56,16 @@ def decodificar_token_foto(token: str) -> dict | None:
     return payload
 
 
-def build_link_foto(token: str, frontend_base: str | None = None) -> str:
+def build_link_foto(token: str, frontend_base: str | None = None, *, loja_id: int | None = None) -> str:
     """Link público com token na query (?t=); encurta para QR quando possível."""
-    base = (frontend_base or default_frontend_base_foto()).rstrip("/")
+    if frontend_base:
+        base = frontend_base.rstrip("/")
+    elif loja_id:
+        from core.loja_public_url import loja_public_base_url
+
+        base = loja_public_base_url(loja_id=loja_id)
+    else:
+        base = default_frontend_base_foto()
     full_url = f"{base}/enviar-foto?t={quote(token, safe='')}"
     try:
         from core.short_link import build_short_url
@@ -72,7 +79,7 @@ def build_link_foto(token: str, frontend_base: str | None = None) -> str:
 
 
 def frontend_base_permitido(origin: str | None) -> str | None:
-    """Aceita só origens LWK (beta/produção/local) para o link do QR."""
+    """Aceita origens LWK ou domínio customizado cadastrado."""
     raw = (origin or "").strip()
     if not raw:
         return None
@@ -90,6 +97,10 @@ def frontend_base_permitido(origin: str | None) -> str | None:
         "127.0.0.1",
     ) or host.endswith(".lwksistemas.com.br"):
         return f"{parsed.scheme}://{parsed.netloc}".rstrip("/")
+    from core.loja_public_url import origem_dominio_customizado_permitida
+
+    if origem_dominio_customizado_permitida(f"{parsed.scheme}://{parsed.netloc}"):
+        return f"{parsed.scheme}://{parsed.netloc}".rstrip("/")
     return None
 
 
@@ -98,7 +109,9 @@ def default_frontend_base_foto() -> str:
     env = (getattr(settings, "LWK_ENVIRONMENT", "") or "").strip().lower()
     if env in ("staging", "beta", "homologacao", "homologação"):
         return "https://beta.lwksistemas.com.br"
-    return (getattr(settings, "FRONTEND_URL", None) or "https://lwksistemas.com.br").rstrip("/")
+    from core.loja_public_url import frontend_url_padrao
+
+    return frontend_url_padrao()
 
 
 def resolver_frontend_base_qr(request=None, frontend_origin: str | None = None) -> str | None:
@@ -124,6 +137,16 @@ def resolver_frontend_base_qr(request=None, frontend_origin: str | None = None) 
 
 
 def gerar_qr_foto(consulta, frontend_base: str | None = None) -> dict:
+    from core.loja_public_url import loja_public_base_url, loja_usa_dominio_customizado
+    from superadmin.models import Loja
+
+    loja = None
+    loja_id = getattr(consulta, "loja_id", None)
+    if loja_id:
+        loja = Loja.objects.using("default").select_related("plano").filter(pk=loja_id).first()
+    # Domínio próprio da loja tem prioridade sobre Origin do painel.
+    if loja_usa_dominio_customizado(loja):
+        frontend_base = loja_public_base_url(loja)
     ambiente = resolve_ambiente_segment(frontend_base)
     token = gerar_token_foto(
         consulta.id,
@@ -131,7 +154,7 @@ def gerar_qr_foto(consulta, frontend_base: str | None = None) -> dict:
         consulta.loja_id,
         ambiente=ambiente,
     )
-    url = build_link_foto(token, frontend_base)
+    url = build_link_foto(token, frontend_base, loja_id=loja_id)
     return {
         "token": token,
         "url": url,

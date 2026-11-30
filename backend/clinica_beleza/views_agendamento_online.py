@@ -97,8 +97,7 @@ class AgendamentoOnlineQrView(APIView):
     permission_classes = CLINICA_ADMIN
 
     def get(self, request):
-        from django.conf import settings
-
+        from core.loja_public_url import frontend_url_padrao
         from core.mfa_service import qr_code_base64
 
         loja_id = get_current_loja_id()
@@ -107,8 +106,7 @@ class AgendamentoOnlineQrView(APIView):
         path = (data.get("link_publico") or "").strip()
         if not path:
             return Response({"error": "Link público indisponível."}, status=400)
-        base = getattr(settings, "FRONTEND_URL", "https://lwksistemas.com.br").rstrip("/")
-        link = path if path.startswith("http") else f"{base}{path}"
+        link = path if path.startswith("http") else f"{frontend_url_padrao()}{path}"
         qr = qr_code_base64(link)
         if not qr:
             return Response({"error": "Não foi possível gerar o QR Code."}, status=500)
@@ -120,30 +118,16 @@ class AgendamentoOnlineQrView(APIView):
 
 
 def _serialize_config(cfg, request=None) -> dict:
-    slug = ""
-    if request is not None:
-        slug = getattr(getattr(request, "loja", None), "slug", "") or ""
-        if not slug:
-            try:
-                from superadmin.models import Loja
-                loja = Loja.objects.using("default").filter(pk=cfg.loja_id).first()
-                slug = getattr(loja, "slug", "") or ""
-            except Exception:
-                slug = ""
-    atalho = ""
-    if request is not None:
-        atalho = getattr(getattr(request, "loja", None), "atalho", "") or ""
-    if not atalho and cfg.loja_id:
+    from core.loja_public_url import link_publico_agendamento_config
+    from superadmin.models import Loja
+
+    loja = getattr(request, "loja", None) if request is not None else None
+    if loja is None and cfg.loja_id:
         try:
-            from superadmin.models import Loja
-            loja = Loja.objects.using("default").filter(pk=cfg.loja_id).first()
-            atalho = getattr(loja, "atalho", "") or ""
-            if not slug:
-                slug = getattr(loja, "slug", "") or ""
+            loja = Loja.objects.using("default").select_related("plano").filter(pk=cfg.loja_id).first()
         except Exception:
-            atalho = ""
-    public_id = atalho or slug
-    link = f"/loja/{public_id}/agendamento-online" if public_id else ""
+            loja = None
+    link = link_publico_agendamento_config(loja)
     return {
         "id": cfg.id,
         "ativo": cfg.ativo,

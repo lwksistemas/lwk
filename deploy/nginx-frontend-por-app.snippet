@@ -102,7 +102,7 @@
         proxy_cache_bypass $http_upgrade;
     }
 
-    location ~ ^/(confirmar-agendamento|enviar-foto|assinar-consentimento|assinar-recibo|teleconsulta)(/|$) {
+    location ~ ^/(confirmar-agendamento|enviar-foto|assinar-consentimento|assinar-recibo|teleconsulta|agendamento-online)(/|$) {
         proxy_pass http://127.0.0.1:3003;
         proxy_http_version 1.1;
         proxy_set_header Host $host;

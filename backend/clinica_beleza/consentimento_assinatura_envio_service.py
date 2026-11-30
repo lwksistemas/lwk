@@ -157,7 +157,7 @@ def enviar_whatsapp_profissional(
     nome_paciente = (getattr(paciente, "nome", None) or "A cliente").strip()
     procedimento = getattr(termo_proc, "procedure", None)
     nome_proc = (getattr(procedimento, "nome", None) or "procedimento").strip()
-    link = _build_link_assinatura(assinatura.token, adapter.get_pagina_assinatura_path())
+    link = _build_link_assinatura(assinatura.token, adapter.get_pagina_assinatura_path(), loja_id=loja_id)
     mensagem = msg_termo_profissional(
         nome=nome_prof or "profissional",
         paciente=nome_paciente,

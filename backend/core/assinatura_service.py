@@ -209,10 +209,15 @@ def _get_loja_nome(loja_id: int) -> str:
     return loja.nome if loja else "Sistema"
 
 
-def _build_link_assinatura(token: str, path: str) -> str:
-    frontend_url = getattr(settings, "FRONTEND_URL", "https://lwksistemas.com.br")
+def _build_link_assinatura(token: str, path: str, loja_id: int | None = None) -> str:
+    from core.loja_public_url import loja_public_base_url
+
+    frontend_url = loja_public_base_url(loja_id=loja_id)
     token_encoded = quote(token, safe="")
-    full_url = f"{frontend_url}{path}{token_encoded}"
+    path_norm = path if path.startswith("/") else f"/{path}"
+    if not path_norm.endswith("/"):
+        path_norm = f"{path_norm}/"
+    full_url = f"{frontend_url}{path_norm}{token_encoded}"
     # Encurtar para WhatsApp (evita URL enorme que parece spam/phishing)
     try:
         from core.short_link import build_short_url
@@ -325,7 +330,7 @@ def enviar_email_parte1(adapter: AssinaturaAdapter, documento, assinatura, loja_
         return False, f"{adapter.get_label_parte1().title()} não possui email cadastrado."
 
     loja_nome = _get_loja_nome(loja_id)
-    link = _build_link_assinatura(assinatura.token, adapter.get_pagina_assinatura_path())
+    link = _build_link_assinatura(assinatura.token, adapter.get_pagina_assinatura_path(), loja_id=loja_id)
     tipo_doc = adapter.get_tipo_documento_label(documento)
     titulo = adapter.get_titulo(documento)
     valor = adapter.get_valor_display(documento)
@@ -378,7 +383,7 @@ def enviar_email_parte2(adapter: AssinaturaAdapter, documento, assinatura, loja_
 
     nome_parte1, _ = adapter.get_destinatario_parte1(documento)
     loja_nome = _get_loja_nome(loja_id)
-    link = _build_link_assinatura(assinatura.token, adapter.get_pagina_assinatura_path())
+    link = _build_link_assinatura(assinatura.token, adapter.get_pagina_assinatura_path(), loja_id=loja_id)
     tipo_doc = adapter.get_tipo_documento_label(documento)
     titulo = adapter.get_titulo(documento)
     valor = adapter.get_valor_display(documento)

@@ -621,13 +621,28 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
 
   const copiarProtocolo = async () => {
     if (!resultado) return;
+    const texto = String(resultado.numero);
+    let ok = false;
     try {
-      await navigator.clipboard.writeText(String(resultado.numero));
-      setProtocoloCopiado(true);
-      window.setTimeout(() => setProtocoloCopiado(false), 2000);
+      await navigator.clipboard.writeText(texto);
+      ok = true;
     } catch {
-      setProtocoloCopiado(false);
+      try {
+        const area = document.createElement("textarea");
+        area.value = texto;
+        area.setAttribute("readonly", "");
+        area.style.position = "fixed";
+        area.style.left = "-9999px";
+        document.body.appendChild(area);
+        area.select();
+        ok = document.execCommand("copy");
+        document.body.removeChild(area);
+      } catch {
+        ok = false;
+      }
     }
+    setProtocoloCopiado(ok);
+    if (ok) window.setTimeout(() => setProtocoloCopiado(false), 2000);
   };
 
   const compartilharWhatsAppHref = useMemo(() => {

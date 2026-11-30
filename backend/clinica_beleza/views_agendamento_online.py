@@ -91,6 +91,34 @@ class AgendamentoOnlineConfigView(APIView):
         return Response(_serialize_config(cfg, request))
 
 
+class AgendamentoOnlineQrView(APIView):
+    """GET /clinica-beleza/agendamento-online/qr/ — QR do link público (PNG base64)."""
+
+    permission_classes = CLINICA_ADMIN
+
+    def get(self, request):
+        from django.conf import settings
+
+        from core.mfa_service import qr_code_base64
+
+        loja_id = get_current_loja_id()
+        cfg = get_or_create_config(loja_id)
+        data = _serialize_config(cfg, request)
+        path = (data.get("link_publico") or "").strip()
+        if not path:
+            return Response({"error": "Link público indisponível."}, status=400)
+        base = getattr(settings, "FRONTEND_URL", "https://lwksistemas.com.br").rstrip("/")
+        link = path if path.startswith("http") else f"{base}{path}"
+        qr = qr_code_base64(link)
+        if not qr:
+            return Response({"error": "Não foi possível gerar o QR Code."}, status=500)
+        return Response({
+            "link": link,
+            "qr_base64": qr,
+            "qr_data_url": f"data:image/png;base64,{qr}",
+        })
+
+
 def _serialize_config(cfg, request=None) -> dict:
     slug = ""
     if request is not None:

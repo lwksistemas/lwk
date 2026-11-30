@@ -1,10 +1,14 @@
 "use client";
 
-import { useMemo, useState } from "react";
-import { Copy, ExternalLink, MessageCircle, QrCode } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { Copy, ExternalLink, Loader2, MessageCircle, QrCode } from "lucide-react";
 import { ImageUploadMedia } from "@/components/ImageUploadMedia";
 import { useToast } from "@/components/ui/Toast";
-import type { AgendamentoOnlineConfig } from "@/lib/clinica-beleza-api/agendamento-online";
+import {
+  agendamentoOnlineAdminApi,
+  mensagemErroAgendamentoOnline,
+  type AgendamentoOnlineConfig,
+} from "@/lib/clinica-beleza-api/agendamento-online";
 import {
   Field,
   SaveBar,
@@ -77,6 +81,10 @@ export function TabPagina({
   const toast = useToast();
   const { draft, set, save, saving, dirty } = useConfigDraft(cfg, CAMPOS, onSaved);
   const [mostrarQr, setMostrarQr] = useState(false);
+  const [qrDataUrl, setQrDataUrl] = useState("");
+  const [qrLink, setQrLink] = useState("");
+  const [qrLoading, setQrLoading] = useState(false);
+  const [qrErro, setQrErro] = useState("");
 
   const linkCompleto = useMemo(() => {
     const path = cfg.link_publico || `/loja/${slug}/agendamento-online`;
@@ -86,6 +94,30 @@ export function TabPagina({
 
   const nomeClinica = draft.nome_publico || "nossa clínica";
   const mensagemWa = `Agende seu horário online em ${nomeClinica}: ${linkCompleto}`;
+
+  useEffect(() => {
+    if (!mostrarQr) return;
+    let vivo = true;
+    setQrLoading(true);
+    setQrErro("");
+    void (async () => {
+      try {
+        const data = await agendamentoOnlineAdminApi.getQr();
+        if (!vivo) return;
+        setQrDataUrl(data.qr_data_url || (data.qr_base64 ? `data:image/png;base64,${data.qr_base64}` : ""));
+        setQrLink(data.link || linkCompleto);
+      } catch (err) {
+        if (!vivo) return;
+        setQrDataUrl("");
+        setQrErro(mensagemErroAgendamentoOnline(err, "Não foi possível gerar o QR Code."));
+      } finally {
+        if (vivo) setQrLoading(false);
+      }
+    })();
+    return () => {
+      vivo = false;
+    };
+  }, [mostrarQr, linkCompleto]);
 
   const copiar = async () => {
     try {
@@ -123,23 +155,35 @@ export function TabPagina({
         </div>
         {mostrarQr ? (
           <div className="flex flex-col items-start gap-2">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
-              src={`https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=${encodeURIComponent(linkCompleto)}`}
-              alt="QR Code do link de agendamento online"
-              width={200}
-              height={200}
-              className="rounded-2xl border border-[#f0e4e6] bg-white p-2"
-            />
-            <a
-              href={`https://api.qrserver.com/v1/create-qr-code/?size=600x600&format=png&data=${encodeURIComponent(linkCompleto)}`}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="text-xs underline"
-              style={{ color: primary }}
-            >
-              Abrir em tamanho grande
-            </a>
+            {qrLoading ? (
+              <div className="flex h-[200px] w-[200px] items-center justify-center rounded-2xl border border-[#f0e4e6] bg-white text-sm text-[#8a6e74]">
+                <Loader2 className="mr-2 h-4 w-4 animate-spin" /> Gerando…
+              </div>
+            ) : qrDataUrl ? (
+              <>
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={qrDataUrl}
+                  alt="QR Code do link de agendamento online"
+                  width={200}
+                  height={200}
+                  className="rounded-2xl border border-[#f0e4e6] bg-white p-2"
+                />
+                <a
+                  href={qrDataUrl}
+                  download="agendamento-online-qr.png"
+                  className="text-xs underline"
+                  style={{ color: primary }}
+                >
+                  Baixar PNG
+                </a>
+                {qrLink ? (
+                  <p className="max-w-md break-all text-[11px] text-[#8a6e74]">{qrLink}</p>
+                ) : null}
+              </>
+            ) : (
+              <p className="text-sm text-amber-700">{qrErro || "QR Code indisponível."}</p>
+            )}
           </div>
         ) : null}
       </SectionCard>

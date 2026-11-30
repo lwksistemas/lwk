@@ -210,6 +210,8 @@ export const agendamentoOnlineAdminApi = {
   getConfig: () => cbGet<AgendamentoOnlineConfig>("/agendamento-online/config/"),
   patchConfig: (data: Partial<AgendamentoOnlineConfig>) =>
     cbPatch<AgendamentoOnlineConfig>("/agendamento-online/config/", data),
+  getQr: () =>
+    cbGet<{ link: string; qr_base64: string; qr_data_url: string }>("/agendamento-online/qr/"),
   listProfissionais: () => cbGet<AgendamentoOnlineProfissional[]>("/agendamento-online/profissionais/"),
   saveProfissionais: (itens: AgendamentoOnlineProfissional[]) =>
     cbPut<AgendamentoOnlineProfissional[]>("/agendamento-online/profissionais/", itens),

@@ -183,6 +183,7 @@ from .views_agendamento_online import (
     AgendamentoOnlinePublicoProcedimentosView,
     AgendamentoOnlinePublicoProfissionaisView,
     AgendamentoOnlinePublicoReagendarView,
+    AgendamentoOnlineQrView,
 )
 from .views_novidades import (
     NovidadeBulkView,
@@ -496,6 +497,7 @@ urlpatterns = [
         name="agenda-verificar-disponibilidade",
     ),
     path("agendamento-online/config/", AgendamentoOnlineConfigView.as_view(), name="agendamento-online-config"),
+    path("agendamento-online/qr/", AgendamentoOnlineQrView.as_view(), name="agendamento-online-qr"),
     path("agendamento-online/profissionais/", AgendamentoOnlineProfissionaisView.as_view(), name="agendamento-online-profissionais"),
     path("agendamento-online/procedimentos/", AgendamentoOnlineProcedimentosView.as_view(), name="agendamento-online-procedimentos"),
     path("agendamento-online/procedimentos/<int:pk>/", AgendamentoOnlineProcedimentoDetailView.as_view(), name="agendamento-online-procedimento-detail"),

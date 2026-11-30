@@ -66,7 +66,7 @@ export function TabGeral({
           />
           <NumberInput
             label="Intervalo entre horários (min)"
-            hint="Ex.: 30 = horários de meia em meia hora."
+            hint="Só na página pública. Ex.: 30 = meia em meia hora. Não usa o intervalo do cadastro do profissional."
             value={draft.intervalo_slots_minutos}
             onChange={(v) => set("intervalo_slots_minutos", v)}
             min={5}

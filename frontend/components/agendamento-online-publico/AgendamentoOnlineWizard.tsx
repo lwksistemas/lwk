@@ -720,20 +720,20 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
   if (confirmacaoErro && info?.disponivel) {
     const whatsappContato = telefoneParaWhatsApp(info.whatsapp || info.telefone);
     return (
-      <div className="flex min-h-[100dvh] items-center justify-center bg-pink-50/50 p-4" style={rootStyle}>
-        <Card className="w-full max-w-md text-center">
-          <div className="mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded-full" style={softBg}>
-            <AlertCircle className="h-7 w-7" style={primaryText} />
-          </div>
-          <h1 className="text-lg font-semibold text-gray-900">Comprovante indisponível</h1>
-          <p className="mt-2 text-sm text-gray-600">{confirmacaoErro}</p>
-          <div className="mt-5 flex flex-col gap-2 sm:flex-row sm:justify-center">
+      <TelaEstadoPublico
+        info={info}
+        rootStyle={rootStyle}
+        icon={AlertCircle}
+        titulo="Agendamento indisponível"
+        mensagem={confirmacaoErro}
+        acoes={
+          <>
             {whatsappContato ? (
               <a
-                href={`https://wa.me/${whatsappContato}?text=${encodeURIComponent(`Olá! Abri o link do agendamento em ${info.nome || "sua clínica"}, mas o comprovante não está mais disponível.`)}`}
+                href={`https://wa.me/${whatsappContato}?text=${encodeURIComponent(`Olá! Abri o link do agendamento em ${info.nome || "sua clínica"}, mas ele não está mais disponível.`)}`}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex items-center justify-center gap-2 rounded-full px-5 py-2.5 text-sm font-semibold text-white"
+                className="inline-flex min-h-12 items-center justify-center gap-2 rounded-full px-6 text-sm font-semibold text-white"
                 style={primaryBg}
               >
                 <Phone className="h-4 w-4" /> Falar com a clínica
@@ -748,38 +748,36 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
                 router.replace(`/loja/${slug}/agendamento-online`);
                 setStep(0);
               }}
-              className="inline-flex items-center justify-center gap-2 rounded-full border border-pink-200 bg-white px-5 py-2.5 text-sm font-semibold text-gray-700"
+              className="inline-flex min-h-12 items-center justify-center gap-2 rounded-full border border-pink-200 bg-white px-6 text-sm font-semibold text-gray-700"
             >
               Fazer novo agendamento
             </button>
-          </div>
-        </Card>
-      </div>
+          </>
+        }
+      />
     );
   }
 
   if (infoErro || !info?.disponivel) {
     return (
-      <div className="flex min-h-[100dvh] items-center justify-center bg-pink-50/50 p-4" style={rootStyle}>
-        <Card className="w-full max-w-md text-center">
-          <div className="mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded-full" style={softBg}>
-            <CalendarDays className="h-7 w-7" style={primaryText} />
-          </div>
-          <h1 className="text-lg font-semibold text-gray-900">Agendamento online indisponível</h1>
-          <p className="mt-2 text-sm text-gray-600">
-            {infoErro || info?.error || "O agendamento online está temporariamente indisponível."}
-          </p>
-          {info?.telefone || info?.whatsapp ? (
+      <TelaEstadoPublico
+        info={info}
+        rootStyle={rootStyle}
+        icon={CalendarDays}
+        titulo="Agendamento indisponível"
+        mensagem={infoErro || info?.error || "O agendamento online está temporariamente indisponível."}
+        acoes={
+          info?.telefone || info?.whatsapp ? (
             <a
               href={`https://wa.me/${telefoneParaWhatsApp(info.whatsapp || info.telefone)}`}
-              className="mt-4 inline-flex items-center gap-2 rounded-full px-5 py-2.5 text-sm font-semibold text-white"
+              className="inline-flex min-h-12 items-center justify-center gap-2 rounded-full px-6 text-sm font-semibold text-white"
               style={primaryBg}
             >
               <Phone className="h-4 w-4" /> Falar com a clínica
             </a>
-          ) : null}
-        </Card>
-      </div>
+          ) : null
+        }
+      />
     );
   }
 
@@ -1512,6 +1510,55 @@ function Avatar({ nome, url, size }: { nome: string; url?: string; size: number 
     >
       {iniciais(nome)}
     </span>
+  );
+}
+
+function TelaEstadoPublico({
+  info,
+  rootStyle,
+  icon: Icon,
+  titulo,
+  mensagem,
+  acoes,
+}: {
+  info: PublicoInfo | null;
+  rootStyle: CSSProperties;
+  icon: typeof AlertCircle;
+  titulo: string;
+  mensagem: string;
+  acoes?: ReactNode;
+}) {
+  return (
+    <div className="relative flex min-h-[100dvh] flex-col bg-[#fff7fa]" style={rootStyle}>
+      <FundoOndas />
+      <div className="relative z-10 flex flex-1 flex-col items-center justify-center px-4 py-8 sm:px-6 sm:py-12">
+        <div className="w-full max-w-xl overflow-hidden rounded-[1.5rem] border border-pink-100 bg-white/95 shadow-[0_14px_40px_-18px_rgba(190,24,93,0.22)] sm:max-w-2xl">
+          <div
+            className="px-5 py-8 text-center sm:px-10 sm:py-12"
+            style={{
+              background: `linear-gradient(165deg, #fff 0%, color-mix(in srgb, var(--ao-primary) 10%, #fff) 55%, color-mix(in srgb, var(--ao-primary) 16%, #fff) 100%)`,
+            }}
+          >
+            {info ? (
+              <div className="mb-5 flex justify-center">
+                <LogoClinica info={info} height={48} className="mx-auto object-center" />
+              </div>
+            ) : null}
+            <div
+              className="mx-auto flex h-14 w-14 items-center justify-center rounded-full text-white shadow-lg sm:h-16 sm:w-16"
+              style={primaryBg}
+            >
+              <Icon className="h-7 w-7 sm:h-8 sm:w-8" strokeWidth={2.5} />
+            </div>
+            <h1 className="mt-4 text-2xl font-bold tracking-tight text-gray-900 sm:text-3xl">{titulo}</h1>
+            <p className="mx-auto mt-2 max-w-lg text-sm text-gray-600 sm:text-[15px]">{mensagem}</p>
+            {acoes ? (
+              <div className="mt-6 flex flex-col gap-3 sm:mt-8 sm:flex-row sm:justify-center">{acoes}</div>
+            ) : null}
+          </div>
+        </div>
+      </div>
+    </div>
   );
 }
 

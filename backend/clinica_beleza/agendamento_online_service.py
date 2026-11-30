@@ -210,12 +210,13 @@ def duracao_slot(professional: Professional, procedure: Procedure | None) -> int
     )
 
 
-def intervalo_slots_online(professional: Professional, config: AgendamentoOnlineConfig) -> int:
-    """Passo dos slots públicos, sem exceder a grade do profissional."""
+def intervalo_slots_online(_professional: Professional, config: AgendamentoOnlineConfig) -> int:
+    """Passo dos slots na página pública.
+
+    Usa só o intervalo do agendamento online — independente do
+    intervalo_agenda_minutos do cadastro do profissional (agenda interna).
+    """
     intervalo_cfg = int(config.intervalo_slots_minutos or 30)
-    intervalo_prof = int(getattr(professional, "intervalo_agenda_minutos", 0) or 0)
-    if intervalo_prof > 0:
-        return max(5, min(intervalo_cfg, intervalo_prof))
     return max(5, intervalo_cfg)
 
 

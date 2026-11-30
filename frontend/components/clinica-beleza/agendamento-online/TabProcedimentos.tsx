@@ -297,9 +297,29 @@ export function TabProcedimentos({ primary }: { primary: string }) {
 
       {editando ? (
         <Modal title={`Profissionais — ${editando.nome}`} onClose={() => setEditando(null)}>
-          <p className="mb-3 text-xs text-[#8a6e74]">
+          <p className="mb-2 text-xs text-[#8a6e74]">
             Nenhum marcado = todos os profissionais liberados online atendem este procedimento.
           </p>
+          <p className="mb-3 text-xs text-[#8a6e74]">
+            Para liberar vários procedimentos de uma vez por profissional (por categoria), use a aba Profissionais.
+          </p>
+          <div className="mb-2 flex gap-3 text-xs">
+            <button
+              type="button"
+              className="font-semibold hover:underline"
+              style={{ color: primary }}
+              onClick={() => setEditProfs(profissionais.map((p) => p.professional_id))}
+            >
+              Marcar todos
+            </button>
+            <button
+              type="button"
+              className="font-semibold text-[#8a6e74] hover:underline"
+              onClick={() => setEditProfs([])}
+            >
+              Limpar
+            </button>
+          </div>
           <ul className="max-h-[50dvh] space-y-1 overflow-y-auto">
             {profissionais.map((p) => (
               <li key={p.professional_id}>

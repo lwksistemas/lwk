@@ -21,6 +21,8 @@ export function TabProfissionais({ primary }: { primary: string }) {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [aberto, setAberto] = useState<number | null>(null);
+  const [modoEscolha, setModoEscolha] = useState<"categoria" | "procedimento">("categoria");
+  const [buscaProc, setBuscaProc] = useState("");
 
   const carregar = useCallback(async () => {
     setLoading(true);
@@ -49,6 +51,27 @@ export function TabProfissionais({ primary }: { primary: string }) {
     [procedimentos],
   );
 
+  const porCategoria = useMemo(() => {
+    const map = new Map<string, AgendamentoOnlineProcedimento[]>();
+    for (const proc of procedimentos) {
+      const cat = (proc.categoria || "").trim() || "Sem categoria";
+      const lista = map.get(cat) || [];
+      lista.push(proc);
+      map.set(cat, lista);
+    }
+    return [...map.entries()].sort(([a], [b]) => a.localeCompare(b, "pt-BR"));
+  }, [procedimentos]);
+
+  const procedimentosFiltrados = useMemo(() => {
+    const q = buscaProc.trim().toLowerCase();
+    if (!q) return procedimentos;
+    return procedimentos.filter(
+      (p) =>
+        p.nome.toLowerCase().includes(q) ||
+        (p.categoria || "").toLowerCase().includes(q),
+    );
+  }, [buscaProc, procedimentos]);
+
   const atualizar = (id: number, patch: Partial<AgendamentoOnlineProfissional>) => {
     setItens((lista) => lista.map((p) => (p.professional_id === id ? { ...p, ...patch } : p)));
   };
@@ -58,20 +81,33 @@ export function TabProfissionais({ primary }: { primary: string }) {
     return p.procedimentos_ids;
   };
 
+  const aplicarSelecao = (professionalId: number, nextIds: number[]) => {
+    const unicos = [...new Set(nextIds)];
+    if (todosProcedureIds.length > 0 && unicos.length === todosProcedureIds.length) {
+      atualizar(professionalId, { procedimentos_ids: null });
+      return;
+    }
+    atualizar(professionalId, { procedimentos_ids: unicos });
+  };
+
   const marcarProcedimento = (professionalId: number, procedureId: number, checked: boolean) => {
-    setItens((lista) =>
-      lista.map((p) => {
-        if (p.professional_id !== professionalId) return p;
-        const atuais = new Set(idsSelecionados(p));
-        if (checked) atuais.add(procedureId);
-        else atuais.delete(procedureId);
-        const next = [...atuais];
-        if (todosProcedureIds.length > 0 && next.length === todosProcedureIds.length) {
-          return { ...p, procedimentos_ids: null };
-        }
-        return { ...p, procedimentos_ids: next };
-      }),
-    );
+    const profissional = itens.find((p) => p.professional_id === professionalId);
+    if (!profissional) return;
+    const atuais = new Set(idsSelecionados(profissional));
+    if (checked) atuais.add(procedureId);
+    else atuais.delete(procedureId);
+    aplicarSelecao(professionalId, [...atuais]);
+  };
+
+  const marcarCategoria = (professionalId: number, procedureIds: number[], checked: boolean) => {
+    const profissional = itens.find((p) => p.professional_id === professionalId);
+    if (!profissional) return;
+    const atuais = new Set(idsSelecionados(profissional));
+    for (const id of procedureIds) {
+      if (checked) atuais.add(id);
+      else atuais.delete(id);
+    }
+    aplicarSelecao(professionalId, [...atuais]);
   };
 
   const marcarTodosProcedimentos = (professionalId: number, todos: boolean) => {
@@ -212,7 +248,7 @@ export function TabProfissionais({ primary }: { primary: string }) {
 
                   {expandido ? (
                     <div className="space-y-4 border-t border-[#f0e4e6] bg-[#fdfafa] px-3 py-3 dark:border-gray-700 dark:bg-gray-900/40">
-                      <div className="space-y-2">
+                      <div className="space-y-3">
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <p className="text-sm font-semibold text-gray-900 dark:text-gray-100">
                             Procedimentos liberados
@@ -236,41 +272,144 @@ export function TabProfissionais({ primary }: { primary: string }) {
                           </div>
                         </div>
                         <p className="text-xs text-[#8a6e74]">
-                          Desmarque o que este profissional não realiza. Ex.: se não faz depilação, o nome não aparece
-                          quando o cliente escolher esse procedimento.
+                          Escolha por categoria (marca a categoria inteira) ou procedimento a procedimento. O que
+                          estiver desmarcado não aparece para o cliente neste profissional.
                         </p>
+                        <div
+                          className="inline-flex rounded-xl border border-[#e8d9dc] bg-white p-0.5 text-xs dark:border-gray-600 dark:bg-gray-900"
+                          role="group"
+                          aria-label="Modo de escolha dos procedimentos"
+                        >
+                          <button
+                            type="button"
+                            onClick={() => setModoEscolha("categoria")}
+                            className={`rounded-lg px-3 py-1.5 font-semibold transition ${
+                              modoEscolha === "categoria" ? "text-white shadow-sm" : "text-[#6b5459]"
+                            }`}
+                            style={modoEscolha === "categoria" ? { backgroundColor: primary } : undefined}
+                          >
+                            Por categoria
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setModoEscolha("procedimento")}
+                            className={`rounded-lg px-3 py-1.5 font-semibold transition ${
+                              modoEscolha === "procedimento" ? "text-white shadow-sm" : "text-[#6b5459]"
+                            }`}
+                            style={modoEscolha === "procedimento" ? { backgroundColor: primary } : undefined}
+                          >
+                            Por procedimento
+                          </button>
+                        </div>
+
                         {procedimentos.length === 0 ? (
                           <p className="text-xs text-[#8a6e74]">
                             Nenhum procedimento liberado no online. Vincule na aba Procedimentos.
                           </p>
-                        ) : (
-                          <ul className="grid gap-1 sm:grid-cols-2">
-                            {procedimentos.map((proc) => {
-                              const checked = selecionados.includes(proc.procedure_id);
+                        ) : modoEscolha === "categoria" ? (
+                          <ul className="space-y-2">
+                            {porCategoria.map(([categoria, procs]) => {
+                              const idsCat = procs.map((x) => x.procedure_id);
+                              const qtdMarcados = idsCat.filter((id) => selecionados.includes(id)).length;
+                              const todosMarcados = qtdMarcados === idsCat.length && idsCat.length > 0;
+                              const parcial = qtdMarcados > 0 && !todosMarcados;
                               return (
-                                <li key={proc.id}>
-                                  <label className="flex cursor-pointer items-start gap-2 rounded-xl px-2 py-1.5 text-sm hover:bg-white dark:hover:bg-gray-800">
+                                <li
+                                  key={categoria}
+                                  className="rounded-2xl border border-[#f0e4e6] bg-white dark:border-gray-700 dark:bg-gray-900/40"
+                                >
+                                  <label className="flex cursor-pointer items-center gap-2 border-b border-[#f0e4e6] px-3 py-2 dark:border-gray-700">
                                     <input
                                       type="checkbox"
-                                      className="mt-0.5"
-                                      checked={checked}
+                                      checked={todosMarcados}
+                                      ref={(el) => {
+                                        if (el) el.indeterminate = parcial;
+                                      }}
                                       onChange={(e) =>
-                                        marcarProcedimento(p.professional_id, proc.procedure_id, e.target.checked)
+                                        marcarCategoria(p.professional_id, idsCat, e.target.checked)
                                       }
                                     />
-                                    <span className="min-w-0">
-                                      <span className="block font-medium text-gray-900 dark:text-gray-100">
-                                        {proc.nome}
-                                      </span>
-                                      {proc.categoria ? (
-                                        <span className="block text-xs text-[#8a6e74]">{proc.categoria}</span>
-                                      ) : null}
+                                    <span className="min-w-0 flex-1 text-sm font-semibold text-gray-900 dark:text-gray-100">
+                                      {categoria}
+                                    </span>
+                                    <span className="text-xs text-[#8a6e74]">
+                                      {qtdMarcados}/{idsCat.length}
                                     </span>
                                   </label>
+                                  <ul className="grid gap-0.5 px-2 py-1.5 sm:grid-cols-2">
+                                    {procs.map((proc) => {
+                                      const checked = selecionados.includes(proc.procedure_id);
+                                      return (
+                                        <li key={proc.id}>
+                                          <label className="flex cursor-pointer items-start gap-2 rounded-xl px-2 py-1.5 text-sm hover:bg-[#fbf6f4] dark:hover:bg-gray-800">
+                                            <input
+                                              type="checkbox"
+                                              className="mt-0.5"
+                                              checked={checked}
+                                              onChange={(e) =>
+                                                marcarProcedimento(
+                                                  p.professional_id,
+                                                  proc.procedure_id,
+                                                  e.target.checked,
+                                                )
+                                              }
+                                            />
+                                            <span className="font-medium text-gray-900 dark:text-gray-100">
+                                              {proc.nome}
+                                            </span>
+                                          </label>
+                                        </li>
+                                      );
+                                    })}
+                                  </ul>
                                 </li>
                               );
                             })}
                           </ul>
+                        ) : (
+                          <div className="space-y-2">
+                            <input
+                              value={buscaProc}
+                              onChange={(e) => setBuscaProc(e.target.value)}
+                              placeholder="Buscar procedimento ou categoria…"
+                              className="w-full rounded-xl border border-[#e8d9dc] bg-white px-3 py-2 text-sm dark:border-gray-600 dark:bg-gray-900"
+                            />
+                            {procedimentosFiltrados.length === 0 ? (
+                              <p className="text-xs text-[#8a6e74]">Nenhum procedimento encontrado.</p>
+                            ) : (
+                              <ul className="grid max-h-[22rem] gap-1 overflow-y-auto sm:grid-cols-2">
+                                {procedimentosFiltrados.map((proc) => {
+                                  const checked = selecionados.includes(proc.procedure_id);
+                                  return (
+                                    <li key={proc.id}>
+                                      <label className="flex cursor-pointer items-start gap-2 rounded-xl px-2 py-1.5 text-sm hover:bg-white dark:hover:bg-gray-800">
+                                        <input
+                                          type="checkbox"
+                                          className="mt-0.5"
+                                          checked={checked}
+                                          onChange={(e) =>
+                                            marcarProcedimento(
+                                              p.professional_id,
+                                              proc.procedure_id,
+                                              e.target.checked,
+                                            )
+                                          }
+                                        />
+                                        <span className="min-w-0">
+                                          <span className="block font-medium text-gray-900 dark:text-gray-100">
+                                            {proc.nome}
+                                          </span>
+                                          {proc.categoria ? (
+                                            <span className="block text-xs text-[#8a6e74]">{proc.categoria}</span>
+                                          ) : null}
+                                        </span>
+                                      </label>
+                                    </li>
+                                  );
+                                })}
+                              </ul>
+                            )}
+                          </div>
                         )}
                       </div>
 

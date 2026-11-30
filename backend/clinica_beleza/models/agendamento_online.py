@@ -105,6 +105,10 @@ class AgendamentoOnlineProfissional(LojaIsolationMixin, models.Model):
             "null = todos os procedimentos online; [] = nenhum; lista = somente esses."
         ),
     )
+    permitir_avaliacao = models.BooleanField(
+        default=False,
+        help_text="Se verdadeiro, este profissional aparece na opção Avaliação (sem procedimento) na página pública.",
+    )
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 

@@ -183,7 +183,7 @@ export function TabProfissionais({ primary }: { primary: string }) {
     <div className="space-y-4">
       <SectionCard
         title="Profissionais no agendamento online"
-        description="Libere quem aparece na página pública e escolha quais procedimentos cada um realiza. Sem horários exclusivos, vale o horário de trabalho cadastrado."
+        description="Libere quem aparece na página pública, quem faz Avaliação (sem procedimento) e quais procedimentos cada um realiza. Sem horários exclusivos, vale o horário de trabalho cadastrado."
       >
         {itens.length === 0 ? (
           <p className="text-sm text-[#8a6e74]">Nenhum profissional ativo. Cadastre em Configurações → Cadastrar profissionais.</p>
@@ -196,6 +196,7 @@ export function TabProfissionais({ primary }: { primary: string }) {
                 p.procedimentos_ids == null
                   ? "Todos os procedimentos"
                   : `${selecionados.length} procedimento${selecionados.length === 1 ? "" : "s"}`;
+              const resumoAvaliacao = p.permitir_avaliacao ? " · Avaliação" : "";
               return (
                 <li key={p.professional_id} className="rounded-2xl border border-[#f0e4e6] dark:border-gray-700">
                   <div className="flex flex-wrap items-center gap-3 px-3 py-3">
@@ -203,6 +204,7 @@ export function TabProfissionais({ primary }: { primary: string }) {
                       <p className="truncate text-sm font-semibold text-gray-900 dark:text-gray-100">{p.nome}</p>
                       <p className="truncate text-xs text-[#8a6e74]">
                         {p.especialidade || "Sem especialidade"} · {qtdProcs}
+                        {resumoAvaliacao}
                       </p>
                     </div>
                     <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-gray-700 dark:text-gray-300">
@@ -213,6 +215,16 @@ export function TabProfissionais({ primary }: { primary: string }) {
                           checked={p.liberado}
                           onChange={(v) => atualizar(p.professional_id, { liberado: v })}
                           primary={primary}
+                        />
+                      </span>
+                      <span className="flex items-center gap-2">
+                        Avaliação
+                        <Switch
+                          label={`Liberar avaliação sem procedimento para ${p.nome}`}
+                          checked={Boolean(p.permitir_avaliacao)}
+                          onChange={(v) => atualizar(p.professional_id, { permitir_avaliacao: v })}
+                          primary={primary}
+                          disabled={!p.liberado}
                         />
                       </span>
                       <span className="flex items-center gap-2">

@@ -24,6 +24,7 @@ from .agendamento_online_service import (
     gerar_slots_dia,
     get_or_create_config,
     procedimentos_liberados,
+    loja_tem_avaliacao_online,
     profissionais_para_consulta_avaliacao,
     profissionais_para_procedimento,
     serializar_procedimento_publico,
@@ -71,7 +72,7 @@ class AgendamentoOnlineConfigView(APIView):
         data = request.data or {}
         campos = [
             "ativo", "antecedencia_minima_horas", "dias_futuros", "permitir_mesmo_dia",
-            "intervalo_slots_minutos", "permitir_consulta_avaliacao", "modo_confirmacao",
+            "intervalo_slots_minutos", "modo_confirmacao",
             "permitir_cancelamento_cliente",
             "permitir_reagendamento_cliente", "prazo_cancelamento_horas", "reserva_pendente_minutos",
             "enviar_confirmacao", "enviar_lembrete", "enviar_cancelamento", "enviar_reagendamento",
@@ -119,7 +120,6 @@ def _serialize_config(cfg, request=None) -> dict:
         "dias_futuros": cfg.dias_futuros,
         "permitir_mesmo_dia": cfg.permitir_mesmo_dia,
         "intervalo_slots_minutos": cfg.intervalo_slots_minutos,
-        "permitir_consulta_avaliacao": bool(getattr(cfg, "permitir_consulta_avaliacao", False)),
         "modo_confirmacao": cfg.modo_confirmacao,
         "permitir_cancelamento_cliente": cfg.permitir_cancelamento_cliente,
         "permitir_reagendamento_cliente": cfg.permitir_reagendamento_cliente,
@@ -172,6 +172,7 @@ class AgendamentoOnlineProfissionaisView(APIView):
                 "bloqueado_temporariamente": bool(v.bloqueado_temporariamente) if v else False,
                 "usar_horarios_exclusivos": bool(v.usar_horarios_exclusivos) if v else False,
                 "procedimentos_ids": procedimentos_ids,
+                "permitir_avaliacao": bool(getattr(v, "permitir_avaliacao", False)) if v else False,
                 "horarios": [
                     {
                         "id": h.id,
@@ -198,7 +199,7 @@ class AgendamentoOnlineProfissionaisView(APIView):
             v, _ = AgendamentoOnlineProfissional.objects.get_or_create(
                 professional=prof, defaults={"loja_id": loja_id},
             )
-            for campo in ("liberado", "bloqueado_temporariamente", "usar_horarios_exclusivos"):
+            for campo in ("liberado", "bloqueado_temporariamente", "usar_horarios_exclusivos", "permitir_avaliacao"):
                 if campo in item:
                     setattr(v, campo, bool(item[campo]))
             if "procedimentos_ids" in item:
@@ -367,7 +368,7 @@ class AgendamentoOnlinePublicoInfoView(APIView):
             "botao_whatsapp_ativo": cfg.botao_whatsapp_ativo,
             "whatsapp": whatsapp,
             "modo_confirmacao": cfg.modo_confirmacao,
-            "permitir_consulta_avaliacao": bool(getattr(cfg, "permitir_consulta_avaliacao", False)),
+            "permitir_consulta_avaliacao": loja_tem_avaliacao_online(),
         })
 
 
@@ -424,7 +425,7 @@ class AgendamentoOnlinePublicoProfissionaisView(APIView):
         if not cfg:
             return Response({"error": "Agendamento online desativado."}, status=403)
         if _consulta_avaliacao_solicitada(request):
-            if not getattr(cfg, "permitir_consulta_avaliacao", False):
+            if not loja_tem_avaliacao_online():
                 return Response({"error": "Avaliação sem procedimento não está liberada."}, status=403)
             return Response([
                 serializar_profissional_publico(v)
@@ -462,8 +463,20 @@ class AgendamentoOnlinePublicoDisponibilidadeView(APIView):
             return Response({"error": "Informe professional."}, status=400)
         procedure = None
         if so_consulta:
-            if not getattr(cfg, "permitir_consulta_avaliacao", False):
+            if not loja_tem_avaliacao_online():
                 return Response({"error": "Avaliação sem procedimento não está liberada."}, status=403)
+            vinculo_ok = AgendamentoOnlineProfissional.objects.filter(
+                professional_id=professional_id,
+                liberado=True,
+                bloqueado_temporariamente=False,
+                permitir_avaliacao=True,
+                professional__is_active=True,
+            ).exists()
+            if not vinculo_ok:
+                return Response(
+                    {"error": "Este profissional não realiza avaliação sem procedimento."},
+                    status=400,
+                )
         else:
             try:
                 procedure_id = int(request.query_params.get("procedure"))

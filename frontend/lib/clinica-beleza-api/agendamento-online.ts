@@ -13,8 +13,6 @@ export type AgendamentoOnlineConfig = {
   dias_futuros: number;
   permitir_mesmo_dia: boolean;
   intervalo_slots_minutos: number;
-  /** Quando true, a página pública oferece avaliação sem procedimento. */
-  permitir_consulta_avaliacao: boolean;
   modo_confirmacao: "automatico" | "secretaria";
   permitir_cancelamento_cliente: boolean;
   permitir_reagendamento_cliente: boolean;
@@ -57,6 +55,8 @@ export type AgendamentoOnlineProfissional = {
   usar_horarios_exclusivos: boolean;
   /** null = todos os procedimentos online; [] = nenhum; lista = somente esses procedure_id */
   procedimentos_ids: number[] | null;
+  /** Se true, aparece na opção Avaliação (sem procedimento) na página pública. */
+  permitir_avaliacao: boolean;
   horarios: AgendamentoOnlineHorario[];
 };
 

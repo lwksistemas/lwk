@@ -289,16 +289,27 @@ def dias_com_vaga(
 
 
 def profissionais_para_consulta_avaliacao():
-    """Todos os profissionais liberados no online (avaliação sem procedimento)."""
+    """Profissionais liberados no online que aceitam avaliação sem procedimento."""
     return list(
         AgendamentoOnlineProfissional.objects.filter(
             liberado=True,
             bloqueado_temporariamente=False,
+            permitir_avaliacao=True,
             professional__is_active=True,
         )
         .select_related("professional")
         .order_by("professional__nome")
     )
+
+
+def loja_tem_avaliacao_online() -> bool:
+    """True se existe ao menos um profissional liberado para Avaliação na página pública."""
+    return AgendamentoOnlineProfissional.objects.filter(
+        liberado=True,
+        bloqueado_temporariamente=False,
+        permitir_avaliacao=True,
+        professional__is_active=True,
+    ).exists()
 
 
 def procedimentos_liberados(loja_id: int):
@@ -565,8 +576,6 @@ def criar_agendamento_online(
     # atomic no alias do tenant: select_for_update falha se o atomic for só no default.
     with tenant_atomic():
         so_consulta = procedure_id is None
-        if so_consulta and not getattr(config, "permitir_consulta_avaliacao", False):
-            raise AgendamentoOnlineError("Avaliação sem procedimento não está liberada.")
 
         vinculo_proc = None
         procedure = None
@@ -595,7 +604,10 @@ def criar_agendamento_online(
         if not vinculo_prof:
             raise AgendamentoOnlineError("Profissional indisponível para agendamento online.")
 
-        if not so_consulta:
+        if so_consulta:
+            if not getattr(vinculo_prof, "permitir_avaliacao", False):
+                raise AgendamentoOnlineError("Este profissional não realiza avaliação sem procedimento.")
+        else:
             ids_ok = list(vinculo_proc.profissionais.values_list("id", flat=True))
             if ids_ok and professional_id not in ids_ok:
                 raise AgendamentoOnlineError("Este profissional não realiza o procedimento escolhido.")

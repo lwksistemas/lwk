@@ -99,6 +99,15 @@ function dataExtenso(ymdStr: string) {
   return d.toLocaleDateString("pt-BR", { weekday: "long", day: "2-digit", month: "long", year: "numeric" });
 }
 
+/** Remove traços/artefatos e espaços vazios no início de textos exibidos. */
+function textoExibicao(valor?: string | null) {
+  const limpo = String(valor || "")
+    .replace(/^[\s\-–—_|•·.]+/u, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  return limpo;
+}
+
 const primaryBg: CSSProperties = { backgroundColor: "var(--ao-primary)" };
 const primaryText: CSSProperties = { color: "var(--ao-primary)" };
 const softBg: CSSProperties = { backgroundColor: "color-mix(in srgb, var(--ao-primary) 10%, white)" };
@@ -595,10 +604,10 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
 
   const textoCompartilharConfirmacao = useMemo(() => {
     if (!resultado) return "";
-    const clinica = resultado.clinica_nome || info?.nome || "clínica";
-    const procedimentoNome = resultado.procedure_nome || procedimento?.nome || "—";
-    const profissionalNome = resultado.professional_nome || profissional?.nome || "—";
-    const quando = dia && hora ? `${dataExtenso(dia)} às ${hora}` : "—";
+    const clinica = textoExibicao(resultado.clinica_nome || info?.nome) || "clínica";
+    const procedimentoNome = textoExibicao(resultado.procedure_nome || procedimento?.nome) || "—";
+    const profissionalNome = textoExibicao(resultado.professional_nome || profissional?.nome) || "—";
+    const quando = dia && hora ? textoExibicao(`${dataExtenso(dia)} às ${hora}`) || "—" : "—";
     const linhas = [
       `*Agendamento confirmado — ${clinica}*`,
       `Procedimento: ${procedimentoNome}`,
@@ -1178,26 +1187,30 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
                   background: `linear-gradient(165deg, #fff 0%, color-mix(in srgb, var(--ao-primary) 10%, #fff) 55%, color-mix(in srgb, var(--ao-primary) 16%, #fff) 100%)`,
                 }}
               >
-                <div className="mb-4 flex flex-col items-center gap-2">
-                  <LogoClinica info={info} height={52} className="mx-auto" />
-                  <p className="text-sm font-semibold tracking-tight text-gray-800 sm:text-base">
-                    {resultado.clinica_nome || info.nome || "Clínica"}
-                  </p>
+                <div className="mb-3 flex flex-col items-center">
+                  <LogoClinica info={info} height={48} className="mx-auto object-center" />
+                  {!info.logo_url ? (
+                    <p className="mt-1 text-sm font-semibold tracking-tight text-gray-800 sm:text-base">
+                      {resultado.clinica_nome || info.nome || "Clínica"}
+                    </p>
+                  ) : (
+                    <span className="sr-only">{resultado.clinica_nome || info.nome || "Clínica"}</span>
+                  )}
                 </div>
                 <div
-                  className="mx-auto flex h-16 w-16 items-center justify-center rounded-full text-white shadow-lg sm:h-20 sm:w-20"
+                  className="mx-auto flex h-14 w-14 items-center justify-center rounded-full text-white shadow-lg sm:h-16 sm:w-16"
                   style={primaryBg}
                 >
-                  <Check className="h-8 w-8 sm:h-10 sm:w-10" strokeWidth={3} />
+                  <Check className="h-7 w-7 sm:h-8 sm:w-8" strokeWidth={3} />
                 </div>
-                <h1 className="mt-4 text-2xl font-bold tracking-tight text-gray-900 sm:text-3xl">
+                <h1 className="mt-3 text-2xl font-bold tracking-tight text-gray-900 sm:text-3xl">
                   {resultado.pendente_aprovacao ? "Solicitação enviada!" : "Agendamento confirmado!"}
                 </h1>
-                <p className="mx-auto mt-2 max-w-xl text-sm text-gray-600 sm:text-[15px]">{resultado.mensagem}</p>
+                <p className="mx-auto mt-1.5 max-w-xl text-sm text-gray-600 sm:text-[15px]">{resultado.mensagem}</p>
                 <button
                   type="button"
                   onClick={() => void copiarProtocolo()}
-                  className="mx-auto mt-4 inline-flex items-center gap-2 rounded-full px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:opacity-95"
+                  className="mx-auto mt-3 inline-flex items-center gap-2 rounded-full px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:opacity-95"
                   style={primaryBg}
                   title="Copiar número do protocolo"
                 >
@@ -1212,30 +1225,30 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
               <div className="grid gap-3 border-t border-pink-50 p-4 sm:grid-cols-2 sm:gap-4 sm:p-6">
                 <div className="rounded-2xl border border-pink-100 bg-[#fffafb] p-3.5 sm:p-4">
                   <Linha
-                    icon={Sparkles}
+                    icon={ClipboardList}
                     rotulo="Procedimento"
-                    valor={resultado.procedure_nome || procedimento?.nome}
+                    valor={textoExibicao(resultado.procedure_nome || procedimento?.nome)}
                   />
                 </div>
                 <div className="rounded-2xl border border-pink-100 bg-[#fffafb] p-3.5 sm:p-4">
                   <Linha
                     icon={Stethoscope}
                     rotulo="Profissional"
-                    valor={resultado.professional_nome || profissional?.nome}
-                    extra={resultado.professional_especialidade || profissional?.especialidade}
+                    valor={textoExibicao(resultado.professional_nome || profissional?.nome)}
+                    extra={textoExibicao(resultado.professional_especialidade || profissional?.especialidade) || undefined}
                   />
                 </div>
                 <div className="rounded-2xl border border-pink-100 bg-[#fffafb] p-3.5 sm:col-span-2 sm:p-4">
                   <Linha
                     icon={CalendarCheck}
                     rotulo="Data e horário"
-                    valor={`${dataExtenso(dia)} às ${hora}`}
+                    valor={textoExibicao(dia && hora ? `${dataExtenso(dia)} às ${hora}` : "")}
                     capitalize
                   />
                 </div>
-                {info.endereco ? (
+                {textoExibicao(info.endereco) ? (
                   <div className="rounded-2xl border border-pink-100 bg-[#fffafb] p-3.5 sm:col-span-2 sm:p-4">
-                    <Linha icon={MapPin} rotulo="Local" valor={info.endereco} />
+                    <Linha icon={MapPin} rotulo="Local" valor={textoExibicao(info.endereco)} />
                   </div>
                 ) : null}
               </div>
@@ -1250,10 +1263,14 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
                       href={whatsappHref}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="inline-flex min-h-12 items-center justify-center gap-2 rounded-full border border-pink-200 bg-white px-6 text-sm font-semibold sm:flex-1"
+                      className="inline-flex min-h-12 flex-col items-center justify-center gap-0.5 rounded-full border border-pink-200 bg-white px-6 text-sm font-semibold sm:flex-1"
                       style={primaryText}
+                      aria-label="Abrir conversa no WhatsApp com a clínica"
                     >
-                      <IconeWhatsApp className="h-5 w-5" /> WhatsApp
+                      <span className="inline-flex items-center gap-2">
+                        <IconeWhatsApp className="h-5 w-5" /> WhatsApp
+                      </span>
+                      <span className="text-[11px] font-medium text-gray-500">Conversar com a clínica</span>
                     </a>
                   ) : null}
                 </div>
@@ -1262,10 +1279,16 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
                     href={compartilharWhatsAppHref}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="inline-flex min-h-11 items-center justify-center gap-2 rounded-full border border-pink-100 bg-white px-5 text-sm font-semibold text-gray-700 transition hover:bg-pink-50"
+                    className="inline-flex min-h-11 flex-col items-center justify-center gap-0.5 rounded-full border border-dashed border-pink-200 bg-white px-5 text-sm font-semibold text-gray-700 transition hover:bg-pink-50"
+                    aria-label="Compartilhar os dados do agendamento no WhatsApp"
                   >
-                    <Share2 className="h-4 w-4" style={primaryText} />
-                    Compartilhar confirmação no WhatsApp
+                    <span className="inline-flex items-center gap-2">
+                      <Share2 className="h-4 w-4" style={primaryText} />
+                      Compartilhar confirmação no WhatsApp
+                    </span>
+                    <span className="text-[11px] font-medium text-gray-500">
+                      Envia procedimento, profissional, data e protocolo
+                    </span>
                   </a>
                 ) : null}
               </div>
@@ -1339,6 +1362,8 @@ function Linha({
   extra?: string;
   capitalize?: boolean;
 }) {
+  const valorLimpo = textoExibicao(valor);
+  const extraLimpo = textoExibicao(extra);
   return (
     <div className="flex items-start gap-3">
       <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full" style={softBg}>
@@ -1346,8 +1371,10 @@ function Linha({
       </span>
       <div className="min-w-0">
         <p className="text-xs text-gray-500">{rotulo}</p>
-        <p className={`text-sm font-semibold ${capitalize ? "first-letter:uppercase" : ""}`}>{valor || "—"}</p>
-        {extra && extra !== "—" ? <p className="text-xs text-gray-500">{extra}</p> : null}
+        <p className={`text-sm font-semibold ${capitalize ? "first-letter:uppercase" : ""}`}>
+          {valorLimpo || "—"}
+        </p>
+        {extraLimpo ? <p className="text-xs text-gray-500">{extraLimpo}</p> : null}
       </div>
     </div>
   );
@@ -1438,7 +1465,7 @@ function LogoClinica({
       <img
         src={info.logo_url}
         alt={info.nome || "Logo"}
-        className={`shrink-0 object-contain object-left ${className}`}
+        className={`shrink-0 object-contain ${className.includes("object-center") ? "object-center" : "object-left"} ${className}`}
         style={{ height, width: "auto", maxWidth: height * 3.2 }}
       />
     );

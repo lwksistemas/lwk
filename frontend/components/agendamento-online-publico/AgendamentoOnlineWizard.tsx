@@ -1102,34 +1102,103 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
         {step < 7 ? <BarraConfianca ref={confiancaRef} /> : null}
 
         {step === 7 && resultado && (
-          <div className="py-6 text-center">
-            <div className="mx-auto flex h-20 w-20 items-center justify-center rounded-full text-white shadow-lg" style={primaryBg}>
-              <Check className="h-10 w-10" strokeWidth={3} />
-            </div>
-            <h1 className="mt-5 text-2xl font-bold">
-              {resultado.pendente_aprovacao ? "Solicitação enviada!" : "Agendamento confirmado!"}
-            </h1>
-            <p className="mx-auto mt-2 max-w-md text-sm text-gray-600">{resultado.mensagem}</p>
-            <Card className="mx-auto mt-6 max-w-md space-y-3 text-left">
-              <Linha icon={Sparkles} rotulo="Procedimento" valor={resultado.procedure_nome || procedimento?.nome} />
-              <Linha icon={Stethoscope} rotulo="Profissional" valor={resultado.professional_nome || profissional?.nome} />
-              <Linha icon={CalendarCheck} rotulo="Data e horário" valor={`${dataExtenso(dia)} às ${hora}`} capitalize />
-              <p className="pt-1 text-xs text-gray-500">Protocolo nº {resultado.numero}</p>
-            </Card>
-            <div className="mx-auto mt-6 flex max-w-md flex-col gap-3">
-              <BotaoPrimario onClick={reiniciar}>Fazer novo agendamento</BotaoPrimario>
-              {whatsappHref ? (
-                <a
-                  href={whatsappHref}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex min-h-12 items-center justify-center gap-2 rounded-full border border-pink-200 bg-white px-6 text-sm font-semibold"
-                  style={primaryText}
+          <div className="flex flex-1 flex-col justify-center py-4 sm:py-6">
+            <div className="mx-auto w-full max-w-3xl overflow-hidden rounded-[1.5rem] border border-pink-100 bg-white/95 shadow-[0_14px_40px_-18px_rgba(190,24,93,0.22)]">
+              <div
+                className="px-5 py-6 text-center sm:px-8 sm:py-7"
+                style={{
+                  background: `linear-gradient(165deg, #fff 0%, color-mix(in srgb, var(--ao-primary) 10%, #fff) 55%, color-mix(in srgb, var(--ao-primary) 16%, #fff) 100%)`,
+                }}
+              >
+                <div
+                  className="mx-auto flex h-16 w-16 items-center justify-center rounded-full text-white shadow-lg sm:h-20 sm:w-20"
+                  style={primaryBg}
                 >
-                  <IconeWhatsApp className="h-5 w-5" /> Falar com a clínica
-                </a>
-              ) : null}
+                  <Check className="h-8 w-8 sm:h-10 sm:w-10" strokeWidth={3} />
+                </div>
+                <h1 className="mt-4 text-2xl font-bold tracking-tight text-gray-900 sm:text-3xl">
+                  {resultado.pendente_aprovacao ? "Solicitação enviada!" : "Agendamento confirmado!"}
+                </h1>
+                <p className="mx-auto mt-2 max-w-xl text-sm text-gray-600 sm:text-[15px]">{resultado.mensagem}</p>
+                <div
+                  className="mx-auto mt-4 inline-flex items-center gap-2 rounded-full px-4 py-2 text-sm font-semibold text-white shadow-sm"
+                  style={primaryBg}
+                >
+                  Protocolo nº {resultado.numero}
+                </div>
+              </div>
+
+              <div className="grid gap-3 border-t border-pink-50 p-4 sm:grid-cols-2 sm:gap-4 sm:p-6">
+                <div className="rounded-2xl border border-pink-100 bg-[#fffafb] p-3.5 sm:p-4">
+                  <Linha
+                    icon={Sparkles}
+                    rotulo="Procedimento"
+                    valor={resultado.procedure_nome || procedimento?.nome}
+                  />
+                </div>
+                <div className="rounded-2xl border border-pink-100 bg-[#fffafb] p-3.5 sm:p-4">
+                  <Linha
+                    icon={Stethoscope}
+                    rotulo="Profissional"
+                    valor={resultado.professional_nome || profissional?.nome}
+                    extra={profissional?.especialidade}
+                  />
+                </div>
+                <div className="rounded-2xl border border-pink-100 bg-[#fffafb] p-3.5 sm:col-span-2 sm:p-4">
+                  <Linha
+                    icon={CalendarCheck}
+                    rotulo="Data e horário"
+                    valor={`${dataExtenso(dia)} às ${hora}`}
+                    capitalize
+                  />
+                </div>
+                {info.endereco ? (
+                  <div className="rounded-2xl border border-pink-100 bg-[#fffafb] p-3.5 sm:col-span-2 sm:p-4">
+                    <Linha icon={MapPin} rotulo="Local" valor={info.endereco} />
+                  </div>
+                ) : null}
+              </div>
+
+              <div className="flex flex-col gap-3 border-t border-pink-50 bg-[#fffafb]/80 px-4 py-4 sm:flex-row sm:px-6 sm:py-5">
+                <BotaoPrimario onClick={reiniciar} className="sm:flex-1">
+                  Fazer novo agendamento
+                </BotaoPrimario>
+                {whatsappHref ? (
+                  <a
+                    href={whatsappHref}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex min-h-12 items-center justify-center gap-2 rounded-full border border-pink-200 bg-white px-6 text-sm font-semibold sm:flex-1"
+                    style={primaryText}
+                  >
+                    <IconeWhatsApp className="h-5 w-5" /> Falar com a clínica
+                  </a>
+                ) : null}
+              </div>
             </div>
+
+            <ul
+              className="mx-auto mt-4 grid w-full max-w-3xl gap-0 overflow-hidden rounded-xl sm:grid-cols-3"
+              style={{ backgroundColor: "color-mix(in srgb, var(--ao-primary) 10%, white)" }}
+            >
+              {BENEFICIOS.map((b) => {
+                const Icon = b.icon;
+                return (
+                  <li
+                    key={b.texto}
+                    className="flex items-center justify-center gap-2 border-black/5 px-3 py-2.5 text-xs font-medium text-gray-600 sm:border-r sm:last:border-r-0 sm:text-[13px]"
+                  >
+                    <span
+                      className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-white/90 shadow-sm"
+                      style={primaryText}
+                    >
+                      <Icon className="h-4 w-4" strokeWidth={2.25} />
+                    </span>
+                    {b.texto}
+                  </li>
+                );
+              })}
+            </ul>
           </div>
         )}
       </main>

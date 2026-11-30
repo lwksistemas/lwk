@@ -13,7 +13,7 @@ export type AgendamentoOnlineConfig = {
   dias_futuros: number;
   permitir_mesmo_dia: boolean;
   intervalo_slots_minutos: number;
-  /** Quando true, a página pública oferece consulta de avaliação sem procedimento. */
+  /** Quando true, a página pública oferece avaliação sem procedimento. */
   permitir_consulta_avaliacao: boolean;
   modo_confirmacao: "automatico" | "secretaria";
   permitir_cancelamento_cliente: boolean;

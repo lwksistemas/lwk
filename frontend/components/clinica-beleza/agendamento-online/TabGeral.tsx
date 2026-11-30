@@ -88,11 +88,11 @@ export function TabGeral({
       </SectionCard>
 
       <SectionCard
-        title="Consulta de avaliação"
+        title="Avaliação"
         description="Permite que o cliente marque só a avaliação, sem escolher procedimento."
       >
         <ToggleRow
-          label="Liberar consulta de avaliação sem procedimento"
+          label="Liberar avaliação sem procedimento"
           hint="Aparece na página pública como opção antes dos procedimentos."
           checked={Boolean(draft.permitir_consulta_avaliacao)}
           onChange={(v) => set("permitir_consulta_avaliacao", v)}

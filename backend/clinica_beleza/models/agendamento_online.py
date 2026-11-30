@@ -27,7 +27,7 @@ class AgendamentoOnlineConfig(LojaIsolationMixin, models.Model):
     intervalo_slots_minutos = models.PositiveIntegerField(default=30)
     permitir_consulta_avaliacao = models.BooleanField(
         default=False,
-        help_text="Na página pública, permite agendar só a consulta de avaliação, sem procedimento.",
+        help_text="Na página pública, permite agendar só a avaliação, sem procedimento.",
     )
     modo_confirmacao = models.CharField(
         max_length=20, choices=MODO_CHOICES, default=MODO_AUTOMATICO,

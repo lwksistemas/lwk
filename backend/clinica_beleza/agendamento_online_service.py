@@ -230,7 +230,7 @@ def gerar_slots_dia(
 ) -> list[str]:
     """Lista de HH:MM disponíveis no dia, considerando duração e conflitos.
 
-    procedure=None = consulta de avaliação (só tempo base do profissional).
+    procedure=None = avaliação sem procedimento (só tempo base do profissional).
     """
     tz = timezone.get_current_timezone()
     agora = timezone.localtime()
@@ -289,7 +289,7 @@ def dias_com_vaga(
 
 
 def profissionais_para_consulta_avaliacao():
-    """Todos os profissionais liberados no online (consulta sem procedimento)."""
+    """Todos os profissionais liberados no online (avaliação sem procedimento)."""
     return list(
         AgendamentoOnlineProfissional.objects.filter(
             liberado=True,
@@ -566,7 +566,7 @@ def criar_agendamento_online(
     with tenant_atomic():
         so_consulta = procedure_id is None
         if so_consulta and not getattr(config, "permitir_consulta_avaliacao", False):
-            raise AgendamentoOnlineError("Consulta de avaliação sem procedimento não está liberada.")
+            raise AgendamentoOnlineError("Avaliação sem procedimento não está liberada.")
 
         vinculo_proc = None
         procedure = None
@@ -652,7 +652,7 @@ def criar_agendamento_online(
 
         notes = (observacoes or "").strip()
         if so_consulta and not notes:
-            notes = "Consulta de avaliação (agendamento online)"
+            notes = "Avaliação (agendamento online)"
 
         appointment = criar_agendamento(
             {

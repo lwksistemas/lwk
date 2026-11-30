@@ -80,11 +80,11 @@ const BENEFICIOS = [
 
 const HEX = /^#[0-9a-fA-F]{6}$/;
 
-/** Procedimento sintético para consulta de avaliação (sem procedure_id no backend). */
+/** Procedimento sintético para avaliação sem procedimento (sem procedure_id no backend). */
 const PROC_AVALIACAO: PublicoProcedimento = {
   id: -1,
-  nome: "Consulta de avaliação",
-  descricao: "Avaliação clínica sem procedimento — ideal se você ainda não sabe o que precisa.",
+  nome: "Avaliação",
+  descricao: "Só a avaliação, sem procedimento — ideal se você ainda não sabe o que precisa.",
   categoria: "",
   duracao_minutos: 0,
   exibir_valor: false,
@@ -661,7 +661,9 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
     const procedimentoNome = textoExibicao(resultado.procedure_nome || procedimento?.nome) || "—";
     const profissionalNome = textoExibicao(resultado.professional_nome || profissional?.nome) || "—";
     const quando = dia && hora ? textoExibicao(`${dataExtenso(dia)} às ${hora}`) || "—" : "—";
-    const rotuloAtendimento = ehConsultaAvaliacao(procedimento) || procedimentoNome === "Consulta de avaliação"
+    const rotuloAtendimento = ehConsultaAvaliacao(procedimento)
+      || procedimentoNome === "Avaliação"
+      || procedimentoNome === "Consulta de avaliação"
       ? "Atendimento"
       : "Procedimento";
     const linhas = [
@@ -904,7 +906,7 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
                   <Stethoscope className="h-6 w-6" style={primaryText} />
                 </span>
                 <span className="min-w-0 flex-1">
-                  <span className="block font-semibold">Consulta de avaliação</span>
+                  <span className="block font-semibold">Avaliação</span>
                   <span className="text-xs text-gray-500">Sem procedimento — só a avaliação</span>
                 </span>
                 <ChevronRight className="h-5 w-5 text-gray-400" />
@@ -964,7 +966,7 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
               >
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
-                    <p className="font-semibold">Consulta de avaliação</p>
+                    <p className="font-semibold">Avaliação</p>
                     <p className="mt-0.5 line-clamp-2 text-xs text-gray-500">{PROC_AVALIACAO.descricao}</p>
                   </div>
                   <p className="shrink-0 text-sm font-bold" style={primaryText}>Sob consulta</p>
@@ -1382,7 +1384,7 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
                     icon={ClipboardList}
                     rotulo={
                       ehConsultaAvaliacao(procedimento)
-                      || textoExibicao(resultado.procedure_nome) === "Consulta de avaliação"
+                      || ["Avaliação", "Consulta de avaliação"].includes(textoExibicao(resultado.procedure_nome) || "")
                         ? "Atendimento"
                         : "Procedimento"
                     }

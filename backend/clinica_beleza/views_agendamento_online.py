@@ -425,7 +425,7 @@ class AgendamentoOnlinePublicoProfissionaisView(APIView):
             return Response({"error": "Agendamento online desativado."}, status=403)
         if _consulta_avaliacao_solicitada(request):
             if not getattr(cfg, "permitir_consulta_avaliacao", False):
-                return Response({"error": "Consulta de avaliação não está liberada."}, status=403)
+                return Response({"error": "Avaliação sem procedimento não está liberada."}, status=403)
             return Response([
                 serializar_profissional_publico(v)
                 for v in profissionais_para_consulta_avaliacao()
@@ -463,7 +463,7 @@ class AgendamentoOnlinePublicoDisponibilidadeView(APIView):
         procedure = None
         if so_consulta:
             if not getattr(cfg, "permitir_consulta_avaliacao", False):
-                return Response({"error": "Consulta de avaliação não está liberada."}, status=403)
+                return Response({"error": "Avaliação sem procedimento não está liberada."}, status=403)
         else:
             try:
                 procedure_id = int(request.query_params.get("procedure"))
@@ -576,7 +576,7 @@ class AgendamentoOnlinePublicoCriarView(APIView):
         if appointment.procedure_id and appointment.procedure:
             procedure_nome = appointment.procedure.nome or ""
         elif not appointment.procedure_id:
-            procedure_nome = "Consulta de avaliação"
+            procedure_nome = "Avaliação"
         return Response({
             "id": appointment.id,
             "numero": appointment.id,
@@ -692,7 +692,7 @@ class AgendamentoOnlinePublicoConfirmacaoView(APIView):
             "procedure_nome": (
                 (getattr(appointment.procedure, "nome", "") or "")
                 if appointment.procedure_id
-                else "Consulta de avaliação"
+                else "Avaliação"
             ),
             "origem": appointment.origem,
             "confirmacao_token": token,

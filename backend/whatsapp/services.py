@@ -773,15 +773,20 @@ def _send_confirmacao_evolution(telefone, mensagem, agendamento, user=None, conf
         )
         return True, None
     except EvolutionAPIError as exc2:
-        from nfse_integration.mensagens_erro import ERR_WHATSAPP_ENVIO
+        from .evolution_client import evolution_send_error_message
 
-        logger.info("Evolution texto falhou agendamento %s: %s", ap_id, exc2)
+        err_msg = evolution_send_error_message(exc2)
+        combined = f"{exc2} {exc2.response}".lower()
+        if "connection closed" in combined or "precondition required" in combined:
+            _mark_evolution_disconnected(config)
+        logger.info("Evolution texto falhou agendamento %s: %s", ap_id, err_msg)
         _write_whatsapp_log(
             loja_id=loja_id, telefone=phone,
             mensagem=mensagem, status="falhou",
-            response={"error": str(exc2)}, user=user,
+            response={"error": err_msg, "response": getattr(exc2, "response", None)},
+            user=user,
         )
-        return False, ERR_WHATSAPP_ENVIO
+        return False, err_msg
 
 
 def enviar_lembrete_agendamento(agendamento, user=None, config=None):

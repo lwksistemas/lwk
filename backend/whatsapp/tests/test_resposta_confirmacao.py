@@ -23,6 +23,12 @@ class NumeroEvolutionTests(SimpleTestCase):
         self.assertIn("551633334444", candidatos)
         self.assertIn("5516933334444", candidatos)
 
+    def test_celular_com_ddd_1x_ganha_55_sem_confundir_com_eua(self):
+        # DDD 16 começa com 1; não pode ser tratado como país +1.
+        candidatos = _candidate_whatsapp_numbers("16991746009")
+        self.assertIn("16991746009", candidatos)
+        self.assertIn("5516991746009", candidatos)
+
     def test_devolve_o_nove_quando_a_evolution_corta(self):
         self.assertEqual(_prefer_br_mobile_digits("5562999792267", "556299792267"), "5562999792267")
         self.assertEqual(_prefer_br_mobile_digits("5516981402966", "5516981402966"), "5516981402966")

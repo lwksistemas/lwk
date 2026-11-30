@@ -179,8 +179,16 @@ def _candidate_whatsapp_numbers(number):
 
     candidates = [digits]
 
-    if (len(digits) == 11 and not digits.startswith("1")) or len(digits) == 10:
+    # BR sem DDI: 10 dígitos (fix) ou 11 (DDD 11–99 + celular 9…).
+    # Não usar startswith("1") — DDDs 11–19 também começam com 1.
+    if len(digits) == 10:
         candidates.append("55" + digits.lstrip("0"))
+    elif len(digits) == 11:
+        ddd = int(digits[:2]) if digits[:2].isdigit() else 0
+        if 11 <= ddd <= 99 and digits[2] == "9":
+            candidates.append("55" + digits)
+        elif not digits.startswith("1"):
+            candidates.append("55" + digits.lstrip("0"))
 
     for value in list(candidates):
         if value.startswith("55") and len(value) == 12:

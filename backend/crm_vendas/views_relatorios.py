@@ -59,6 +59,7 @@ def gerar_relatorio(request):
     acao = request.data.get("acao", "pdf")
     data_inicio_custom = request.data.get("data_inicio")
     data_fim_custom = request.data.get("data_fim")
+    serie_agrupamento = request.data.get("serie_agrupamento")
 
     # Dono, administrador e controle de qualidade veem a loja.
     # Sem vínculo, o relatório não sai. Vendedor comum fica nas próprias vendas.
@@ -118,6 +119,18 @@ def gerar_relatorio(request):
                 data_fim_custom=data_fim_custom,
             )
             filename = f"relatorio_controle_qualidade_{periodo_label}.pdf"
+        elif tipo == "vendas_leads":
+            from .relatorios_vendas_leads_pdf import gerar_relatorio_vendas_leads
+
+            pdf_buffer = gerar_relatorio_vendas_leads(
+                loja_id,
+                periodo,
+                data_inicio_custom=data_inicio_custom,
+                data_fim_custom=data_fim_custom,
+                serie_agrupamento=serie_agrupamento,
+                vendedor_id=None if ve_a_loja else current_vendedor_id,
+            )
+            filename = f"relatorio_vendas_leads_{periodo_label}.pdf"
         else:
             return Response({"detail": "Tipo de relatório inválido."}, status=400)
 

@@ -56,6 +56,10 @@ def calcular_intervalo_datas(periodo, data_inicio_param=None, data_fim_param=Non
         return primeiro_dia_mes_passado, ultimo_dia_mes_passado
     if periodo == "trimestre_atual":
         return inicio_trimestre_rolante(hoje), hoje
+    if periodo == "semestre_atual":
+        # 1º semestre: jan–jun; 2º: jul–dez (até hoje).
+        inicio_sem = hoje.replace(month=1 if hoje.month <= 6 else 7, day=1)
+        return inicio_sem, hoje
     if periodo == "ultimos_30_dias":
         return hoje - timedelta(days=30), hoje
     if periodo == "ultimos_90_dias":

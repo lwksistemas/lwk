@@ -6,12 +6,20 @@ import { getCrmApiErrorDetail, normalizeListResponse } from '@/lib/crm-utils';
 import { useToast } from '@/components/ui/Toast';
 import { logger } from '@/lib/logger';
 import {
+  CRM_GRAFICO_PERIODOS,
   downloadBlobPdf,
   parseBlobErrorDetail,
   type CrmRelatorioDashboardData,
   type CrmRelatorioEmpresaPrestadora,
   type CrmRelatorioVendedor,
+  type CrmSerieAgrupamento,
 } from '@/lib/crm-relatorios';
+
+function agrupamentoDoPeriodo(periodo: string): CrmSerieAgrupamento | undefined {
+  const opt = CRM_GRAFICO_PERIODOS.find((p) => p.value === periodo);
+  if (!opt || !opt.agrupamento) return undefined;
+  return opt.agrupamento;
+}
 
 export function useCrmRelatoriosPage() {
   const toast = useToast();
@@ -43,6 +51,8 @@ export function useCrmRelatoriosPage() {
         params.set('data_inicio', dataInicio);
         params.set('data_fim', dataFim);
       }
+      const agrup = agrupamentoDoPeriodo(periodo);
+      if (agrup) params.set('serie_agrupamento', agrup);
       const resD = await apiClient.get<CrmRelatorioDashboardData>(
         `/crm-vendas/dashboard/?${params.toString()}`,
       );
@@ -166,6 +176,39 @@ export function useCrmRelatoriosPage() {
     ],
   );
 
+  const handleBaixarPdfGrafico = useCallback(async () => {
+    if (periodo === 'personalizado' && (!dataInicio || !dataFim)) {
+      toast.warning('Informe a data de início e fim para o período personalizado.');
+      return;
+    }
+    try {
+      const payload: Record<string, unknown> = {
+        tipo: 'vendas_leads',
+        periodo,
+        acao: 'pdf',
+      };
+      const agrup = agrupamentoDoPeriodo(periodo) || dashboardData?.serie_agrupamento;
+      if (agrup) payload.serie_agrupamento = agrup;
+      if (periodo === 'personalizado') {
+        payload.data_inicio = dataInicio;
+        payload.data_fim = dataFim;
+      }
+      const res = await apiClient.post('/crm-vendas/relatorios/gerar/', payload, { responseType: 'blob' });
+      const contentDisposition = res.headers?.['content-disposition'] || '';
+      const filenameMatch = contentDisposition.match(/filename="?([^";\n]+)"?/);
+      const filename = filenameMatch?.[1] || `relatorio_vendas_leads_${periodo}.pdf`;
+      downloadBlobPdf(new Blob([res.data]), filename);
+      toast.success('PDF do gráfico gerado.');
+    } catch (error: unknown) {
+      const err = error as { response?: { data?: unknown } };
+      const msg = await parseBlobErrorDetail(
+        err.response?.data,
+        getCrmApiErrorDetail(error, 'Erro ao gerar PDF do gráfico.'),
+      );
+      toast.error(msg);
+    }
+  }, [periodo, dataInicio, dataFim, dashboardData?.serie_agrupamento, toast]);
+
   return {
     periodo,
     setPeriodo,
@@ -188,5 +231,6 @@ export function useCrmRelatoriosPage() {
     isVendedor,
     controleQualidade,
     handleGerar,
+    handleBaixarPdfGrafico,
   };
 }

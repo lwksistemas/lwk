@@ -195,10 +195,12 @@ def dashboard_data(request):
     data_fim_param = request.GET.get("data_fim")
     vendedor_id_filtro = request.GET.get("vendedor_id")
     status_filtro = request.GET.get("status", "todas")
+    serie_agrupamento = request.GET.get("serie_agrupamento")
 
     tem_filtros = (
         periodo != "mes_atual" or data_inicio_param or data_fim_param
         or vendedor_id_filtro or status_filtro != "todas"
+        or bool(serie_agrupamento)
     )
     # Home do vendedor mostra só as vendas dele. O total da loja fica com o administrador.
     # Controle de qualidade não abre esse total. Sem vínculo, a home fica vazia.
@@ -218,6 +220,7 @@ def dashboard_data(request):
             payload = build_dashboard_payload(
                 loja_id, vendedor_id, periodo, data_inicio_param,
                 data_fim_param, vendedor_id_filtro, status_filtro, is_owner_flag,
+                serie_agrupamento=serie_agrupamento,
             )
             _store_dashboard_cache(cache_key, payload)
             return Response(payload)

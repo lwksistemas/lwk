@@ -12,10 +12,13 @@ export interface CrmRelatorioEmpresaPrestadora {
 
 export interface CrmRelatorioSerieDia {
   data: string;
+  rotulo?: string;
   vendas: number;
   qtd_vendas: number;
   leads: number;
 }
+
+export type CrmSerieAgrupamento = 'dia' | 'mes' | 'trimestre' | 'semestre' | 'ano';
 
 export interface CrmRelatorioDashboardData {
   receita: number;
@@ -23,8 +26,19 @@ export interface CrmRelatorioDashboardData {
   leads?: number;
   qtd_vendas_ganhas?: number;
   serie_mes?: CrmRelatorioSerieDia[];
+  serie_agrupamento?: CrmSerieAgrupamento;
+  serie_periodo?: { inicio: string; fim: string } | null;
   performance_vendedores: Array<{ id: number; nome: string; receita_mes: number; comissao_mes: number }>;
 }
+
+/** Filtros do gráfico de vendas/leads na página de relatórios. */
+export const CRM_GRAFICO_PERIODOS = [
+  { value: 'mes_atual', label: 'Mensal', agrupamento: 'dia' as CrmSerieAgrupamento },
+  { value: 'trimestre_atual', label: 'Trimestral', agrupamento: 'mes' as CrmSerieAgrupamento },
+  { value: 'semestre_atual', label: 'Semestral', agrupamento: 'mes' as CrmSerieAgrupamento },
+  { value: 'ano_atual', label: 'Anual', agrupamento: 'mes' as CrmSerieAgrupamento },
+  { value: 'personalizado', label: 'Personalizado', agrupamento: '' as CrmSerieAgrupamento | '' },
+] as const;
 
 export interface CrmRelatorioComissao {
   id: number;

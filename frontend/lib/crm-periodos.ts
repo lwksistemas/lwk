@@ -10,6 +10,7 @@ export const CRM_PERIODO_RELATORIO: CrmPeriodoOption[] = [
   { value: 'mes_atual', label: 'Este Mês' },
   { value: 'mes_passado', label: 'Mês Passado' },
   { value: 'trimestre_atual', label: 'Este Trimestre' },
+  { value: 'semestre_atual', label: 'Este Semestre' },
   { value: 'ano_atual', label: 'Este Ano' },
   { value: 'personalizado', label: 'Período Personalizado' },
 ];

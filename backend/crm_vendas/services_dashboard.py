@@ -92,6 +92,8 @@ def empty_dashboard_response():
         "performance_vendedores": [],
         "comissao_total_mes": 0,
         "serie_mes": [],
+        "serie_agrupamento": "dia",
+        "serie_periodo": None,
     }
 
 
@@ -108,47 +110,158 @@ def _dia_fechamento_ganho(row) -> str | None:
     return str(dia)[:10]
 
 
-def _calcular_serie_mes(leads_qs, opp_qs, data_inicio, data_fim, filtro_opp_mes):
-    """Série diária: valor/qtd de vendas ganhas e leads criados no intervalo."""
+def _resolver_agrupamento_serie(periodo, data_inicio, data_fim, agrupamento_param=None):
+    """dia | mes | trimestre | semestre | ano — default conforme o período."""
+    raw = (agrupamento_param or "").strip().lower()
+    if raw in ("dia", "mes", "trimestre", "semestre", "ano"):
+        return raw
+    if periodo in ("mes_atual", "mes_passado", "hoje", "ontem", "semana_atual", "semana_passada"):
+        return "dia"
+    if periodo in ("trimestre_atual", "semestre_atual"):
+        return "mes"
+    if periodo in ("ano_atual", "este_ano"):
+        return "mes"
+    # personalizado / outros: escolhe pela duração
+    dias = max(0, (data_fim - data_inicio).days) + 1
+    if dias <= 62:
+        return "dia"
+    if dias <= 800:
+        return "mes"
+    return "ano"
+
+
+def _chave_periodo(dia, agrupamento: str) -> tuple[str, str]:
+    """Retorna (chave_ordenacao, rotulo) para o bucket da série."""
+    from datetime import date
+
+    if isinstance(dia, str):
+        y, m, d = (int(x) for x in dia[:10].split("-"))
+        dia = date(y, m, d)
+    if agrupamento == "dia":
+        return dia.isoformat(), f"{dia.day:02d}/{dia.month:02d}"
+    if agrupamento == "mes":
+        return f"{dia.year}-{dia.month:02d}", f"{dia.month:02d}/{dia.year}"
+    if agrupamento == "trimestre":
+        tri = (dia.month - 1) // 3 + 1
+        return f"{dia.year}-T{tri}", f"T{tri}/{dia.year}"
+    if agrupamento == "semestre":
+        sem = 1 if dia.month <= 6 else 2
+        return f"{dia.year}-S{sem}", f"S{sem}/{dia.year}"
+    return f"{dia.year}", str(dia.year)
+
+
+def _buckets_serie(data_inicio, data_fim, agrupamento: str) -> list[tuple[str, str]]:
+    """Lista ordenada de (chave, rótulo) cobrindo o intervalo."""
+    from datetime import date
+
+    out: list[tuple[str, str]] = []
+    seen: set[str] = set()
+    if agrupamento == "dia":
+        cursor = data_inicio
+        while cursor <= data_fim:
+            k, rotulo = _chave_periodo(cursor, "dia")
+            out.append((k, rotulo))
+            cursor += timedelta(days=1)
+        return out
+
+    if agrupamento == "mes":
+        y, m = data_inicio.year, data_inicio.month
+        while date(y, m, 1) <= data_fim:
+            k, rotulo = _chave_periodo(date(y, m, 1), "mes")
+            if k not in seen:
+                seen.add(k)
+                out.append((k, rotulo))
+            if m == 12:
+                y, m = y + 1, 1
+            else:
+                m += 1
+        return out
+
+    if agrupamento == "trimestre":
+        y = data_inicio.year
+        tri = (data_inicio.month - 1) // 3 + 1
+        while True:
+            mes_ini = (tri - 1) * 3 + 1
+            ref = date(y, mes_ini, 1)
+            if ref > data_fim:
+                break
+            k, rotulo = _chave_periodo(ref, "trimestre")
+            if k not in seen:
+                seen.add(k)
+                out.append((k, rotulo))
+            tri += 1
+            if tri > 4:
+                tri = 1
+                y += 1
+        return out
+
+    if agrupamento == "semestre":
+        y = data_inicio.year
+        sem = 1 if data_inicio.month <= 6 else 2
+        while True:
+            mes_ini = 1 if sem == 1 else 7
+            ref = date(y, mes_ini, 1)
+            if ref > data_fim:
+                break
+            k, rotulo = _chave_periodo(ref, "semestre")
+            if k not in seen:
+                seen.add(k)
+                out.append((k, rotulo))
+            sem += 1
+            if sem > 2:
+                sem = 1
+                y += 1
+        return out
+
+    # ano
+    for y in range(data_inicio.year, data_fim.year + 1):
+        k, rotulo = _chave_periodo(date(y, 1, 1), "ano")
+        out.append((k, rotulo))
+    return out
+
+
+def _calcular_serie_mes(leads_qs, opp_qs, data_inicio, data_fim, filtro_opp_mes, agrupamento="dia"):
+    """Série de vendas ganhas + leads, agregada por dia/mês/trimestre/semestre/ano."""
     from django.db.models.functions import TruncDate
 
-    vendas_por_dia: dict[str, dict] = {}
+    vendas_por_chave: dict[str, dict] = {}
     ganhos = (
         opp_qs.filter(etapa="closed_won")
         .filter(filtro_opp_mes)
         .values("valor", "data_fechamento_ganho", "data_fechamento", "created_at")
     )
     for row in ganhos:
-        key = _dia_fechamento_ganho(row)
-        if not key or key < data_inicio.isoformat() or key > data_fim.isoformat():
+        key_dia = _dia_fechamento_ganho(row)
+        if not key_dia or key_dia < data_inicio.isoformat() or key_dia > data_fim.isoformat():
             continue
-        bucket = vendas_por_dia.setdefault(key, {"vendas": 0.0, "qtd_vendas": 0})
+        chave, _rotulo = _chave_periodo(key_dia, agrupamento)
+        bucket = vendas_por_chave.setdefault(chave, {"vendas": 0.0, "qtd_vendas": 0})
         bucket["vendas"] += float(row.get("valor") or 0)
         bucket["qtd_vendas"] += 1
 
-    leads_por_dia = {
-        (r["dia"].isoformat() if hasattr(r["dia"], "isoformat") else str(r["dia"])[:10]): int(r["qtd"] or 0)
-        for r in (
-            leads_qs.filter(created_at__date__gte=data_inicio, created_at__date__lte=data_fim)
-            .annotate(dia=TruncDate("created_at"))
-            .values("dia")
-            .annotate(qtd=Count("id"))
-        )
-        if r.get("dia")
-    }
+    leads_por_chave: dict[str, int] = {}
+    for r in (
+        leads_qs.filter(created_at__date__gte=data_inicio, created_at__date__lte=data_fim)
+        .annotate(dia=TruncDate("created_at"))
+        .values("dia")
+        .annotate(qtd=Count("id"))
+    ):
+        if not r.get("dia"):
+            continue
+        dia_s = r["dia"].isoformat() if hasattr(r["dia"], "isoformat") else str(r["dia"])[:10]
+        chave, _ = _chave_periodo(dia_s, agrupamento)
+        leads_por_chave[chave] = leads_por_chave.get(chave, 0) + int(r["qtd"] or 0)
 
     serie = []
-    cursor = data_inicio
-    while cursor <= data_fim:
-        key = cursor.isoformat()
-        bucket = vendas_por_dia.get(key, {"vendas": 0.0, "qtd_vendas": 0})
+    for chave, rotulo in _buckets_serie(data_inicio, data_fim, agrupamento):
+        bucket = vendas_por_chave.get(chave, {"vendas": 0.0, "qtd_vendas": 0})
         serie.append({
-            "data": key,
+            "data": chave,
+            "rotulo": rotulo,
             "vendas": round(float(bucket["vendas"]), 2),
             "qtd_vendas": int(bucket["qtd_vendas"]),
-            "leads": int(leads_por_dia.get(key, 0)),
+            "leads": int(leads_por_chave.get(chave, 0)),
         })
-        cursor += timedelta(days=1)
     return serie
 
 
@@ -264,7 +377,8 @@ def _merge_vendas_sem_vendedor(performance_vendedores, opp_qs, filtro_opp_mes_di
 
 
 def build_dashboard_payload(loja_id, vendedor_id, periodo, data_inicio_param,
-                            data_fim_param, vendedor_id_filtro, status_filtro, is_owner):
+                            data_fim_param, vendedor_id_filtro, status_filtro, is_owner,
+                            serie_agrupamento=None):
     """Constrói o payload do dashboard. Lógica pura sem HTTP.
     Raises em caso de erro de banco (ProgrammingError, OperationalError).
     """
@@ -288,6 +402,7 @@ def build_dashboard_payload(loja_id, vendedor_id, periodo, data_inicio_param,
             pass
 
     data_inicio, data_fim = calcular_intervalo_datas(periodo, data_inicio_param, data_fim_param)
+    agrupamento = _resolver_agrupamento_serie(periodo, data_inicio, data_fim, serie_agrupamento)
 
     # Filtro de status
     if status_filtro == "abertas":
@@ -326,7 +441,9 @@ def build_dashboard_payload(loja_id, vendedor_id, periodo, data_inicio_param,
         created_at__date__gte=data_inicio, created_at__date__lte=data_fim,
     ).count()
     qtd_vendas_ganhas = int(agg.get("total_ganhos") or 0)
-    serie_mes = _calcular_serie_mes(leads_qs, opp_qs, data_inicio, data_fim, filtro_opp_mes)
+    serie_mes = _calcular_serie_mes(
+        leads_qs, opp_qs, data_inicio, data_fim, filtro_opp_mes, agrupamento=agrupamento,
+    )
 
     return {
         "leads": leads_periodo,
@@ -343,4 +460,9 @@ def build_dashboard_payload(loja_id, vendedor_id, periodo, data_inicio_param,
         "performance_vendedores": performance_vendedores,
         "comissao_total_mes": float(comissao_total_mes),
         "serie_mes": serie_mes,
+        "serie_agrupamento": agrupamento,
+        "serie_periodo": {
+            "inicio": data_inicio.isoformat(),
+            "fim": data_fim.isoformat(),
+        },
     }

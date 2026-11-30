@@ -7,7 +7,7 @@ import { StatsCards } from './components/StatsCards';
 import { RelatorioForm } from './components/RelatorioForm';
 import { RelatorioVendasGrafico } from './components/RelatorioVendasGrafico';
 import { RelatoriosComissao } from './components/RelatoriosComissao';
-import { CRM_PERIODO_RELATORIO } from '@/lib/crm-periodos';
+import { CRM_GRAFICO_PERIODOS } from '@/lib/crm-relatorios';
 
 export default function RelatoriosPage() {
   const {
@@ -32,12 +32,14 @@ export default function RelatoriosPage() {
     isVendedor,
     controleQualidade,
     handleGerar,
+    handleBaixarPdfGrafico,
   } = useCrmRelatoriosPage();
 
   const [painel, setPainel] = useState<'gerar' | 'aprovacao'>('gerar');
   const mostrarAprovacao = !isVendedor && painel === 'aprovacao';
   const periodoLabel =
-    CRM_PERIODO_RELATORIO.find((p) => p.value === periodo)?.label || 'Período';
+    CRM_GRAFICO_PERIODOS.find((p) => p.value === periodo)?.label
+    || (periodo === 'personalizado' ? 'Personalizado' : 'Período');
 
   return (
     <div className="space-y-6">
@@ -63,6 +65,14 @@ export default function RelatoriosPage() {
         serie={dashboardData?.serie_mes || []}
         loading={loading || loadingDashboard}
         titulo={`Vendas e leads — ${periodoLabel}`}
+        periodo={periodo}
+        dataInicio={dataInicio}
+        dataFim={dataFim}
+        serieAgrupamento={dashboardData?.serie_agrupamento}
+        onPeriodoChange={setPeriodo}
+        onDataInicioChange={setDataInicio}
+        onDataFimChange={setDataFim}
+        onBaixarPdf={handleBaixarPdfGrafico}
       />
 
       {!isVendedor && (

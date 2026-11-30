@@ -156,8 +156,13 @@ export type PublicoCriarResultado = {
   pendente_aprovacao: boolean;
   mensagem: string;
   date: string;
+  date_ymd?: string;
+  time?: string;
   professional_nome: string;
+  professional_especialidade?: string;
   procedure_nome: string;
+  confirmacao_token?: string;
+  clinica_nome?: string;
 };
 
 /* ------------------------------------------------------------------ */
@@ -254,6 +259,16 @@ export const agendamentoOnlinePublicoApi = {
       timeout: 20000,
       headers: { "Content-Type": "application/json" },
     });
+    return data;
+  },
+  confirmacao: async (slug: string, token: string) => {
+    const { data } = await axios.get<PublicoCriarResultado>(
+      `${publicBase(slug)}/confirmacao/${encodeURIComponent(token)}/`,
+      {
+        timeout: 15000,
+        params: { _t: Date.now() },
+      },
+    );
     return data;
   },
 };

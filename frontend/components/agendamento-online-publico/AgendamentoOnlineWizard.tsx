@@ -10,7 +10,7 @@ import {
   type CSSProperties,
   type ReactNode,
 } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import {
   AlertCircle,
   ArrowLeft,
@@ -22,6 +22,7 @@ import {
   ChevronRight,
   Clock,
   ClipboardList,
+  Copy,
   Home,
   Info,
   Loader2,
@@ -30,6 +31,7 @@ import {
   Megaphone,
   Phone,
   Search,
+  Share2,
   ShieldCheck,
   Sparkles,
   Stethoscope,
@@ -165,9 +167,13 @@ function Aviso({ children, onRetry }: { children: ReactNode; onRetry?: () => voi
 
 export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const tokenConfirmacaoUrl = (searchParams.get("c") || "").trim();
   const [info, setInfo] = useState<PublicoInfo | null>(null);
   const [infoErro, setInfoErro] = useState("");
   const [step, setStep] = useState<Step>(0);
+  const [protocoloCopiado, setProtocoloCopiado] = useState(false);
+  const confirmacaoTokenRef = useRef("");
 
   // Dados carregados
   const [categorias, setCategorias] = useState<PublicoCategoria[]>([]);
@@ -227,11 +233,27 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
         if (!vivo) return;
         const isNumericSlug = /^\d{11,14}$/.test(slug);
         if (isNumericSlug && data.atalho) {
-          router.replace(`/loja/${data.atalho}/agendamento-online`);
+          const qs = tokenConfirmacaoUrl ? `?c=${encodeURIComponent(tokenConfirmacaoUrl)}` : "";
+          router.replace(`/loja/${data.atalho}/agendamento-online${qs}`);
           return;
         }
         setInfo(data);
-        if (data.disponivel) {
+        if (tokenConfirmacaoUrl) {
+          try {
+            const conf = await api.confirmacao(slug, tokenConfirmacaoUrl);
+            if (!vivo) return;
+            confirmacaoTokenRef.current = conf.confirmacao_token || tokenConfirmacaoUrl;
+            setResultado(conf);
+            if (conf.date_ymd) setDia(conf.date_ymd);
+            if (conf.time) setHora(conf.time);
+            setStep(7);
+          } catch (err) {
+            if (!vivo) return;
+            setInfoErro(mensagemErroAgendamentoOnline(err, "Não foi possível carregar a confirmação."));
+            return;
+          }
+        }
+        if (data.disponivel && !tokenConfirmacaoUrl) {
           try {
             const cats = await api.categorias(slug);
             if (vivo) setCategorias(cats);
@@ -256,7 +278,7 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
     return () => {
       vivo = false;
     };
-  }, [router, slug]);
+  }, [router, slug, tokenConfirmacaoUrl]);
 
   useEffect(() => {
     const mq = window.matchMedia("(min-width: 1024px)");
@@ -550,6 +572,10 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
         time: hora,
       });
       setResultado(r);
+      confirmacaoTokenRef.current = r.confirmacao_token || "";
+      if (r.confirmacao_token) {
+        router.replace(`/loja/${slug}/agendamento-online?c=${encodeURIComponent(r.confirmacao_token)}`);
+      }
       irPara(7);
     } catch (err) {
       setErroEnvio(mensagemErroAgendamentoOnline(err, "Não foi possível concluir o agendamento."));
@@ -560,6 +586,45 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
       setEnviando(false);
     }
   };
+
+  const urlConfirmacao = useMemo(() => {
+    const token = confirmacaoTokenRef.current || resultado?.confirmacao_token || "";
+    if (typeof window === "undefined" || !token) return "";
+    return `${window.location.origin}/loja/${slug}/agendamento-online?c=${encodeURIComponent(token)}`;
+  }, [resultado?.confirmacao_token, slug, step]);
+
+  const textoCompartilharConfirmacao = useMemo(() => {
+    if (!resultado) return "";
+    const clinica = resultado.clinica_nome || info?.nome || "clínica";
+    const procedimentoNome = resultado.procedure_nome || procedimento?.nome || "—";
+    const profissionalNome = resultado.professional_nome || profissional?.nome || "—";
+    const quando = dia && hora ? `${dataExtenso(dia)} às ${hora}` : "—";
+    const linhas = [
+      `*Agendamento confirmado — ${clinica}*`,
+      `Procedimento: ${procedimentoNome}`,
+      `Profissional: ${profissionalNome}`,
+      `Data e horário: ${quando}`,
+      `Protocolo nº ${resultado.numero}`,
+    ];
+    if (urlConfirmacao) linhas.push("", `Consultar confirmação: ${urlConfirmacao}`);
+    return linhas.join("\n");
+  }, [dia, hora, info?.nome, procedimento?.nome, profissional?.nome, resultado, urlConfirmacao]);
+
+  const copiarProtocolo = async () => {
+    if (!resultado) return;
+    try {
+      await navigator.clipboard.writeText(String(resultado.numero));
+      setProtocoloCopiado(true);
+      window.setTimeout(() => setProtocoloCopiado(false), 2000);
+    } catch {
+      setProtocoloCopiado(false);
+    }
+  };
+
+  const compartilharWhatsAppHref = useMemo(() => {
+    if (!textoCompartilharConfirmacao) return "";
+    return `https://wa.me/?text=${encodeURIComponent(textoCompartilharConfirmacao)}`;
+  }, [textoCompartilharConfirmacao]);
 
   const reiniciar = () => {
     setCategoria(null);
@@ -577,11 +642,14 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
     setStatusPaciente("");
     setPacienteEncontrado(false);
     ultimaConsultaRef.current = "";
+    confirmacaoTokenRef.current = "";
+    setProtocoloCopiado(false);
     setObservacoes("");
     setResultado(null);
     setErroEnvio("");
     setDias(null);
     setSlots(null);
+    router.replace(`/loja/${slug}/agendamento-online`);
     irPara(0);
   };
 
@@ -1110,6 +1178,12 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
                   background: `linear-gradient(165deg, #fff 0%, color-mix(in srgb, var(--ao-primary) 10%, #fff) 55%, color-mix(in srgb, var(--ao-primary) 16%, #fff) 100%)`,
                 }}
               >
+                <div className="mb-4 flex flex-col items-center gap-2">
+                  <LogoClinica info={info} height={52} className="mx-auto" />
+                  <p className="text-sm font-semibold tracking-tight text-gray-800 sm:text-base">
+                    {resultado.clinica_nome || info.nome || "Clínica"}
+                  </p>
+                </div>
                 <div
                   className="mx-auto flex h-16 w-16 items-center justify-center rounded-full text-white shadow-lg sm:h-20 sm:w-20"
                   style={primaryBg}
@@ -1120,12 +1194,19 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
                   {resultado.pendente_aprovacao ? "Solicitação enviada!" : "Agendamento confirmado!"}
                 </h1>
                 <p className="mx-auto mt-2 max-w-xl text-sm text-gray-600 sm:text-[15px]">{resultado.mensagem}</p>
-                <div
-                  className="mx-auto mt-4 inline-flex items-center gap-2 rounded-full px-4 py-2 text-sm font-semibold text-white shadow-sm"
+                <button
+                  type="button"
+                  onClick={() => void copiarProtocolo()}
+                  className="mx-auto mt-4 inline-flex items-center gap-2 rounded-full px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:opacity-95"
                   style={primaryBg}
+                  title="Copiar número do protocolo"
                 >
                   Protocolo nº {resultado.numero}
-                </div>
+                  <Copy className="h-4 w-4" />
+                </button>
+                <p className="mt-1.5 text-xs text-gray-500">
+                  {protocoloCopiado ? "Protocolo copiado!" : "Toque para copiar o protocolo"}
+                </p>
               </div>
 
               <div className="grid gap-3 border-t border-pink-50 p-4 sm:grid-cols-2 sm:gap-4 sm:p-6">
@@ -1141,7 +1222,7 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
                     icon={Stethoscope}
                     rotulo="Profissional"
                     valor={resultado.professional_nome || profissional?.nome}
-                    extra={profissional?.especialidade}
+                    extra={resultado.professional_especialidade || profissional?.especialidade}
                   />
                 </div>
                 <div className="rounded-2xl border border-pink-100 bg-[#fffafb] p-3.5 sm:col-span-2 sm:p-4">
@@ -1159,19 +1240,32 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
                 ) : null}
               </div>
 
-              <div className="flex flex-col gap-3 border-t border-pink-50 bg-[#fffafb]/80 px-4 py-4 sm:flex-row sm:px-6 sm:py-5">
-                <BotaoPrimario onClick={reiniciar} className="sm:flex-1">
-                  Fazer novo agendamento
-                </BotaoPrimario>
-                {whatsappHref ? (
+              <div className="flex flex-col gap-3 border-t border-pink-50 bg-[#fffafb]/80 px-4 py-4 sm:px-6 sm:py-5">
+                <div className="flex flex-col gap-3 sm:flex-row">
+                  <BotaoPrimario onClick={reiniciar} className="sm:flex-1">
+                    Fazer novo agendamento
+                  </BotaoPrimario>
+                  {whatsappHref ? (
+                    <a
+                      href={whatsappHref}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex min-h-12 items-center justify-center gap-2 rounded-full border border-pink-200 bg-white px-6 text-sm font-semibold sm:flex-1"
+                      style={primaryText}
+                    >
+                      <IconeWhatsApp className="h-5 w-5" /> WhatsApp
+                    </a>
+                  ) : null}
+                </div>
+                {compartilharWhatsAppHref ? (
                   <a
-                    href={whatsappHref}
+                    href={compartilharWhatsAppHref}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="inline-flex min-h-12 items-center justify-center gap-2 rounded-full border border-pink-200 bg-white px-6 text-sm font-semibold sm:flex-1"
-                    style={primaryText}
+                    className="inline-flex min-h-11 items-center justify-center gap-2 rounded-full border border-pink-100 bg-white px-5 text-sm font-semibold text-gray-700 transition hover:bg-pink-50"
                   >
-                    <IconeWhatsApp className="h-5 w-5" /> Falar com a clínica
+                    <Share2 className="h-4 w-4" style={primaryText} />
+                    Compartilhar confirmação no WhatsApp
                   </a>
                 ) : null}
               </div>

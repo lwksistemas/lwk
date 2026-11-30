@@ -524,6 +524,13 @@ class AgendamentoOnlinePublicoCriarView(APIView):
             return Response({"error": "Não foi possível concluir o agendamento."}, status=500)
 
         pendente = cfg.modo_confirmacao == "secretaria"
+        from .agenda_confirmacao_service import gerar_token_confirmacao
+
+        token = gerar_token_confirmacao(
+            loja.id,
+            appointment.id,
+            generation=getattr(appointment, "confirmacao_generation", None),
+        )
         return Response({
             "id": appointment.id,
             "numero": appointment.id,
@@ -538,7 +545,80 @@ class AgendamentoOnlinePublicoCriarView(APIView):
             "professional_nome": getattr(appointment.professional, "nome", ""),
             "procedure_nome": getattr(appointment.procedure, "nome", ""),
             "origem": appointment.origem,
+            "confirmacao_token": token,
         }, status=201)
+
+
+class AgendamentoOnlinePublicoConfirmacaoView(APIView):
+    """GET /clinica-beleza/agendamento-online/publico/<slug>/confirmacao/<token>/
+
+    Consulta somente leitura da confirmação (não cria nem altera agendamento).
+    """
+
+    permission_classes = [AllowAny]
+    authentication_classes = []
+
+    def get(self, request, slug, token):
+        loja = _loja_from_slug(slug)
+        if not loja or not _ativar_tenant(loja):
+            return Response({"error": "Indisponível."}, status=404)
+
+        from .agenda_confirmacao_service import (
+            decodificar_token_confirmacao,
+            token_confirmacao_desatualizado,
+        )
+
+        payload = decodificar_token_confirmacao(token)
+        if not payload:
+            return Response({"error": "Link de confirmação inválido ou expirado."}, status=404)
+        if int(payload.get("loja_id") or 0) != int(loja.id):
+            return Response({"error": "Link de confirmação inválido."}, status=404)
+
+        appointment = (
+            Appointment.objects.select_related("professional", "procedure", "patient")
+            .filter(pk=payload.get("doc_id"), origem=Appointment.ORIGEM_ONLINE)
+            .first()
+        )
+        if not appointment:
+            return Response({"error": "Agendamento não encontrado."}, status=404)
+        if token_confirmacao_desatualizado(payload, appointment):
+            return Response(
+                {"error": "Este agendamento foi alterado. Consulte a clínica para o comprovante atualizado."},
+                status=404,
+            )
+
+        from django.utils.timezone import localtime
+
+        dt = localtime(appointment.date) if appointment.date else None
+        cfg = config_publica_ativa(loja.id)
+        pendente = bool(cfg and cfg.modo_confirmacao == "secretaria")
+        if appointment.status == "CANCELLED":
+            mensagem = "Este agendamento foi cancelado."
+            pendente = False
+        elif appointment.status in ("COMPLETED", "NO_SHOW"):
+            mensagem = "Este agendamento já foi concluído."
+            pendente = False
+        elif pendente:
+            mensagem = "Solicitação de agendamento enviada com sucesso! Aguarde a confirmação da clínica."
+        else:
+            mensagem = "Agendamento realizado com sucesso!"
+
+        return Response({
+            "id": appointment.id,
+            "numero": appointment.id,
+            "status": appointment.status,
+            "pendente_aprovacao": pendente,
+            "mensagem": mensagem,
+            "date": appointment.date.isoformat() if appointment.date else "",
+            "date_ymd": dt.date().isoformat() if dt else "",
+            "time": dt.strftime("%H:%M") if dt else "",
+            "professional_nome": getattr(appointment.professional, "nome", "") or "",
+            "professional_especialidade": getattr(appointment.professional, "especialidade", "") or "",
+            "procedure_nome": getattr(appointment.procedure, "nome", "") or "",
+            "origem": appointment.origem,
+            "confirmacao_token": token,
+            "clinica_nome": (cfg.nome_publico if cfg and cfg.nome_publico else None) or loja.nome,
+        })
 
 
 class AgendamentoOnlinePublicoPacienteLookupView(APIView):

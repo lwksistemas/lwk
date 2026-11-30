@@ -29,6 +29,14 @@ class AgendamentoOnlineConfig(LojaIsolationMixin, models.Model):
         default=False,
         help_text="Na página pública, permite agendar só a avaliação, sem procedimento.",
     )
+    exibir_valor_avaliacao = models.BooleanField(
+        default=True,
+        help_text="Na página pública, mostra o valor da Avaliação (taxa do local de atendimento).",
+    )
+    exibir_valor_avaliacao = models.BooleanField(
+        default=True,
+        help_text="Na página pública, mostra o valor da Avaliação (taxa do local de atendimento).",
+    )
     modo_confirmacao = models.CharField(
         max_length=20, choices=MODO_CHOICES, default=MODO_AUTOMATICO,
     )

@@ -444,6 +444,36 @@ def loja_tem_avaliacao_online() -> bool:
     ).exists()
 
 
+def valor_consulta_avaliacao_loja(loja_id: int | None = None):
+    """Taxa de avaliação = valor_consulta do local de atendimento ativo (primeiro cadastrado)."""
+    from .models import LocalAtendimento
+
+    qs = LocalAtendimento.objects.filter(is_active=True).order_by("id")
+    if loja_id:
+        qs = qs.filter(loja_id=loja_id)
+    local = qs.first()
+    if local is None or local.valor_consulta is None:
+        return None
+    return local.valor_consulta
+
+
+def dados_avaliacao_publica(config: AgendamentoOnlineConfig | None, loja_id: int | None = None) -> dict:
+    """Campos públicos da opção Avaliação (sem procedimento)."""
+    exibir = bool(config and getattr(config, "exibir_valor_avaliacao", True))
+    preco = valor_consulta_avaliacao_loja(loja_id or (config.loja_id if config else None))
+    if exibir and preco is not None:
+        return {
+            "exibir_valor": True,
+            "preco": str(preco),
+            "preco_rotulo": None,
+        }
+    return {
+        "exibir_valor": False,
+        "preco": None,
+        "preco_rotulo": "Sob consulta",
+    }
+
+
 def procedimentos_liberados(loja_id: int):
     return (
         AgendamentoOnlineProcedimento.objects.filter(liberado=True, procedure__is_active=True)

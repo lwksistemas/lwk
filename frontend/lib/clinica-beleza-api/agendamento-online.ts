@@ -18,6 +18,10 @@ export type AgendamentoOnlineConfig = {
   permitir_reagendamento_cliente: boolean;
   prazo_cancelamento_horas: number;
   reserva_pendente_minutos: number;
+  /** Mostra o valor da Avaliação (sem procedimento) na página pública. */
+  exibir_valor_avaliacao: boolean;
+  /** Taxa do local de atendimento (somente leitura; vem do cadastro de locais). */
+  valor_avaliacao?: string | null;
   enviar_confirmacao: boolean;
   enviar_lembrete: boolean;
   enviar_cancelamento: boolean;
@@ -92,6 +96,10 @@ export type PublicoInfo = {
   whatsapp?: string;
   modo_confirmacao?: "automatico" | "secretaria";
   permitir_consulta_avaliacao?: boolean;
+  /** Quando true e há preço, a opção Avaliação mostra o valor. */
+  avaliacao_exibir_valor?: boolean;
+  avaliacao_preco?: string | null;
+  avaliacao_preco_rotulo?: string | null;
 };
 
 export type PublicoCategoria = {

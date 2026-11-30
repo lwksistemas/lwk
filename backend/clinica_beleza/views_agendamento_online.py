@@ -22,12 +22,14 @@ from .agendamento_online_service import (
     cancelar_agendamento_online,
     config_publica_ativa,
     criar_agendamento_online,
+    dados_avaliacao_publica,
     dias_com_vaga,
     gerar_slots_dia,
     get_or_create_config,
     procedimentos_liberados,
     loja_tem_avaliacao_online,
     profissionais_para_consulta_avaliacao,
+    valor_consulta_avaliacao_loja,
     profissionais_para_procedimento,
     reagendar_agendamento_online,
     serializar_procedimento_publico,
@@ -78,6 +80,7 @@ class AgendamentoOnlineConfigView(APIView):
             "intervalo_slots_minutos", "modo_confirmacao",
             "permitir_cancelamento_cliente",
             "permitir_reagendamento_cliente", "prazo_cancelamento_horas", "reserva_pendente_minutos",
+            "exibir_valor_avaliacao",
             "enviar_confirmacao", "enviar_lembrete", "enviar_cancelamento", "enviar_reagendamento",
             "notificar_secretaria", "botao_whatsapp_ativo", "whatsapp_secretaria",
             "nome_publico", "texto_apresentacao", "logo_url", "banner_url",
@@ -117,6 +120,15 @@ class AgendamentoOnlineQrView(APIView):
         })
 
 
+def _payload_avaliacao_publica(cfg, loja_id: int) -> dict:
+    dados = dados_avaliacao_publica(cfg, loja_id)
+    return {
+        "avaliacao_exibir_valor": dados["exibir_valor"],
+        "avaliacao_preco": dados["preco"],
+        "avaliacao_preco_rotulo": dados["preco_rotulo"],
+    }
+
+
 def _serialize_config(cfg, request=None) -> dict:
     from core.loja_public_url import link_publico_agendamento_config
     from superadmin.models import Loja
@@ -128,6 +140,7 @@ def _serialize_config(cfg, request=None) -> dict:
         except Exception:
             loja = None
     link = link_publico_agendamento_config(loja)
+    valor_avaliacao = valor_consulta_avaliacao_loja(cfg.loja_id)
     return {
         "id": cfg.id,
         "ativo": cfg.ativo,
@@ -140,6 +153,8 @@ def _serialize_config(cfg, request=None) -> dict:
         "permitir_reagendamento_cliente": cfg.permitir_reagendamento_cliente,
         "prazo_cancelamento_horas": cfg.prazo_cancelamento_horas,
         "reserva_pendente_minutos": cfg.reserva_pendente_minutos,
+        "exibir_valor_avaliacao": bool(getattr(cfg, "exibir_valor_avaliacao", True)),
+        "valor_avaliacao": str(valor_avaliacao) if valor_avaliacao is not None else None,
         "enviar_confirmacao": cfg.enviar_confirmacao,
         "enviar_lembrete": cfg.enviar_lembrete,
         "enviar_cancelamento": cfg.enviar_cancelamento,
@@ -384,6 +399,7 @@ class AgendamentoOnlinePublicoInfoView(APIView):
             "whatsapp": whatsapp,
             "modo_confirmacao": cfg.modo_confirmacao,
             "permitir_consulta_avaliacao": loja_tem_avaliacao_online(),
+            **_payload_avaliacao_publica(cfg, loja.id),
         })
 
 

@@ -83,20 +83,31 @@ const BENEFICIOS = [
 
 const HEX = /^#[0-9a-fA-F]{6}$/;
 
+const AVALIACAO_ID = -1;
+
 /** Procedimento sintético para avaliação sem procedimento (sem procedure_id no backend). */
-const PROC_AVALIACAO: PublicoProcedimento = {
-  id: -1,
-  nome: "Avaliação",
-  descricao: "Só a avaliação, sem procedimento — ideal se você ainda não sabe o que precisa.",
-  categoria: "",
-  duracao_minutos: 0,
-  exibir_valor: false,
-  preco: null,
-  preco_rotulo: "Sob consulta",
-};
+function procedimentoAvaliacao(info?: PublicoInfo | null): PublicoProcedimento {
+  const exibir = Boolean(info?.avaliacao_exibir_valor && info?.avaliacao_preco);
+  return {
+    id: AVALIACAO_ID,
+    nome: "Avaliação",
+    descricao: "Só a avaliação, sem procedimento — ideal se você ainda não sabe o que precisa.",
+    categoria: "",
+    duracao_minutos: 0,
+    exibir_valor: exibir,
+    preco: exibir ? (info?.avaliacao_preco ?? null) : null,
+    preco_rotulo: exibir ? undefined : (info?.avaliacao_preco_rotulo || "Sob consulta"),
+  };
+}
 
 function ehConsultaAvaliacao(p: PublicoProcedimento | null | undefined) {
-  return p?.id === PROC_AVALIACAO.id;
+  return p?.id === AVALIACAO_ID;
+}
+
+function rotuloValorAvaliacao(info?: PublicoInfo | null) {
+  const p = procedimentoAvaliacao(info);
+  if (p.exibir_valor && p.preco) return formatarPrecoBRL(p.preco);
+  return p.preco_rotulo || "Sob consulta";
 }
 
 function paramProcedimento(p: PublicoProcedimento): number | "avaliacao" {
@@ -519,7 +530,7 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
     }
     setCategoria(null);
     setBusca("");
-    setProcedimento(PROC_AVALIACAO);
+    setProcedimento(procedimentoAvaliacao(info));
     irPara(3);
   };
 
@@ -1035,7 +1046,9 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
                   <span className="block font-semibold">Avaliação</span>
                   <span className="text-xs text-gray-500">Sem procedimento — só a avaliação</span>
                 </span>
-                <ChevronRight className="h-5 w-5 text-gray-400" />
+                <span className="shrink-0 text-sm font-bold" style={primaryText}>
+                  {rotuloValorAvaliacao(info)}
+                </span>
               </button>
             ) : null}
             <div className="grid gap-3 sm:grid-cols-2">
@@ -1093,9 +1106,13 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
                     <p className="font-semibold">Avaliação</p>
-                    <p className="mt-0.5 line-clamp-2 text-xs text-gray-500">{PROC_AVALIACAO.descricao}</p>
+                    <p className="mt-0.5 line-clamp-2 text-xs text-gray-500">
+                      {procedimentoAvaliacao(info).descricao}
+                    </p>
                   </div>
-                  <p className="shrink-0 text-sm font-bold" style={primaryText}>Sob consulta</p>
+                  <p className="shrink-0 text-sm font-bold" style={primaryText}>
+                    {rotuloValorAvaliacao(info)}
+                  </p>
                 </div>
               </button>
             ) : null}

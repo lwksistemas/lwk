@@ -21,7 +21,15 @@ const CAMPOS = [
   "permitir_reagendamento_cliente",
   "prazo_cancelamento_horas",
   "reserva_pendente_minutos",
+  "exibir_valor_avaliacao",
 ] as const;
+
+function formatarValorAvaliacao(valor?: string | null) {
+  if (valor == null || valor === "") return null;
+  const n = Number(valor);
+  if (!Number.isFinite(n)) return null;
+  return n.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+}
 
 export function TabGeral({
   cfg,
@@ -95,6 +103,23 @@ export function TabGeral({
             { value: "automatico", label: "Confirmação automática" },
             { value: "secretaria", label: "Aprovação pela secretaria" },
           ]}
+        />
+      </SectionCard>
+
+      <SectionCard
+        title="Avaliação (sem procedimento)"
+        description="Valor usado na página pública quando o cliente agenda só a avaliação. Vem do local de atendimento."
+      >
+        <ToggleRow
+          label="Mostrar valor da Avaliação"
+          hint={
+            formatarValorAvaliacao(cfg.valor_avaliacao)
+              ? `Valor atual: ${formatarValorAvaliacao(cfg.valor_avaliacao)}. Desmarcado, aparece “Sob consulta”.`
+              : "Cadastre o valor da consulta em Atendimentos → locais. Sem valor cadastrado, aparece “Sob consulta”."
+          }
+          checked={Boolean(draft.exibir_valor_avaliacao)}
+          onChange={(v) => set("exibir_valor_avaliacao", v)}
+          primary={primary}
         />
       </SectionCard>
 

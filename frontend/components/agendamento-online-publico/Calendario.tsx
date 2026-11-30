@@ -22,6 +22,10 @@ export function parseYmd(s: string): Date {
   return new Date(y, (m || 1) - 1, d || 1);
 }
 
+function chaveMes(ano: number, mes: number, dia: number) {
+  return `${ano}-${pad(mes + 1)}-${pad(dia)}`;
+}
+
 export function Calendario({
   diasDisponiveis,
   selecionado,
@@ -47,16 +51,50 @@ export function Calendario({
   const inicioSemana = new Date(ano, mes, 1).getDay();
   const diasNoMes = new Date(ano, mes + 1, 0).getDate();
   const hojeChave = ymd(new Date());
+  const prefixoMes = `${ano}-${pad(mes + 1)}-`;
+
+  /** Primeiro dia útil deste mês (disponível); dias anteriores ficam ocultos. */
+  const primeiroDoMes = useMemo(() => {
+    const noMes = diasDisponiveis.filter((d) => d.startsWith(prefixoMes));
+    return noMes[0] || null;
+  }, [diasDisponiveis, prefixoMes]);
+
+  const ultimoDoMes = useMemo(() => {
+    const noMes = diasDisponiveis.filter((d) => d.startsWith(prefixoMes));
+    return noMes.length ? noMes[noMes.length - 1] : null;
+  }, [diasDisponiveis, prefixoMes]);
 
   const podeVoltar =
     ano > primeiro.getFullYear() || (ano === primeiro.getFullYear() && mes > primeiro.getMonth());
   const podeAvancar =
     ano < ultimo.getFullYear() || (ano === ultimo.getFullYear() && mes < ultimo.getMonth());
 
-  const celulas: (number | null)[] = [
-    ...Array.from({ length: inicioSemana }, () => null),
-    ...Array.from({ length: diasNoMes }, (_, i) => i + 1),
-  ];
+  const celulas = useMemo(() => {
+    const raw: (number | null)[] = [
+      ...Array.from({ length: inicioSemana }, () => null),
+      ...Array.from({ length: diasNoMes }, (_, i) => i + 1),
+    ];
+
+    // Oculta dias antes do primeiro com horário neste mês
+    const comOcultos = raw.map((dia) => {
+      if (dia === null) return null;
+      const chave = chaveMes(ano, mes, dia);
+      if (primeiroDoMes && chave < primeiroDoMes) return null;
+      // Também não mostra dias depois do último disponível do mês (folga no fim)
+      if (ultimoDoMes && chave > ultimoDoMes) return null;
+      return dia;
+    });
+
+    // Remove semanas inteiras vazias no início e no fim
+    const semanas: (number | null)[][] = [];
+    for (let i = 0; i < comOcultos.length; i += 7) {
+      semanas.push(comOcultos.slice(i, i + 7));
+    }
+    while (semanas.length && semanas[0].every((c) => c === null)) semanas.shift();
+    while (semanas.length && semanas[semanas.length - 1].every((c) => c === null)) semanas.pop();
+
+    return semanas.flat();
+  }, [ano, mes, inicioSemana, diasNoMes, primeiroDoMes, ultimoDoMes]);
 
   return (
     <div className="overflow-hidden rounded-3xl border border-pink-100/90 bg-white shadow-[0_10px_28px_-16px_rgba(190,24,93,0.28)]">
@@ -104,7 +142,7 @@ export function Calendario({
         <div className="grid grid-cols-7 gap-1 sm:gap-1.5">
           {celulas.map((dia, i) => {
             if (dia === null) return <span key={`v-${i}`} className="aspect-square" />;
-            const chave = `${ano}-${pad(mes + 1)}-${pad(dia)}`;
+            const chave = chaveMes(ano, mes, dia);
             const livre = disponiveis.has(chave);
             const ativo = chave === selecionado;
             const hoje = chave === hojeChave;

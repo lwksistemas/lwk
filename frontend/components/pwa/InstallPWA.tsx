@@ -5,27 +5,54 @@ import { usePathname } from "next/navigation";
 
 /**
  * Determina se o PWA deve ser oferecido nesta rota.
- * Oferece em: /loja/[slug]/..., /superadmin/login, /suporte/login
+ * Oferece em: /loja/[slug]/..., /agendamento-online, /superadmin/login, /suporte/login
  * NÃO oferece em: homepage (/), /superadmin/* (exceto login), /suporte/* (exceto login)
  */
-function getPWAContext(pathname: string | null): { allow: boolean; type: 'loja' | 'superadmin' | 'suporte' | null } {
+function getPWAContext(
+  pathname: string | null,
+): { allow: boolean; type: "loja" | "agenda" | "superadmin" | "suporte" | null } {
   if (!pathname) return { allow: false, type: null };
-  
+
+  if (
+    pathname === "/agendamento-online" ||
+    pathname.startsWith("/agendamento-online/") ||
+    /^\/loja\/[^/]+\/agendamento-online(?:\/|$)/.test(pathname)
+  ) {
+    return { allow: true, type: "agenda" };
+  }
+
   // Superadmin login
-  if (pathname === '/superadmin/login') return { allow: true, type: 'superadmin' };
-  
+  if (pathname === "/superadmin/login") return { allow: true, type: "superadmin" };
+
   // Suporte login
-  if (pathname === '/suporte/login') return { allow: true, type: 'suporte' };
-  
+  if (pathname === "/suporte/login") return { allow: true, type: "suporte" };
+
   // Loja
   const parts = pathname.split("/").filter(Boolean);
   if (parts[0] === "loja" && parts.length >= 2) {
     const seg = parts[1];
     if (seg === "dashboard" || seg === "trocar-senha") return { allow: false, type: null };
-    return { allow: true, type: 'loja' };
+    return { allow: true, type: "loja" };
   }
-  
+
   return { allow: false, type: null };
+}
+
+function slugFromAgendaPath(pathname: string | null): string {
+  if (!pathname) return "";
+  const m = pathname.match(/^\/loja\/([^/]+)\/agendamento-online(?:\/|$)/);
+  return m?.[1] ? decodeURIComponent(m[1]) : "";
+}
+
+function slugFromManifestLink(): string {
+  if (typeof document === "undefined") return "";
+  const href = document.querySelector<HTMLLinkElement>('link[rel="manifest"]')?.getAttribute("href") || "";
+  try {
+    const u = new URL(href, window.location.origin);
+    return (u.searchParams.get("slug") || "").trim();
+  } catch {
+    return "";
+  }
 }
 
 // Mantém compatibilidade com código existente
@@ -83,21 +110,32 @@ export function InstallPWA() {
       navigator.serviceWorker.register('/sw.js').catch(() => {});
     }
 
-    let manifestUrl = '/manifest.json';
-    if (type === 'superadmin') manifestUrl = '/manifest-superadmin.json';
-    else if (type === 'suporte') manifestUrl = '/manifest-suporte.json';
-    else if (type === 'loja') return; // Loja usa manifest dinâmico
+    let manifestUrl = "/manifest.json";
+    if (type === "superadmin") manifestUrl = "/manifest-superadmin.json";
+    else if (type === "suporte") manifestUrl = "/manifest-suporte.json";
+    else if (type === "loja") return; // Loja usa manifest dinâmico do layout
+    else if (type === "agenda") {
+      const slug = slugFromAgendaPath(pathname) || slugFromManifestLink();
+      if (!slug) return; // mantém manifest SSR (Agenda Online)
+      manifestUrl = `/api/manifest/agenda?slug=${encodeURIComponent(slug)}`;
+      const appleTitle = document.querySelector<HTMLMetaElement>(
+        'meta[name="apple-mobile-web-app-title"]',
+      );
+      if (appleTitle && appleTitle.content !== "Agenda Online") {
+        appleTitle.content = "Agenda Online";
+      }
+    }
 
     let link = document.querySelector<HTMLLinkElement>('link[rel="manifest"]');
     if (!link) {
-      link = document.createElement('link');
-      link.rel = 'manifest';
+      link = document.createElement("link");
+      link.rel = "manifest";
       document.head.appendChild(link);
     }
-    if (link.getAttribute('href') !== manifestUrl) {
-      link.setAttribute('href', manifestUrl);
+    if (link.getAttribute("href") !== manifestUrl) {
+      link.setAttribute("href", manifestUrl);
     }
-  }, [type]);
+  }, [type, pathname]);
 
   useEffect(() => {
     if (!allow) {

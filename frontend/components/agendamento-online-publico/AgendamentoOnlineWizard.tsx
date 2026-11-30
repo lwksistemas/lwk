@@ -17,6 +17,7 @@ import {
   Award,
   CalendarCheck,
   CalendarDays,
+  AlertCircle,
   Check,
   CheckCircle2,
   ChevronRight,
@@ -180,6 +181,7 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
   const tokenConfirmacaoUrl = (searchParams.get("c") || "").trim();
   const [info, setInfo] = useState<PublicoInfo | null>(null);
   const [infoErro, setInfoErro] = useState("");
+  const [confirmacaoErro, setConfirmacaoErro] = useState("");
   const [step, setStep] = useState<Step>(0);
   const [protocoloCopiado, setProtocoloCopiado] = useState(false);
   const confirmacaoTokenRef = useRef("");
@@ -252,13 +254,19 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
             const conf = await api.confirmacao(slug, tokenConfirmacaoUrl);
             if (!vivo) return;
             confirmacaoTokenRef.current = conf.confirmacao_token || tokenConfirmacaoUrl;
+            setConfirmacaoErro("");
             setResultado(conf);
             if (conf.date_ymd) setDia(conf.date_ymd);
             if (conf.time) setHora(conf.time);
             setStep(7);
           } catch (err) {
             if (!vivo) return;
-            setInfoErro(mensagemErroAgendamentoOnline(err, "Não foi possível carregar a confirmação."));
+            setConfirmacaoErro(
+              mensagemErroAgendamentoOnline(
+                err,
+                "Não foi possível carregar o comprovante deste agendamento.",
+              ),
+            );
             return;
           }
         }
@@ -710,6 +718,47 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
     );
   }
 
+  if (confirmacaoErro && info?.disponivel) {
+    const whatsappContato = telefoneParaWhatsApp(info.whatsapp || info.telefone);
+    return (
+      <div className="flex min-h-[100dvh] items-center justify-center bg-pink-50/50 p-4" style={rootStyle}>
+        <Card className="w-full max-w-md text-center">
+          <div className="mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded-full" style={softBg}>
+            <AlertCircle className="h-7 w-7" style={primaryText} />
+          </div>
+          <h1 className="text-lg font-semibold text-gray-900">Comprovante indisponível</h1>
+          <p className="mt-2 text-sm text-gray-600">{confirmacaoErro}</p>
+          <div className="mt-5 flex flex-col gap-2 sm:flex-row sm:justify-center">
+            {whatsappContato ? (
+              <a
+                href={`https://wa.me/${whatsappContato}?text=${encodeURIComponent(`Olá! Abri o link do agendamento em ${info.nome || "sua clínica"}, mas o comprovante não está mais disponível.`)}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center justify-center gap-2 rounded-full px-5 py-2.5 text-sm font-semibold text-white"
+                style={primaryBg}
+              >
+                <Phone className="h-4 w-4" /> Falar com a clínica
+              </a>
+            ) : null}
+            <button
+              type="button"
+              onClick={() => {
+                setConfirmacaoErro("");
+                confirmacaoTokenRef.current = "";
+                setResultado(null);
+                router.replace(`/loja/${slug}/agendamento-online`);
+                setStep(0);
+              }}
+              className="inline-flex items-center justify-center gap-2 rounded-full border border-pink-200 bg-white px-5 py-2.5 text-sm font-semibold text-gray-700"
+            >
+              Fazer novo agendamento
+            </button>
+          </div>
+        </Card>
+      </div>
+    );
+  }
+
   if (infoErro || !info?.disponivel) {
     return (
       <div className="flex min-h-[100dvh] items-center justify-center bg-pink-50/50 p-4" style={rootStyle}>
@@ -717,13 +766,13 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
           <div className="mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded-full" style={softBg}>
             <CalendarDays className="h-7 w-7" style={primaryText} />
           </div>
-          <h1 className="text-lg font-semibold text-gray-900">Agendamento indisponível</h1>
+          <h1 className="text-lg font-semibold text-gray-900">Agendamento online indisponível</h1>
           <p className="mt-2 text-sm text-gray-600">
             {infoErro || info?.error || "O agendamento online está temporariamente indisponível."}
           </p>
-          {info?.telefone ? (
+          {info?.telefone || info?.whatsapp ? (
             <a
-              href={`https://wa.me/${telefoneParaWhatsApp(info.telefone)}`}
+              href={`https://wa.me/${telefoneParaWhatsApp(info.whatsapp || info.telefone)}`}
               className="mt-4 inline-flex items-center gap-2 rounded-full px-5 py-2.5 text-sm font-semibold text-white"
               style={primaryBg}
             >

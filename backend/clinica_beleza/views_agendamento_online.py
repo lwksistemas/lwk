@@ -575,9 +575,21 @@ class AgendamentoOnlinePublicoConfirmacaoView(APIView):
 
         payload = decodificar_token_confirmacao(token)
         if not payload:
-            return Response({"error": "Link de confirmação inválido ou expirado."}, status=404)
+            return Response(
+                {
+                    "error": "Este link de confirmação é inválido ou expirou.",
+                    "codigo": "link_invalido",
+                },
+                status=404,
+            )
         if int(payload.get("loja_id") or 0) != int(loja.id):
-            return Response({"error": "Link de confirmação inválido."}, status=404)
+            return Response(
+                {
+                    "error": "Este link de confirmação não pertence a esta clínica.",
+                    "codigo": "link_invalido",
+                },
+                status=404,
+            )
 
         appointment = (
             Appointment.objects.select_related("professional", "procedure", "patient")
@@ -585,10 +597,25 @@ class AgendamentoOnlinePublicoConfirmacaoView(APIView):
             .first()
         )
         if not appointment:
-            return Response({"error": "Agendamento não encontrado."}, status=404)
+            return Response(
+                {
+                    "error": (
+                        "Este agendamento foi excluído ou não está mais disponível. "
+                        "Fale com a clínica se precisar remarcar."
+                    ),
+                    "codigo": "agendamento_excluido",
+                },
+                status=404,
+            )
         if token_confirmacao_desatualizado(payload, appointment):
             return Response(
-                {"error": "Este agendamento foi alterado. Consulte a clínica para o comprovante atualizado."},
+                {
+                    "error": (
+                        "Este agendamento foi alterado. O link anterior não vale mais — "
+                        "consulte a clínica ou use o novo comprovante enviado no WhatsApp."
+                    ),
+                    "codigo": "link_substituido",
+                },
                 status=404,
             )
 

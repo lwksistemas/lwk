@@ -84,6 +84,16 @@ export async function middleware(request: NextRequest) {
   return NextResponse.next();
 }
 
+function slugsLojaDominio(info: { slug: string; atalho?: string }): string[] {
+  const preferido = (info.atalho || info.slug || '').trim();
+  const canonico = (info.slug || '').trim();
+  return Array.from(new Set([preferido, canonico].filter(Boolean)));
+}
+
+function pathEhDaLoja(pathname: string, slugs: string[]): boolean {
+  return slugs.some((s) => pathname === `/loja/${s}` || pathname.startsWith(`/loja/${s}/`));
+}
+
 async function handleDominioCustomizado(
   request: NextRequest,
   host: string,
@@ -96,16 +106,23 @@ async function handleDominioCustomizado(
     return NextResponse.redirect(LWK_SITE);
   }
 
-  const slug = info.slug;
+  // Preferir atalho amigável no rewrite (evita loop CNPJ → /loja/atalho no host próprio)
+  const slugs = slugsLojaDominio(info);
+  const slug = slugs[0];
 
   if (info.tipo === 'app') {
-    return handleDominioApp(request, slug, pathname);
+    return handleDominioApp(request, slug, pathname, slugs);
   }
 
-  return handleDominioPublico(request, slug, pathname);
+  return handleDominioPublico(request, slug, pathname, slugs);
 }
 
-function handleDominioApp(request: NextRequest, slug: string, pathname: string): NextResponse {
+function handleDominioApp(
+  request: NextRequest,
+  slug: string,
+  pathname: string,
+  slugs: string[],
+): NextResponse {
   if (pathname === '/' || pathname === '') {
     const dest = request.nextUrl.clone();
     dest.pathname = '/login';
@@ -120,8 +137,8 @@ function handleDominioApp(request: NextRequest, slug: string, pathname: string):
     return res;
   }
 
-  // Paths já com /loja/{slug}/...
-  if (pathname.startsWith(`/loja/${slug}/`) || pathname === `/loja/${slug}`) {
+  // Paths já com /loja/{atalho|slug}/...
+  if (pathEhDaLoja(pathname, slugs)) {
     return NextResponse.next();
   }
 
@@ -163,7 +180,12 @@ function handleDominioApp(request: NextRequest, slug: string, pathname: string):
   return NextResponse.redirect(dest);
 }
 
-function handleDominioPublico(request: NextRequest, slug: string, pathname: string): NextResponse {
+function handleDominioPublico(
+  request: NextRequest,
+  slug: string,
+  pathname: string,
+  slugs: string[],
+): NextResponse {
   if (pathname === '/' || pathname === '') {
     const dest = request.nextUrl.clone();
     dest.pathname = '/agendamento-online';
@@ -176,6 +198,10 @@ function handleDominioPublico(request: NextRequest, slug: string, pathname: stri
     const res = NextResponse.rewrite(url);
     res.headers.set('x-lwk-loja-slug', slug);
     return res;
+  }
+
+  if (pathEhDaLoja(pathname, slugs) && pathname.includes('/agendamento-online')) {
+    return NextResponse.next();
   }
 
   if (

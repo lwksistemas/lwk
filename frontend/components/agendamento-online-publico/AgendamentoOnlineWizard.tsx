@@ -59,7 +59,11 @@ import {
   telefoneParaWhatsApp,
 } from "@/lib/agendamento-online-format";
 import { apenasDigitos, cpfValido, formatCpfCnpj, telefoneInternacionalBr } from "@/lib/format-br";
-import { pathAgendamentoOnline, urlComprovanteAgendamento } from "@/lib/dominio-customizado";
+import {
+  isDominioCustomizadoHost,
+  pathAgendamentoOnline,
+  urlComprovanteAgendamento,
+} from "@/lib/dominio-customizado";
 import { Calendario, parseYmd } from "./Calendario";
 import { HorariosPorPeriodo } from "./HorariosPorPeriodo";
 import { NovidadesCarousel } from "./NovidadesCarousel";
@@ -288,8 +292,11 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
       try {
         const data = await api.info(slug);
         if (!vivo) return;
+        // No domínio próprio o path curto já é /agendamento-online — redirect CNPJ→atalho virava loop.
         const isNumericSlug = /^\d{11,14}$/.test(slug);
-        if (isNumericSlug && data.atalho) {
+        const noHostProprio =
+          typeof window !== "undefined" && isDominioCustomizadoHost(window.location.hostname);
+        if (isNumericSlug && data.atalho && !noHostProprio) {
           const qs = tokenConfirmacaoUrl ? `?c=${encodeURIComponent(tokenConfirmacaoUrl)}` : "";
           router.replace(
             pathAgendamentoOnline(data.atalho, {

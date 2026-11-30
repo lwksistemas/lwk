@@ -10,6 +10,7 @@ import { resolveLoginBackground, getLoginBackgroundHintFromSlug, getLoginBackgro
 import { themeLabelForTipo } from '@/lib/loja-theme';
 import { LoginBackgroundLayer } from '@/components/auth/LoginBackgroundLayer';
 import { getPublicApiJson } from '@/lib/public-api';
+import { isDominioCustomizadoHost } from '@/lib/dominio-customizado';
 import { logger } from '@/lib/logger';
 import PasswordInput from '@/components/auth/PasswordInput';
 import BotaoRosto from '@/components/auth/BotaoRosto';
@@ -63,9 +64,11 @@ export default function LojaLoginDinamicoPage() {
         `/superadmin/lojas/info_publica/?slug=${encodeURIComponent(slug)}`
       );
 
-      // Se o slug é CPF/CNPJ (só dígitos) e a loja tem atalho, redirecionar para URL amigável
+      // No LWK, CNPJ → atalho amigável. No domínio próprio (/login) isso gerava loop.
       const isNumericSlug = /^\d{11,14}$/.test(slug);
-      if (isNumericSlug && data?.atalho) {
+      const noHostProprio =
+        typeof window !== 'undefined' && isDominioCustomizadoHost(window.location.hostname);
+      if (isNumericSlug && data?.atalho && !noHostProprio) {
         setRedirecting(true);
         router.replace(`/loja/${data.atalho}/login`);
         return;

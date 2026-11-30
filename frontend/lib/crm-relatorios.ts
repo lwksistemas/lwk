@@ -10,9 +10,19 @@ export interface CrmRelatorioEmpresaPrestadora {
   cnpj?: string;
 }
 
+export interface CrmRelatorioSerieDia {
+  data: string;
+  vendas: number;
+  qtd_vendas: number;
+  leads: number;
+}
+
 export interface CrmRelatorioDashboardData {
   receita: number;
   comissao_total_mes: number;
+  leads?: number;
+  qtd_vendas_ganhas?: number;
+  serie_mes?: CrmRelatorioSerieDia[];
   performance_vendedores: Array<{ id: number; nome: string; receita_mes: number; comissao_mes: number }>;
 }
 

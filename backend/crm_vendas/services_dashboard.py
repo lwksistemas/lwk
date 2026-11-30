@@ -81,6 +81,7 @@ def empty_dashboard_response():
         "leads": 0,
         "oportunidades": 0,
         "receita": 0,
+        "qtd_vendas_ganhas": 0,
         "pipeline_aberto": 0,
         "oportunidades_em_andamento": 0,
         "valor_perdido": 0,
@@ -90,7 +91,65 @@ def empty_dashboard_response():
         "atividades_hoje": [],
         "performance_vendedores": [],
         "comissao_total_mes": 0,
+        "serie_mes": [],
     }
+
+
+def _dia_fechamento_ganho(row) -> str | None:
+    """Data de referência da venda ganha (YYYY-MM-DD)."""
+    dia = row.get("data_fechamento_ganho") or row.get("data_fechamento")
+    if dia is None:
+        created = row.get("created_at")
+        if created is None:
+            return None
+        dia = created.date() if hasattr(created, "date") else created
+    if hasattr(dia, "isoformat"):
+        return dia.isoformat()
+    return str(dia)[:10]
+
+
+def _calcular_serie_mes(leads_qs, opp_qs, data_inicio, data_fim, filtro_opp_mes):
+    """Série diária: valor/qtd de vendas ganhas e leads criados no intervalo."""
+    from django.db.models.functions import TruncDate
+
+    vendas_por_dia: dict[str, dict] = {}
+    ganhos = (
+        opp_qs.filter(etapa="closed_won")
+        .filter(filtro_opp_mes)
+        .values("valor", "data_fechamento_ganho", "data_fechamento", "created_at")
+    )
+    for row in ganhos:
+        key = _dia_fechamento_ganho(row)
+        if not key or key < data_inicio.isoformat() or key > data_fim.isoformat():
+            continue
+        bucket = vendas_por_dia.setdefault(key, {"vendas": 0.0, "qtd_vendas": 0})
+        bucket["vendas"] += float(row.get("valor") or 0)
+        bucket["qtd_vendas"] += 1
+
+    leads_por_dia = {
+        (r["dia"].isoformat() if hasattr(r["dia"], "isoformat") else str(r["dia"])[:10]): int(r["qtd"] or 0)
+        for r in (
+            leads_qs.filter(created_at__date__gte=data_inicio, created_at__date__lte=data_fim)
+            .annotate(dia=TruncDate("created_at"))
+            .values("dia")
+            .annotate(qtd=Count("id"))
+        )
+        if r.get("dia")
+    }
+
+    serie = []
+    cursor = data_inicio
+    while cursor <= data_fim:
+        key = cursor.isoformat()
+        bucket = vendas_por_dia.get(key, {"vendas": 0.0, "qtd_vendas": 0})
+        serie.append({
+            "data": key,
+            "vendas": round(float(bucket["vendas"]), 2),
+            "qtd_vendas": int(bucket["qtd_vendas"]),
+            "leads": int(leads_por_dia.get(key, 0)),
+        })
+        cursor += timedelta(days=1)
+    return serie
 
 
 def _filtrar_querysets_por_vendedor(leads_qs, opp_qs, atividades_qs, vendedores_qs, vendedor_id, request_or_is_owner):
@@ -263,10 +322,17 @@ def build_dashboard_payload(loja_id, vendedor_id, periodo, data_inicio_param,
             if row["id"] == vendedor_id:
                 row["comissao_mes"] = float(comissao_total_mes)
 
+    leads_periodo = leads_qs.filter(
+        created_at__date__gte=data_inicio, created_at__date__lte=data_fim,
+    ).count()
+    qtd_vendas_ganhas = int(agg.get("total_ganhos") or 0)
+    serie_mes = _calcular_serie_mes(leads_qs, opp_qs, data_inicio, data_fim, filtro_opp_mes)
+
     return {
-        "leads": leads_qs.filter(created_at__date__gte=data_inicio, created_at__date__lte=data_fim).count(),
+        "leads": leads_periodo,
         "oportunidades": agg["total_oportunidades"] or 0,
         "receita": float(agg["receita"] or 0),
+        "qtd_vendas_ganhas": qtd_vendas_ganhas,
         "pipeline_aberto": float(agg["pipeline_aberto"] or 0),
         "oportunidades_em_andamento": agg["oportunidades_em_andamento"] or 0,
         "valor_perdido": float(agg.get("valor_perdido") or 0),
@@ -276,4 +342,5 @@ def build_dashboard_payload(loja_id, vendedor_id, periodo, data_inicio_param,
         "atividades_hoje": atividades_data,
         "performance_vendedores": performance_vendedores,
         "comissao_total_mes": float(comissao_total_mes),
+        "serie_mes": serie_mes,
     }

@@ -5,7 +5,9 @@ import { FileCheck, FileText } from 'lucide-react';
 import { useCrmRelatoriosPage } from '@/hooks/crm-vendas/useCrmRelatoriosPage';
 import { StatsCards } from './components/StatsCards';
 import { RelatorioForm } from './components/RelatorioForm';
+import { RelatorioVendasGrafico } from './components/RelatorioVendasGrafico';
 import { RelatoriosComissao } from './components/RelatoriosComissao';
+import { CRM_PERIODO_RELATORIO } from '@/lib/crm-periodos';
 
 export default function RelatoriosPage() {
   const {
@@ -26,6 +28,7 @@ export default function RelatoriosPage() {
     empresasPrestadoras,
     dashboardData,
     loading,
+    loadingDashboard,
     isVendedor,
     controleQualidade,
     handleGerar,
@@ -33,6 +36,8 @@ export default function RelatoriosPage() {
 
   const [painel, setPainel] = useState<'gerar' | 'aprovacao'>('gerar');
   const mostrarAprovacao = !isVendedor && painel === 'aprovacao';
+  const periodoLabel =
+    CRM_PERIODO_RELATORIO.find((p) => p.value === periodo)?.label || 'Período';
 
   return (
     <div className="space-y-6">
@@ -49,7 +54,15 @@ export default function RelatoriosPage() {
         totalVendas={dashboardData?.receita || 0}
         vendedoresAtivos={dashboardData?.performance_vendedores?.length || 0}
         totalComissoes={dashboardData?.comissao_total_mes || 0}
-        loading={loading}
+        leadsMes={dashboardData?.leads || 0}
+        qtdVendasGanhas={dashboardData?.qtd_vendas_ganhas || 0}
+        loading={loading || loadingDashboard}
+      />
+
+      <RelatorioVendasGrafico
+        serie={dashboardData?.serie_mes || []}
+        loading={loading || loadingDashboard}
+        titulo={`Vendas e leads — ${periodoLabel}`}
       />
 
       {!isVendedor && (

@@ -17,7 +17,6 @@ import {
   Award,
   CalendarCheck,
   CalendarDays,
-  AlertCircle,
   Check,
   CheckCircle2,
   ChevronRight,

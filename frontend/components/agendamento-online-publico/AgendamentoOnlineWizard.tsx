@@ -862,7 +862,10 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
     return q ? itens.filter((p) => p.nome.toLowerCase().includes(q) || p.descricao?.toLowerCase().includes(q)) : itens;
   }, [procs, busca]);
 
-  const whatsappNumero = telefoneParaWhatsApp(info?.whatsapp || info?.telefone);
+  const whatsappNumero =
+    info?.botao_whatsapp_ativo === false
+      ? ""
+      : telefoneParaWhatsApp(info?.whatsapp || info?.telefone);
   const whatsappHref = whatsappNumero
     ? `https://wa.me/${whatsappNumero}?text=${encodeURIComponent(`Olá! Preciso de ajuda com o agendamento online de ${info?.nome ?? "sua clínica"}.`)}`
     : "";
@@ -878,7 +881,10 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
   }
 
   if (confirmacaoErro && info?.disponivel) {
-    const whatsappContato = telefoneParaWhatsApp(info.whatsapp || info.telefone);
+    const whatsappContato =
+      info.botao_whatsapp_ativo === false
+        ? ""
+        : telefoneParaWhatsApp(info.whatsapp || info.telefone);
     return (
       <TelaEstadoPublico
         info={info}
@@ -919,6 +925,10 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
   }
 
   if (infoErro || !info?.disponivel) {
+    const contatoIndisponivel =
+      info?.botao_whatsapp_ativo === false
+        ? ""
+        : telefoneParaWhatsApp(info?.whatsapp || info?.telefone);
     return (
       <TelaEstadoPublico
         info={info}
@@ -927,9 +937,9 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
         titulo="Agendamento indisponível"
         mensagem={infoErro || info?.error || "O agendamento online está temporariamente indisponível."}
         acoes={
-          info?.telefone || info?.whatsapp ? (
+          contatoIndisponivel ? (
             <a
-              href={`https://wa.me/${telefoneParaWhatsApp(info.whatsapp || info.telefone)}`}
+              href={`https://wa.me/${contatoIndisponivel}`}
               className="inline-flex min-h-12 items-center justify-center gap-2 rounded-full px-6 text-sm font-semibold text-white"
               style={primaryBg}
             >
@@ -2085,93 +2095,117 @@ function Boas({
 }) {
   const apresentacao =
     info.texto_apresentacao?.trim() || "Agende seu atendimento de forma prática, rápida e segura.";
+  const banner = (info.banner_url || "").trim();
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <section
-        className="relative flex h-full min-h-0 flex-col overflow-hidden rounded-[1.5rem] border border-pink-100/70 shadow-[0_14px_40px_-18px_rgba(190,24,93,0.28)]"
-        style={{
-          background: `linear-gradient(165deg, #fff 0%, color-mix(in srgb, var(--ao-primary) 10%, #fff) 48%, color-mix(in srgb, var(--ao-primary) 18%, #fff) 100%)`,
-        }}
-      >
-        <svg
-          className="pointer-events-none absolute inset-0 h-full w-full opacity-40"
-          viewBox="0 0 600 700"
-          preserveAspectRatio="none"
-          aria-hidden
-        >
-          <path
-            d="M0 120 C140 40 260 200 420 90 C520 20 600 80 600 80 L600 0 L0 0 Z"
-            fill="color-mix(in srgb, var(--ao-primary) 16%, white)"
-          />
-          <path
-            d="M0 700 C180 560 320 640 600 520 L600 700 Z"
-            fill="color-mix(in srgb, var(--ao-secondary) 14%, white)"
-          />
-        </svg>
-
-        <div className="relative z-[1] flex h-full min-h-0 flex-col justify-between gap-4 overflow-y-auto p-5 sm:gap-5 sm:p-6 lg:gap-6 lg:p-7">
-          <div className="min-w-0 shrink-0">
-            <h1
-              className="text-[1.85rem] font-bold leading-[1.08] tracking-tight text-gray-900 sm:text-4xl lg:text-[2.35rem]"
-              style={primaryText}
-            >
-              Agendamento Online
-            </h1>
-            <p className="mt-2.5 max-w-xl text-[14px] leading-snug text-gray-600 sm:mt-3 sm:text-[15px]">
-              {apresentacao}
-            </p>
-          </div>
-
-          <div className="flex min-h-0 flex-1 flex-col justify-center">
-            <div className="rounded-[1.35rem] border border-white/80 bg-white/92 p-4 shadow-sm backdrop-blur-sm sm:p-5 lg:p-6">
-              <h2 className="mb-4 text-center text-xl font-bold text-gray-900 sm:mb-5 sm:text-2xl">
-                Como agendar?
-              </h2>
-              <ol className="flex flex-wrap items-start justify-between gap-y-4 sm:flex-nowrap sm:gap-0">
-                {ROTULOS_PASSOS.map((p, i) => {
-                  const Icon = p.icon;
-                  const ultimo = i === ROTULOS_PASSOS.length - 1;
-                  return (
-                    <li key={p.titulo} className="flex flex-1 items-start justify-center">
-                      <div className="flex w-[6.5rem] flex-col items-center px-0.5 text-center sm:w-auto sm:max-w-[7.2rem]">
-                        <span
-                          className="mb-2 flex h-12 w-12 items-center justify-center rounded-full shadow-sm ring-1 ring-black/5 sm:h-14 sm:w-14"
-                          style={softBg}
-                        >
-                          <Icon className="h-5 w-5 sm:h-6 sm:w-6" style={primaryText} strokeWidth={2.1} />
-                        </span>
-                        <span className="text-[11px] font-bold uppercase tracking-wide" style={primaryText}>
-                          {String(i + 1).padStart(2, "0")}
-                        </span>
-                        <span className="mt-1 text-xs font-semibold leading-snug text-gray-800 sm:text-[13px]">
-                          {p.desc}
-                        </span>
-                      </div>
-                      {!ultimo ? (
-                        <ChevronRight
-                          className="mt-4 hidden h-5 w-5 shrink-0 text-pink-300 lg:block"
-                          aria-hidden
-                        />
-                      ) : null}
-                    </li>
-                  );
-                })}
-              </ol>
-            </div>
-          </div>
-
-          <div className="mx-auto flex w-full max-w-lg shrink-0 justify-center">
-            <BotaoPrimario
-              onClick={onIniciar}
-              className="!min-h-14 !w-full !rounded-full px-8 text-lg shadow-lg sm:!max-w-md"
+      <section className="relative flex h-full min-h-0 flex-col overflow-hidden rounded-[1.5rem] border border-pink-100/70 shadow-[0_14px_40px_-18px_rgba(190,24,93,0.28)] lg:flex-row">
+        {banner ? (
+          <div className="relative h-40 w-full shrink-0 overflow-hidden sm:h-52 lg:h-auto lg:w-[42%]">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={banner}
+              alt=""
+              className="absolute inset-0 h-full w-full object-cover object-center"
+            />
+            <div
+              className="absolute inset-0"
               style={{
-                background: `linear-gradient(135deg, var(--ao-primary) 0%, var(--ao-secondary) 100%)`,
+                background:
+                  "linear-gradient(180deg, transparent 35%, color-mix(in srgb, var(--ao-primary) 35%, transparent) 100%)",
               }}
+              aria-hidden
+            />
+          </div>
+        ) : null}
+
+        <div
+          className="relative flex min-h-0 min-w-0 flex-1 flex-col"
+          style={{
+            background: `linear-gradient(165deg, #fff 0%, color-mix(in srgb, var(--ao-primary) 10%, #fff) 48%, color-mix(in srgb, var(--ao-primary) 18%, #fff) 100%)`,
+          }}
+        >
+          {!banner ? (
+            <svg
+              className="pointer-events-none absolute inset-0 h-full w-full opacity-40"
+              viewBox="0 0 600 700"
+              preserveAspectRatio="none"
+              aria-hidden
             >
-              <CalendarCheck className="h-6 w-6" /> Iniciar Agendamento
-              <ChevronRight className="h-6 w-6" />
-            </BotaoPrimario>
+              <path
+                d="M0 120 C140 40 260 200 420 90 C520 20 600 80 600 80 L600 0 L0 0 Z"
+                fill="color-mix(in srgb, var(--ao-primary) 16%, white)"
+              />
+              <path
+                d="M0 700 C180 560 320 640 600 520 L600 700 Z"
+                fill="color-mix(in srgb, var(--ao-secondary) 14%, white)"
+              />
+            </svg>
+          ) : null}
+
+          <div className="relative z-[1] flex h-full min-h-0 flex-col justify-between gap-4 overflow-y-auto p-5 sm:gap-5 sm:p-6 lg:gap-6 lg:p-7">
+            <div className="min-w-0 shrink-0">
+              <h1
+                className="text-[1.85rem] font-bold leading-[1.08] tracking-tight text-gray-900 sm:text-4xl lg:text-[2.35rem]"
+                style={primaryText}
+              >
+                Agendamento Online
+              </h1>
+              <p className="mt-2.5 max-w-xl text-[14px] leading-snug text-gray-600 sm:mt-3 sm:text-[15px]">
+                {apresentacao}
+              </p>
+            </div>
+
+            <div className="flex min-h-0 flex-1 flex-col justify-center">
+              <div className="rounded-[1.35rem] border border-white/80 bg-white/92 p-4 shadow-sm backdrop-blur-sm sm:p-5 lg:p-6">
+                <h2 className="mb-4 text-center text-xl font-bold text-gray-900 sm:mb-5 sm:text-2xl">
+                  Como agendar?
+                </h2>
+                <ol className="flex flex-wrap items-start justify-between gap-y-4 sm:flex-nowrap sm:gap-0">
+                  {ROTULOS_PASSOS.map((p, i) => {
+                    const Icon = p.icon;
+                    const ultimo = i === ROTULOS_PASSOS.length - 1;
+                    return (
+                      <li key={p.titulo} className="flex flex-1 items-start justify-center">
+                        <div className="flex w-[6.5rem] flex-col items-center px-0.5 text-center sm:w-auto sm:max-w-[7.2rem]">
+                          <span
+                            className="mb-2 flex h-12 w-12 items-center justify-center rounded-full shadow-sm ring-1 ring-black/5 sm:h-14 sm:w-14"
+                            style={softBg}
+                          >
+                            <Icon className="h-5 w-5 sm:h-6 sm:w-6" style={primaryText} strokeWidth={2.1} />
+                          </span>
+                          <span className="text-[11px] font-bold uppercase tracking-wide" style={primaryText}>
+                            {String(i + 1).padStart(2, "0")}
+                          </span>
+                          <span className="mt-1 text-xs font-semibold leading-snug text-gray-800 sm:text-[13px]">
+                            {p.desc}
+                          </span>
+                        </div>
+                        {!ultimo ? (
+                          <ChevronRight
+                            className="mt-4 hidden h-5 w-5 shrink-0 text-pink-300 lg:block"
+                            aria-hidden
+                          />
+                        ) : null}
+                      </li>
+                    );
+                  })}
+                </ol>
+              </div>
+            </div>
+
+            <div className="mx-auto flex w-full max-w-lg shrink-0 justify-center">
+              <BotaoPrimario
+                onClick={onIniciar}
+                className="!min-h-14 !w-full !rounded-full px-8 text-lg shadow-lg sm:!max-w-md"
+                style={{
+                  background: `linear-gradient(135deg, var(--ao-primary) 0%, var(--ao-secondary) 100%)`,
+                }}
+              >
+                <CalendarCheck className="h-6 w-6" /> Iniciar Agendamento
+                <ChevronRight className="h-6 w-6" />
+              </BotaoPrimario>
+            </div>
           </div>
         </div>
       </section>

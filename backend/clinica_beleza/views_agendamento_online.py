@@ -362,7 +362,7 @@ class AgendamentoOnlinePublicoInfoView(APIView):
             "texto_apresentacao": cfg.texto_apresentacao
                 or "Agende seu atendimento de forma prática, rápida e segura.",
             "logo_url": cfg.logo_url or getattr(loja, "logo", None) or getattr(loja, "login_logo", None) or "",
-            "banner_url": cfg.banner_url or getattr(loja, "login_background", None) or "",
+            "banner_url": (cfg.banner_url or "").strip(),
             "cor_primaria": cfg.cor_primaria or getattr(loja, "cor_primaria", None) or "#EC4899",
             "cor_secundaria": cfg.cor_secundaria or getattr(loja, "cor_secundaria", None) or "#DB2777",
             "endereco": cfg.endereco_publico or "",

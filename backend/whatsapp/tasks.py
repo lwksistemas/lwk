@@ -120,6 +120,13 @@ def send_lembretes_24h_whatsapp():
             for ag in qs:
                 if not _paciente_aceita_whatsapp(ag.patient):
                     continue
+                try:
+                    from clinica_beleza.agendamento_online_whatsapp import online_deve_receber_lembrete
+
+                    if not online_deve_receber_lembrete(loja.id, ag):
+                        continue
+                except Exception:
+                    pass
                 if _enviar_lembrete_unico("24h", loja.id, ag.id, ag, config, _CACHE_LEMBRETE_24H):
                     enviados += 1
         except Exception as e:
@@ -159,6 +166,13 @@ def send_lembretes_2h_whatsapp():
             for ag in qs:
                 if not _paciente_aceita_whatsapp(ag.patient):
                     continue
+                try:
+                    from clinica_beleza.agendamento_online_whatsapp import online_deve_receber_lembrete
+
+                    if not online_deve_receber_lembrete(loja.id, ag):
+                        continue
+                except Exception:
+                    pass
                 if _enviar_lembrete_unico("2h", loja.id, ag.id, ag, config, _CACHE_LEMBRETE_2H):
                     enviados += 1
         except Exception as e:

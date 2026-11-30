@@ -1,6 +1,7 @@
 """Regras de negócio do Agendamento Online."""
 from __future__ import annotations
 
+import logging
 from datetime import datetime, timedelta, time
 from decimal import Decimal
 
@@ -9,6 +10,8 @@ from django.db.models.functions import Coalesce, Replace
 from django.utils import timezone
 
 from .estoque_service import tenant_atomic
+
+logger = logging.getLogger(__name__)
 
 from core.cpf_utils import normalizar_cpf, somente_digitos_documento
 from core.validators import validate_cpf
@@ -351,6 +354,7 @@ def cancelar_agendamento_online(
     *,
     appointment: Appointment,
     config: AgendamentoOnlineConfig,
+    loja_id: int | None = None,
 ) -> Appointment:
     acoes = acoes_cliente_online(appointment, config)
     if not acoes["pode_cancelar"]:
@@ -360,6 +364,16 @@ def cancelar_agendamento_online(
         )
     atualizar_agendamento(appointment, new_status="CANCELLED", user=None, request=None)
     appointment.refresh_from_db()
+    lid = loja_id or getattr(appointment, "loja_id", None) or getattr(config, "loja_id", None)
+    if lid:
+        try:
+            from .agendamento_online_whatsapp import agendar_whatsapp_cancelado
+
+            agendar_whatsapp_cancelado(int(lid), appointment.id)
+        except Exception:
+            logger.exception(
+                "Falha ao enfileirar WhatsApp de cancelamento online %s", appointment.id,
+            )
     return appointment
 
 
@@ -368,6 +382,7 @@ def reagendar_agendamento_online(
     appointment: Appointment,
     config: AgendamentoOnlineConfig,
     date_start: datetime,
+    loja_id: int | None = None,
 ) -> Appointment:
     acoes = acoes_cliente_online(appointment, config)
     if not acoes["pode_reagendar"]:
@@ -392,6 +407,16 @@ def reagendar_agendamento_online(
         raise AgendamentoOnlineError("Horário indisponível. Escolha outro horário.")
     atualizar_agendamento(appointment, new_date=date_start, user=None, request=None)
     appointment.refresh_from_db()
+    lid = loja_id or getattr(appointment, "loja_id", None) or getattr(config, "loja_id", None)
+    if lid:
+        try:
+            from .agendamento_online_whatsapp import agendar_whatsapp_reagendado
+
+            agendar_whatsapp_reagendado(int(lid), appointment.id)
+        except Exception:
+            logger.exception(
+                "Falha ao enfileirar WhatsApp de reagendamento online %s", appointment.id,
+            )
     return appointment
 
 
@@ -793,4 +818,12 @@ def criar_agendamento_online(
             appointment.save(update_fields=["origem", "updated_at"])
         if procedure is not None and not appointment.appointment_procedures.exists():
             criar_appointment_procedures(appointment, [procedure])
+
+        try:
+            from .agendamento_online_whatsapp import agendar_whatsapp_criado
+
+            agendar_whatsapp_criado(loja_id, appointment.id)
+        except Exception:
+            logger.exception("Falha ao enfileirar WhatsApp do agendamento online %s", appointment.id)
+
         return appointment

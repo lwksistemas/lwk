@@ -741,7 +741,9 @@ class AgendamentoOnlinePublicoCancelarView(APIView):
         if erro:
             return erro
         try:
-            appointment = cancelar_agendamento_online(appointment=appointment, config=cfg)
+            appointment = cancelar_agendamento_online(
+                appointment=appointment, config=cfg, loja_id=loja.id,
+            )
         except AgendamentoOnlineError as exc:
             return Response({"error": exc.message, "codigo": exc.code}, status=400)
         except Exception as exc:
@@ -793,6 +795,7 @@ class AgendamentoOnlinePublicoReagendarView(APIView):
                 appointment=appointment,
                 config=cfg,
                 date_start=date_start,
+                loja_id=loja.id,
             )
         except AgendamentoOnlineError as exc:
             return Response({"error": exc.message, "codigo": exc.code}, status=400)

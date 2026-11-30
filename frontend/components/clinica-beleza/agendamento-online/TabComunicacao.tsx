@@ -28,28 +28,32 @@ export function TabComunicacao({
     <div className="space-y-4">
       <SectionCard
         title="Mensagens ao cliente"
-        description="Enviadas por WhatsApp quando a integração da clínica está configurada."
+        description="Enviadas por WhatsApp quando a integração da clínica está ativa em Configurações → WhatsApp."
       >
         <ToggleRow
           label="Enviar confirmação de agendamento"
+          hint="Assim que o cliente agenda online, envia o comprovante no WhatsApp dele."
           checked={draft.enviar_confirmacao}
           onChange={(v) => set("enviar_confirmacao", v)}
           primary={primary}
         />
         <ToggleRow
           label="Enviar lembrete"
+          hint="Inclui agendamentos online nos lembretes 24h/2h do WhatsApp da clínica."
           checked={draft.enviar_lembrete}
           onChange={(v) => set("enviar_lembrete", v)}
           primary={primary}
         />
         <ToggleRow
           label="Enviar aviso de cancelamento"
+          hint="Quando o cliente cancela pelo comprovante."
           checked={draft.enviar_cancelamento}
           onChange={(v) => set("enviar_cancelamento", v)}
           primary={primary}
         />
         <ToggleRow
           label="Enviar aviso de reagendamento"
+          hint="Quando o cliente remarca pelo comprovante."
           checked={draft.enviar_reagendamento}
           onChange={(v) => set("enviar_reagendamento", v)}
           primary={primary}
@@ -59,6 +63,7 @@ export function TabComunicacao({
       <SectionCard title="Equipe e atendimento">
         <ToggleRow
           label="Notificar a secretaria a cada novo agendamento"
+          hint="Avisa o WhatsApp da secretaria (ou da clínica) a cada pedido online."
           checked={draft.notificar_secretaria}
           onChange={(v) => set("notificar_secretaria", v)}
           primary={primary}

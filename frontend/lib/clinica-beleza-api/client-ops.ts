@@ -41,6 +41,9 @@ export const lojaApi = {
       tem_whatsapp_integration?: boolean;
       tem_simulacao_estetica?: boolean;
       tem_agendamento_online?: boolean;
+      tem_dominio_customizado?: boolean;
+      dominio_app?: string;
+      dominio_customizado?: string;
     }>("/loja-info/"),
   updateContato: (data: {
     telefone_contato?: string;
@@ -56,6 +59,24 @@ export const lojaApi = {
       recibo_logo?: string;
       recibo_cor?: string;
     }>("/loja-info/", data),
+};
+
+export type DominioProprioConfig = {
+  disponivel: boolean;
+  mensagem?: string | null;
+  dominio_app: string;
+  dominio_publico: string;
+  url_login: string;
+  url_agendamento: string;
+  ip_dns: string;
+  ativo_app: boolean;
+  ativo_publico: boolean;
+};
+
+export const dominioProprioApi = {
+  config: () => cbGet<DominioProprioConfig>("/dominio-proprio/"),
+  salvar: (data: { dominio_app?: string; dominio_publico?: string }) =>
+    cbPatch<DominioProprioConfig>("/dominio-proprio/", data),
 };
 
 export const financeiroApi = {

@@ -17,6 +17,10 @@ MSG_UPGRADE_AGENDAMENTO_ONLINE = (
     "Seu plano não inclui agendamento online. "
     "Faça upgrade para liberar o agendamento pela internet."
 )
+MSG_UPGRADE_DOMINIO = (
+    "Seu plano não inclui domínio próprio. "
+    "Faça upgrade para o Completo para usar app.sua-clinica.com.br e agenda.sua-clinica.com.br."
+)
 
 
 def _loja_com_plano(loja_or_id):
@@ -79,6 +83,17 @@ def loja_plano_permite_agendamento_online(loja_or_id) -> tuple[bool, str | None]
     return False, MSG_UPGRADE_AGENDAMENTO_ONLINE
 
 
+def loja_plano_permite_dominio_customizado(loja_or_id) -> tuple[bool, str | None]:
+    """Retorna (ok, erro). Sem plano cadastrado → libera (legado)."""
+    loja = _loja_com_plano(loja_or_id)
+    if not loja or not loja.plano_id:
+        return True, None
+    plano = loja.plano
+    if getattr(plano, "tem_dominio_customizado", False):
+        return True, None
+    return False, MSG_UPGRADE_DOMINIO
+
+
 def plano_flags_dict(loja_or_id) -> dict:
     """Flags para API/frontend."""
     loja = _loja_com_plano(loja_or_id)
@@ -89,6 +104,7 @@ def plano_flags_dict(loja_or_id) -> dict:
             "tem_whatsapp_integration": True,
             "tem_simulacao_estetica": True,
             "tem_agendamento_online": True,
+            "tem_dominio_customizado": True,
         }
     plano = loja.plano
     return {
@@ -97,4 +113,5 @@ def plano_flags_dict(loja_or_id) -> dict:
         "tem_whatsapp_integration": bool(getattr(plano, "tem_whatsapp_integration", False)),
         "tem_simulacao_estetica": bool(getattr(plano, "tem_simulacao_estetica", False)),
         "tem_agendamento_online": bool(getattr(plano, "tem_agendamento_online", False)),
+        "tem_dominio_customizado": bool(getattr(plano, "tem_dominio_customizado", False)),
     }

@@ -13,6 +13,7 @@ export default function ClinicaBelezaConfiguracoesPage() {
   const base = `/loja/${slug}/clinica-beleza/configuracoes`;
   const [temSimulacao, setTemSimulacao] = useState(false);
   const [temAgendamentoOnline, setTemAgendamentoOnline] = useState(false);
+  const [temDominioProprio, setTemDominioProprio] = useState(false);
 
   useEffect(() => {
     let vivo = true;
@@ -22,11 +23,13 @@ export default function ClinicaBelezaConfiguracoesPage() {
         if (!vivo) return;
         setTemSimulacao(Boolean(info.tem_simulacao_estetica));
         setTemAgendamentoOnline(Boolean(info.tem_agendamento_online));
+        setTemDominioProprio(Boolean(info.tem_dominio_customizado));
       })
       .catch(() => {
         if (!vivo) return;
         setTemSimulacao(false);
         setTemAgendamentoOnline(false);
+        setTemDominioProprio(false);
       });
     return () => {
       vivo = false;
@@ -99,6 +102,17 @@ export default function ClinicaBelezaConfiguracoesPage() {
             descricao: 'Configure a disponibilidade de profissionais e procedimentos para agendamento pela internet.',
             href: `${base}/agendamento-online`,
             itens: ['Horários online', 'Procedimentos', 'Valores', 'Página pública'],
+            destaque: true,
+          },
+        ]
+      : []),
+    ...(temDominioProprio
+      ? [
+          {
+            titulo: 'Domínio próprio',
+            descricao: 'Login e páginas públicas com o domínio da clínica (app e agenda).',
+            href: `${base}/dominio`,
+            itens: ['Somente no plano Completo', 'DNS apontando para a LWK', 'app + agenda'],
             destaque: true,
           },
         ]

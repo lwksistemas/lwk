@@ -68,6 +68,7 @@ from .views_simulacao_consulta import (
     ConsultaSimulacaoListView,
 )
 from .views_simulacao_estetica import SimulacaoEsteticaConfigView
+from .views_dominio_proprio import DominioProprioConfigView
 from .views_agenda_confirmacao import ConfirmarAgendamentoPublicaView
 from .views_asaas_webhook import clinica_beleza_asaas_webhook
 from .views_assinatura_consentimento import (
@@ -278,6 +279,7 @@ urlpatterns = [
     # Dados do administrador da loja (nome, email, telefone)
     path("loja-info/", LojaInfoView.as_view(), name="loja-info"),
     path("login-config/", LoginConfigView.as_view(), name="login-config"),
+    path("dominio-proprio/", DominioProprioConfigView.as_view(), name="dominio-proprio"),
     path("me/", MeView.as_view(), name="me"),
 
     # Pacientes

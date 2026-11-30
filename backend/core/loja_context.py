@@ -90,7 +90,7 @@ class LojaContextHelper:
         if not loja_id:
             return None
 
-        cache_key = f"loja_owner_info_v7_{loja_id}"
+        cache_key = f"loja_owner_info_v8_{loja_id}"
         cached = cache.get(cache_key)
         if cached is not None:
             return cached
@@ -129,6 +129,8 @@ class LojaContextHelper:
                 "recibo_endereco": (getattr(loja, "recibo_endereco", "") or "").strip(),
                 "recibo_documento": (getattr(loja, "recibo_documento", "") or "").strip(),
                 "cor_primaria": (getattr(loja, "cor_primaria", "") or "").strip(),
+                "dominio_app": (getattr(loja, "dominio_app", "") or "").strip(),
+                "dominio_customizado": (getattr(loja, "dominio_customizado", "") or "").strip(),
                 # Dados da loja para recibos (usa contato da clínica se preenchido)
                 "nome": loja.nome or "",
                 "cpf_cnpj": getattr(loja, "cpf_cnpj", "") or "",
@@ -207,6 +209,7 @@ class LojaContextHelper:
         cache.delete(f"loja_owner_info_v5_{loja_id}")
         cache.delete(f"loja_owner_info_v6_{loja_id}")
         cache.delete(f"loja_owner_info_v7_{loja_id}")
+        cache.delete(f"loja_owner_info_v8_{loja_id}")
         cache.delete(f"whatsapp_config_{loja_id}")
         for invalidador in _INVALIDADORES_CACHE:
             invalidador(loja_id)

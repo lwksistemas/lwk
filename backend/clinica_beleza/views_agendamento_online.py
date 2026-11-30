@@ -157,6 +157,9 @@ class AgendamentoOnlineProfissionaisView(APIView):
         saida = []
         for p in pros:
             v = vinculos.get(p.id)
+            procedimentos_ids = None
+            if v is not None:
+                procedimentos_ids = getattr(v, "procedimentos_ids", None)
             saida.append({
                 "professional_id": p.id,
                 "nome": p.nome,
@@ -165,6 +168,7 @@ class AgendamentoOnlineProfissionaisView(APIView):
                 "liberado": bool(v.liberado) if v else False,
                 "bloqueado_temporariamente": bool(v.bloqueado_temporariamente) if v else False,
                 "usar_horarios_exclusivos": bool(v.usar_horarios_exclusivos) if v else False,
+                "procedimentos_ids": procedimentos_ids,
                 "horarios": [
                     {
                         "id": h.id,
@@ -194,6 +198,28 @@ class AgendamentoOnlineProfissionaisView(APIView):
             for campo in ("liberado", "bloqueado_temporariamente", "usar_horarios_exclusivos"):
                 if campo in item:
                     setattr(v, campo, bool(item[campo]))
+            if "procedimentos_ids" in item:
+                raw = item.get("procedimentos_ids")
+                if raw is None:
+                    v.procedimentos_ids = None
+                elif isinstance(raw, list):
+                    limpos = []
+                    for x in raw:
+                        try:
+                            limpos.append(int(x))
+                        except (TypeError, ValueError):
+                            continue
+                    # Lista com todos os procedimentos online equivalentes a "todos" (null).
+                    online_ids = set(
+                        AgendamentoOnlineProcedimento.objects.filter(liberado=True)
+                        .values_list("procedure_id", flat=True)
+                    )
+                    if online_ids and set(limpos) >= online_ids:
+                        v.procedimentos_ids = None
+                    else:
+                        v.procedimentos_ids = limpos
+                else:
+                    v.procedimentos_ids = None
             if not v.loja_id:
                 v.loja_id = loja_id
             v.save()

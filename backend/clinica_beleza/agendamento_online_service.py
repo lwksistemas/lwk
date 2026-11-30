@@ -339,6 +339,19 @@ def serializar_procedimento_publico(vinculo: AgendamentoOnlineProcedimento) -> d
     return data
 
 
+def _profissional_atende_procedimento(
+    vinculo_prof: AgendamentoOnlineProfissional,
+    procedure_id: int,
+) -> bool:
+    """null = todos; [] = nenhum; lista = somente esses procedure_ids."""
+    allowed = getattr(vinculo_prof, "procedimentos_ids", None)
+    if allowed is None:
+        return True
+    if not isinstance(allowed, list):
+        return True
+    return int(procedure_id) in {int(x) for x in allowed if str(x).isdigit() or isinstance(x, int)}
+
+
 def profissionais_para_procedimento(vinculo: AgendamentoOnlineProcedimento):
     qs = AgendamentoOnlineProfissional.objects.filter(
         liberado=True,
@@ -349,7 +362,10 @@ def profissionais_para_procedimento(vinculo: AgendamentoOnlineProcedimento):
     ids = list(vinculo.profissionais.values_list("id", flat=True))
     if ids:
         qs = qs.filter(professional_id__in=ids)
-    return qs
+    return [
+        v for v in qs
+        if _profissional_atende_procedimento(v, vinculo.procedure_id)
+    ]
 
 
 def serializar_profissional_publico(vinculo: AgendamentoOnlineProfissional) -> dict:
@@ -557,6 +573,8 @@ def criar_agendamento_online(
 
         ids_ok = list(vinculo_proc.profissionais.values_list("id", flat=True))
         if ids_ok and professional_id not in ids_ok:
+            raise AgendamentoOnlineError("Este profissional não realiza o procedimento escolhido.")
+        if not _profissional_atende_procedimento(vinculo_prof, procedure_id):
             raise AgendamentoOnlineError("Este profissional não realiza o procedimento escolhido.")
 
         professional = (

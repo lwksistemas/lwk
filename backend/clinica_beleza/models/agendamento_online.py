@@ -92,6 +92,15 @@ class AgendamentoOnlineProfissional(LojaIsolationMixin, models.Model):
         default=False,
         help_text="Se falso, usa o horário de trabalho cadastrado (menos intervalo).",
     )
+    procedimentos_ids = models.JSONField(
+        null=True,
+        blank=True,
+        default=None,
+        help_text=(
+            "IDs dos procedimentos liberados para este profissional no online. "
+            "null = todos os procedimentos online; [] = nenhum; lista = somente esses."
+        ),
+    )
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 

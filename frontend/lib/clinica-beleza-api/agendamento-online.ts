@@ -53,6 +53,8 @@ export type AgendamentoOnlineProfissional = {
   liberado: boolean;
   bloqueado_temporariamente: boolean;
   usar_horarios_exclusivos: boolean;
+  /** null = todos os procedimentos online; [] = nenhum; lista = somente esses procedure_id */
+  procedimentos_ids: number[] | null;
   horarios: AgendamentoOnlineHorario[];
 };
 

@@ -100,7 +100,21 @@ def url_confirmacao_frontend(token: str) -> str:
     # Encurtar para WhatsApp (evita URL enorme)
     try:
         from core.short_link import build_short_url
-        return build_short_url(full_url)
+        return build_short_url(full_url, ttl_days=TOKEN_EXPIRACAO_DIAS)
+    except Exception:
+        return full_url
+
+
+def url_comprovante_agendamento_online(loja, token: str) -> str:
+    """Link curto para consultar o comprovante do agendamento online (tela ?c=)."""
+    base = getattr(settings, "FRONTEND_URL", "https://lwksistemas.com.br").rstrip("/")
+    path_slug = (getattr(loja, "atalho", None) or "").strip() or (getattr(loja, "slug", None) or "").strip()
+    if not path_slug or not token:
+        return ""
+    full_url = f"{base}/loja/{path_slug}/agendamento-online?c={quote(token, safe='')}"
+    try:
+        from core.short_link import build_short_url
+        return build_short_url(full_url, ttl_days=TOKEN_EXPIRACAO_DIAS)
     except Exception:
         return full_url
 

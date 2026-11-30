@@ -162,6 +162,8 @@ export type PublicoCriarResultado = {
   professional_especialidade?: string;
   procedure_nome: string;
   confirmacao_token?: string;
+  /** Link curto para consultar o comprovante (WhatsApp / compartilhar). */
+  confirmacao_url?: string;
   clinica_nome?: string;
 };
 

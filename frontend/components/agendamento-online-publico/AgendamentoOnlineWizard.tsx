@@ -597,10 +597,12 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
   };
 
   const urlConfirmacao = useMemo(() => {
+    const curto = (resultado?.confirmacao_url || "").trim();
+    if (curto) return curto;
     const token = confirmacaoTokenRef.current || resultado?.confirmacao_token || "";
     if (typeof window === "undefined" || !token) return "";
     return `${window.location.origin}/loja/${slug}/agendamento-online?c=${encodeURIComponent(token)}`;
-  }, [resultado?.confirmacao_token, slug, step]);
+  }, [resultado?.confirmacao_token, resultado?.confirmacao_url, slug, step]);
 
   const textoCompartilharConfirmacao = useMemo(() => {
     if (!resultado) return "";

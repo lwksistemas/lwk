@@ -524,7 +524,10 @@ class AgendamentoOnlinePublicoCriarView(APIView):
             return Response({"error": "Não foi possível concluir o agendamento."}, status=500)
 
         pendente = cfg.modo_confirmacao == "secretaria"
-        from .agenda_confirmacao_service import gerar_token_confirmacao
+        from .agenda_confirmacao_service import (
+            gerar_token_confirmacao,
+            url_comprovante_agendamento_online,
+        )
 
         token = gerar_token_confirmacao(
             loja.id,
@@ -546,6 +549,7 @@ class AgendamentoOnlinePublicoCriarView(APIView):
             "procedure_nome": getattr(appointment.procedure, "nome", ""),
             "origem": appointment.origem,
             "confirmacao_token": token,
+            "confirmacao_url": url_comprovante_agendamento_online(loja, token),
         }, status=201)
 
 
@@ -566,6 +570,7 @@ class AgendamentoOnlinePublicoConfirmacaoView(APIView):
         from .agenda_confirmacao_service import (
             decodificar_token_confirmacao,
             token_confirmacao_desatualizado,
+            url_comprovante_agendamento_online,
         )
 
         payload = decodificar_token_confirmacao(token)
@@ -617,6 +622,7 @@ class AgendamentoOnlinePublicoConfirmacaoView(APIView):
             "procedure_nome": getattr(appointment.procedure, "nome", "") or "",
             "origem": appointment.origem,
             "confirmacao_token": token,
+            "confirmacao_url": url_comprovante_agendamento_online(loja, token),
             "clinica_nome": (cfg.nome_publico if cfg and cfg.nome_publico else None) or loja.nome,
         })
 

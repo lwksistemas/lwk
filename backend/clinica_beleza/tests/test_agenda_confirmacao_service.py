@@ -125,3 +125,17 @@ class UrlConfirmacaoFrontendTest(SimpleTestCase):
         url = url_confirmacao_frontend("parte1:parte2:assinatura")
         self.assertIn("/confirmar-agendamento/parte1%3Aparte2%3Aassinatura", url)
         self.assertNotIn("/confirmar-agendamento/parte1:parte2", url)
+
+    @override_settings(FRONTEND_URL="https://lwksistemas.com.br")
+    @patch("core.short_link.build_short_url", side_effect=lambda url, **_: f"https://api.lwksistemas.com.br/r/abc12345")
+    def test_comprovante_online_usa_atalho_e_encurta(self, mock_short):
+        from types import SimpleNamespace
+
+        from clinica_beleza.agenda_confirmacao_service import url_comprovante_agendamento_online
+
+        loja = SimpleNamespace(atalho="clinicaharmonis", slug="37302743000126")
+        url = url_comprovante_agendamento_online(loja, "tok:en:assinatura")
+        self.assertEqual(url, "https://api.lwksistemas.com.br/r/abc12345")
+        alvo = mock_short.call_args.args[0]
+        self.assertIn("/loja/clinicaharmonis/agendamento-online?c=", alvo)
+        self.assertIn("tok%3Aen%3Aassinatura", alvo)

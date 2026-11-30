@@ -424,62 +424,68 @@ export function TabProfissionais({ primary }: { primary: string }) {
                         ) : null}
                         {p.horarios.length === 0 ? (
                           <p className="text-xs text-[#8a6e74]">Nenhum período cadastrado.</p>
-                        ) : null}
-                        {p.horarios.map((h, idx) => (
-                          <div key={h.id ?? `n-${idx}`} className="flex flex-wrap items-center gap-2">
-                            <select
-                              aria-label="Dia da semana"
-                              value={h.dia_semana}
-                              onChange={(e) =>
-                                atualizarHorario(p.professional_id, idx, { dia_semana: Number(e.target.value) })
-                              }
-                              className="rounded-xl border border-[#e8d9dc] bg-white px-2 py-1.5 text-sm dark:border-gray-600 dark:bg-gray-900"
-                            >
-                              {DIAS_SEMANA.map((d, i) => (
-                                <option key={d} value={i}>
-                                  {d}
-                                </option>
-                              ))}
-                            </select>
-                            <input
-                              type="time"
-                              aria-label="Hora inicial"
-                              value={h.hora_inicio}
-                              onChange={(e) =>
-                                atualizarHorario(p.professional_id, idx, { hora_inicio: e.target.value })
-                              }
-                              className="rounded-xl border border-[#e8d9dc] bg-white px-2 py-1.5 text-sm dark:border-gray-600 dark:bg-gray-900"
-                            />
-                            <span className="text-xs text-[#8a6e74]">até</span>
-                            <input
-                              type="time"
-                              aria-label="Hora final"
-                              value={h.hora_fim}
-                              onChange={(e) =>
-                                atualizarHorario(p.professional_id, idx, { hora_fim: e.target.value })
-                              }
-                              className="rounded-xl border border-[#e8d9dc] bg-white px-2 py-1.5 text-sm dark:border-gray-600 dark:bg-gray-900"
-                            />
-                            <label className="flex items-center gap-1.5 text-xs text-gray-700 dark:text-gray-300">
-                              <input
-                                type="checkbox"
-                                checked={h.ativo}
-                                onChange={(e) =>
-                                  atualizarHorario(p.professional_id, idx, { ativo: e.target.checked })
-                                }
-                              />
-                              Ativo
-                            </label>
-                            <button
-                              type="button"
-                              onClick={() => removerHorario(p.professional_id, idx)}
-                              className="rounded-lg p-1.5 text-red-600 hover:bg-red-50"
-                              aria-label="Remover período"
-                            >
-                              <Trash2 className="h-4 w-4" />
-                            </button>
+                        ) : (
+                          <div className="grid gap-2 md:grid-cols-2">
+                            {p.horarios.map((h, idx) => (
+                              <div
+                                key={h.id ?? `n-${idx}`}
+                                className="flex flex-wrap items-center gap-2 rounded-xl border border-[#f0e4e6] bg-white px-2.5 py-2 dark:border-gray-700 dark:bg-gray-900/50"
+                              >
+                                <select
+                                  aria-label="Dia da semana"
+                                  value={h.dia_semana}
+                                  onChange={(e) =>
+                                    atualizarHorario(p.professional_id, idx, { dia_semana: Number(e.target.value) })
+                                  }
+                                  className="min-w-0 flex-1 rounded-xl border border-[#e8d9dc] bg-white px-2 py-1.5 text-sm dark:border-gray-600 dark:bg-gray-900"
+                                >
+                                  {DIAS_SEMANA.map((d, i) => (
+                                    <option key={d} value={i}>
+                                      {d}
+                                    </option>
+                                  ))}
+                                </select>
+                                <input
+                                  type="time"
+                                  aria-label="Hora inicial"
+                                  value={h.hora_inicio}
+                                  onChange={(e) =>
+                                    atualizarHorario(p.professional_id, idx, { hora_inicio: e.target.value })
+                                  }
+                                  className="rounded-xl border border-[#e8d9dc] bg-white px-2 py-1.5 text-sm dark:border-gray-600 dark:bg-gray-900"
+                                />
+                                <span className="text-xs text-[#8a6e74]">até</span>
+                                <input
+                                  type="time"
+                                  aria-label="Hora final"
+                                  value={h.hora_fim}
+                                  onChange={(e) =>
+                                    atualizarHorario(p.professional_id, idx, { hora_fim: e.target.value })
+                                  }
+                                  className="rounded-xl border border-[#e8d9dc] bg-white px-2 py-1.5 text-sm dark:border-gray-600 dark:bg-gray-900"
+                                />
+                                <label className="flex items-center gap-1.5 text-xs text-gray-700 dark:text-gray-300">
+                                  <input
+                                    type="checkbox"
+                                    checked={h.ativo}
+                                    onChange={(e) =>
+                                      atualizarHorario(p.professional_id, idx, { ativo: e.target.checked })
+                                    }
+                                  />
+                                  Ativo
+                                </label>
+                                <button
+                                  type="button"
+                                  onClick={() => removerHorario(p.professional_id, idx)}
+                                  className="ml-auto rounded-lg p-1.5 text-red-600 hover:bg-red-50"
+                                  aria-label="Remover período"
+                                >
+                                  <Trash2 className="h-4 w-4" />
+                                </button>
+                              </div>
+                            ))}
                           </div>
-                        ))}
+                        )}
                         <button
                           type="button"
                           onClick={() => adicionarHorario(p.professional_id)}

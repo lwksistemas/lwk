@@ -7,7 +7,7 @@ const MESES = [
   "Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho",
   "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro",
 ];
-const SEMANA = ["D", "S", "T", "Q", "Q", "S", "S"];
+const SEMANA = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"];
 
 function pad(n: number) {
   return String(n).padStart(2, "0");
@@ -33,18 +33,25 @@ export function Calendario({
 }) {
   const disponiveis = useMemo(() => new Set(diasDisponiveis), [diasDisponiveis]);
   const primeiro = diasDisponiveis[0] ? parseYmd(diasDisponiveis[0]) : new Date();
-  const ultimo = diasDisponiveis.length ? parseYmd(diasDisponiveis[diasDisponiveis.length - 1]) : primeiro;
+  const ultimo = diasDisponiveis.length
+    ? parseYmd(diasDisponiveis[diasDisponiveis.length - 1])
+    : primeiro;
   const [cursor, setCursor] = useState(() =>
-    selecionado ? new Date(parseYmd(selecionado).getFullYear(), parseYmd(selecionado).getMonth(), 1) : new Date(primeiro.getFullYear(), primeiro.getMonth(), 1),
+    selecionado
+      ? new Date(parseYmd(selecionado).getFullYear(), parseYmd(selecionado).getMonth(), 1)
+      : new Date(primeiro.getFullYear(), primeiro.getMonth(), 1),
   );
 
   const ano = cursor.getFullYear();
   const mes = cursor.getMonth();
   const inicioSemana = new Date(ano, mes, 1).getDay();
   const diasNoMes = new Date(ano, mes + 1, 0).getDate();
+  const hojeChave = ymd(new Date());
 
-  const podeVoltar = ano > primeiro.getFullYear() || (ano === primeiro.getFullYear() && mes > primeiro.getMonth());
-  const podeAvancar = ano < ultimo.getFullYear() || (ano === ultimo.getFullYear() && mes < ultimo.getMonth());
+  const podeVoltar =
+    ano > primeiro.getFullYear() || (ano === primeiro.getFullYear() && mes > primeiro.getMonth());
+  const podeAvancar =
+    ano < ultimo.getFullYear() || (ano === ultimo.getFullYear() && mes < ultimo.getMonth());
 
   const celulas: (number | null)[] = [
     ...Array.from({ length: inicioSemana }, () => null),
@@ -52,64 +59,122 @@ export function Calendario({
   ];
 
   return (
-    <div className="rounded-2xl border border-pink-100 bg-white p-2.5 shadow-sm sm:p-3">
-      <div className="mb-1.5 flex items-center justify-between">
+    <div className="overflow-hidden rounded-3xl border border-pink-100/90 bg-white shadow-[0_10px_28px_-16px_rgba(190,24,93,0.28)]">
+      <div
+        className="flex items-center justify-between px-4 py-3.5 sm:px-5"
+        style={{
+          background:
+            "linear-gradient(135deg, color-mix(in srgb, var(--ao-primary) 12%, white) 0%, color-mix(in srgb, var(--ao-secondary) 8%, white) 100%)",
+        }}
+      >
         <button
           type="button"
           onClick={() => setCursor(new Date(ano, mes - 1, 1))}
           disabled={!podeVoltar}
           aria-label="Mês anterior"
-          className="rounded-full p-1.5 text-gray-700 hover:bg-gray-100 disabled:opacity-30"
+          className="flex h-9 w-9 items-center justify-center rounded-full bg-white/80 text-gray-700 shadow-sm ring-1 ring-pink-100 transition hover:bg-white disabled:opacity-30"
         >
-          <ChevronLeft className="h-4 w-4" />
+          <ChevronLeft className="h-5 w-5" />
         </button>
-        <p className="text-sm font-semibold text-gray-900">
-          {MESES[mes]} {ano}
-        </p>
+        <div className="text-center">
+          <p className="text-base font-bold tracking-tight text-gray-900 sm:text-lg">
+            {MESES[mes]}
+          </p>
+          <p className="text-xs font-medium text-gray-500">{ano}</p>
+        </div>
         <button
           type="button"
           onClick={() => setCursor(new Date(ano, mes + 1, 1))}
           disabled={!podeAvancar}
           aria-label="Próximo mês"
-          className="rounded-full p-1.5 text-gray-700 hover:bg-gray-100 disabled:opacity-30"
+          className="flex h-9 w-9 items-center justify-center rounded-full bg-white/80 text-gray-700 shadow-sm ring-1 ring-pink-100 transition hover:bg-white disabled:opacity-30"
         >
-          <ChevronRight className="h-4 w-4" />
+          <ChevronRight className="h-5 w-5" />
         </button>
       </div>
-      <div className="grid grid-cols-7 gap-0.5 text-center text-[10px] font-medium text-gray-400">
-        {SEMANA.map((d, i) => (
-          <span key={i} className="py-0.5">{d}</span>
-        ))}
-      </div>
-      <div className="grid grid-cols-7 gap-0.5">
-        {celulas.map((dia, i) => {
-          if (dia === null) return <span key={`v-${i}`} className="h-7" />;
-          const chave = `${ano}-${pad(mes + 1)}-${pad(dia)}`;
-          const livre = disponiveis.has(chave);
-          const ativo = chave === selecionado;
-          return (
-            <button
-              key={chave}
-              type="button"
-              disabled={!livre}
-              onClick={() => onSelect(chave)}
-              aria-pressed={ativo}
-              aria-label={`${dia} de ${MESES[mes]}${livre ? "" : " (indisponível)"}`}
-              className={`mx-auto flex h-7 w-7 items-center justify-center rounded-full text-[11px] font-medium transition sm:h-8 sm:w-8 sm:text-xs ${
-                ativo ? "text-white shadow" : livre ? "text-gray-900 hover:bg-pink-50" : "cursor-not-allowed text-gray-300"
-              }`}
-              style={
-                ativo
-                  ? { backgroundColor: "var(--ao-primary)" }
-                  : livre
-                    ? { boxShadow: "inset 0 0 0 1px color-mix(in srgb, var(--ao-primary) 35%, white)" }
-                    : undefined
-              }
+
+      <div className="px-3 pb-3 pt-3 sm:px-4 sm:pb-4">
+        <div className="mb-1.5 grid grid-cols-7 gap-1 text-center text-[11px] font-semibold uppercase tracking-wide text-gray-400">
+          {SEMANA.map((d, i) => (
+            <span key={i} className="py-1">
+              {d}
+            </span>
+          ))}
+        </div>
+        <div className="grid grid-cols-7 gap-1 sm:gap-1.5">
+          {celulas.map((dia, i) => {
+            if (dia === null) return <span key={`v-${i}`} className="aspect-square" />;
+            const chave = `${ano}-${pad(mes + 1)}-${pad(dia)}`;
+            const livre = disponiveis.has(chave);
+            const ativo = chave === selecionado;
+            const hoje = chave === hojeChave;
+            return (
+              <button
+                key={chave}
+                type="button"
+                disabled={!livre}
+                onClick={() => onSelect(chave)}
+                aria-pressed={ativo}
+                aria-label={`${dia} de ${MESES[mes]}${livre ? "" : " (indisponível)"}`}
+                className={`relative mx-auto flex aspect-square w-full max-w-[2.75rem] flex-col items-center justify-center rounded-2xl text-sm font-semibold transition sm:max-w-none ${
+                  ativo
+                    ? "text-white shadow-md"
+                    : livre
+                      ? "text-gray-900 hover:bg-pink-50"
+                      : "cursor-not-allowed text-gray-300"
+                }`}
+                style={
+                  ativo
+                    ? {
+                        background:
+                          "linear-gradient(145deg, var(--ao-primary) 0%, var(--ao-secondary) 100%)",
+                      }
+                    : livre
+                      ? {
+                          boxShadow:
+                            "inset 0 0 0 1.5px color-mix(in srgb, var(--ao-primary) 40%, white)",
+                          background:
+                            "color-mix(in srgb, var(--ao-primary) 4%, white)",
+                        }
+                      : undefined
+                }
+              >
+                <span className="leading-none">{dia}</span>
+                {livre && !ativo ? (
+                  <span
+                    className="mt-0.5 h-1 w-1 rounded-full"
+                    style={{ backgroundColor: "var(--ao-primary)" }}
+                    aria-hidden
+                  />
+                ) : null}
+                {hoje && !ativo ? (
+                  <span className="sr-only">Hoje</span>
+                ) : null}
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="mt-3 flex flex-wrap items-center justify-center gap-4 border-t border-pink-50 pt-3 text-[11px] text-gray-500">
+          <span className="inline-flex items-center gap-1.5">
+            <span
+              className="flex h-5 w-5 items-center justify-center rounded-md"
+              style={{
+                boxShadow: "inset 0 0 0 1.5px color-mix(in srgb, var(--ao-primary) 40%, white)",
+                background: "color-mix(in srgb, var(--ao-primary) 4%, white)",
+              }}
             >
-              {dia}
-            </button>
-          );
-        })}
+              <span className="h-1 w-1 rounded-full" style={{ backgroundColor: "var(--ao-primary)" }} />
+            </span>
+            Com horário
+          </span>
+          <span className="inline-flex items-center gap-1.5">
+            <span className="flex h-5 w-5 items-center justify-center rounded-md text-[10px] font-semibold text-gray-300">
+              12
+            </span>
+            Indisponível
+          </span>
+        </div>
       </div>
     </div>
   );

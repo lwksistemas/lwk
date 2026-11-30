@@ -61,6 +61,7 @@ import {
 import { apenasDigitos, cpfValido, formatCpfCnpj, telefoneInternacionalBr } from "@/lib/format-br";
 import { pathAgendamentoOnline, urlComprovanteAgendamento } from "@/lib/dominio-customizado";
 import { Calendario, parseYmd } from "./Calendario";
+import { HorariosPorPeriodo } from "./HorariosPorPeriodo";
 import { NovidadesCarousel } from "./NovidadesCarousel";
 import { NOVIDADE_BANNER_ASPECT } from "./novidade-banner";
 
@@ -1218,41 +1219,73 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
                 Não há horários livres para este profissional no período. Tente outro profissional.
               </p>
             ) : (
-              <div className="space-y-3">
+              <div className="space-y-4">
                 <Calendario diasDisponiveis={dias.itens} selecionado={dia} onSelect={escolherDia} />
                 {dia ? (
-                  <div className="rounded-2xl border border-pink-100 bg-white p-3 shadow-sm">
-                    <p className="mb-2 text-sm font-semibold capitalize">{dataExtenso(dia)}</p>
-                    {erroPasso ? (
-                      <Aviso onRetry={() => carregarSlots(dia)}>{erroPasso}</Aviso>
-                    ) : !slots || slots.chave !== `${chaveDias}:${dia}` ? (
-                      <Carregando texto="Buscando horários…" />
-                    ) : slots.itens.length === 0 ? (
-                      <p className="text-sm text-gray-500">Sem horários livres neste dia. Escolha outra data.</p>
-                    ) : (
-                      <div className="grid grid-cols-4 gap-1.5 sm:grid-cols-5">
-                        {slots.itens.map((h) => {
-                          const ativo = hora === h;
-                          return (
-                            <button
-                              key={h}
-                              type="button"
-                              aria-pressed={ativo}
-                              onClick={() => setHora(h)}
-                              className={`rounded-full border py-1.5 text-xs font-semibold transition sm:text-sm ${
-                                ativo ? "text-white shadow" : "border-pink-200 bg-white text-gray-800 hover:bg-pink-50"
-                              }`}
-                              style={ativo ? primaryBg : undefined}
-                            >
-                              {h}
-                            </button>
-                          );
-                        })}
+                  <div className="overflow-hidden rounded-3xl border border-pink-100 bg-white shadow-[0_10px_28px_-16px_rgba(190,24,93,0.22)]">
+                    <div
+                      className="flex flex-wrap items-center justify-between gap-2 border-b border-pink-50 px-4 py-3 sm:px-5"
+                      style={{
+                        background:
+                          "linear-gradient(135deg, color-mix(in srgb, var(--ao-primary) 8%, white) 0%, white 100%)",
+                      }}
+                    >
+                      <div className="min-w-0">
+                        <p className="text-[11px] font-semibold uppercase tracking-wide text-gray-400">
+                          Dia selecionado
+                        </p>
+                        <p className="truncate text-sm font-bold capitalize text-gray-900 sm:text-base">
+                          {dataExtenso(dia)}
+                        </p>
                       </div>
-                    )}
+                      {slots && slots.chave === `${chaveDias}:${dia}` && slots.itens.length > 0 ? (
+                        <span
+                          className="shrink-0 rounded-full px-3 py-1 text-xs font-semibold"
+                          style={{ ...softBg, ...primaryText }}
+                        >
+                          {slots.itens.length}{" "}
+                          {slots.itens.length === 1 ? "horário" : "horários"}
+                        </span>
+                      ) : null}
+                    </div>
+                    <div className="p-4 sm:p-5">
+                      {erroPasso ? (
+                        <Aviso onRetry={() => carregarSlots(dia)}>{erroPasso}</Aviso>
+                      ) : !slots || slots.chave !== `${chaveDias}:${dia}` ? (
+                        <Carregando texto="Buscando horários…" />
+                      ) : slots.itens.length === 0 ? (
+                        <p className="text-sm text-gray-500">
+                          Sem horários livres neste dia. Escolha outra data.
+                        </p>
+                      ) : (
+                        <HorariosPorPeriodo
+                          itens={slots.itens}
+                          selecionado={hora}
+                          onSelect={setHora}
+                          primaryBg={primaryBg}
+                          primaryText={primaryText}
+                          softBg={softBg}
+                        />
+                      )}
+                    </div>
+                    {dia && hora ? (
+                      <div className="border-t border-pink-50 px-4 py-3 sm:px-5">
+                        <p className="text-center text-sm text-gray-600">
+                          <span className="font-semibold text-gray-900 capitalize">
+                            {dataExtenso(dia)}
+                          </span>
+                          {" · "}
+                          <span className="font-bold" style={primaryText}>
+                            {hora}
+                          </span>
+                        </p>
+                      </div>
+                    ) : null}
                   </div>
                 ) : (
-                  <p className="text-center text-sm text-gray-500">Selecione um dia destacado no calendário.</p>
+                  <p className="rounded-2xl border border-dashed border-pink-200 bg-pink-50/40 px-4 py-6 text-center text-sm text-gray-500">
+                    Toque em um dia destacado no calendário para ver os horários.
+                  </p>
                 )}
               </div>
             )}
@@ -1623,7 +1656,7 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
                         Não há horários livres no período. Fale com a clínica.
                       </p>
                     ) : (
-                      <div className="space-y-3">
+                      <div className="space-y-4">
                         <Calendario
                           diasDisponiveis={diasReagendar}
                           selecionado={diaReagendar}
@@ -1634,34 +1667,50 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
                           }}
                         />
                         {diaReagendar ? (
-                          <div>
-                            <p className="mb-2 text-sm font-semibold capitalize">{dataExtenso(diaReagendar)}</p>
-                            {!slotsReagendar || slotsReagendar.dia !== diaReagendar ? (
-                              <Carregando texto="Buscando horários…" />
-                            ) : slotsReagendar.itens.length === 0 ? (
-                              <p className="text-sm text-gray-500">Sem horários neste dia.</p>
-                            ) : (
-                              <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
-                                {slotsReagendar.itens.map((h) => {
-                                  const ativo = horaReagendar === h;
-                                  return (
-                                    <button
-                                      key={h}
-                                      type="button"
-                                      onClick={() => setHoraReagendar(h)}
-                                      className={`rounded-full border py-2 text-sm font-semibold ${
-                                        ativo ? "text-white" : "border-pink-100 bg-white text-gray-800"
-                                      }`}
-                                      style={ativo ? primaryBg : undefined}
-                                    >
-                                      {h}
-                                    </button>
-                                  );
-                                })}
+                          <div className="overflow-hidden rounded-3xl border border-pink-100 bg-white shadow-sm">
+                            <div className="border-b border-pink-50 px-4 py-3">
+                              <p className="text-[11px] font-semibold uppercase tracking-wide text-gray-400">
+                                Dia selecionado
+                              </p>
+                              <p className="text-sm font-bold capitalize text-gray-900">
+                                {dataExtenso(diaReagendar)}
+                              </p>
+                            </div>
+                            <div className="p-4">
+                              {!slotsReagendar || slotsReagendar.dia !== diaReagendar ? (
+                                <Carregando texto="Buscando horários…" />
+                              ) : slotsReagendar.itens.length === 0 ? (
+                                <p className="text-sm text-gray-500">Sem horários neste dia.</p>
+                              ) : (
+                                <HorariosPorPeriodo
+                                  itens={slotsReagendar.itens}
+                                  selecionado={horaReagendar}
+                                  onSelect={setHoraReagendar}
+                                  primaryBg={primaryBg}
+                                  primaryText={primaryText}
+                                  softBg={softBg}
+                                />
+                              )}
+                            </div>
+                            {diaReagendar && horaReagendar ? (
+                              <div className="border-t border-pink-50 px-4 py-3">
+                                <p className="text-center text-sm text-gray-600">
+                                  <span className="font-semibold capitalize text-gray-900">
+                                    {dataExtenso(diaReagendar)}
+                                  </span>
+                                  {" · "}
+                                  <span className="font-bold" style={primaryText}>
+                                    {horaReagendar}
+                                  </span>
+                                </p>
                               </div>
-                            )}
+                            ) : null}
                           </div>
-                        ) : null}
+                        ) : (
+                          <p className="rounded-2xl border border-dashed border-pink-200 bg-pink-50/40 px-4 py-5 text-center text-sm text-gray-500">
+                            Toque em um dia destacado no calendário para ver os horários.
+                          </p>
+                        )}
                         <BotaoPrimario
                           disabled={!diaReagendar || !horaReagendar}
                           loading={reagendando}

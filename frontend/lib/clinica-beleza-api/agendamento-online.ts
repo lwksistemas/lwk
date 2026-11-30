@@ -13,6 +13,8 @@ export type AgendamentoOnlineConfig = {
   dias_futuros: number;
   permitir_mesmo_dia: boolean;
   intervalo_slots_minutos: number;
+  /** Quando true, a página pública oferece consulta de avaliação sem procedimento. */
+  permitir_consulta_avaliacao: boolean;
   modo_confirmacao: "automatico" | "secretaria";
   permitir_cancelamento_cliente: boolean;
   permitir_reagendamento_cliente: boolean;
@@ -89,6 +91,7 @@ export type PublicoInfo = {
   botao_whatsapp_ativo?: boolean;
   whatsapp?: string;
   modo_confirmacao?: "automatico" | "secretaria";
+  permitir_consulta_avaliacao?: boolean;
 };
 
 export type PublicoCategoria = {
@@ -127,7 +130,9 @@ export type PublicoCriarPayload = {
   data_nascimento: string;
   observacoes?: string;
   professional: number;
-  procedure: number;
+  /** Omitido / null quando consulta_avaliacao=true. */
+  procedure?: number | null;
+  consulta_avaliacao?: boolean;
   date_ymd: string;
   time: string;
 };
@@ -238,12 +243,28 @@ export const agendamentoOnlinePublicoApi = {
   categorias: (slug: string) => publicGet<PublicoCategoria[]>(slug, "categorias/"),
   procedimentos: (slug: string, categoria?: string) =>
     publicGet<PublicoProcedimento[]>(slug, "procedimentos/", { categoria }),
-  profissionais: (slug: string, procedure: number) =>
-    publicGet<PublicoProfissional[]>(slug, "profissionais/", { procedure }),
-  dias: (slug: string, professional: number, procedure: number) =>
-    publicGet<{ dias: string[] }>(slug, "disponibilidade/", { professional, procedure }),
-  slots: (slug: string, professional: number, procedure: number, date: string) =>
-    publicGet<{ date: string; slots: string[] }>(slug, "disponibilidade/", { professional, procedure, date }),
+  profissionais: (slug: string, procedure: number | "avaliacao") =>
+    publicGet<PublicoProfissional[]>(
+      slug,
+      "profissionais/",
+      procedure === "avaliacao" ? { consulta_avaliacao: 1 } : { procedure },
+    ),
+  dias: (slug: string, professional: number, procedure: number | "avaliacao") =>
+    publicGet<{ dias: string[] }>(
+      slug,
+      "disponibilidade/",
+      procedure === "avaliacao"
+        ? { professional, consulta_avaliacao: 1 }
+        : { professional, procedure },
+    ),
+  slots: (slug: string, professional: number, procedure: number | "avaliacao", date: string) =>
+    publicGet<{ date: string; slots: string[] }>(
+      slug,
+      "disponibilidade/",
+      procedure === "avaliacao"
+        ? { professional, consulta_avaliacao: 1, date }
+        : { professional, procedure, date },
+    ),
   buscarPaciente: async (slug: string, payload: string | PublicoPacienteLookupPayload) => {
     const body = typeof payload === "string" ? { cpf: payload } : payload;
     const { data } = await axios.post<PublicoPacienteLookup>(

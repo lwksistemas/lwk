@@ -16,6 +16,7 @@ const CAMPOS = [
   "dias_futuros",
   "permitir_mesmo_dia",
   "intervalo_slots_minutos",
+  "permitir_consulta_avaliacao",
   "modo_confirmacao",
   "permitir_cancelamento_cliente",
   "permitir_reagendamento_cliente",
@@ -82,6 +83,19 @@ export function TabGeral({
           label="Permitir agendar no mesmo dia"
           checked={draft.permitir_mesmo_dia}
           onChange={(v) => set("permitir_mesmo_dia", v)}
+          primary={primary}
+        />
+      </SectionCard>
+
+      <SectionCard
+        title="Consulta de avaliação"
+        description="Permite que o cliente marque só a avaliação, sem escolher procedimento."
+      >
+        <ToggleRow
+          label="Liberar consulta de avaliação sem procedimento"
+          hint="Aparece na página pública como opção antes dos procedimentos."
+          checked={Boolean(draft.permitir_consulta_avaliacao)}
+          onChange={(v) => set("permitir_consulta_avaliacao", v)}
           primary={primary}
         />
       </SectionCard>

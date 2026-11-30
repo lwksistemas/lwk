@@ -24,6 +24,7 @@ from .agendamento_online_service import (
     gerar_slots_dia,
     get_or_create_config,
     procedimentos_liberados,
+    profissionais_para_consulta_avaliacao,
     profissionais_para_procedimento,
     serializar_procedimento_publico,
     serializar_profissional_publico,
@@ -70,7 +71,8 @@ class AgendamentoOnlineConfigView(APIView):
         data = request.data or {}
         campos = [
             "ativo", "antecedencia_minima_horas", "dias_futuros", "permitir_mesmo_dia",
-            "intervalo_slots_minutos", "modo_confirmacao", "permitir_cancelamento_cliente",
+            "intervalo_slots_minutos", "permitir_consulta_avaliacao", "modo_confirmacao",
+            "permitir_cancelamento_cliente",
             "permitir_reagendamento_cliente", "prazo_cancelamento_horas", "reserva_pendente_minutos",
             "enviar_confirmacao", "enviar_lembrete", "enviar_cancelamento", "enviar_reagendamento",
             "notificar_secretaria", "botao_whatsapp_ativo", "whatsapp_secretaria",
@@ -117,6 +119,7 @@ def _serialize_config(cfg, request=None) -> dict:
         "dias_futuros": cfg.dias_futuros,
         "permitir_mesmo_dia": cfg.permitir_mesmo_dia,
         "intervalo_slots_minutos": cfg.intervalo_slots_minutos,
+        "permitir_consulta_avaliacao": bool(getattr(cfg, "permitir_consulta_avaliacao", False)),
         "modo_confirmacao": cfg.modo_confirmacao,
         "permitir_cancelamento_cliente": cfg.permitir_cancelamento_cliente,
         "permitir_reagendamento_cliente": cfg.permitir_reagendamento_cliente,
@@ -364,6 +367,7 @@ class AgendamentoOnlinePublicoInfoView(APIView):
             "botao_whatsapp_ativo": cfg.botao_whatsapp_ativo,
             "whatsapp": whatsapp,
             "modo_confirmacao": cfg.modo_confirmacao,
+            "permitir_consulta_avaliacao": bool(getattr(cfg, "permitir_consulta_avaliacao", False)),
         })
 
 
@@ -399,6 +403,15 @@ class AgendamentoOnlinePublicoProcedimentosView(APIView):
         return Response(itens)
 
 
+def _consulta_avaliacao_solicitada(request) -> bool:
+    raw = request.query_params.get("consulta_avaliacao")
+    if raw is None and hasattr(request, "data"):
+        raw = (request.data or {}).get("consulta_avaliacao")
+    if raw is None:
+        return False
+    return str(raw).strip().lower() in {"1", "true", "sim", "yes"}
+
+
 class AgendamentoOnlinePublicoProfissionaisView(APIView):
     permission_classes = [AllowAny]
     authentication_classes = []
@@ -407,8 +420,16 @@ class AgendamentoOnlinePublicoProfissionaisView(APIView):
         loja = _loja_from_slug(slug)
         if not loja or not _ativar_tenant(loja):
             return Response({"error": "Indisponível."}, status=404)
-        if not config_publica_ativa(loja.id):
+        cfg = config_publica_ativa(loja.id)
+        if not cfg:
             return Response({"error": "Agendamento online desativado."}, status=403)
+        if _consulta_avaliacao_solicitada(request):
+            if not getattr(cfg, "permitir_consulta_avaliacao", False):
+                return Response({"error": "Consulta de avaliação não está liberada."}, status=403)
+            return Response([
+                serializar_profissional_publico(v)
+                for v in profissionais_para_consulta_avaliacao()
+            ])
         procedure_id = request.query_params.get("procedure")
         vinculo = (
             AgendamentoOnlineProcedimento.objects.filter(
@@ -434,14 +455,25 @@ class AgendamentoOnlinePublicoDisponibilidadeView(APIView):
         cfg = config_publica_ativa(loja.id)
         if not cfg:
             return Response({"error": "Agendamento online desativado."}, status=403)
+        so_consulta = _consulta_avaliacao_solicitada(request)
         try:
             professional_id = int(request.query_params.get("professional"))
-            procedure_id = int(request.query_params.get("procedure"))
         except (TypeError, ValueError):
-            return Response({"error": "Informe professional e procedure."}, status=400)
+            return Response({"error": "Informe professional."}, status=400)
+        procedure = None
+        if so_consulta:
+            if not getattr(cfg, "permitir_consulta_avaliacao", False):
+                return Response({"error": "Consulta de avaliação não está liberada."}, status=403)
+        else:
+            try:
+                procedure_id = int(request.query_params.get("procedure"))
+            except (TypeError, ValueError):
+                return Response({"error": "Informe professional e procedure."}, status=400)
+            procedure = Procedure.objects.filter(pk=procedure_id, is_active=True).first()
+            if not procedure:
+                return Response({"error": "Dados inválidos."}, status=400)
         professional = Professional.objects.filter(pk=professional_id, is_active=True).first()
-        procedure = Procedure.objects.filter(pk=procedure_id, is_active=True).first()
-        if not professional or not procedure:
+        if not professional:
             return Response({"error": "Dados inválidos."}, status=400)
         dia_raw = request.query_params.get("date")
         if dia_raw:
@@ -485,11 +517,17 @@ class AgendamentoOnlinePublicoCriarView(APIView):
         nascimento = parse_date(str(nascimento_raw))
         if not nascimento:
             return Response({"error": "Informe uma data de nascimento válida."}, status=400)
+        so_consulta = _consulta_avaliacao_solicitada(request)
         try:
             professional_id = int(data.get("professional"))
-            procedure_id = int(data.get("procedure"))
         except (TypeError, ValueError):
-            return Response({"error": "Procedimento e profissional são obrigatórios."}, status=400)
+            return Response({"error": "Profissional é obrigatório."}, status=400)
+        procedure_id = None
+        if not so_consulta:
+            try:
+                procedure_id = int(data.get("procedure"))
+            except (TypeError, ValueError):
+                return Response({"error": "Procedimento e profissional são obrigatórios."}, status=400)
 
         date_raw = data.get("date") or data.get("data")
         date_start = parse_datetime(str(date_raw)) if date_raw else None
@@ -534,6 +572,11 @@ class AgendamentoOnlinePublicoCriarView(APIView):
             appointment.id,
             generation=getattr(appointment, "confirmacao_generation", None),
         )
+        procedure_nome = ""
+        if appointment.procedure_id and appointment.procedure:
+            procedure_nome = appointment.procedure.nome or ""
+        elif not appointment.procedure_id:
+            procedure_nome = "Consulta de avaliação"
         return Response({
             "id": appointment.id,
             "numero": appointment.id,
@@ -546,7 +589,7 @@ class AgendamentoOnlinePublicoCriarView(APIView):
             ),
             "date": appointment.date.isoformat(),
             "professional_nome": getattr(appointment.professional, "nome", ""),
-            "procedure_nome": getattr(appointment.procedure, "nome", ""),
+            "procedure_nome": procedure_nome,
             "origem": appointment.origem,
             "confirmacao_token": token,
             "confirmacao_url": url_comprovante_agendamento_online(loja, token),
@@ -646,7 +689,11 @@ class AgendamentoOnlinePublicoConfirmacaoView(APIView):
             "time": dt.strftime("%H:%M") if dt else "",
             "professional_nome": getattr(appointment.professional, "nome", "") or "",
             "professional_especialidade": getattr(appointment.professional, "especialidade", "") or "",
-            "procedure_nome": getattr(appointment.procedure, "nome", "") or "",
+            "procedure_nome": (
+                (getattr(appointment.procedure, "nome", "") or "")
+                if appointment.procedure_id
+                else "Consulta de avaliação"
+            ),
             "origem": appointment.origem,
             "confirmacao_token": token,
             "confirmacao_url": url_comprovante_agendamento_online(loja, token),

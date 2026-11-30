@@ -161,6 +161,8 @@ def _procedure_label(appointment) -> str:
         return ", ".join(appointment.procedures.values_list("nome", flat=True))
     if appointment.procedure_id and appointment.procedure:
         return appointment.procedure.nome
+    if getattr(appointment, "origem", None) == "online":
+        return "Consulta de avaliação"
     return "Atendimento"
 
 

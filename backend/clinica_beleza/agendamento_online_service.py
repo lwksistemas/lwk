@@ -223,12 +223,15 @@ def intervalo_slots_online(_professional: Professional, config: AgendamentoOnlin
 def gerar_slots_dia(
     *,
     professional: Professional,
-    procedure: Procedure,
+    procedure: Procedure | None,
     dia: datetime.date,
     config: AgendamentoOnlineConfig,
     primeiro_disponivel_apenas: bool = False,
 ) -> list[str]:
-    """Lista de HH:MM disponíveis no dia, considerando duração e conflitos."""
+    """Lista de HH:MM disponíveis no dia, considerando duração e conflitos.
+
+    procedure=None = consulta de avaliação (só tempo base do profissional).
+    """
     tz = timezone.get_current_timezone()
     agora = timezone.localtime()
     periodos = periodos_online_do_dia(professional, dia)
@@ -265,10 +268,9 @@ def gerar_slots_dia(
 def dias_com_vaga(
     *,
     professional: Professional,
-    procedure: Procedure,
+    procedure: Procedure | None,
     config: AgendamentoOnlineConfig,
 ) -> list[str]:
-    tz = timezone.get_current_timezone()
     hoje = timezone.localtime().date()
     fim = hoje + timedelta(days=int(config.dias_futuros or 30))
     saida = []
@@ -284,6 +286,19 @@ def dias_com_vaga(
             saida.append(dia.isoformat())
         dia += timedelta(days=1)
     return saida
+
+
+def profissionais_para_consulta_avaliacao():
+    """Todos os profissionais liberados no online (consulta sem procedimento)."""
+    return list(
+        AgendamentoOnlineProfissional.objects.filter(
+            liberado=True,
+            bloqueado_temporariamente=False,
+            professional__is_active=True,
+        )
+        .select_related("professional")
+        .order_by("professional__nome")
+    )
 
 
 def procedimentos_liberados(loja_id: int):
@@ -538,7 +553,7 @@ def criar_agendamento_online(
     loja_id: int,
     config: AgendamentoOnlineConfig,
     professional_id: int,
-    procedure_id: int,
+    procedure_id: int | None,
     date_start: datetime,
     cpf: str,
     nome: str,
@@ -549,15 +564,23 @@ def criar_agendamento_online(
 ) -> Appointment:
     # atomic no alias do tenant: select_for_update falha se o atomic for só no default.
     with tenant_atomic():
-        vinculo_proc = (
-            AgendamentoOnlineProcedimento.objects.filter(
-                procedure_id=procedure_id, liberado=True, procedure__is_active=True,
+        so_consulta = procedure_id is None
+        if so_consulta and not getattr(config, "permitir_consulta_avaliacao", False):
+            raise AgendamentoOnlineError("Consulta de avaliação sem procedimento não está liberada.")
+
+        vinculo_proc = None
+        procedure = None
+        if not so_consulta:
+            vinculo_proc = (
+                AgendamentoOnlineProcedimento.objects.filter(
+                    procedure_id=procedure_id, liberado=True, procedure__is_active=True,
+                )
+                .select_related("procedure")
+                .first()
             )
-            .select_related("procedure")
-            .first()
-        )
-        if not vinculo_proc:
-            raise AgendamentoOnlineError("Procedimento indisponível para agendamento online.")
+            if not vinculo_proc:
+                raise AgendamentoOnlineError("Procedimento indisponível para agendamento online.")
+            procedure = vinculo_proc.procedure
 
         vinculo_prof = (
             AgendamentoOnlineProfissional.objects.filter(
@@ -572,11 +595,12 @@ def criar_agendamento_online(
         if not vinculo_prof:
             raise AgendamentoOnlineError("Profissional indisponível para agendamento online.")
 
-        ids_ok = list(vinculo_proc.profissionais.values_list("id", flat=True))
-        if ids_ok and professional_id not in ids_ok:
-            raise AgendamentoOnlineError("Este profissional não realiza o procedimento escolhido.")
-        if not _profissional_atende_procedimento(vinculo_prof, procedure_id):
-            raise AgendamentoOnlineError("Este profissional não realiza o procedimento escolhido.")
+        if not so_consulta:
+            ids_ok = list(vinculo_proc.profissionais.values_list("id", flat=True))
+            if ids_ok and professional_id not in ids_ok:
+                raise AgendamentoOnlineError("Este profissional não realiza o procedimento escolhido.")
+            if not _profissional_atende_procedimento(vinculo_prof, procedure_id):
+                raise AgendamentoOnlineError("Este profissional não realiza o procedimento escolhido.")
 
         professional = (
             Professional.objects.select_for_update()
@@ -585,7 +609,6 @@ def criar_agendamento_online(
         )
         if not professional:
             raise AgendamentoOnlineError("Profissional indisponível para agendamento online.")
-        procedure = vinculo_proc.procedure
         duracao = duracao_slot(professional, procedure)
         date_end = date_start + timedelta(minutes=duracao)
 
@@ -620,16 +643,16 @@ def criar_agendamento_online(
                 return existente
             raise exc
 
-        status = (
-            "SCHEDULED"
-            if config.modo_confirmacao == AgendamentoOnlineConfig.MODO_SECRETARIA
-            else "SCHEDULED"
-        )
+        status = "SCHEDULED"
         # Ambos começam como SCHEDULED; modo secretaria = pendente de aprovação operacional
         # (status legado PENDING ainda existe; usamos SCHEDULED + origem online).
 
         from .agenda_service import criar_agendamento
         from .convenio_service import criar_appointment_procedures
+
+        notes = (observacoes or "").strip()
+        if so_consulta and not notes:
+            notes = "Consulta de avaliação (agendamento online)"
 
         appointment = criar_agendamento(
             {
@@ -638,10 +661,10 @@ def criar_agendamento_online(
                 "patient": patient,
                 "professional": professional,
                 "procedure": procedure,
-                "notes": (observacoes or "").strip() or None,
+                "notes": notes or None,
                 "duracao_minutos": duracao,
                 "origem": Appointment.ORIGEM_ONLINE,
-                "_procedures_list": [procedure],
+                "_procedures_list": [procedure] if procedure is not None else [],
             },
             user=None,
             request=None,
@@ -649,6 +672,6 @@ def criar_agendamento_online(
         if appointment.origem != Appointment.ORIGEM_ONLINE:
             appointment.origem = Appointment.ORIGEM_ONLINE
             appointment.save(update_fields=["origem", "updated_at"])
-        if not appointment.appointment_procedures.exists():
+        if procedure is not None and not appointment.appointment_procedures.exists():
             criar_appointment_procedures(appointment, [procedure])
         return appointment

@@ -80,6 +80,26 @@ const BENEFICIOS = [
 
 const HEX = /^#[0-9a-fA-F]{6}$/;
 
+/** Procedimento sintético para consulta de avaliação (sem procedure_id no backend). */
+const PROC_AVALIACAO: PublicoProcedimento = {
+  id: -1,
+  nome: "Consulta de avaliação",
+  descricao: "Avaliação clínica sem procedimento — ideal se você ainda não sabe o que precisa.",
+  categoria: "",
+  duracao_minutos: 0,
+  exibir_valor: false,
+  preco: null,
+  preco_rotulo: "Sob consulta",
+};
+
+function ehConsultaAvaliacao(p: PublicoProcedimento | null | undefined) {
+  return p?.id === PROC_AVALIACAO.id;
+}
+
+function paramProcedimento(p: PublicoProcedimento): number | "avaliacao" {
+  return ehConsultaAvaliacao(p) ? "avaliacao" : p.id;
+}
+
 function corValida(c: string | undefined, fallback: string) {
   return c && HEX.test(c) ? c : fallback;
 }
@@ -232,6 +252,10 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
   const mainRef = useRef<HTMLElement>(null);
 
   const temCategorias = categorias.length > 0;
+  const mostrarAvaliacao = Boolean(info?.permitir_consulta_avaliacao);
+  const duracaoSelecionada = ehConsultaAvaliacao(procedimento)
+    ? (profissional?.tempo_consulta_minutos || procedimento?.duracao_minutos || 0)
+    : (procedimento?.duracao_minutos ?? 0);
 
   /* ----------------------------- Carregamentos ----------------------------- */
 
@@ -390,7 +414,7 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
     setErroPasso("");
     setProfs(null);
     try {
-      const itens = await api.profissionais(slug, procedimento.id);
+      const itens = await api.profissionais(slug, paramProcedimento(procedimento));
       setProfs({ procId: procedimento.id, itens });
     } catch (err) {
       setErroPasso(mensagemErroAgendamentoOnline(err, "Não foi possível carregar os profissionais."));
@@ -402,14 +426,16 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [step, procedimento?.id]);
 
-  const chaveDias = profissional && procedimento ? `${profissional.id}:${procedimento.id}` : "";
+  const chaveDias = profissional && procedimento
+    ? `${profissional.id}:${paramProcedimento(procedimento)}`
+    : "";
 
   const carregarDias = useCallback(async () => {
     if (!profissional || !procedimento) return;
     setErroPasso("");
     setDias(null);
     try {
-      const r = await api.dias(slug, profissional.id, procedimento.id);
+      const r = await api.dias(slug, profissional.id, paramProcedimento(procedimento));
       setDias({ chave: chaveDias, itens: r.dias });
     } catch (err) {
       setErroPasso(mensagemErroAgendamentoOnline(err, "Não foi possível carregar as datas."));
@@ -427,7 +453,7 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
       setSlots(null);
       setErroPasso("");
       try {
-        const r = await api.slots(slug, profissional.id, procedimento.id, diaSel);
+        const r = await api.slots(slug, profissional.id, paramProcedimento(procedimento), diaSel);
         setSlots({ chave: `${chaveDias}:${diaSel}`, itens: r.slots });
       } catch (err) {
         setErroPasso(mensagemErroAgendamentoOnline(err, "Não foi possível carregar os horários."));
@@ -451,6 +477,9 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
   }, []);
 
   const voltar = () => {
+    if (step === 3 && ehConsultaAvaliacao(procedimento)) {
+      return irPara(temCategorias ? 1 : 2);
+    }
     if (step === 2 && !temCategorias) return irPara(0);
     if (step > 0 && step < 7) irPara((step - 1) as Step);
   };
@@ -465,6 +494,18 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
     setCategoria(c);
     setBusca("");
     irPara(2);
+  };
+
+  const escolherConsultaAvaliacao = () => {
+    if (!ehConsultaAvaliacao(procedimento)) {
+      setProfissional(null);
+      setDia("");
+      setHora("");
+    }
+    setCategoria(null);
+    setBusca("");
+    setProcedimento(PROC_AVALIACAO);
+    irPara(3);
   };
 
   const escolherProcedimento = (p: PublicoProcedimento) => {
@@ -575,6 +616,7 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
     setEnviando(true);
     setErroEnvio("");
     try {
+      const soAvaliacao = ehConsultaAvaliacao(procedimento);
       const r = await api.criar(slug, {
         cpf: apenasDigitos(cpf),
         nome: nome.trim(),
@@ -583,7 +625,9 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
         data_nascimento: nascimento,
         observacoes: observacoes.trim() || undefined,
         professional: profissional.id,
-        procedure: procedimento.id,
+        ...(soAvaliacao
+          ? { consulta_avaliacao: true }
+          : { procedure: procedimento.id }),
         date_ymd: dia,
         time: hora,
       });
@@ -617,9 +661,12 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
     const procedimentoNome = textoExibicao(resultado.procedure_nome || procedimento?.nome) || "—";
     const profissionalNome = textoExibicao(resultado.professional_nome || profissional?.nome) || "—";
     const quando = dia && hora ? textoExibicao(`${dataExtenso(dia)} às ${hora}`) || "—" : "—";
+    const rotuloAtendimento = ehConsultaAvaliacao(procedimento) || procedimentoNome === "Consulta de avaliação"
+      ? "Atendimento"
+      : "Procedimento";
     const linhas = [
       `*Agendamento confirmado — ${clinica}*`,
-      `Procedimento: ${procedimentoNome}`,
+      `${rotuloAtendimento}: ${procedimentoNome}`,
       `Profissional: ${profissionalNome}`,
       `Data e horário: ${quando}`,
       `Protocolo nº ${resultado.numero}`,
@@ -844,6 +891,25 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
                   <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3 pb-5 sm:px-5 [scrollbar-width:thin]">
                   {step === 1 && (
           <Secao titulo="Escolha uma categoria" desc="Que tipo de atendimento você procura?">
+            {mostrarAvaliacao ? (
+              <button
+                type="button"
+                onClick={escolherConsultaAvaliacao}
+                className={`mb-3 flex w-full items-center gap-3 rounded-3xl border bg-white p-4 text-left shadow-sm transition hover:shadow-md ${
+                  ehConsultaAvaliacao(procedimento) ? "border-2" : "border-pink-100"
+                }`}
+                style={ehConsultaAvaliacao(procedimento) ? { borderColor: "var(--ao-primary)" } : undefined}
+              >
+                <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl" style={softBg}>
+                  <Stethoscope className="h-6 w-6" style={primaryText} />
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block font-semibold">Consulta de avaliação</span>
+                  <span className="text-xs text-gray-500">Sem procedimento — só a avaliação</span>
+                </span>
+                <ChevronRight className="h-5 w-5 text-gray-400" />
+              </button>
+            ) : null}
             <div className="grid gap-3 sm:grid-cols-2">
               {categorias.map((c) => {
                 const ativo = categoria?.slug === c.slug;
@@ -887,6 +953,24 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
             titulo="Escolha o procedimento"
             desc={categoria ? `Categoria: ${categoria.nome}` : "Todos os procedimentos disponíveis"}
           >
+            {mostrarAvaliacao && !categoria ? (
+              <button
+                type="button"
+                onClick={escolherConsultaAvaliacao}
+                className={`mb-3 w-full rounded-3xl border bg-white p-4 text-left shadow-sm transition hover:shadow-md ${
+                  ehConsultaAvaliacao(procedimento) ? "border-2" : "border-pink-100"
+                }`}
+                style={ehConsultaAvaliacao(procedimento) ? { borderColor: "var(--ao-primary)" } : undefined}
+              >
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="font-semibold">Consulta de avaliação</p>
+                    <p className="mt-0.5 line-clamp-2 text-xs text-gray-500">{PROC_AVALIACAO.descricao}</p>
+                  </div>
+                  <p className="shrink-0 text-sm font-bold" style={primaryText}>Sob consulta</p>
+                </div>
+              </button>
+            ) : null}
             <div className="relative mb-4">
               <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
               <input
@@ -946,7 +1030,9 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
               <Carregando />
             ) : profs.itens.length === 0 ? (
               <p className="py-10 text-center text-sm text-gray-500">
-                Nenhum profissional disponível para este procedimento no momento.
+                {ehConsultaAvaliacao(procedimento)
+                  ? "Nenhum profissional liberado para agendamento online no momento."
+                  : "Nenhum profissional disponível para este procedimento no momento."}
               </p>
             ) : (
               <ul className="grid gap-3 sm:grid-cols-2">
@@ -1156,7 +1242,12 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
         {step === 6 && (
           <Secao titulo="Revise e confirme" desc="Confira se está tudo certo antes de finalizar.">
             <Card className="space-y-4">
-              <Linha icon={Sparkles} rotulo="Procedimento" valor={procedimento?.nome} extra={formatarDuracao(procedimento?.duracao_minutos ?? 0)} />
+              <Linha
+                icon={Sparkles}
+                rotulo={ehConsultaAvaliacao(procedimento) ? "Atendimento" : "Procedimento"}
+                valor={procedimento?.nome}
+                extra={duracaoSelecionada ? formatarDuracao(duracaoSelecionada) : undefined}
+              />
               <Linha icon={Stethoscope} rotulo="Profissional" valor={profissional?.nome} extra={profissional?.especialidade} />
               <Linha icon={CalendarCheck} rotulo="Data e horário" valor={`${dataExtenso(dia)} às ${hora}`} capitalize />
               {procedimento?.exibir_valor && procedimento.preco ? (
@@ -1289,7 +1380,12 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
                 <div className="rounded-2xl border border-pink-100 bg-[#fffafb] p-3.5 sm:p-4">
                   <Linha
                     icon={ClipboardList}
-                    rotulo="Procedimento"
+                    rotulo={
+                      ehConsultaAvaliacao(procedimento)
+                      || textoExibicao(resultado.procedure_nome) === "Consulta de avaliação"
+                        ? "Atendimento"
+                        : "Procedimento"
+                    }
                     valor={textoExibicao(resultado.procedure_nome || procedimento?.nome)}
                   />
                 </div>

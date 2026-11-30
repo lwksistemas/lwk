@@ -1,6 +1,7 @@
 /**
- * Domínio próprio da clínica (ex.: agenda.clinicaharmonis.com.br).
- * Páginas públicas sem /loja/{slug} no path.
+ * Domínio próprio da clínica:
+ * - publico (agenda.*): agendamento, termo, foto, recibo
+ * - app (app.*): login e ERP
  */
 
 import { getPrimaryApiBaseUrl, getPrimaryApiBaseUrlFromHost } from "@/lib/api-base";
@@ -10,6 +11,7 @@ export type DominioCustomizadoInfo = {
   atalho: string;
   dominio: string;
   nome: string;
+  tipo: "publico" | "app";
 };
 
 const LWK_HOSTS = new Set([
@@ -57,18 +59,22 @@ export async function fetchDominioCustomizado(
     if (!res.ok) return null;
     const data = (await res.json()) as DominioCustomizadoInfo;
     if (!data?.slug) return null;
+    if (data.tipo !== "app" && data.tipo !== "publico") {
+      data.tipo = "publico";
+    }
     return data;
   } catch {
     return null;
   }
 }
 
-/** Path canônico do agendamento no host atual (domínio próprio ou /loja/...). */
+/** Path canônico do agendamento no host atual (domínio público ou /loja/...). */
 export function pathAgendamentoOnline(slug: string, opts?: { confirmacaoToken?: string }): string {
   const qs = opts?.confirmacaoToken
     ? `?c=${encodeURIComponent(opts.confirmacaoToken)}`
     : "";
   if (typeof window !== "undefined" && isDominioCustomizadoHost(window.location.hostname)) {
+    // No host app o comprovante ainda usa path curto se cair aqui; preferir /loja no app.
     return `/agendamento-online${qs}`;
   }
   return `/loja/${slug}/agendamento-online${qs}`;

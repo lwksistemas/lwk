@@ -126,7 +126,20 @@ class Loja(models.Model):
         blank=True,
         help_text="Colunas visíveis na listagem de Clientes (clínica). Vazio = padrão sem Ações.",
     )
-    dominio_customizado = models.CharField(max_length=255, blank=True, unique=True, null=True)
+    dominio_customizado = models.CharField(
+        max_length=255,
+        blank=True,
+        unique=True,
+        null=True,
+        help_text="Host das páginas públicas (ex.: agenda.clinicaharmonis.com.br).",
+    )
+    dominio_app = models.CharField(
+        max_length=255,
+        blank=True,
+        unique=True,
+        null=True,
+        help_text="Host do login/ERP (ex.: app.clinicaharmonis.com.br). Plano Completo.",
+    )
 
     # ✅ NOVO v1421: Sistema híbrido de acesso às lojas
     atalho = models.SlugField(
@@ -397,6 +410,8 @@ class Loja(models.Model):
             'https://lwksistemas.com.br/felix'  # Padrão (atalho)
 
         """
+        if self.dominio_app:
+            return f"https://{self.dominio_app}"
         if self.dominio_customizado:
             return f"https://{self.dominio_customizado}"
         if self.subdomain:

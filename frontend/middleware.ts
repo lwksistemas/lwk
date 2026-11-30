@@ -6,13 +6,10 @@ import { fetchDominioCustomizado, isDominioCustomizadoHost } from '@/lib/dominio
 const LWK_SITE = 'https://lwksistemas.com.br';
 
 /**
- * Middleware de Isolamento de Grupos + domínio customizado (páginas públicas).
+ * Middleware de Isolamento de Grupos + domínio customizado.
  *
- * REGRAS DE SEGURANÇA:
- * 1. Super Admin: APENAS /superadmin/*
- * 2. Suporte: APENAS /suporte/*
- * 3. Lojas: APENAS /loja/{slug}/*
- * 4. Domínio próprio: só rotas públicas; ERP redireciona para lwksistemas
+ * - Host público (agenda): só páginas públicas
+ * - Host app: login + ERP da loja
  */
 export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
@@ -24,51 +21,31 @@ export async function middleware(request: NextRequest) {
     return handleDominioCustomizado(request, host, pathname);
   }
 
-  // ========================================
-  // ROTAS PÚBLICAS (sem autenticação)
-  // ========================================
-  const publicRoutes = [
-    '/',
-    '/forcar-atualizacao',
-  ];
-
+  const publicRoutes = ['/', '/forcar-atualizacao'];
   if (publicRoutes.includes(pathname)) {
     return NextResponse.next();
   }
 
-  // ========================================
-  // GRUPO 1: SUPER ADMIN
-  // ========================================
   if (pathname.startsWith('/superadmin')) {
     if (pathname === '/superadmin/login') {
       return NextResponse.next();
     }
-
     if (userType && userType !== 'superadmin') {
       return NextResponse.redirect(new URL(getRedirectUrl(userType, lojaSlug, request), request.url));
     }
-
     return NextResponse.next();
   }
 
-  // ========================================
-  // GRUPO 2: SUPORTE
-  // ========================================
   if (pathname.startsWith('/suporte')) {
     if (pathname === '/suporte/login') {
       return NextResponse.next();
     }
-
     if (userType && userType !== 'suporte') {
       return NextResponse.redirect(new URL(getRedirectUrl(userType, lojaSlug, request), request.url));
     }
-
     return NextResponse.next();
   }
 
-  // ========================================
-  // GRUPO 3: LOJAS
-  // ========================================
   if (pathname.startsWith('/loja')) {
     const slugMatch = pathname.match(/^\/loja\/([^\/]+)/);
     const requestedSlug = slugMatch ? slugMatch[1] : null;
@@ -121,6 +98,72 @@ async function handleDominioCustomizado(
 
   const slug = info.slug;
 
+  if (info.tipo === 'app') {
+    return handleDominioApp(request, slug, pathname);
+  }
+
+  return handleDominioPublico(request, slug, pathname);
+}
+
+function handleDominioApp(request: NextRequest, slug: string, pathname: string): NextResponse {
+  if (pathname === '/' || pathname === '') {
+    const dest = request.nextUrl.clone();
+    dest.pathname = '/login';
+    return NextResponse.redirect(dest);
+  }
+
+  if (pathname === '/login' || pathname === '/login/') {
+    const url = request.nextUrl.clone();
+    url.pathname = `/loja/${slug}/login`;
+    const res = NextResponse.rewrite(url);
+    res.headers.set('x-lwk-loja-slug', slug);
+    return res;
+  }
+
+  // Paths já com /loja/{slug}/...
+  if (pathname.startsWith(`/loja/${slug}/`) || pathname === `/loja/${slug}`) {
+    return NextResponse.next();
+  }
+
+  // Atalhos curtos → /loja/{slug}/...
+  if (
+    pathname.startsWith('/dashboard') ||
+    pathname.startsWith('/clinica-beleza') ||
+    pathname.startsWith('/agenda') ||
+    pathname.startsWith('/configuracoes') ||
+    pathname.startsWith('/financeiro') ||
+    pathname.startsWith('/assinatura') ||
+    pathname.startsWith('/suporte') ||
+    pathname.startsWith('/relatorios') ||
+    pathname === '/trocar-senha'
+  ) {
+    const url = request.nextUrl.clone();
+    url.pathname = pathname === '/trocar-senha' ? '/loja/trocar-senha' : `/loja/${slug}${pathname}`;
+    return NextResponse.rewrite(url);
+  }
+
+  // Páginas públicas token (raro no host app) — deixa passar
+  if (
+    pathname.startsWith('/confirmar-agendamento') ||
+    pathname.startsWith('/assinar-consentimento') ||
+    pathname.startsWith('/assinar-recibo') ||
+    pathname.startsWith('/enviar-foto') ||
+    pathname.startsWith('/agendamento-online')
+  ) {
+    if (pathname.startsWith('/agendamento-online')) {
+      const url = request.nextUrl.clone();
+      url.pathname = `/loja/${slug}/agendamento-online`;
+      return NextResponse.rewrite(url);
+    }
+    return NextResponse.next();
+  }
+
+  const dest = request.nextUrl.clone();
+  dest.pathname = '/login';
+  return NextResponse.redirect(dest);
+}
+
+function handleDominioPublico(request: NextRequest, slug: string, pathname: string): NextResponse {
   if (pathname === '/' || pathname === '') {
     const dest = request.nextUrl.clone();
     dest.pathname = '/agendamento-online';
@@ -145,8 +188,8 @@ async function handleDominioCustomizado(
     return NextResponse.next();
   }
 
-  // Login / ERP → site LWK da loja
-  return NextResponse.redirect(new URL(`/loja/${slug}/dashboard`, LWK_SITE));
+  // Login / ERP no host público → app LWK (login oficial fica no dominio_app quando existir)
+  return NextResponse.redirect(new URL(`/loja/${slug}/login`, LWK_SITE));
 }
 
 function getRedirectUrl(userType: string, lojaSlug?: string, request?: NextRequest): string {

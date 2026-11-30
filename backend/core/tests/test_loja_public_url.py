@@ -9,6 +9,7 @@ from core.loja_public_url import (
     loja_public_base_url,
     normalizar_host,
     url_agendamento_online,
+    url_login_loja,
 )
 
 
@@ -65,6 +66,7 @@ class LojaPublicUrlTest(SimpleTestCase):
             atalho="clinicaharmonis",
             slug="x",
             dominio_customizado="agenda.clinicaharmonis.com.br",
+            dominio_app="",
             plano=SimpleNamespace(tem_dominio_customizado=True),
         )
         with patch("core.short_link.build_short_url", side_effect=lambda url, **_: url) as mock_short:
@@ -72,3 +74,13 @@ class LojaPublicUrlTest(SimpleTestCase):
         self.assertTrue(url.startswith("https://agenda.clinicaharmonis.com.br/agendamento-online?c="))
         self.assertIn("tok%3Aa%3Ab", url)
         self.assertEqual(mock_short.call_args.args[0], url)
+
+    @override_settings(FRONTEND_URL="https://lwksistemas.com.br")
+    def test_login_usa_dominio_app(self):
+        loja = SimpleNamespace(
+            slug="37302743000126",
+            dominio_customizado="agenda.clinicaharmonis.com.br",
+            dominio_app="app.clinicaharmonis.com.br",
+            plano=SimpleNamespace(tem_dominio_customizado=True),
+        )
+        self.assertEqual(url_login_loja(loja), "https://app.clinicaharmonis.com.br/login")

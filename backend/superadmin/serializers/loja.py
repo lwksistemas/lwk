@@ -12,22 +12,34 @@ from .financeiro import FinanceiroLojaSerializer
 logger = logging.getLogger(__name__)
 
 
-def _validar_dominio_customizado(value, *, instance=None):
+def _validar_host_dominio_loja(value, *, instance=None, campo: str = "dominio_customizado"):
     from core.loja_public_url import host_valido_dominio, normalizar_host
 
     raw = (value or "").strip()
     if not raw:
         return None
     host = normalizar_host(raw)
+    exemplo = "agenda.clinicaharmonis.com.br" if campo == "dominio_customizado" else "app.clinicaharmonis.com.br"
     if not host_valido_dominio(host):
         raise serializers.ValidationError(
-            "Informe só o host, sem https:// (ex.: agenda.clinicaharmonis.com.br)."
+            f"Informe só o host, sem https:// (ex.: {exemplo})."
         )
-    qs = Loja.objects.filter(dominio_customizado__iexact=host)
+    # Único entre dominio_customizado e dominio_app (mesma loja ou outra)
+    qs_pub = Loja.objects.filter(dominio_customizado__iexact=host)
+    qs_app = Loja.objects.filter(dominio_app__iexact=host)
     if instance is not None:
-        qs = qs.exclude(pk=instance.pk)
-    if qs.exists():
-        raise serializers.ValidationError("Este domínio já está em uso por outra loja.")
+        qs_pub = qs_pub.exclude(pk=instance.pk)
+        qs_app = qs_app.exclude(pk=instance.pk)
+    if qs_pub.exists() or qs_app.exists():
+        raise serializers.ValidationError("Este domínio já está em uso.")
+    if instance is not None:
+        outro = normalizar_host(
+            getattr(instance, "dominio_app" if campo == "dominio_customizado" else "dominio_customizado", None)
+        )
+        if outro and outro == host:
+            raise serializers.ValidationError(
+                "O domínio público (agenda) e o do app (login) devem ser diferentes."
+            )
     return host
 
 
@@ -79,13 +91,16 @@ class LojaSerializer(
         return data
 
     def validate_dominio_customizado(self, value):
-        return _validar_dominio_customizado(value, instance=self.instance)
+        return _validar_host_dominio_loja(value, instance=self.instance, campo="dominio_customizado")
+
+    def validate_dominio_app(self, value):
+        return _validar_host_dominio_loja(value, instance=self.instance, campo="dominio_app")
 
     def update(self, instance, validated_data):
         new_email = validated_data.pop("owner_email_edit", None)
         new_username = validated_data.pop("owner_username_edit", None)
         new_name = validated_data.pop("owner_name_edit", None)
-        dominio_alterado = "dominio_customizado" in validated_data
+        dominio_alterado = "dominio_customizado" in validated_data or "dominio_app" in validated_data
         instance = super().update(instance, validated_data)
         if dominio_alterado:
             try:
@@ -162,7 +177,7 @@ class LojaCreateSerializer(
             "forma_pagamento_preferida",  # ✅ NOVO: Forma de pagamento
             "owner_full_name", "owner_username", "owner_password", "owner_email", "owner_telefone",
             "dia_vencimento", "dias_degustacao",
-            "logo", "cor_primaria", "cor_secundaria", "dominio_customizado",
+            "logo", "cor_primaria", "cor_secundaria", "dominio_customizado", "dominio_app",
             "atalho", "subdomain",  # ✅ NOVO v1421: Sistema híbrido de acesso
         ]
         extra_kwargs = {
@@ -243,7 +258,10 @@ class LojaCreateSerializer(
         return atalho
 
     def validate_dominio_customizado(self, value):
-        return _validar_dominio_customizado(value, instance=self.instance)
+        return _validar_host_dominio_loja(value, instance=self.instance, campo="dominio_customizado")
+
+    def validate_dominio_app(self, value):
+        return _validar_host_dominio_loja(value, instance=self.instance, campo="dominio_app")
 
     def _validate_cep_enriquecer(self, attrs: dict) -> dict:
         """Tenta enriquecer CEP e normaliza campos de endereço. Retorna attrs modificado."""

@@ -1,4 +1,4 @@
-"""URL pública da loja (domínio customizado do plano Completo)."""
+"""URL pública / app da loja (domínio customizado do plano Completo)."""
 from __future__ import annotations
 
 import re
@@ -26,9 +26,6 @@ def normalizar_host(valor: str | None) -> str:
         host = (urlparse(raw).hostname or "").lower().strip(".")
     except ValueError:
         return ""
-    if host.startswith("www.") and host.count(".") > 1:
-        # Mantém www. se for o host cadastrado; só remove porta.
-        pass
     return host
 
 
@@ -49,16 +46,31 @@ def host_valido_dominio(host: str) -> bool:
     return bool(_HOST_RE.match(h))
 
 
+def _plano_libera_dominio(loja) -> bool:
+    plano = getattr(loja, "plano", None)
+    if plano is None:
+        return True
+    return bool(getattr(plano, "tem_dominio_customizado", False))
+
+
 def loja_usa_dominio_customizado(loja) -> bool:
+    """True se a loja tem host de páginas públicas (agenda)."""
     if loja is None:
         return False
     dominio = normalizar_host(getattr(loja, "dominio_customizado", None))
     if not dominio or not host_valido_dominio(dominio):
         return False
-    plano = getattr(loja, "plano", None)
-    if plano is None:
-        return True
-    return bool(getattr(plano, "tem_dominio_customizado", False))
+    return _plano_libera_dominio(loja)
+
+
+def loja_usa_dominio_app(loja) -> bool:
+    """True se a loja tem host de login/ERP (app)."""
+    if loja is None:
+        return False
+    dominio = normalizar_host(getattr(loja, "dominio_app", None))
+    if not dominio or not host_valido_dominio(dominio):
+        return False
+    return _plano_libera_dominio(loja)
 
 
 def frontend_url_padrao() -> str:
@@ -66,13 +78,35 @@ def frontend_url_padrao() -> str:
 
 
 def loja_public_base_url(loja=None, *, loja_id: int | None = None) -> str:
-    """Base HTTPS das páginas públicas da loja (domínio próprio ou FRONTEND_URL)."""
+    """Base HTTPS das páginas públicas da loja (domínio agenda ou FRONTEND_URL)."""
     resolved = loja
     if resolved is None and loja_id:
         resolved = _carregar_loja(loja_id)
     if loja_usa_dominio_customizado(resolved):
         return f"https://{normalizar_host(resolved.dominio_customizado)}"
     return frontend_url_padrao()
+
+
+def loja_app_base_url(loja=None, *, loja_id: int | None = None) -> str:
+    """Base HTTPS do login/ERP (domínio app ou FRONTEND_URL)."""
+    resolved = loja
+    if resolved is None and loja_id:
+        resolved = _carregar_loja(loja_id)
+    if loja_usa_dominio_app(resolved):
+        return f"https://{normalizar_host(resolved.dominio_app)}"
+    return frontend_url_padrao()
+
+
+def url_login_loja(loja) -> str:
+    """URL absoluta da página de login da loja."""
+    if loja is None:
+        return ""
+    slug = (getattr(loja, "slug", None) or "").strip()
+    if not slug:
+        return ""
+    if loja_usa_dominio_app(loja):
+        return f"{loja_app_base_url(loja)}/login"
+    return f"{frontend_url_padrao()}/loja/{slug}/login"
 
 
 def path_agendamento_online(loja) -> str:
@@ -106,8 +140,8 @@ def link_publico_agendamento_config(loja) -> str:
     return path_agendamento_online(loja)
 
 
-def resolver_loja_por_dominio(host: str):
-    """Retorna Loja ativa com dominio_customizado = host e plano liberado."""
+def resolver_loja_por_dominio(host: str) -> tuple | None:
+    """Retorna (loja, tipo) com tipo 'publico' | 'app', ou None."""
     h = normalizar_host(host)
     if not h or not host_valido_dominio(h):
         return None
@@ -115,26 +149,40 @@ def resolver_loja_por_dominio(host: str):
     cached = cache.get(cache_key)
     if cached is False:
         return None
-    if isinstance(cached, int):
-        return _carregar_loja(cached)
+    if isinstance(cached, dict) and cached.get("id") and cached.get("tipo") in ("publico", "app"):
+        loja = _carregar_loja(cached["id"])
+        if loja:
+            return loja, cached["tipo"]
+        return None
 
     from superadmin.models import Loja
 
-    loja = (
+    loja_pub = (
         Loja.objects.using("default")
         .select_related("plano")
         .filter(is_active=True, dominio_customizado__iexact=h)
         .first()
     )
-    if not loja or not loja_usa_dominio_customizado(loja):
-        cache.set(cache_key, False, _CACHE_TTL)
-        return None
-    cache.set(cache_key, loja.id, _CACHE_TTL)
-    return loja
+    if loja_pub and loja_usa_dominio_customizado(loja_pub):
+        cache.set(cache_key, {"id": loja_pub.id, "tipo": "publico"}, _CACHE_TTL)
+        return loja_pub, "publico"
+
+    loja_app = (
+        Loja.objects.using("default")
+        .select_related("plano")
+        .filter(is_active=True, dominio_app__iexact=h)
+        .first()
+    )
+    if loja_app and loja_usa_dominio_app(loja_app):
+        cache.set(cache_key, {"id": loja_app.id, "tipo": "app"}, _CACHE_TTL)
+        return loja_app, "app"
+
+    cache.set(cache_key, False, _CACHE_TTL)
+    return None
 
 
 def origem_dominio_customizado_permitida(origin: str | None) -> bool:
-    """True se Origin for https://{dominio_customizado} de loja elegível."""
+    """True se Origin for https://{dominio_customizado|dominio_app} de loja elegível."""
     host = normalizar_host(origin)
     if not host:
         return False
@@ -159,16 +207,17 @@ def listar_origens_dominios_customizados() -> list[str]:
             Loja.objects.using("default")
             .select_related("plano")
             .filter(is_active=True)
-            .exclude(dominio_customizado__isnull=True)
-            .exclude(dominio_customizado="")
         )
         origens = []
         for loja in qs:
-            if not loja_usa_dominio_customizado(loja):
-                continue
-            host = normalizar_host(loja.dominio_customizado)
-            if host:
-                origens.append(f"https://{host}")
+            if loja_usa_dominio_customizado(loja):
+                host = normalizar_host(loja.dominio_customizado)
+                if host:
+                    origens.append(f"https://{host}")
+            if loja_usa_dominio_app(loja):
+                host = normalizar_host(loja.dominio_app)
+                if host:
+                    origens.append(f"https://{host}")
         origens = list(dict.fromkeys(origens))
     except Exception:
         origens = []

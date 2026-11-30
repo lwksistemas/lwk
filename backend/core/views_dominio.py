@@ -7,7 +7,7 @@ from core.loja_public_url import normalizar_host, resolver_loja_por_dominio
 
 
 class DominioCustomizadoResolveView(APIView):
-    """GET /api/core/dominio-customizado/?host=agenda.clinicaharmonis.com.br"""
+    """GET /api/core/dominio-customizado/?host=app.clinicaharmonis.com.br"""
 
     permission_classes = [AllowAny]
     authentication_classes = []
@@ -20,12 +20,14 @@ class DominioCustomizadoResolveView(APIView):
         )
         if not host:
             return Response({"detail": "Informe host."}, status=400)
-        loja = resolver_loja_por_dominio(host)
-        if not loja:
+        resolved = resolver_loja_por_dominio(host)
+        if not resolved:
             return Response({"detail": "Domínio não encontrado."}, status=404)
+        loja, tipo = resolved
         return Response({
             "slug": loja.slug,
             "atalho": loja.atalho or "",
-            "dominio": normalizar_host(loja.dominio_customizado),
+            "dominio": host,
             "nome": loja.nome,
+            "tipo": tipo,
         })

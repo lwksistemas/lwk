@@ -157,7 +157,7 @@ class AppointmentProcedureSerializer(serializers.ModelSerializer):
         model = AppointmentProcedure
         fields = [
             "id", "procedure", "procedure_name", "duracao_minutos",
-            "duracao", "valor", "valor_efetivo", "ordem",
+            "duracao", "valor", "quantidade", "valor_efetivo", "ordem",
         ]
 
     def get_duracao(self, obj):

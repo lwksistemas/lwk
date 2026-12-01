@@ -18,6 +18,63 @@ export function aplicarDescontoProtocolo(
   return { desconto, liquido: Math.round((total - desconto) * 100) / 100 };
 }
 
+export type LinhaProtocoloComQuantidade = {
+  preco: number;
+  quantidade: number;
+  desconto_tipo?: string;
+  desconto_valor?: number;
+};
+
+/** Conta do pacote: Σ (unitário × quantidade), com desconto no total ou por linha. */
+export function montarContaPacoteComQuantidades(
+  linhas: LinhaProtocoloComQuantidade[],
+  escopo: "total" | "individual",
+  descontoTipo: DescontoTipo,
+  descontoValor: number,
+): { bruto: number; desconto: number; liquido: number } {
+  const preparadas = linhas.map((linha) => {
+    const qty = Math.max(1, Math.floor(Number(linha.quantidade) || 1));
+    const unit = Math.round((Number(linha.preco) || 0) * 100) / 100;
+    return {
+      bruto: Math.round(unit * qty * 100) / 100,
+      desconto_tipo: linha.desconto_tipo,
+      desconto_valor: linha.desconto_valor,
+    };
+  });
+
+  if (escopo === "individual") {
+    let bruto = 0;
+    let desconto = 0;
+    let liquido = 0;
+    for (const linha of preparadas) {
+      const tipo = linha.desconto_tipo === "fixo" ? "fixo" : "percentual";
+      const temDesconto =
+        (linha.desconto_tipo === "percentual" || linha.desconto_tipo === "fixo") &&
+        Number(linha.desconto_valor) > 0;
+      const aplicado = temDesconto
+        ? aplicarDescontoProtocolo(linha.bruto, tipo, Number(linha.desconto_valor) || 0)
+        : { desconto: 0, liquido: linha.bruto };
+      bruto += linha.bruto;
+      desconto += aplicado.desconto;
+      liquido += aplicado.liquido;
+    }
+    return {
+      bruto: Math.round(bruto * 100) / 100,
+      desconto: Math.round(desconto * 100) / 100,
+      liquido: Math.round(liquido * 100) / 100,
+    };
+  }
+
+  const bruto = Math.round(preparadas.reduce((acc, l) => acc + l.bruto, 0) * 100) / 100;
+  if (!descontoTipo || !descontoValor) {
+    return { bruto, desconto: 0, liquido: bruto };
+  }
+  return (() => {
+    const { desconto, liquido } = aplicarDescontoProtocolo(bruto, descontoTipo, descontoValor);
+    return { bruto, desconto, liquido };
+  })();
+}
+
 export type ResumoFinanceiroProtocoloForm = {
   valorPorSessao: number;
   quantidadeSessoes: number;
@@ -27,23 +84,72 @@ export type ResumoFinanceiroProtocoloForm = {
   valorPorSessaoComDesconto: number;
 };
 
-/** Quadro financeiro do formulário: composição por sessão × quantidade de sessões. */
+/**
+ * Quadro financeiro: totais do pacote (já com quantidades).
+ * Valor/sessão e Final/sessão = média (pacote ÷ sessões).
+ */
 export function montarResumoFinanceiroProtocoloForm(
   conta: { bruto: number; desconto: number; liquido: number },
   sessoesRaw: string | number,
 ): ResumoFinanceiroProtocoloForm {
   const sessoes = Math.max(1, Math.floor(Number(sessoesRaw) || 1));
-  const brutoSessao = Math.round((Number(conta.bruto) || 0) * 100) / 100;
-  const descontoSessao = Math.round((Number(conta.desconto) || 0) * 100) / 100;
-  const liquidoSessao = Math.round((Number(conta.liquido) || 0) * 100) / 100;
+  const bruto = Math.round((Number(conta.bruto) || 0) * 100) / 100;
+  const desconto = Math.round((Number(conta.desconto) || 0) * 100) / 100;
+  const liquido = Math.round((Number(conta.liquido) || 0) * 100) / 100;
   return {
-    valorPorSessao: brutoSessao,
+    valorPorSessao: Math.round((bruto / sessoes) * 100) / 100,
     quantidadeSessoes: sessoes,
-    valorTotalSemDesconto: Math.round(brutoSessao * sessoes * 100) / 100,
-    desconto: Math.round(descontoSessao * sessoes * 100) / 100,
-    valorFinal: Math.round(liquidoSessao * sessoes * 100) / 100,
-    valorPorSessaoComDesconto: liquidoSessao,
+    valorTotalSemDesconto: bruto,
+    desconto,
+    valorFinal: liquido,
+    valorPorSessaoComDesconto: Math.round((liquido / sessoes) * 100) / 100,
   };
+}
+
+export type CelulaDistribuicao = { sessao: number; quantidade: number };
+
+export function somaDistribuicao(distribuicao: CelulaDistribuicao[]): number {
+  return distribuicao.reduce((acc, cell) => acc + Math.max(0, Math.floor(Number(cell.quantidade) || 0)), 0);
+}
+
+export function distribuicaoTodasSessoes(sessoes: number): CelulaDistribuicao[] {
+  const n = Math.max(1, Math.floor(Number(sessoes) || 1));
+  return Array.from({ length: n }, (_, i) => ({ sessao: i + 1, quantidade: 1 }));
+}
+
+export function podarDistribuicao(
+  distribuicao: CelulaDistribuicao[],
+  sessoes: number,
+): CelulaDistribuicao[] {
+  const n = Math.max(1, Math.floor(Number(sessoes) || 1));
+  return distribuicao
+    .filter((cell) => cell.sessao >= 1 && cell.sessao <= n && cell.quantidade > 0)
+    .map((cell) => ({ sessao: cell.sessao, quantidade: Math.floor(cell.quantidade) }));
+}
+
+export function ratearLiquidoPorSessao(
+  valorTotal: number,
+  brutosPorSessao: number[],
+): number[] {
+  const liquido = Math.round((Number(valorTotal) || 0) * 100) / 100;
+  const brutos = brutosPorSessao.map((b) => Math.round((Number(b) || 0) * 100) / 100);
+  const soma = brutos.reduce((a, b) => a + b, 0);
+  if (soma <= 0) return brutos.map(() => 0);
+  const positivos = brutos.map((b, i) => (b > 0 ? i : -1)).filter((i) => i >= 0);
+  const ultimo = positivos[positivos.length - 1];
+  const partes = brutos.map(() => 0);
+  let acumulado = 0;
+  for (let i = 0; i < brutos.length; i += 1) {
+    if (brutos[i] <= 0) continue;
+    if (i === ultimo) {
+      partes[i] = Math.round((liquido - acumulado) * 100) / 100;
+    } else {
+      const parte = Math.floor((liquido * brutos[i] * 100) / soma) / 100;
+      partes[i] = parte;
+      acumulado = Math.round((acumulado + parte) * 100) / 100;
+    }
+  }
+  return partes;
 }
 
 export type SituacaoProtocoloContrato =

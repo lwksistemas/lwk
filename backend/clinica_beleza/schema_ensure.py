@@ -658,6 +658,7 @@ def _ensure_protocolo_personalizado(cursor) -> None:
                 id BIGSERIAL PRIMARY KEY,
                 loja_id INTEGER NOT NULL,
                 valor NUMERIC(10,2) NOT NULL,
+                quantidade INTEGER NOT NULL DEFAULT 1,
                 contrato_id BIGINT NOT NULL
                     REFERENCES clinica_beleza_protocolo_contrato(id) ON DELETE CASCADE,
                 procedure_id BIGINT NOT NULL
@@ -668,6 +669,40 @@ def _ensure_protocolo_personalizado(cursor) -> None:
         cursor.execute(
             "CREATE INDEX IF NOT EXISTS clinica_beleza_protocolo_contrato_procedimento_loja_id_idx "
             "ON clinica_beleza_protocolo_contrato_procedimento (loja_id)",
+        )
+    if not column_exists(cursor, "clinica_beleza_protocolo_contrato_procedimento", "quantidade"):
+        cursor.execute(
+            "ALTER TABLE clinica_beleza_protocolo_contrato_procedimento "
+            "ADD COLUMN quantidade INTEGER NOT NULL DEFAULT 1",
+        )
+    if not column_exists(cursor, "clinica_beleza_protocolo_contrato", "composicao_version"):
+        cursor.execute(
+            "ALTER TABLE clinica_beleza_protocolo_contrato "
+            "ADD COLUMN composicao_version SMALLINT NOT NULL DEFAULT 1",
+        )
+    if not column_exists(cursor, "clinica_beleza_appointment_procedures", "quantidade"):
+        cursor.execute(
+            "ALTER TABLE clinica_beleza_appointment_procedures "
+            "ADD COLUMN quantidade INTEGER NOT NULL DEFAULT 1",
+        )
+    if not table_exists(cursor, "clinica_beleza_protocolo_contrato_sessao_proc"):
+        cursor.execute("""
+            CREATE TABLE clinica_beleza_protocolo_contrato_sessao_proc (
+                id BIGSERIAL PRIMARY KEY,
+                loja_id INTEGER NOT NULL,
+                sessao_numero INTEGER NOT NULL,
+                quantidade INTEGER NOT NULL DEFAULT 1,
+                contrato_id BIGINT NOT NULL
+                    REFERENCES clinica_beleza_protocolo_contrato(id) ON DELETE CASCADE,
+                procedure_id BIGINT NOT NULL
+                    REFERENCES clinica_beleza_procedure(id) ON DELETE RESTRICT,
+                CONSTRAINT cb_protocolo_contrato_sessao_proc_uniq
+                    UNIQUE (contrato_id, sessao_numero, procedure_id)
+            )
+        """)
+        cursor.execute(
+            "CREATE INDEX IF NOT EXISTS clinica_beleza_protocolo_contrato_sessao_proc_loja_id_idx "
+            "ON clinica_beleza_protocolo_contrato_sessao_proc (loja_id)",
         )
     if not table_exists(cursor, "clinica_beleza_protocolo_contrato_produto"):
         cursor.execute("""

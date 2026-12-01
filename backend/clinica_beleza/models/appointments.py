@@ -349,6 +349,11 @@ class AppointmentProcedure(LojaIsolationMixin, models.Model):
         verbose_name="Valor (R$)",
         help_text="Opcional. Se vazio, usa o preço cadastrado do procedimento.",
     )
+    quantidade = models.PositiveIntegerField(
+        default=1,
+        verbose_name="Quantidade de aplicações",
+        help_text="Aplicações deste procedimento nesta sessão (protocolo personalizado).",
+    )
     ordem = models.PositiveSmallIntegerField(default=0, verbose_name="Ordem")
 
     objects = LojaIsolationManager()

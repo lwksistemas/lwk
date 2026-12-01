@@ -265,28 +265,47 @@ class ConsultaSerializer(TenantQuerysetMixin, serializers.ModelSerializer):
         return Decimal(str(appointment.valor_total or 0))
 
     def get_cobranca_protocolo(self, obj):
-        """Pacote personalizado ainda sem forma de pagamento. O recebimento escolhe."""
+        """Pacote personalizado: parcela = composição da sessão (ou pacote se TOTAL/pendente)."""
         appointment = getattr(obj, "appointment", None)
         contrato = getattr(appointment, "protocolo_contrato", None) if appointment is not None else None
         if contrato is None or getattr(contrato, "protocol_id", None):
             return None
-        from ..protocolo_comercial import dividir_valor_protocolo
-        from ..protocolo_personalizado import contrato_tem_recebimento
+        from ..protocolo_personalizado import (
+            _linhas_conta_do_contrato,
+            _partes_cobranca_composicao,
+            contrato_tem_recebimento,
+            protocolo_quitado,
+        )
 
         sessoes = int(contrato.sessoes or 1)
         bruto = Decimal(str(contrato.valor_bruto or 0))
         liquido = Decimal(str(contrato.valor_total or 0))
         forma = (contrato.forma_cobranca or "").strip()
-        pendente = forma not in ("POR_CONSULTA", "TOTAL") or not contrato_tem_recebimento(contrato)
-        if forma in ("POR_CONSULTA", "TOTAL"):
-            forma_divisao = forma
-        else:
-            # Sem forma ainda: mostra o pacote inteiro; a escolha no Receber redefine a parcela.
-            forma_divisao = "TOTAL"
-        partes = dividir_valor_protocolo(contrato.valor_total, sessoes, forma_divisao)
+        quitado = protocolo_quitado(contrato)
+        pendente = (not quitado) and (
+            forma not in ("POR_CONSULTA", "TOTAL") or not contrato_tem_recebimento(contrato)
+        )
         indice = (getattr(appointment, "sessao_numero", None) or 1) - 1
-        parcela = partes[indice] if 0 <= indice < len(partes) else Decimal(0)
-        if pendente and forma not in ("POR_CONSULTA", "TOTAL"):
+        if quitado:
+            parcela = Decimal("0.00")
+        elif forma == "POR_CONSULTA" or (
+            forma == "" and contrato.distribuicao_sessoes.exists()
+        ):
+            linhas_db = list(contrato.procedimentos.select_related("procedure").order_by("id"))
+            dist_rows = list(contrato.distribuicao_sessoes.all())
+            linhas_conta = _linhas_conta_do_contrato(contrato, linhas_db, dist_rows)
+            partes = _partes_cobranca_composicao(contrato, linhas_conta, "POR_CONSULTA")
+            parcela = partes[indice] if 0 <= indice < len(partes) else Decimal(0)
+            if forma == "" and pendente:
+                # Ainda sem forma: mostra o valor desta sessão e o total do pacote.
+                pass
+        elif forma == "TOTAL":
+            # TOTAL: cobrança na sessão escolhida; demais 0.
+            if contrato_tem_recebimento(contrato):
+                parcela = Decimal("0.00")
+            else:
+                parcela = liquido
+        else:
             parcela = liquido
         return {
             "nome": contrato.nome or "Protocolo personalizado",
@@ -297,6 +316,7 @@ class ConsultaSerializer(TenantQuerysetMixin, serializers.ModelSerializer):
             "sessao": getattr(appointment, "sessao_numero", None) or 1,
             "valor_parcela": float(parcela),
             "pendente": pendente,
+            "quitado": quitado,
         }
 
     def get_valor_procedimentos(self, obj):

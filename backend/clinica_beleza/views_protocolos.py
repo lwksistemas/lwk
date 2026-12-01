@@ -25,6 +25,7 @@ from .permissions import (
     CLINICA_CLINICAL,
     CLINICA_RECEPCAO,
     _loja_and_profissional,
+    is_clinica_admin,
     professional_id_do_usuario,
     resolve_agenda_professional_scope,
 )
@@ -237,7 +238,12 @@ class ProtocoloPersonalizadoCreateView(APIView):
         contratos = (
             ProtocoloContrato.objects.filter(patient=patient, protocol__isnull=True)
             .select_related("professional")
-            .prefetch_related("procedimentos__procedure", "produtos_sessao__produto", "agendamentos")
+            .prefetch_related(
+                "procedimentos__procedure",
+                "produtos_sessao__produto",
+                "distribuicao_sessoes",
+                "agendamentos",
+            )
             .order_by("-created_at")
         )
         return Response([_serializar_protocolo_personalizado(item) for item in contratos])
@@ -305,6 +311,7 @@ class ProtocoloPersonalizadoDetailView(GetObjectMixin, APIView):
                 nome=str(data.get("nome") or ""),
                 etapas=data,
                 request=request,
+                forcar_admin=is_clinica_admin(request),
             )
         except (TypeError, ValueError):
             return Response({"detail": "Revise sessões, intervalo, duração e desconto."}, status=status.HTTP_400_BAD_REQUEST)
@@ -317,7 +324,7 @@ class ProtocoloPersonalizadoDetailView(GetObjectMixin, APIView):
         if contrato is None:
             return Response({"detail": "Protocolo não encontrado."}, status=status.HTTP_404_NOT_FOUND)
         try:
-            excluir_protocolo_personalizado(contrato)
+            excluir_protocolo_personalizado(contrato, request=request)
         except AgendaValidationError as exc:
             return Response({"detail": exc.message}, status=status.HTTP_400_BAD_REQUEST)
         return Response(status=status.HTTP_204_NO_CONTENT)
@@ -423,13 +430,22 @@ def _serializar_protocolo_personalizado(contrato):
         else False
     )
     rotulos = _rotulos_categoria_procedimento()
+    dist_por_proc: dict[int, list] = {}
+    for cell in contrato.distribuicao_sessoes.all():
+        dist_por_proc.setdefault(cell.procedure_id, []).append({
+            "sessao": cell.sessao_numero,
+            "quantidade": cell.quantidade,
+        })
     procedimentos = []
     for linha in contrato.procedimentos.all():
         slug, rotulo = _categoria_de_procedimento(linha.procedure.categoria, rotulos)
+        dist = sorted(dist_por_proc.get(linha.procedure_id, []), key=lambda c: c["sessao"])
         procedimentos.append({
             "id": linha.procedure_id,
             "nome": linha.procedure.nome,
             "preco": str(linha.valor),
+            "quantidade": int(linha.quantidade or 1),
+            "distribuicao": dist,
             "categoria": slug,
             "categoria_nome": rotulo,
             "desconto_tipo": linha.desconto_tipo or "percentual",
@@ -465,6 +481,7 @@ def _serializar_protocolo_personalizado(contrato):
         "desconto_valor": str(contrato.desconto_valor),
         "valor_bruto": str(contrato.valor_bruto),
         "valor_total": acompanhamento["valor_total"],
+        "composicao_version": getattr(contrato, "composicao_version", 1),
         "na_agenda": acompanhamento["sessoes_agenda"],
         "pode_editar": protocolo_pode_editar(status_lista),
         "pode_excluir": motivo_impede_exclusao(status_lista, tem_pagamento) == "",
@@ -523,14 +540,23 @@ def _procedimentos_do_pedido(raw):
             pk = int(item.get("procedure") or item.get("id"))
             tipo = str(item.get("desconto_tipo") or "").strip().lower()
             valor = item.get("desconto_valor") or 0
+            quantidade = item.get("quantidade")
+            distribuicao = item.get("distribuicao")
+            distribuir_todas = bool(item.get("distribuir_todas_sessoes"))
         else:
             pk = int(item)
             tipo = ""
             valor = 0
-        pedidos.append((pk, tipo, valor))
-    encontrados = {item.id: item for item in Procedure.objects.filter(pk__in=[pk for pk, _tipo, _valor in pedidos])}
+            quantidade = 1
+            distribuicao = None
+            distribuir_todas = False
+        pedidos.append((pk, tipo, valor, quantidade, distribuicao, distribuir_todas))
+    encontrados = {
+        item.id: item
+        for item in Procedure.objects.filter(pk__in=[pk for pk, *_rest in pedidos])
+    }
     procedimentos = []
-    for pk, tipo, valor in pedidos:
+    for pk, tipo, valor, quantidade, distribuicao, distribuir_todas in pedidos:
         procedure = encontrados.get(pk)
         if procedure is None:
             raise AgendaValidationError("Procedimento não encontrado.")
@@ -538,6 +564,9 @@ def _procedimentos_do_pedido(raw):
             "procedure": procedure,
             "desconto_tipo": tipo,
             "desconto_valor": valor,
+            "quantidade": quantidade,
+            "distribuicao": distribuicao,
+            "distribuir_todas_sessoes": distribuir_todas,
         })
     return procedimentos
 

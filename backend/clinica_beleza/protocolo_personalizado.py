@@ -13,7 +13,6 @@ from .protocolo_comercial import (
     LIMITE_BUSCA_HORARIO,
     UNIDADES_INTERVALO,
     datas_das_sessoes,
-    dividir_valor_protocolo,
     encaixar_horarios,
     intervalos_ocupados_profissional,
 )
@@ -81,16 +80,80 @@ def _normalizar_procedimento(item) -> dict:
         procedure = item.get("procedure", item)
         tipo = (item.get("desconto_tipo") or "").strip().lower()
         valor = item.get("desconto_valor") or 0
+        try:
+            quantidade = int(item.get("quantidade") or 1)
+        except (TypeError, ValueError):
+            quantidade = 0
+        distribuicao = item.get("distribuicao")
+        distribuir_todas = bool(item.get("distribuir_todas_sessoes"))
     else:
         procedure = item
         tipo = ""
         valor = 0
+        quantidade = 1
+        distribuicao = None
+        distribuir_todas = False
     if tipo not in ("", "percentual", "fixo"):
         raise AgendaValidationError("Escolha desconto em reais ou em porcentagem.")
-    return {"procedure": procedure, "desconto_tipo": tipo, "desconto_valor": valor}
+    if quantidade < 1:
+        raise AgendaValidationError("A quantidade de aplicações precisa ser pelo menos 1.")
+    return {
+        "procedure": procedure,
+        "desconto_tipo": tipo,
+        "desconto_valor": valor,
+        "quantidade": quantidade,
+        "distribuicao": distribuicao,
+        "distribuir_todas_sessoes": distribuir_todas,
+    }
 
 
-def _validar_itens(procedimentos, produtos):
+def _normalizar_distribuicao(item: dict, sessoes: int) -> list[dict]:
+    """Resolve a grade: atalho todas as sessões ou lista explícita. Não inventa quantidade."""
+    qty = int(item["quantidade"])
+    sessoes = int(sessoes)
+    if item.get("distribuir_todas_sessoes"):
+        if qty != sessoes:
+            raise AgendaValidationError(
+                "Para distribuir em todas as sessões, a quantidade de aplicações "
+                "precisa ser igual ao número de sessões (1 por sessão).",
+            )
+        return [{"sessao": n, "quantidade": 1} for n in range(1, sessoes + 1)]
+
+    raw = item.get("distribuicao")
+    if not isinstance(raw, list) or not raw:
+        raise AgendaValidationError(
+            "Informe em quais sessões cada procedimento será aplicado.",
+        )
+    mapa: dict[int, int] = {}
+    for cell in raw:
+        if not isinstance(cell, dict):
+            raise AgendaValidationError("Revise a distribuição por sessão.")
+        try:
+            sessao = int(cell.get("sessao"))
+            q = int(cell.get("quantidade") or 0)
+        except (TypeError, ValueError):
+            raise AgendaValidationError("Revise a distribuição por sessão.")
+        if sessao < 1 or sessao > sessoes:
+            raise AgendaValidationError(
+                f"A sessão {sessao} está fora do protocolo ({sessoes} sessões).",
+            )
+        if q < 1:
+            continue
+        mapa[sessao] = mapa.get(sessao, 0) + q
+    if not mapa:
+        raise AgendaValidationError(
+            "Informe em quais sessões cada procedimento será aplicado.",
+        )
+    soma = sum(mapa.values())
+    if soma != qty:
+        nome = getattr(item.get("procedure"), "nome", "") or "procedimento"
+        raise AgendaValidationError(
+            f"A distribuição de {nome} soma {soma} aplicações, mas a quantidade é {qty}.",
+        )
+    return [{"sessao": s, "quantidade": mapa[s]} for s in sorted(mapa)]
+
+
+def _validar_itens(procedimentos, produtos, *, sessoes: int):
     procedimentos = [_normalizar_procedimento(item) for item in (procedimentos or [])]
     if not procedimentos:
         raise AgendaValidationError("Inclua ao menos um procedimento.")
@@ -102,6 +165,7 @@ def _validar_itens(procedimentos, produtos):
         if not getattr(procedure, "is_active", True):
             raise AgendaValidationError(f"O procedimento {procedure.nome} está inativo.")
         vistos.add(procedure.id)
+        item["distribuicao"] = _normalizar_distribuicao(item, sessoes)
 
     produtos = list(produtos or [])
     produtos_vistos = set()
@@ -132,10 +196,14 @@ def _linhas_de_preco(patient, procedimentos):
     linhas = []
     for item in procedimentos:
         procedure = item["procedure"]
-        preco = Decimal(str(resolver_preco_procedimento(convenio, procedure) or 0)).quantize(Decimal("0.01"))
+        unitario = Decimal(str(resolver_preco_procedimento(convenio, procedure) or 0)).quantize(Decimal("0.01"))
+        qty = max(1, int(item.get("quantidade") or 1))
         linhas.append({
             "procedure": procedure,
-            "preco": preco,
+            "preco_unitario": unitario,
+            "preco": (unitario * qty).quantize(Decimal("0.01")),
+            "quantidade": qty,
+            "distribuicao": item.get("distribuicao") or [],
             "desconto_tipo": item.get("desconto_tipo") or "",
             "desconto_valor": item.get("desconto_valor") or 0,
         })
@@ -143,10 +211,137 @@ def _linhas_de_preco(patient, procedimentos):
 
 
 def _conta_do_pacote(linhas, escopo: str, desconto_tipo: str, desconto_valor) -> dict:
+    """Conta do pacote: cada linha já traz preco = unitário × quantidade."""
     from .protocolo_comercial import preco_da_promocao
 
     modo = "individual" if (escopo or "").strip().lower() == "individual" else "total"
-    return preco_da_promocao(linhas, modo, desconto_tipo, desconto_valor), modo
+    conta = preco_da_promocao(linhas, modo, desconto_tipo, desconto_valor)
+    # Reanexa metadados de quantidade/distribuição (preco_da_promocao não os propaga).
+    por_proc = {}
+    for linha in linhas:
+        proc = linha.get("procedure")
+        if proc is not None:
+            por_proc[proc.id] = linha
+    for saida in conta["linhas"]:
+        proc = saida.get("procedure")
+        origem = por_proc.get(getattr(proc, "id", None))
+        if origem is None:
+            continue
+        saida["preco_unitario"] = origem.get("preco_unitario", saida["preco"])
+        saida["quantidade"] = origem.get("quantidade", 1)
+        saida["distribuicao"] = origem.get("distribuicao") or []
+    return conta, modo
+
+
+def ratear_liquido_por_sessoes(valor_total, brutos_por_sessao: list) -> list[Decimal]:
+    """Rateio proporcional do líquido do pacote; resto de centavos na última sessão com bruto > 0."""
+    liquido = Decimal(str(valor_total or 0)).quantize(Decimal("0.01"))
+    brutos = [Decimal(str(b or 0)).quantize(Decimal("0.01")) for b in brutos_por_sessao]
+    if not brutos:
+        return []
+    soma = sum(brutos, Decimal("0.00"))
+    if soma <= 0:
+        return [Decimal("0.00")] * len(brutos)
+    indices_positivos = [i for i, b in enumerate(brutos) if b > 0]
+    ultimo = indices_positivos[-1]
+    partes = [Decimal("0.00")] * len(brutos)
+    acumulado = Decimal("0.00")
+    for i, bruto in enumerate(brutos):
+        if bruto <= 0:
+            continue
+        if i == ultimo:
+            partes[i] = (liquido - acumulado).quantize(Decimal("0.01"))
+        else:
+            parte = (liquido * bruto / soma).quantize(Decimal("0.01"), rounding=ROUND_DOWN)
+            partes[i] = parte
+            acumulado += parte
+    return partes
+
+
+def brutos_por_sessao_das_linhas(linhas, sessoes: int) -> list[Decimal]:
+    """Bruto de cada sessão = Σ (unitário × qty na sessão)."""
+    brutos = [Decimal("0.00")] * max(1, int(sessoes))
+    for linha in linhas:
+        unit = Decimal(str(linha.get("preco_unitario") or linha.get("preco") or 0)).quantize(Decimal("0.01"))
+        for cell in linha.get("distribuicao") or []:
+            idx = int(cell["sessao"]) - 1
+            if 0 <= idx < len(brutos):
+                brutos[idx] += (unit * int(cell["quantidade"])).quantize(Decimal("0.01"))
+    return [b.quantize(Decimal("0.01")) for b in brutos]
+
+
+def liquidos_por_sessao_individual(linhas, sessoes: int, valor_total) -> list[Decimal]:
+    """Com desconto individual: soma (líquido_unitário × qty) por sessão e ajusta centavos."""
+    brutos_liq = [Decimal("0.00")] * max(1, int(sessoes))
+    for linha in linhas:
+        qty = max(1, int(linha.get("quantidade") or 1))
+        liquido_linha = Decimal(str(linha.get("liquido") or 0)).quantize(Decimal("0.01"))
+        unit_liq = (liquido_linha / Decimal(qty)).quantize(Decimal("0.0001"))
+        for cell in linha.get("distribuicao") or []:
+            idx = int(cell["sessao"]) - 1
+            if 0 <= idx < len(brutos_liq):
+                brutos_liq[idx] += (unit_liq * int(cell["quantidade"])).quantize(Decimal("0.01"))
+    return ratear_liquido_por_sessoes(valor_total, brutos_liq)
+
+
+def snapshot_contrato_personalizado(contrato) -> dict:
+    """Foto para auditoria (create/update/delete)."""
+    procs = []
+    for linha in contrato.procedimentos.select_related("procedure").order_by("id"):
+        dist = [
+            {"sessao": d.sessao_numero, "quantidade": d.quantidade}
+            for d in contrato.distribuicao_sessoes.filter(procedure_id=linha.procedure_id).order_by("sessao_numero")
+        ]
+        procs.append({
+            "procedure_id": linha.procedure_id,
+            "nome": getattr(linha.procedure, "nome", ""),
+            "valor": str(linha.valor),
+            "quantidade": linha.quantidade,
+            "distribuicao": dist,
+            "desconto_tipo": linha.desconto_tipo,
+            "desconto_valor": str(linha.desconto_valor),
+        })
+    return {
+        "contrato_id": contrato.id,
+        "nome": contrato.nome,
+        "sessoes": contrato.sessoes,
+        "valor_bruto": str(contrato.valor_bruto),
+        "valor_total": str(contrato.valor_total),
+        "desconto_escopo": contrato.desconto_escopo,
+        "desconto_tipo": contrato.desconto_tipo,
+        "desconto_valor": str(contrato.desconto_valor),
+        "forma_cobranca": contrato.forma_cobranca,
+        "composicao_version": getattr(contrato, "composicao_version", 1),
+        "procedimentos": procs,
+    }
+
+
+def _auditar_protocolo(request, acao: str, descricao: str, detalhes: dict, sucesso: bool = True):
+    if request is None:
+        return
+    try:
+        from core.audit import registrar_audit_manual
+        registrar_audit_manual(request, acao, descricao=descricao, sucesso=sucesso, detalhes=detalhes)
+    except Exception:
+        pass
+
+
+def protocolo_quitado(contrato) -> bool:
+    """Pacote integralmente quitado: não gerar nova cobrança nas sessões."""
+    from .protocolo_acompanhamento import montar_acompanhamento_contrato
+
+    acomp = montar_acompanhamento_contrato(contrato)
+    try:
+        recebido = Decimal(str(acomp.get("valor_recebido") or 0))
+        total = Decimal(str(contrato.valor_total or 0))
+    except Exception:
+        return False
+    if total <= 0:
+        return False
+    if recebido >= total:
+        return True
+    forma = (contrato.forma_cobranca or "").strip()
+    return forma == "TOTAL" and contrato_tem_recebimento(contrato)
 
 
 _STATUS_IGNORADO = ("CANCELLED", "NO_SHOW")
@@ -197,7 +392,8 @@ def criar_protocolo_personalizado(
     if int(tempo_minutos) < 1:
         raise AgendaValidationError("Informe a duração de cada atendimento, em minutos.")
 
-    procedimentos, produtos = _validar_itens(procedimentos, produtos)
+    qtd_sessoes = int(sessoes)
+    procedimentos, produtos = _validar_itens(procedimentos, produtos, sessoes=qtd_sessoes)
     _convenio, linhas = _linhas_de_preco(patient, procedimentos)
     conta, modo = _conta_do_pacote(linhas, desconto_escopo, desconto_tipo, desconto_valor)
     _bloquear_se_paciente_inadimplente(patient, request=request)
@@ -206,10 +402,9 @@ def criar_protocolo_personalizado(
     loja_id = patient.loja_id
     tipo_gravado = "" if modo == "individual" else (desconto_tipo or "").strip().lower()
     valor_gravado = conta["desconto"] if modo == "individual" else Decimal(str(desconto_valor or 0)).quantize(Decimal("0.01"))
-    # Composição é por sessão; valor_total/bruto guardam o pacote (× sessões) para POR_CONSULTA/TOTAL.
-    qtd_sessoes = int(sessoes)
-    valor_bruto_pacote = (Decimal(str(conta["bruto"])) * qtd_sessoes).quantize(Decimal("0.01"))
-    valor_total_pacote = (Decimal(str(conta["liquido"])) * qtd_sessoes).quantize(Decimal("0.01"))
+    # Totais do pacote = Σ (unitário × quantidade de aplicações), sem × sessoes.
+    valor_bruto_pacote = Decimal(str(conta["bruto"])).quantize(Decimal("0.01"))
+    valor_total_pacote = Decimal(str(conta["liquido"])).quantize(Decimal("0.01"))
 
     with transaction.atomic():
         contrato = ProtocoloContrato.objects.create(
@@ -229,49 +424,57 @@ def criar_protocolo_personalizado(
             intervalo_unidade=intervalo_unidade,
             data_inicio=None,
             sessoes=qtd_sessoes,
+            composicao_version=2,
             loja_id=loja_id,
             **etapas_do_pedido(etapas),
         )
-        for linha in conta["linhas"]:
-            ProtocoloContratoProcedimento.objects.create(
-                contrato=contrato,
-                procedure=linha["procedure"],
-                valor=linha["preco"],
-                desconto_tipo=linha["desconto_tipo"] if modo == "individual" else "",
-                desconto_valor=linha["desconto_valor"] if modo == "individual" else Decimal("0.00"),
-                loja_id=loja_id,
-            )
-        for item in produtos:
-            ProtocoloContratoProduto.objects.create(
-                contrato=contrato,
-                produto=item["produto"],
-                quantidade=Decimal(str(item["quantidade"])).quantize(Decimal("0.01")),
-                loja_id=loja_id,
-            )
+        _gravar_itens(contrato, conta["linhas"], produtos, loja_id, modo)
 
+    _auditar_protocolo(
+        request,
+        "protocolo_personalizado_criar",
+        f"Protocolo personalizado {contrato.id} criado",
+        snapshot_contrato_personalizado(contrato),
+    )
     return {
         "contrato_id": contrato.id,
         "nome": titulo,
         "valor_bruto": str(valor_bruto_pacote),
-        "desconto": str((Decimal(str(conta["desconto"])) * qtd_sessoes).quantize(Decimal("0.01"))),
+        "desconto": str(Decimal(str(conta["desconto"])).quantize(Decimal("0.01"))),
         "valor_total": str(valor_total_pacote),
     }
 
 
 def _gravar_itens(contrato, linhas, produtos, loja_id, modo: str):
-    from .models import ProtocoloContratoProcedimento, ProtocoloContratoProduto
+    from .models import (
+        ProtocoloContratoProcedimento,
+        ProtocoloContratoProduto,
+        ProtocoloContratoSessaoProcedimento,
+    )
 
     contrato.procedimentos.all().delete()
     contrato.produtos_sessao.all().delete()
+    contrato.distribuicao_sessoes.all().delete()
     for linha in linhas:
+        unitario = Decimal(str(linha.get("preco_unitario") or linha["preco"])).quantize(Decimal("0.01"))
+        qty = max(1, int(linha.get("quantidade") or 1))
         ProtocoloContratoProcedimento.objects.create(
             contrato=contrato,
             procedure=linha["procedure"],
-            valor=linha["preco"],
+            valor=unitario,
+            quantidade=qty,
             desconto_tipo=(linha.get("desconto_tipo") or "") if modo == "individual" else "",
             desconto_valor=(linha.get("desconto_valor") or Decimal("0.00")) if modo == "individual" else Decimal("0.00"),
             loja_id=loja_id,
         )
+        for cell in linha.get("distribuicao") or []:
+            ProtocoloContratoSessaoProcedimento.objects.create(
+                contrato=contrato,
+                procedure=linha["procedure"],
+                sessao_numero=int(cell["sessao"]),
+                quantidade=int(cell["quantidade"]),
+                loja_id=loja_id,
+            )
     for item in produtos:
         ProtocoloContratoProduto.objects.create(
             contrato=contrato,
@@ -296,16 +499,23 @@ def atualizar_protocolo_personalizado(
     nome: str = "",
     etapas: dict | None = None,
     request=None,
+    forcar_admin: bool = False,
 ) -> dict:
-    """Atualiza o pacote que ainda não foi para a agenda."""
+    """Atualiza o pacote. Com sessão viva, só admin e sem mexer em valores já recebidos."""
     from .agenda_service import _bloquear_se_paciente_inadimplente
 
     if getattr(contrato, "protocol_id", None):
         raise AgendaValidationError("Este protocolo é do catálogo da clínica.")
     status = list(contrato.agendamentos.values_list("status", flat=True))
-    if not protocolo_pode_editar(status):
+    antes = snapshot_contrato_personalizado(contrato)
+    tem_vivos = not protocolo_pode_editar(status)
+    if tem_vivos and not forcar_admin:
         raise AgendaValidationError(
             "Este protocolo já está na agenda. Exclua o pacote para tirar as sessões que ainda não foram atendidas."
+        )
+    if tem_vivos and forcar_admin and contrato_tem_recebimento(contrato):
+        raise AgendaValidationError(
+            "Este protocolo já teve recebimento. Valores e grade das sessões pagas não mudam.",
         )
     if intervalo_unidade not in UNIDADES_INTERVALO:
         raise AgendaValidationError("Escolha o intervalo em dias, semanas ou meses.")
@@ -316,16 +526,16 @@ def atualizar_protocolo_personalizado(
     if int(tempo_minutos) < 1:
         raise AgendaValidationError("Informe a duração de cada atendimento, em minutos.")
 
-    procedimentos, produtos = _validar_itens(procedimentos, produtos)
+    qtd_sessoes = int(sessoes)
+    procedimentos, produtos = _validar_itens(procedimentos, produtos, sessoes=qtd_sessoes)
     _convenio, linhas = _linhas_de_preco(contrato.patient, procedimentos)
     conta, modo = _conta_do_pacote(linhas, desconto_escopo, desconto_tipo, desconto_valor)
     _bloquear_se_paciente_inadimplente(contrato.patient, request=request)
     titulo = (nome or "").strip() or "Protocolo personalizado"
     tipo_gravado = "" if modo == "individual" else (desconto_tipo or "").strip().lower()
     valor_gravado = conta["desconto"] if modo == "individual" else Decimal(str(desconto_valor or 0)).quantize(Decimal("0.01"))
-    qtd_sessoes = int(sessoes)
-    valor_bruto_pacote = (Decimal(str(conta["bruto"])) * qtd_sessoes).quantize(Decimal("0.01"))
-    valor_total_pacote = (Decimal(str(conta["liquido"])) * qtd_sessoes).quantize(Decimal("0.01"))
+    valor_bruto_pacote = Decimal(str(conta["bruto"])).quantize(Decimal("0.01"))
+    valor_total_pacote = Decimal(str(conta["liquido"])).quantize(Decimal("0.01"))
 
     with transaction.atomic():
         contrato.nome = titulo
@@ -338,21 +548,92 @@ def atualizar_protocolo_personalizado(
         contrato.intervalo_quantidade = int(intervalo_quantidade)
         contrato.intervalo_unidade = intervalo_unidade
         contrato.sessoes = qtd_sessoes
+        contrato.composicao_version = 2
         for chave, texto in etapas_do_pedido(etapas).items():
             setattr(contrato, chave, texto)
         contrato.save()
         _gravar_itens(contrato, conta["linhas"], produtos, contrato.loja_id, modo)
+        if tem_vivos and forcar_admin:
+            _realinhar_sessoes_futuras_sem_pagamento(contrato, conta["linhas"], modo)
 
+    depois = snapshot_contrato_personalizado(contrato)
+    _auditar_protocolo(
+        request,
+        "protocolo_personalizado_atualizar",
+        f"Protocolo personalizado {contrato.id} atualizado",
+        {"antes": antes, "depois": depois, "forcar_admin": forcar_admin},
+    )
     return {
         "contrato_id": contrato.id,
         "nome": titulo,
         "valor_bruto": str(valor_bruto_pacote),
-        "desconto": str((Decimal(str(conta["desconto"])) * qtd_sessoes).quantize(Decimal("0.01"))),
+        "desconto": str(Decimal(str(conta["desconto"])).quantize(Decimal("0.01"))),
         "valor_total": str(valor_total_pacote),
     }
 
 
-def excluir_protocolo_personalizado(contrato) -> None:
+def _realinhar_sessoes_futuras_sem_pagamento(contrato, linhas_conta, modo: str) -> None:
+    """Recria AppointmentProcedure de sessões futuras sem payment, conforme a nova grade."""
+    from .models import AppointmentProcedure, Payment
+
+    forma = (contrato.forma_cobranca or "").strip()
+    sessoes = int(contrato.sessoes)
+    if modo == "individual":
+        partes = liquidos_por_sessao_individual(linhas_conta, sessoes, contrato.valor_total)
+    else:
+        partes = ratear_liquido_por_sessoes(
+            contrato.valor_total,
+            brutos_por_sessao_das_linhas(linhas_conta, sessoes),
+        )
+    if forma == "TOTAL":
+        partes = [Decimal("0.00")] * sessoes
+        # Mantém o valor na primeira sessão viva sem payment, se já era TOTAL.
+        for appt in contrato.agendamentos.order_by("sessao_numero", "date"):
+            if appt.status in _STATUS_IGNORADO:
+                continue
+            idx = (appt.sessao_numero or 1) - 1
+            if 0 <= idx < len(partes):
+                partes[idx] = Decimal(str(contrato.valor_total)).quantize(Decimal("0.01"))
+            break
+
+    for appt in contrato.agendamentos.order_by("sessao_numero", "date"):
+        if appt.status in _STATUS_IGNORADO:
+            continue
+        if Payment.objects.filter(appointment_id=appt.id).exclude(status="CANCELLED").exists():
+            continue
+        idx = (appt.sessao_numero or 1) - 1
+        valor_sessao = partes[idx] if 0 <= idx < len(partes) else Decimal("0.00")
+        itens_sessao = [
+            linha for linha in linhas_conta
+            if any(int(c["sessao"]) == (appt.sessao_numero or 0) for c in (linha.get("distribuicao") or []))
+        ]
+        pesos = []
+        for linha in itens_sessao:
+            unit = Decimal(str(linha.get("preco_unitario") or 0))
+            qty_s = next(
+                (int(c["quantidade"]) for c in linha["distribuicao"] if int(c["sessao"]) == appt.sessao_numero),
+                0,
+            )
+            pesos.append((unit * qty_s).quantize(Decimal("0.01")))
+        valores = repartir_valor(valor_sessao, pesos) if pesos else []
+        AppointmentProcedure.objects.filter(appointment=appt).delete()
+        for ordem, (linha, valor_linha) in enumerate(zip(itens_sessao, valores, strict=False)):
+            qty_s = next(
+                (int(c["quantidade"]) for c in linha["distribuicao"] if int(c["sessao"]) == appt.sessao_numero),
+                1,
+            )
+            AppointmentProcedure.objects.create(
+                appointment=appt,
+                procedure=linha["procedure"],
+                duracao_minutos=int(contrato.tempo_minutos or 0) or None,
+                valor=valor_linha,
+                quantidade=qty_s,
+                ordem=ordem,
+                loja_id=contrato.loja_id,
+            )
+
+
+def excluir_protocolo_personalizado(contrato, request=None) -> None:
     """Apaga o pacote e as sessões que ainda não foram atendidas nem pagas."""
     from .models import Payment
 
@@ -371,11 +652,18 @@ def excluir_protocolo_personalizado(contrato) -> None:
     motivo = motivo_impede_exclusao(status, tem_pagamento)
     if motivo:
         raise AgendaValidationError(motivo)
+    foto = snapshot_contrato_personalizado(contrato)
     with transaction.atomic():
         # Remove vivos e também CANCELLED/NO_SHOW para não deixar órfãos com SET_NULL.
         for item in agendamentos:
             item.delete()
         contrato.delete()
+    _auditar_protocolo(
+        request,
+        "protocolo_personalizado_excluir",
+        f"Protocolo personalizado {foto.get('contrato_id')} excluído",
+        foto,
+    )
 
 
 def agendar_protocolo_personalizado(
@@ -406,9 +694,15 @@ def agendar_protocolo_personalizado(
     if forma and forma not in FORMAS_COBRANCA:
         raise AgendaValidationError("Escolha pagar por consulta ou o valor total.")
 
-    linhas = list(contrato.procedimentos.select_related("procedure").order_by("id"))
-    if not linhas:
+    linhas_db = list(contrato.procedimentos.select_related("procedure").order_by("id"))
+    if not linhas_db:
         raise AgendaValidationError("O protocolo não tem procedimentos.")
+    dist_rows = list(contrato.distribuicao_sessoes.all())
+    if not dist_rows:
+        raise AgendaValidationError(
+            "Este protocolo está sem a distribuição por sessão. Edite o pacote antes de agendar.",
+        )
+    linhas_conta = _linhas_conta_do_contrato(contrato, linhas_db, dist_rows)
     inicio = _ciente(data_inicio)
     datas = [
         _ciente(item)
@@ -442,30 +736,12 @@ def agendar_protocolo_personalizado(
         )
 
     titulo = contrato.nome or "Protocolo personalizado"
-    primeiro = linhas[0].procedure
+    primeiro = linhas_db[0].procedure
     loja_id = contrato.loja_id
+    sessoes = int(contrato.sessoes)
     partes = None
-    pesos = []
     if forma in FORMAS_COBRANCA:
-        if (getattr(contrato, "desconto_escopo", "") or "") == "individual":
-            conta, _modo = _conta_do_pacote(
-                [
-                    {
-                        "procedure": linha.procedure,
-                        "preco": linha.valor,
-                        "desconto_tipo": linha.desconto_tipo,
-                        "desconto_valor": linha.desconto_valor,
-                    }
-                    for linha in linhas
-                ],
-                "individual",
-                "",
-                0,
-            )
-            pesos = [item["liquido"] for item in conta["linhas"]]
-        else:
-            pesos = [linha.valor for linha in linhas]
-        partes = dividir_valor_protocolo(contrato.valor_total, int(contrato.sessoes), forma)
+        partes = _partes_cobranca_composicao(contrato, linhas_conta, forma, appointment_id=None)
     convenio = None
     convenio_paciente = getattr(contrato.patient, "convenio", None)
     if convenio_paciente is not None and getattr(convenio_paciente, "is_active", False):
@@ -514,18 +790,35 @@ def agendar_protocolo_personalizado(
                 getattr(request, "user", None) if request is not None else None,
                 request=request,
             )
+            itens_sessao = []
+            pesos = []
+            for linha in linhas_conta:
+                qty_s = next(
+                    (
+                        int(c["quantidade"])
+                        for c in (linha.get("distribuicao") or [])
+                        if int(c["sessao"]) == slot["sessao"]
+                    ),
+                    0,
+                )
+                if qty_s < 1:
+                    continue
+                itens_sessao.append((linha, qty_s))
+                unit = Decimal(str(linha.get("preco_unitario") or 0))
+                pesos.append((unit * qty_s).quantize(Decimal("0.01")))
             if partes is None:
-                valores = [Decimal("0.00")] * len(linhas)
+                valores = [Decimal("0.00")] * len(itens_sessao)
             else:
                 indice = slot["sessao"] - 1
                 valor_sessao = partes[indice] if 0 <= indice < len(partes) else Decimal("0.00")
-                valores = repartir_valor(valor_sessao, pesos)
-            for ordem, (linha, valor_linha) in enumerate(zip(linhas, valores, strict=False)):
+                valores = repartir_valor(valor_sessao, pesos) if pesos else []
+            for ordem, ((linha, qty_s), valor_linha) in enumerate(zip(itens_sessao, valores, strict=False)):
                 AppointmentProcedure.objects.create(
                     appointment=appointment,
-                    procedure=linha.procedure,
+                    procedure=linha["procedure"],
                     duracao_minutos=int(contrato.tempo_minutos),
                     valor=valor_linha,
+                    quantidade=qty_s,
                     ordem=ordem,
                     loja_id=loja_id,
                 )
@@ -546,6 +839,53 @@ def agendar_protocolo_personalizado(
     }
 
 
+def _linhas_conta_do_contrato(contrato, linhas_db, dist_rows) -> list[dict]:
+    """Monta linhas com unitário, quantidade e distribuição a partir do que está no banco."""
+    dist_por_proc: dict[int, list] = {}
+    for row in dist_rows:
+        dist_por_proc.setdefault(row.procedure_id, []).append({
+            "sessao": row.sessao_numero,
+            "quantidade": row.quantidade,
+        })
+    linhas = []
+    for linha in linhas_db:
+        qty = max(1, int(linha.quantidade or 1))
+        unit = Decimal(str(linha.valor or 0)).quantize(Decimal("0.01"))
+        linhas.append({
+            "procedure": linha.procedure,
+            "preco_unitario": unit,
+            "preco": (unit * qty).quantize(Decimal("0.01")),
+            "quantidade": qty,
+            "distribuicao": sorted(dist_por_proc.get(linha.procedure_id, []), key=lambda c: c["sessao"]),
+            "desconto_tipo": linha.desconto_tipo or "",
+            "desconto_valor": linha.desconto_valor or 0,
+        })
+    if (getattr(contrato, "desconto_escopo", "") or "") == "individual":
+        conta, _modo = _conta_do_pacote(linhas, "individual", "", 0)
+        return conta["linhas"]
+    return linhas
+
+
+def _partes_cobranca_composicao(contrato, linhas_conta, forma: str, appointment_id=None) -> list[Decimal]:
+    """Líquido por sessão conforme composição (POR_CONSULTA) ou pacote na sessão alvo (TOTAL)."""
+    sessoes = int(contrato.sessoes)
+    if forma == "TOTAL":
+        partes = [Decimal("0.00")] * sessoes
+        liquido = Decimal(str(contrato.valor_total or 0)).quantize(Decimal("0.01"))
+        if appointment_id:
+            # Será preenchido pelo caller que conhece o índice; default 1ª sessão.
+            partes[0] = liquido
+        else:
+            partes[0] = liquido
+        return partes
+    if (getattr(contrato, "desconto_escopo", "") or "") == "individual":
+        return liquidos_por_sessao_individual(linhas_conta, sessoes, contrato.valor_total)
+    return ratear_liquido_por_sessoes(
+        contrato.valor_total,
+        brutos_por_sessao_das_linhas(linhas_conta, sessoes),
+    )
+
+
 def contrato_tem_recebimento(contrato) -> bool:
     """Há dinheiro recebido em alguma sessão. Conta só aberta, ainda sem valor, não trava a escolha."""
     from django.db.models import Q
@@ -564,7 +904,7 @@ def contrato_tem_recebimento(contrato) -> bool:
 
 
 def definir_pagamento_protocolo(contrato, forma: str, appointment_id=None) -> None:
-    """Grava o valor total nesta sessão ou divide pelas sessões, no recebimento."""
+    """Grava o valor total nesta sessão ou rateia pela composição das sessões, no recebimento."""
     from .models import AppointmentProcedure
 
     forma = (forma or "").strip()
@@ -581,61 +921,69 @@ def definir_pagamento_protocolo(contrato, forma: str, appointment_id=None) -> No
         )
     if getattr(contrato, "protocol_id", None):
         raise AgendaValidationError("O pagamento deste protocolo já foi definido no agendamento.")
-    linhas = list(contrato.procedimentos.order_by("id"))
-    if not linhas:
+    linhas_db = list(contrato.procedimentos.select_related("procedure").order_by("id"))
+    if not linhas_db:
         raise AgendaValidationError("O protocolo não tem procedimentos.")
     agendamentos = list(contrato.agendamentos.order_by("sessao_numero", "date"))
     if not agendamentos:
         raise AgendaValidationError("Agende o protocolo antes de definir o pagamento.")
-
-    if (getattr(contrato, "desconto_escopo", "") or "") == "individual":
-        conta, _modo = _conta_do_pacote(
-            [
-                {
-                    "procedure": linha.procedure,
-                    "preco": linha.valor,
-                    "desconto_tipo": linha.desconto_tipo,
-                    "desconto_valor": linha.desconto_valor,
-                }
-                for linha in linhas
-            ],
-            "individual",
-            "",
-            0,
-        )
-        pesos = [item["liquido"] for item in conta["linhas"]]
-    else:
-        pesos = [linha.valor for linha in linhas]
+    dist_rows = list(contrato.distribuicao_sessoes.all())
+    linhas_conta = _linhas_conta_do_contrato(contrato, linhas_db, dist_rows)
     try:
         alvo = int(appointment_id) if appointment_id else None
     except (TypeError, ValueError):
         alvo = None
-    if forma == "TOTAL" and alvo:
+
+    sessoes = int(contrato.sessoes)
+    if forma == "TOTAL":
         liquido = Decimal(str(contrato.valor_total or 0)).quantize(Decimal("0.01"))
-        partes = [Decimal("0.00")] * int(contrato.sessoes)
+        partes = [Decimal("0.00")] * sessoes
+        aplicado = False
         for item in agendamentos:
-            if item.id != alvo:
+            if alvo and item.id != alvo:
                 continue
             indice_total = (item.sessao_numero or 1) - 1
             if 0 <= indice_total < len(partes):
                 partes[indice_total] = liquido
-            break
+                aplicado = True
+            if alvo:
+                break
+        if not aplicado and partes:
+            partes[0] = liquido
     else:
-        partes = dividir_valor_protocolo(contrato.valor_total, int(contrato.sessoes), forma)
+        partes = _partes_cobranca_composicao(contrato, linhas_conta, "POR_CONSULTA")
+
     with transaction.atomic():
         contrato.forma_cobranca = forma
         contrato.save(update_fields=["forma_cobranca"])
         for appointment in agendamentos:
             indice = (appointment.sessao_numero or 1) - 1
-            valor = partes[indice] if 0 <= indice < len(partes) else Decimal("0.00")
-            valores = repartir_valor(valor, pesos)
+            valor_sessao = partes[indice] if 0 <= indice < len(partes) else Decimal("0.00")
             procs = {
                 item.procedure_id: item
                 for item in AppointmentProcedure.objects.filter(appointment=appointment)
             }
-            for linha, valor_linha in zip(linhas, valores, strict=False):
-                procedimento = procs.get(linha.procedure_id)
+            itens = []
+            pesos = []
+            for linha in linhas_conta:
+                qty_s = next(
+                    (
+                        int(c["quantidade"])
+                        for c in (linha.get("distribuicao") or [])
+                        if int(c["sessao"]) == (appointment.sessao_numero or 0)
+                    ),
+                    0,
+                )
+                if qty_s < 1:
+                    continue
+                itens.append((linha, qty_s))
+                unit = Decimal(str(linha.get("preco_unitario") or 0))
+                pesos.append((unit * qty_s).quantize(Decimal("0.01")))
+            valores = repartir_valor(valor_sessao, pesos) if pesos else []
+            for (linha, qty_s), valor_linha in zip(itens, valores, strict=False):
+                procedimento = procs.get(linha["procedure"].id)
                 if procedimento is None:
                     continue
                 procedimento.valor = valor_linha
-                procedimento.save(update_fields=["valor"])
+                procedimento.quantidade = qty_s
+                procedimento.save(update_fields=["valor", "quantidade"])

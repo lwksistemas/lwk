@@ -1,27 +1,55 @@
 import { describe, expect, it } from "vitest";
 import {
+  montarContaPacoteComQuantidades,
   montarResumoFinanceiroProtocoloForm,
+  ratearLiquidoPorSessao,
   rotuloSituacaoProtocolo,
+  somaDistribuicao,
 } from "@/components/clinica-beleza/prontuario/protocolo-personalizado-utils";
 
+describe("montarContaPacoteComQuantidades", () => {
+  it("calcula PRP×4 + Botox×1 com 20% no total", () => {
+    const conta = montarContaPacoteComQuantidades(
+      [
+        { preco: 700, quantidade: 4 },
+        { preco: 1500, quantidade: 1 },
+      ],
+      "total",
+      "percentual",
+      20,
+    );
+    expect(conta.bruto).toBe(4300);
+    expect(conta.desconto).toBe(860);
+    expect(conta.liquido).toBe(3440);
+  });
+});
+
 describe("montarResumoFinanceiroProtocoloForm", () => {
-  it("multiplica composição da sessão pela quantidade", () => {
+  it("usa totais do pacote e média por sessão", () => {
     const resumo = montarResumoFinanceiroProtocoloForm(
-      { bruto: 350, desconto: 35, liquido: 315 },
+      { bruto: 4300, desconto: 860, liquido: 3440 },
       4,
     );
-    expect(resumo.valorPorSessao).toBe(350);
+    expect(resumo.valorTotalSemDesconto).toBe(4300);
+    expect(resumo.desconto).toBe(860);
+    expect(resumo.valorFinal).toBe(3440);
     expect(resumo.quantidadeSessoes).toBe(4);
-    expect(resumo.valorTotalSemDesconto).toBe(1400);
-    expect(resumo.desconto).toBe(140);
-    expect(resumo.valorFinal).toBe(1260);
-    expect(resumo.valorPorSessaoComDesconto).toBe(315);
+    expect(resumo.valorPorSessao).toBe(1075);
+    expect(resumo.valorPorSessaoComDesconto).toBe(860);
   });
+});
 
-  it("usa ao menos uma sessão", () => {
-    const resumo = montarResumoFinanceiroProtocoloForm({ bruto: 100, desconto: 0, liquido: 100 }, 0);
-    expect(resumo.quantidadeSessoes).toBe(1);
-    expect(resumo.valorFinal).toBe(100);
+describe("ratearLiquidoPorSessao", () => {
+  it("rateia 3440 como 1760 + 560×3", () => {
+    const partes = ratearLiquidoPorSessao(3440, [2200, 700, 700, 700]);
+    expect(partes).toEqual([1760, 560, 560, 560]);
+    expect(partes.reduce((a, b) => a + b, 0)).toBe(3440);
+  });
+});
+
+describe("somaDistribuicao", () => {
+  it("soma células", () => {
+    expect(somaDistribuicao([{ sessao: 1, quantidade: 2 }, { sessao: 3, quantidade: 1 }])).toBe(3);
   });
 });
 

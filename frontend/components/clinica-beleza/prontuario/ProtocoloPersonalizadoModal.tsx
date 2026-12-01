@@ -1,16 +1,20 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { X } from "lucide-react";
+import { Trash2, X } from "lucide-react";
 import { ClinicaBelezaAPI } from "@/lib/clinica-beleza-api";
 import { formatApiErrorBody } from "@/lib/api-errors";
 import { formatCurrency } from "@/lib/financeiro-helpers";
 import { useToast } from "@/components/ui/Toast";
 import { PROTOCOLO_FORM_FIELDS_RIGHT } from "@/components/clinica-beleza/protocolos-page/protocolos-page-types";
-import { precoDaPromocao } from "@/components/clinica-beleza/protocolos-page/protocolos-page-utils";
 import {
+  distribuicaoTodasSessoes,
+  montarContaPacoteComQuantidades,
   montarResumoFinanceiroProtocoloForm,
+  podarDistribuicao,
   rotuloSituacaoProtocolo,
+  somaDistribuicao,
+  type CelulaDistribuicao,
   type DescontoTipo,
 } from "./protocolo-personalizado-utils";
 import { useParams, useRouter } from "next/navigation";
@@ -46,6 +50,8 @@ interface OpcoesProtocolo {
 interface ProcedimentoEscolhido extends ProcedimentoOpcao {
   desconto_tipo: DescontoTipo;
   desconto_valor: string;
+  quantidade: number;
+  distribuicao: CelulaDistribuicao[];
 }
 
 interface ProtocoloSalvo {
@@ -79,7 +85,14 @@ interface ProtocoloSalvo {
   pode_editar: boolean;
   pode_excluir: boolean;
   pode_reagendar?: boolean;
-  procedimentos: ProcedimentoEscolhido[];
+  procedimentos: Array<
+    ProcedimentoOpcao & {
+      desconto_tipo: DescontoTipo;
+      desconto_valor: string;
+      quantidade?: number;
+      distribuicao?: CelulaDistribuicao[];
+    }
+  >;
   produtos: ProdutoEscolhido[];
 }
 
@@ -206,11 +219,19 @@ export function ProtocoloPersonalizadoModal({ patientId, onClose }: ProtocoloPer
   };
 
   const preencherFormulario = (item: ProtocoloSalvo) => {
-    setEscolhidos(item.procedimentos.map((procedimento) => ({
-      ...procedimento,
-      desconto_tipo: procedimento.desconto_tipo === "fixo" ? "fixo" : "percentual",
-      desconto_valor: procedimento.desconto_valor || "0",
-    })));
+    setEscolhidos(item.procedimentos.map((procedimento) => {
+      const qty = Math.max(1, Math.floor(Number(procedimento.quantidade) || 1));
+      const dist = Array.isArray(procedimento.distribuicao)
+        ? podarDistribuicao(procedimento.distribuicao, item.sessoes)
+        : [];
+      return {
+        ...procedimento,
+        desconto_tipo: procedimento.desconto_tipo === "fixo" ? "fixo" : "percentual",
+        desconto_valor: procedimento.desconto_valor || "0",
+        quantidade: qty,
+        distribuicao: dist,
+      };
+    }));
     setProdutos(item.produtos);
     setDescontoEscopo(item.desconto_escopo === "individual" ? "individual" : "total");
     setDescontoTipo(item.desconto_tipo === "fixo" ? "fixo" : "percentual");
@@ -278,9 +299,10 @@ export function ProtocoloPersonalizadoModal({ patientId, onClose }: ProtocoloPer
     }
   };
 
-  const conta = precoDaPromocao(
+  const conta = montarContaPacoteComQuantidades(
     escolhidos.map((item) => ({
       preco: Number(item.preco) || 0,
+      quantidade: item.quantidade,
       desconto_tipo: item.desconto_tipo,
       desconto_valor: Number(String(item.desconto_valor).replace(",", ".")) || 0,
     })),
@@ -289,6 +311,19 @@ export function ProtocoloPersonalizadoModal({ patientId, onClose }: ProtocoloPer
     Number(String(descontoValor).replace(",", ".")) || 0,
   );
   const resumoFinanceiro = montarResumoFinanceiroProtocoloForm(conta, sessoes);
+  const sessoesNum = Math.max(1, Math.floor(Number(sessoes) || 1));
+  const gradeInconsistente = escolhidos.some(
+    (item) => somaDistribuicao(item.distribuicao) !== item.quantidade,
+  );
+
+  useEffect(() => {
+    setEscolhidos((lista) =>
+      lista.map((item) => ({
+        ...item,
+        distribuicao: podarDistribuicao(item.distribuicao, sessoesNum),
+      })),
+    );
+  }, [sessoesNum]);
 
   const irParaAgenda = () => {
     onClose();
@@ -337,8 +372,45 @@ export function ProtocoloPersonalizadoModal({ patientId, onClose }: ProtocoloPer
       return;
     }
     setErro("");
-    setEscolhidos((lista) => [...lista, { ...item, desconto_tipo: "percentual", desconto_valor: "0" }]);
+    setEscolhidos((lista) => [
+      ...lista,
+      {
+        ...item,
+        desconto_tipo: "percentual",
+        desconto_valor: "0",
+        quantidade: 1,
+        distribuicao: [],
+      },
+    ]);
     setProcedimentoId("");
+  };
+
+  const atualizarQtySessao = (procedureId: number, sessao: number, raw: string) => {
+    const q = Math.max(0, Math.floor(Number(raw) || 0));
+    setEscolhidos((lista) =>
+      lista.map((item) => {
+        if (item.id !== procedureId) return item;
+        const sem = item.distribuicao.filter((c) => c.sessao !== sessao);
+        const nova = q > 0 ? [...sem, { sessao, quantidade: q }] : sem;
+        return { ...item, distribuicao: nova.sort((a, b) => a.sessao - b.sessao) };
+      }),
+    );
+  };
+
+  const aplicarTodasSessoes = (procedureId: number) => {
+    setEscolhidos((lista) =>
+      lista.map((item) => {
+        if (item.id !== procedureId) return item;
+        if (item.quantidade !== sessoesNum) {
+          setErro(
+            "Para distribuir em todas as sessões, a quantidade de aplicações precisa ser igual ao número de sessões.",
+          );
+          return item;
+        }
+        setErro("");
+        return { ...item, distribuicao: distribuicaoTodasSessoes(sessoesNum) };
+      }),
+    );
   };
 
   const adicionarProduto = () => {
@@ -371,10 +443,24 @@ export function ProtocoloPersonalizadoModal({ patientId, onClose }: ProtocoloPer
 
   const salvar = async () => {
     setErro("");
+    if (escolhidos.length === 0) {
+      setErro("Inclua ao menos um procedimento.");
+      return;
+    }
+    if (gradeInconsistente) {
+      setErro("A soma das aplicações na grade precisa ser igual à quantidade de cada procedimento.");
+      return;
+    }
+    if (escolhidos.some((item) => item.distribuicao.length === 0)) {
+      setErro("Informe em quais sessões cada procedimento será aplicado.");
+      return;
+    }
     setSalvando(true);
     const corpo = {
       procedimentos: escolhidos.map((item) => ({
         procedure: item.id,
+        quantidade: item.quantidade,
+        distribuicao: item.distribuicao,
         desconto_tipo: descontoEscopo === "individual" ? item.desconto_tipo : "",
         desconto_valor: descontoEscopo === "individual" ? item.desconto_valor || "0" : "0",
       })),
@@ -597,10 +683,10 @@ export function ProtocoloPersonalizadoModal({ patientId, onClose }: ProtocoloPer
                 </p>
               </div>
               </div>
-              <div className="space-y-4 min-w-0 border-t border-gray-200 dark:border-neutral-700 pt-4">
+              <div className="space-y-4 min-w-0 border-t border-gray-200 dark:border-neutral-700 pt-4 md:col-span-2">
                 <p className={SECAO}>Procedimentos do protocolo</p>
                 <p className="text-xs text-gray-500">
-                  Inclua os procedimentos já cadastrados. O valor cobrado é a soma deles, com o desconto abaixo. O preço segue o convênio do paciente.
+                  Quantidade = aplicações no pacote (não confundir com o número de sessões). Distribua na grade em quais sessões cada um entra.
                 </p>
               <div className="grid grid-cols-1 sm:grid-cols-[minmax(0,11rem)_minmax(0,1fr)_auto] gap-2 min-w-0">
                 <select
@@ -640,72 +726,171 @@ export function ProtocoloPersonalizadoModal({ patientId, onClose }: ProtocoloPer
                 </button>
               </div>
               {escolhidos.length > 0 ? (
-                <div className="space-y-2">
-                  <label className="text-sm block">
+                <div className="space-y-3">
+                  <label className="text-sm block max-w-sm">
                     Desconto
                     <select
                       value={descontoEscopo}
                       onChange={(e) => setDescontoEscopo(e.target.value as "total" | "individual")}
-                      className={`${CAMPO} mt-1 max-w-sm`}
+                      className={`${CAMPO} mt-1`}
                     >
                       <option value="total">No total dos procedimentos</option>
                       <option value="individual">Em cada procedimento</option>
                     </select>
                   </label>
-                  {escolhidos.map((item) => (
-                    <div
-                      key={item.id}
-                      className="grid grid-cols-1 sm:grid-cols-[minmax(0,1fr)_9rem_7rem_auto] gap-2 items-center"
-                    >
-                      <span className="text-sm min-w-0 break-words">
-                        {item.nome}
-                        <span className="text-gray-500"> · {formatCurrency(item.preco)}</span>
-                      </span>
-                      {descontoEscopo === "individual" ? (
-                        <>
-                          <select
-                            value={item.desconto_tipo}
-                            aria-label={`Tipo de desconto de ${item.nome}`}
-                            onChange={(e) =>
-                              setEscolhidos((lista) =>
-                                lista.map((atual) =>
-                                  atual.id === item.id
-                                    ? { ...atual, desconto_tipo: e.target.value as DescontoTipo }
-                                    : atual,
-                                ),
-                              )
-                            }
-                            className={CAMPO}
-                          >
-                            <option value="percentual">Porcentagem</option>
-                            <option value="fixo">Valor fixo (R$)</option>
-                          </select>
-                          <input
-                            value={item.desconto_valor}
-                            aria-label={`Desconto de ${item.nome}`}
-                            onChange={(e) =>
-                              setEscolhidos((lista) =>
-                                lista.map((atual) =>
-                                  atual.id === item.id ? { ...atual, desconto_valor: e.target.value } : atual,
-                                ),
-                              )
-                            }
-                            className={CAMPO}
-                            inputMode="decimal"
-                          />
-                        </>
-                      ) : (
-                        <span className="hidden sm:block" />
-                      )}
-                      <button
-                        type="button"
-                        className="text-sm text-red-600"
-                        onClick={() => setEscolhidos((lista) => lista.filter((p) => p.id !== item.id))}
-                      >
-                        Remover
-                      </button>
+                  <div className="overflow-x-auto rounded-lg border border-gray-200 dark:border-neutral-700">
+                    <table className="min-w-full text-sm">
+                      <thead className="bg-gray-50 text-left text-xs text-gray-500 dark:bg-neutral-900/50 dark:text-gray-400">
+                        <tr>
+                          <th className="px-3 py-2 font-medium">Procedimento</th>
+                          <th className="px-3 py-2 font-medium whitespace-nowrap">Valor unit.</th>
+                          <th className="px-3 py-2 font-medium">Qtd</th>
+                          <th className="px-3 py-2 font-medium whitespace-nowrap">Total</th>
+                          <th className="px-3 py-2 font-medium w-10" aria-label="Ações" />
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {escolhidos.map((item) => {
+                          const unit = Number(item.preco) || 0;
+                          const totalLinha = Math.round(unit * item.quantidade * 100) / 100;
+                          return (
+                            <tr key={item.id} className="border-t border-gray-100 dark:border-neutral-800">
+                              <td className="px-3 py-2 min-w-0">
+                                <p className="font-medium break-words text-gray-900 dark:text-gray-50">{item.nome}</p>
+                                {descontoEscopo === "individual" ? (
+                                  <div className="mt-1 flex flex-wrap gap-2">
+                                    <select
+                                      value={item.desconto_tipo}
+                                      aria-label={`Tipo de desconto de ${item.nome}`}
+                                      onChange={(e) =>
+                                        setEscolhidos((lista) =>
+                                          lista.map((atual) =>
+                                            atual.id === item.id
+                                              ? { ...atual, desconto_tipo: e.target.value as DescontoTipo }
+                                              : atual,
+                                          ),
+                                        )
+                                      }
+                                      className={`${CAMPO} max-w-[9rem]`}
+                                    >
+                                      <option value="percentual">%</option>
+                                      <option value="fixo">R$</option>
+                                    </select>
+                                    <input
+                                      value={item.desconto_valor}
+                                      aria-label={`Desconto de ${item.nome}`}
+                                      onChange={(e) =>
+                                        setEscolhidos((lista) =>
+                                          lista.map((atual) =>
+                                            atual.id === item.id ? { ...atual, desconto_valor: e.target.value } : atual,
+                                          ),
+                                        )
+                                      }
+                                      className={`${CAMPO} max-w-[6rem]`}
+                                      inputMode="decimal"
+                                    />
+                                  </div>
+                                ) : null}
+                              </td>
+                              <td className="px-3 py-2 tabular-nums whitespace-nowrap">{formatCurrency(unit)}</td>
+                              <td className="px-3 py-2">
+                                <input
+                                  value={String(item.quantidade)}
+                                  aria-label={`Quantidade de ${item.nome}`}
+                                  onChange={(e) => {
+                                    const q = Math.max(1, Math.floor(Number(e.target.value) || 1));
+                                    setEscolhidos((lista) =>
+                                      lista.map((atual) =>
+                                        atual.id === item.id ? { ...atual, quantidade: q } : atual,
+                                      ),
+                                    );
+                                  }}
+                                  className={`${CAMPO} w-16`}
+                                  inputMode="numeric"
+                                />
+                              </td>
+                              <td className="px-3 py-2 tabular-nums whitespace-nowrap font-medium">{formatCurrency(totalLinha)}</td>
+                              <td className="px-3 py-2">
+                                <button
+                                  type="button"
+                                  className="rounded p-1.5 text-red-600 hover:bg-red-50 dark:hover:bg-red-950/30"
+                                  aria-label={`Remover ${item.nome}`}
+                                  onClick={() => setEscolhidos((lista) => lista.filter((p) => p.id !== item.id))}
+                                >
+                                  <Trash2 size={16} />
+                                </button>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                  <div className="space-y-2">
+                    <p className="text-sm font-medium text-gray-800 dark:text-gray-200">Grade por sessão</p>
+                    <div className="overflow-x-auto rounded-lg border border-gray-200 dark:border-neutral-700">
+                      <table className="min-w-full text-xs sm:text-sm">
+                        <thead className="bg-gray-50 text-left text-gray-500 dark:bg-neutral-900/50 dark:text-gray-400">
+                          <tr>
+                            <th className="px-2 py-2 font-medium sticky left-0 bg-gray-50 dark:bg-neutral-900/50">Procedimento</th>
+                            {Array.from({ length: sessoesNum }, (_, i) => (
+                              <th key={i + 1} className="px-2 py-2 font-medium text-center whitespace-nowrap">S{i + 1}</th>
+                            ))}
+                            <th className="px-2 py-2 font-medium text-center">Σ</th>
+                            <th className="px-2 py-2 font-medium" />
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {escolhidos.map((item) => {
+                            const soma = somaDistribuicao(item.distribuicao);
+                            const ok = soma === item.quantidade;
+                            return (
+                              <tr key={`g-${item.id}`} className="border-t border-gray-100 dark:border-neutral-800">
+                                <td className="px-2 py-1.5 sticky left-0 bg-white dark:bg-neutral-800 max-w-[10rem] truncate">{item.nome}</td>
+                                {Array.from({ length: sessoesNum }, (_, i) => {
+                                  const sessao = i + 1;
+                                  const cell = item.distribuicao.find((c) => c.sessao === sessao);
+                                  return (
+                                    <td key={sessao} className="px-1 py-1">
+                                      <input
+                                        value={cell ? String(cell.quantidade) : ""}
+                                        placeholder="0"
+                                        aria-label={`${item.nome} sessão ${sessao}`}
+                                        onChange={(e) => atualizarQtySessao(item.id, sessao, e.target.value)}
+                                        className={`${CAMPO} w-12 text-center px-1`}
+                                        inputMode="numeric"
+                                      />
+                                    </td>
+                                  );
+                                })}
+                                <td className={`px-2 py-1.5 text-center tabular-nums ${ok ? "text-gray-600" : "text-red-600 font-semibold"}`}>
+                                  {soma}/{item.quantidade}
+                                </td>
+                                <td className="px-2 py-1.5">
+                                  <button
+                                    type="button"
+                                    className="text-[11px] whitespace-nowrap underline text-gray-600 disabled:opacity-40"
+                                    disabled={item.quantidade !== sessoesNum}
+                                    title={
+                                      item.quantidade === sessoesNum
+                                        ? "1 aplicação em cada sessão"
+                                        : "Só quando a quantidade for igual ao nº de sessões"
+                                    }
+                                    onClick={() => aplicarTodasSessoes(item.id)}
+                                  >
+                                    Todas
+                                  </button>
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
                     </div>
-                  ))}
+                    {gradeInconsistente ? (
+                      <p className="text-xs text-red-600">Ajuste a grade: a soma por procedimento deve bater com a quantidade.</p>
+                    ) : null}
+                  </div>
                   {descontoEscopo === "total" ? (
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-w-md">
                       <label className="text-sm">
@@ -722,13 +907,15 @@ export function ProtocoloPersonalizadoModal({ patientId, onClose }: ProtocoloPer
                     </div>
                   ) : null}
                   <p className="text-xs text-gray-500">
-                    Subtotal da sessão {formatCurrency(conta.liquido)} (após desconto da composição).
+                    Total do pacote {formatCurrency(conta.liquido)} (após desconto). A cobrança por sessão segue a composição da grade.
                   </p>
                 </div>
               ) : (
                 <p className="text-sm text-gray-500">Nenhum procedimento incluído.</p>
               )}
-              <div className="min-w-0 space-y-2 border-t border-gray-200 dark:border-neutral-700 pt-4">
+              </div>
+              <div className="space-y-4 min-w-0 border-t border-gray-200 dark:border-neutral-700 pt-4 md:col-span-2">
+              <div className="min-w-0 space-y-2">
                 <p className={SECAO}>Produtos por sessão</p>
                 <div className="grid grid-cols-1 sm:grid-cols-[minmax(0,11rem)_minmax(0,1fr)_5rem_auto] gap-2 min-w-0">
                   <select
@@ -839,7 +1026,7 @@ export function ProtocoloPersonalizadoModal({ patientId, onClose }: ProtocoloPer
             </p>
             <div className="mt-1.5 grid grid-cols-2 gap-x-4 gap-y-1 text-sm sm:grid-cols-3 lg:grid-cols-6">
               <p>
-                <span className="text-gray-500">Valor/sessão </span>
+                <span className="text-gray-500">Média/sessão </span>
                 <span className="font-medium tabular-nums">{formatCurrency(resumoFinanceiro.valorPorSessao)}</span>
               </p>
               <p>
@@ -861,12 +1048,12 @@ export function ProtocoloPersonalizadoModal({ patientId, onClose }: ProtocoloPer
                 </span>
               </p>
               <p>
-                <span className="text-gray-500">Final/sessão </span>
+                <span className="text-gray-500">Média final/sessão </span>
                 <span className="font-medium tabular-nums">{formatCurrency(resumoFinanceiro.valorPorSessaoComDesconto)}</span>
               </p>
             </div>
             <p className="mt-1 text-[11px] text-gray-500">
-              O cadastro não gera recebimento. A forma (integral ou por sessão) é escolhida no Receber.
+              Médias dividem o pacote pelo nº de sessões; no Receber cada sessão cobra a composição da grade. Cadastro não gera recebimento.
             </p>
           </div>
         ) : null}

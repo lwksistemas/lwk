@@ -62,6 +62,7 @@ from .protocolo import (
     ProtocoloContrato,
     ProtocoloContratoProcedimento,
     ProtocoloContratoProduto,
+    ProtocoloContratoSessaoProcedimento,
     ProtocoloProcedimento,
     ProtocoloProduto,
 )
@@ -129,6 +130,7 @@ __all__ = [
     "ProtocoloContrato",
     "ProtocoloContratoProcedimento",
     "ProtocoloContratoProduto",
+    "ProtocoloContratoSessaoProcedimento",
     "ProtocoloProcedimento",
     "ProtocoloProduto",
     "TermoConsentimentoConfig",

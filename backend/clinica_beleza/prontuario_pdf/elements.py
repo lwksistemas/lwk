@@ -302,8 +302,38 @@ def _build_anamnese_elements(anamnese, styles):
     return elements
 
 
+def _procedimentos_consulta(consulta) -> list[str]:
+    """Todos os procedimentos do atendimento (agendamento), sem inventar dados."""
+    nomes: list[str] = []
+    vistos: set[str] = set()
+
+    def _add(nome: str | None) -> None:
+        texto = (nome or "").strip()
+        if not texto:
+            return
+        chave = texto.casefold()
+        if chave in vistos:
+            return
+        vistos.add(chave)
+        nomes.append(texto)
+
+    appointment = getattr(consulta, "appointment", None)
+    if appointment is not None:
+        try:
+            qs = appointment.appointment_procedures.select_related("procedure").order_by("ordem", "id")
+            for ap in qs:
+                proc = getattr(ap, "procedure", None)
+                _add(getattr(proc, "nome", None))
+        except Exception:
+            pass
+
+    proc_principal = getattr(consulta, "procedure", None)
+    _add(getattr(proc_principal, "nome", None))
+    return nomes
+
+
 def _build_consulta_meta_elements(consulta, titulo: str, styles):
-    """Cabeçalho com dados da consulta (paciente, profissional, procedimento)."""
+    """Cabeçalho com dados da consulta (paciente, profissional, procedimentos)."""
     elements = []
     elements.append(Paragraph(titulo, styles["SectionTitle"]))
 
@@ -316,16 +346,32 @@ def _build_consulta_meta_elements(consulta, titulo: str, styles):
         rotulo = _rotulo_profissional(prof)
         if rotulo:
             linhas.append(f"<b>Profissional:</b> {rotulo}")
-    proc = getattr(consulta, "procedure", None)
-    if proc:
-        linhas.append(f"<b>Procedimento:</b> {proc.nome}")
+
+    procedimentos = _procedimentos_consulta(consulta)
+    if procedimentos:
+        rotulo = "Procedimentos" if len(procedimentos) > 1 else "Procedimento"
+        lista = xml_escape(", ".join(procedimentos))
+        linhas.append(f"<b>{rotulo}:</b> {lista}")
+
     if consulta.data_inicio:
         linhas.append(f"<b>Data:</b> {_format_datetime_br(consulta.data_inicio)}")
-    linhas.append(f"<b>Consulta:</b> #{consulta.id}")
+
+    numero = _numero_atendimento(consulta)
+    if numero:
+        linhas.append(f"<b>Atendimento:</b> #{xml_escape(numero)}")
+
+    status = getattr(consulta, "status", None)
+    if status:
+        try:
+            status_label = consulta.get_status_display()
+        except Exception:
+            status_label = str(status)
+        if status_label:
+            linhas.append(f"<b>Situação:</b> {xml_escape(str(status_label))}")
 
     protocol = getattr(consulta, "protocol", None)
     if protocol and getattr(protocol, "nome", None):
-        linhas.append(f"<b>Protocolo:</b> {protocol.nome}")
+        linhas.append(f"<b>Protocolo:</b> {xml_escape(protocol.nome)}")
 
     for linha in linhas:
         elements.append(Paragraph(linha, styles["DocBody"]))
@@ -388,8 +434,91 @@ def _build_atendimento_memed_refs_elements(prescricoes, styles):
     return elements
 
 
+def _imagem_foto_atendimento(url: str, max_w, max_h):
+    """Carrega foto pelo URL e escala sem crop (mesmo critério da comparação)."""
+    from io import BytesIO
+
+    from PIL import Image as PILImage
+    from reportlab.platypus import Image as RLImage
+
+    from clinica_beleza.pdf_common.logo import baixar_logo
+
+    conteudo = baixar_logo(url, timeout=20)
+    if not conteudo:
+        return None
+    try:
+        with PILImage.open(BytesIO(conteudo)) as pil:
+            iw, ih = pil.size
+        if iw <= 0 or ih <= 0:
+            return None
+        aspect = ih / float(iw)
+        width = float(max_w)
+        height = width * aspect
+        if height > max_h:
+            height = float(max_h)
+            width = height / aspect
+        img = RLImage(BytesIO(conteudo), width=width, height=height)
+        img.hAlign = "CENTER"
+        return img
+    except Exception:
+        return None
+
+
+def _build_atendimento_fotos_elements(fotos, styles):
+    """Fotografias vinculadas à consulta (consulta_id), embutidas no PDF."""
+    from reportlab.platypus import KeepTogether, Table, TableStyle
+
+    elements = []
+    elements.append(Paragraph("Fotografias", styles["DocTitle"]))
+    if not fotos:
+        elements.append(
+            Paragraph("Nenhuma fotografia vinculada a este atendimento.", styles["DocBody"])
+        )
+        elements.append(Spacer(1, 2 * mm))
+        return elements
+
+    col_w = 55 * mm
+    max_h = 55 * mm
+    cells = []
+    row = []
+    for idx, foto in enumerate(fotos, start=1):
+        url = (getattr(foto, "url", None) or "").strip()
+        img = _imagem_foto_atendimento(url, col_w - 4 * mm, max_h - 8 * mm) if url else None
+        if img is None:
+            corpo = Paragraph("<i>Indisponível</i>", styles["DocFooter"])
+        else:
+            corpo = img
+        legenda = Paragraph(f"Foto {idx}", styles["DocFooter"])
+        bloco = KeepTogether([corpo, Spacer(1, 1 * mm), legenda])
+        row.append(bloco)
+        if len(row) == 3:
+            cells.append(row)
+            row = []
+    if row:
+        while len(row) < 3:
+            row.append("")
+        cells.append(row)
+
+    table = Table(cells, colWidths=[col_w, col_w, col_w])
+    table.setStyle(
+        TableStyle(
+            [
+                ("VALIGN", (0, 0), (-1, -1), "TOP"),
+                ("ALIGN", (0, 0), (-1, -1), "CENTER"),
+                ("LEFTPADDING", (0, 0), (-1, -1), 2),
+                ("RIGHTPADDING", (0, 0), (-1, -1), 2),
+                ("TOPPADDING", (0, 0), (-1, -1), 2),
+                ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
+            ]
+        )
+    )
+    elements.append(table)
+    elements.append(Spacer(1, 2 * mm))
+    return elements
+
+
 def _build_atendimento_fotos_ref_elements(fotos_count: int, styles):
-    """Contagem de fotos do atendimento (sem embutir imagens)."""
+    """Compat: contagem textual (preferir _build_atendimento_fotos_elements)."""
     elements = []
     elements.append(Paragraph("Fotografias", styles["DocTitle"]))
     if fotos_count <= 0:
@@ -400,11 +529,11 @@ def _build_atendimento_fotos_ref_elements(fotos_count: int, styles):
         elements.append(
             Paragraph(
                 f"{fotos_count} fotografia{'s' if fotos_count != 1 else ''} "
-                "vinculada(s) a este atendimento (galeria no prontuário).",
+                "vinculada(s) a este atendimento.",
                 styles["DocBody"],
             )
         )
-    elements.append(Spacer(1, 3 * mm))
+    elements.append(Spacer(1, 2 * mm))
     return elements
 
 

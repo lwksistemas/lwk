@@ -13,12 +13,14 @@ import { imprimirConsultaPdfLazy, imprimirDocumentoPdfLazy } from "@/lib/consult
 import { abrirPdfPrescricaoMemed } from "@/lib/memed-prescricao-pdf";
 import { useToast } from "@/components/ui/Toast";
 import type { Consulta } from "@/components/clinica-beleza/consultas/consultas-types";
+import { PacienteFotoZoomModal } from "@/components/clinica-beleza/consultas/PacienteFotoZoomModal";
 import {
   classificarSecaoPrescricaoMemed,
   tituloPrescricaoMemed,
 } from "@/components/clinica-beleza/consultas/historico/historico-utils";
 import { DOCUMENTO_TIPO_LABEL } from "@/components/clinica-beleza/consultas/documentos/documentos-types";
 import { numeroAtendimentoLabel, procedimentosConsultaLabel } from "./prontuario-consultas-utils";
+import { filtrarFotosDaConsulta } from "./prontuario-atendimento-indicadores";
 import { formatProntuarioDate as formatDate } from "./prontuario-utils";
 
 type EvolucaoItem = {
@@ -62,6 +64,7 @@ export function ProntuarioAtendimentoDetalhe({
   const [resultados, setResultados] = useState<
     Array<{ id: number; nome_arquivo: string; pdf_url: string; created_at: string | null }>
   >([]);
+  const [zoomFoto, setZoomFoto] = useState<PacienteFotoItem | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -79,7 +82,9 @@ export function ProntuarioAtendimentoDetalhe({
         if (cancelled) return;
         setEvolucoes(Array.isArray(ev) ? (ev as EvolucaoItem[]) : []);
         setProdutos(Array.isArray(prod) ? (prod as ProdutoItem[]) : []);
-        setFotos(Array.isArray(fot?.fotos) ? fot.fotos : []);
+        // Endpoint devolve todas as fotos do paciente — restringe por consulta_id.
+        const todas = Array.isArray(fot?.fotos) ? fot.fotos : [];
+        setFotos(filtrarFotosDaConsulta(todas, consulta.id));
         setPrescricoes(Array.isArray(presc) ? presc : []);
         setDocumentos(Array.isArray(docs) ? docs : []);
         setResultados(Array.isArray(resEx?.resultados) ? resEx.resultados : []);
@@ -120,9 +125,9 @@ export function ProntuarioAtendimentoDetalhe({
         role="dialog"
         aria-modal
         aria-label={`Atendimento #${numero}`}
-        className="flex max-h-[92vh] w-full max-w-3xl flex-col overflow-hidden rounded-t-2xl bg-white shadow-xl dark:bg-neutral-950 sm:rounded-2xl"
+        className="flex max-h-[92vh] w-full max-w-[1100px] flex-col overflow-hidden rounded-t-2xl bg-white shadow-xl dark:bg-neutral-950 sm:rounded-2xl"
       >
-        <div className="flex shrink-0 items-start justify-between gap-3 border-b border-gray-100 px-4 py-3 dark:border-neutral-800 sm:px-5">
+        <div className="flex shrink-0 items-start justify-between gap-3 border-b border-gray-100 px-4 py-3 dark:border-neutral-800 sm:px-6">
           <div className="min-w-0">
             <p className="text-sm font-semibold text-gray-900 dark:text-gray-100">
               Atendimento #{numero}
@@ -143,7 +148,7 @@ export function ProntuarioAtendimentoDetalhe({
           </button>
         </div>
 
-        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 py-4 sm:px-5">
+        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 py-4 sm:px-6">
           <section className="rounded-xl border border-gray-100 bg-gray-50/80 p-3 text-sm dark:border-neutral-800 dark:bg-neutral-900/50">
             <p>
               <span className="font-medium text-gray-700 dark:text-gray-200">Situação:</span>{" "}
@@ -221,15 +226,22 @@ export function ProntuarioAtendimentoDetalhe({
                 {fotos.length === 0 ? (
                   <Vazio texto="Nenhuma fotografia vinculada a este atendimento." />
                 ) : (
-                  <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
+                  <div className="grid grid-cols-3 gap-2 sm:grid-cols-4 md:grid-cols-5">
                     {fotos.map((f) => (
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <img
+                      <button
                         key={f.id}
-                        src={f.url}
-                        alt={f.consulta_data || "Foto"}
-                        className="aspect-square rounded-lg object-cover"
-                      />
+                        type="button"
+                        onClick={() => setZoomFoto(f)}
+                        className="overflow-hidden rounded-lg border border-gray-100 text-left transition hover:border-[var(--cb-primary,#8B3D52)] dark:border-neutral-800"
+                        title="Ampliar fotografia"
+                      >
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img
+                          src={f.url}
+                          alt={f.consulta_data || "Foto"}
+                          className="aspect-square object-cover"
+                        />
+                      </button>
                     ))}
                   </div>
                 )}
@@ -322,7 +334,7 @@ export function ProntuarioAtendimentoDetalhe({
           )}
         </div>
 
-        <div className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-gray-100 px-4 py-3 dark:border-neutral-800 sm:px-5">
+        <div className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-gray-100 px-4 py-3 dark:border-neutral-800 sm:px-6">
           <button
             type="button"
             onClick={() => onAbrirConsulta(consulta.id)}
@@ -343,6 +355,15 @@ export function ProntuarioAtendimentoDetalhe({
           </button>
         </div>
       </div>
+
+      {zoomFoto ? (
+        <PacienteFotoZoomModal
+          foto={zoomFoto}
+          fotos={fotos}
+          onClose={() => setZoomFoto(null)}
+          onChangeFoto={setZoomFoto}
+        />
+      ) : null}
     </div>
   );
 }

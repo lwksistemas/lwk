@@ -9,7 +9,7 @@ UUID_PDF_RE = re.compile(r"^[a-f0-9]{32}\.pdf$", re.I)
 NOMES_GENERICOS = frozenset({
     "prescricao", "upload", "file", "document", "arquivo", "pdf", "unnamed", "local",
 })
-_CONSULTA_ID_RE = re.compile(r"Consulta:\s*#(\d+)")
+_CONSULTA_ID_RE = re.compile(r"(?:Consulta|Atendimento):\s*#(\d+)")
 _SECAO_MARCAS = (
     ("Produtos utilizados", "produtos"),
     ("Notas do atendimento", "atendimento"),

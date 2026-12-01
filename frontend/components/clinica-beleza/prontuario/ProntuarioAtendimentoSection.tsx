@@ -1,10 +1,20 @@
 "use client";
 
-import { useMemo, useState } from "react";
-import { Eye, FileText, StickyNote } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import {
+  Camera,
+  Eye,
+  FileCheck,
+  FileText,
+  FlaskConical,
+  FolderOpen,
+  Pill,
+  StickyNote,
+} from "lucide-react";
 import { ClinicaBelezaPanel } from "@/components/clinica-beleza/ClinicaBelezaPageContent";
 import { ConsultaStatusBadge } from "@/components/clinica-beleza/consultas/ConsultaStatusBadge";
 import { CLINICA_CONSULTA_STATUS_LABEL } from "@/lib/clinica-beleza-constants";
+import { ClinicaBelezaAPI, type PacienteFotoItem, type PrescricaoMemedItem } from "@/lib/clinica-beleza-api";
 import type { Consulta } from "@/components/clinica-beleza/consultas/consultas-types";
 import {
   listarAtendimentosProntuario,
@@ -22,6 +32,11 @@ import {
   profissionaisDoHistorico,
   type ResumoPeriodoFiltro,
 } from "./prontuario-resumo-utils";
+import {
+  buildIndicadoresPorConsulta,
+  indicadoresVazios,
+  type AtendimentoIndicadores,
+} from "./prontuario-atendimento-indicadores";
 import { ProntuarioAtendimentoDetalhe } from "./ProntuarioAtendimentoDetalhe";
 
 type AtendimentoFiltros = {
@@ -71,8 +86,57 @@ function filtrarAtendimentos(
   });
 }
 
-function temNotas(c: Consulta): boolean {
-  return Boolean((c.observacoes_gerais || c.protocolo_notas || "").trim());
+function Chip({
+  icon: Icon,
+  label,
+}: {
+  icon: typeof Camera;
+  label: string;
+}) {
+  return (
+    <span className="inline-flex items-center gap-1 rounded-md bg-gray-100 px-2 py-0.5 text-[11px] font-medium text-gray-700 dark:bg-neutral-800 dark:text-gray-300">
+      <Icon size={12} aria-hidden />
+      {label}
+    </span>
+  );
+}
+
+function IndicadoresChips({ ind }: { ind: AtendimentoIndicadores }) {
+  return (
+    <div className="flex flex-wrap gap-1.5 pt-1">
+      {ind.evolucoes > 0 ? (
+        <Chip
+          icon={FileText}
+          label={`${ind.evolucoes} evolução${ind.evolucoes === 1 ? "" : "ões"}`}
+        />
+      ) : null}
+      {ind.fotos > 0 ? (
+        <Chip icon={Camera} label={`${ind.fotos} foto${ind.fotos === 1 ? "" : "s"}`} />
+      ) : null}
+      {ind.receitas > 0 ? (
+        <Chip
+          icon={Pill}
+          label={`${ind.receitas} receita${ind.receitas === 1 ? "" : "s"}`}
+        />
+      ) : null}
+      {ind.exames > 0 ? (
+        <Chip icon={FlaskConical} label={`${ind.exames} exame${ind.exames === 1 ? "" : "s"}`} />
+      ) : null}
+      {ind.atestados > 0 ? (
+        <Chip
+          icon={FileCheck}
+          label={`${ind.atestados} atestado${ind.atestados === 1 ? "" : "s"}`}
+        />
+      ) : null}
+      {ind.documentos > 0 ? (
+        <Chip
+          icon={FolderOpen}
+          label={`${ind.documentos} doc${ind.documentos === 1 ? "" : "s"}`}
+        />
+      ) : null}
+      {ind.notas ? <Chip icon={StickyNote} label="Notas" /> : null}
+    </div>
+  );
 }
 
 interface ProntuarioAtendimentoSectionProps {
@@ -90,12 +154,52 @@ export function ProntuarioAtendimentoSection({
 }: ProntuarioAtendimentoSectionProps) {
   const [filtros, setFiltros] = useState<AtendimentoFiltros>(FILTROS_VAZIOS);
   const [detalhe, setDetalhe] = useState<Consulta | null>(null);
+  const [indicadores, setIndicadores] = useState<Record<number, AtendimentoIndicadores>>({});
 
   const base = useMemo(() => listarAtendimentosProntuario(consultas), [consultas]);
   const profissionais = useMemo(() => profissionaisDoHistorico(base), [base]);
   const procedimentos = useMemo(() => procedimentosDoHistorico(base), [base]);
   const lista = useMemo(() => filtrarAtendimentos(base, filtros), [base, filtros]);
   const qtdFiltros = contarFiltrosAtivos(filtros);
+
+  useEffect(() => {
+    if (base.length === 0) {
+      setIndicadores({});
+      return;
+    }
+    let cancelled = false;
+    const patientId = base[0]?.patient;
+    const consultaRefId = base[0]?.id;
+    if (!patientId || !consultaRefId) return;
+
+    const load = async () => {
+      const [fotosRes, presc, docsRes, examesPront] = await Promise.all([
+        ClinicaBelezaAPI.consultas.fotos.list(consultaRefId).catch(() => ({ fotos: [] as PacienteFotoItem[] })),
+        ClinicaBelezaAPI.memed.listarPrescricoesPaciente(patientId).catch(() => [] as PrescricaoMemedItem[]),
+        ClinicaBelezaAPI.documentos.listPorPaciente(patientId).catch(() => ({ por_consulta: {} })),
+        ClinicaBelezaAPI.prontuario.get(patientId, "pedido_exame").catch(() => null),
+      ]);
+      if (cancelled) return;
+
+      const resultados = (examesPront?.pedido_exame || []).filter(
+        (d) => d.source === "resultado_exame",
+      );
+
+      setIndicadores(
+        buildIndicadoresPorConsulta({
+          consultas: base,
+          fotos: Array.isArray(fotosRes?.fotos) ? fotosRes.fotos : [],
+          prescricoes: Array.isArray(presc) ? presc : [],
+          documentosPorConsulta: docsRes?.por_consulta || {},
+          resultadosExame: resultados,
+        }),
+      );
+    };
+    void load();
+    return () => {
+      cancelled = true;
+    };
+  }, [base]);
 
   if (loading) {
     return (
@@ -189,8 +293,7 @@ export function ProntuarioAtendimentoSection({
           {lista.map((c) => {
             const dataRef = c.data_inicio || c.appointment_date || c.data_fim;
             const statusLabel = CLINICA_CONSULTA_STATUS_LABEL[c.status] || c.status;
-            const evolucoes = Number(c.total_evolucoes || 0);
-            const notas = temNotas(c);
+            const ind = indicadores[c.id] || indicadoresVazios(c);
             return (
               <li key={c.id}>
                 <ClinicaBelezaPanel className="p-4 sm:p-5">
@@ -213,20 +316,7 @@ export function ProntuarioAtendimentoSection({
                         Situação: {statusLabel}
                         {c.data_fim ? ` · Finalizado em ${formatarDataCurtaBr(c.data_fim)}` : ""}
                       </p>
-                      <div className="flex flex-wrap gap-1.5 pt-1">
-                        {evolucoes > 0 ? (
-                          <span className="inline-flex items-center gap-1 rounded-md bg-gray-100 px-2 py-0.5 text-[11px] font-medium text-gray-700 dark:bg-neutral-800 dark:text-gray-300">
-                            <FileText size={12} aria-hidden />
-                            {evolucoes} evolução{evolucoes === 1 ? "" : "ões"}
-                          </span>
-                        ) : null}
-                        {notas ? (
-                          <span className="inline-flex items-center gap-1 rounded-md bg-gray-100 px-2 py-0.5 text-[11px] font-medium text-gray-700 dark:bg-neutral-800 dark:text-gray-300">
-                            <StickyNote size={12} aria-hidden />
-                            Notas
-                          </span>
-                        ) : null}
-                      </div>
+                      <IndicadoresChips ind={ind} />
                     </div>
                     <button
                       type="button"

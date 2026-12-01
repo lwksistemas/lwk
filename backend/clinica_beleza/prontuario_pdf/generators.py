@@ -24,7 +24,7 @@ from .constants import MARGIN
 from .elements import (
     _build_anamnese_elements,
     _build_atendimento_elements,
-    _build_atendimento_fotos_ref_elements,
+    _build_atendimento_fotos_elements,
     _build_atendimento_memed_refs_elements,
     _build_consulta_meta_elements,
     _build_documento_elements,
@@ -33,7 +33,6 @@ from .elements import (
     _build_prescricao_memed_elements,
     _build_produtos_consulta_elements,
     _build_resultado_exame_elements,
-    _build_rodape_impressao,
 )
 from .header import _build_header_elements, _resolver_cabecalho, get_top_margin
 from .styles import _get_styles
@@ -61,17 +60,25 @@ class _NumberedCanvas(canvas.Canvas):
         super().save()
 
     def _draw_page_number(self, total: int):
+        from django.utils import timezone
+
         page = self._pageNumber
+        impresso = timezone.localtime(timezone.now()).strftime("%d/%m/%Y %H:%M")
         self.setFont("Helvetica", 7)
         self.setFillGray(0.35)
         self.drawCentredString(
             A4[0] / 2,
-            12 * mm,
+            14 * mm,
+            f"Cópia impressa em {impresso}.",
+        )
+        self.drawCentredString(
+            A4[0] / 2,
+            10 * mm,
             "Documento confidencial — uso exclusivo da clínica e do paciente.",
         )
         self.drawCentredString(
             A4[0] / 2,
-            8 * mm,
+            6 * mm,
             f"Página {page} de {total}",
         )
 
@@ -151,7 +158,7 @@ def _build_pdf(loja_id: int, elements: list) -> BytesIO:
         leftMargin=MARGIN,
         rightMargin=MARGIN,
         topMargin=get_top_margin(loja_id),
-        bottomMargin=MARGIN + 6 * mm,
+        bottomMargin=MARGIN + 10 * mm,
     )
     all_elements = []
     all_elements.extend(_build_header_elements(loja_id, styles))
@@ -198,82 +205,101 @@ def gerar_pdf_consulta_secao(consulta, secao: str) -> BytesIO:
     if secao == "atendimento":
         # Snapshot clínico só desta consulta (sem embutir PDF Memed assinado).
         elements.extend(_build_atendimento_elements(consulta, styles))
-        elements.append(Spacer(1, 4 * mm))
+        elements.append(Spacer(1, 3 * mm))
 
         evolucoes = list(
             ConsultaEvolucao.objects
-            .filter(consulta=consulta)
+            .filter(consulta_id=consulta.pk)
             .select_related("professional", "consulta")
             .order_by("created_at"),
         )
         if evolucoes:
             for ev in evolucoes:
-                elements.extend(_build_evolucao_elements(ev, styles))
+                elements.append(KeepTogether(_build_evolucao_elements(ev, styles)))
         else:
-            elements.append(Paragraph("Evolução clínica", styles["DocTitle"]))
             elements.append(
-                Paragraph("Nenhuma evolução registrada nesta consulta.", styles["DocBody"])
+                KeepTogether(
+                    [
+                        Paragraph("Evolução clínica", styles["DocTitle"]),
+                        Paragraph(
+                            "Nenhuma evolução registrada nesta consulta.",
+                            styles["DocBody"],
+                        ),
+                        Spacer(1, 2 * mm),
+                    ]
+                )
             )
-            elements.append(Spacer(1, 3 * mm))
 
         produtos = list(
             ConsultaProdutoUtilizado.objects
-            .filter(consulta=consulta)
+            .filter(consulta_id=consulta.pk)
             .select_related("produto")
             .order_by("created_at"),
         )
         elements.extend(_build_produtos_consulta_elements(produtos, styles))
-        elements.append(Spacer(1, 3 * mm))
+        elements.append(Spacer(1, 2 * mm))
 
-        fotos_count = PacienteFotoAcompanhamento.objects.filter(consulta=consulta).count()
-        elements.extend(_build_atendimento_fotos_ref_elements(fotos_count, styles))
+        fotos = list(
+            PacienteFotoAcompanhamento.objects
+            .filter(consulta_id=consulta.pk)
+            .order_by("created_at", "id"),
+        )
+        elements.extend(_build_atendimento_fotos_elements(fotos, styles))
 
         prescricoes = list(
             PrescricaoMemed.objects
-            .filter(consulta=consulta)
+            .filter(consulta_id=consulta.pk)
             .order_by("created_at"),
         )
         elements.extend(_build_atendimento_memed_refs_elements(prescricoes, styles))
 
         resultados = list(
             ResultadoExamePaciente.objects
-            .filter(consulta=consulta)
+            .filter(consulta_id=consulta.pk)
             .order_by("created_at"),
         )
         if resultados:
             for resultado in resultados:
-                elements.extend(_build_resultado_exame_elements(resultado, styles))
+                elements.append(KeepTogether(_build_resultado_exame_elements(resultado, styles)))
         else:
-            elements.append(Paragraph("Resultados de exames", styles["DocTitle"]))
             elements.append(
-                Paragraph(
-                    "Nenhum resultado de exame vinculado a este atendimento.",
-                    styles["DocBody"],
+                KeepTogether(
+                    [
+                        Paragraph("Resultados de exames", styles["DocTitle"]),
+                        Paragraph(
+                            "Nenhum resultado de exame vinculado a este atendimento.",
+                            styles["DocBody"],
+                        ),
+                        Spacer(1, 2 * mm),
+                    ]
                 )
             )
-            elements.append(Spacer(1, 3 * mm))
 
         documentos = list(
             DocumentoClinico.objects
-            .filter(consulta=consulta)
+            .filter(consulta_id=consulta.pk)
             .select_related("professional")
             .order_by("created_at"),
         )
         if documentos:
             for documento in documentos:
-                elements.extend(_build_documento_elements(documento, styles))
+                elements.append(KeepTogether(_build_documento_elements(documento, styles)))
         else:
-            elements.append(Paragraph("Documentos clínicos", styles["DocTitle"]))
             elements.append(
-                Paragraph(
-                    "Nenhum documento clínico vinculado a este atendimento.",
-                    styles["DocBody"],
+                KeepTogether(
+                    [
+                        Paragraph("Documentos clínicos", styles["DocTitle"]),
+                        Paragraph(
+                            "Nenhum documento clínico vinculado a este atendimento.",
+                            styles["DocBody"],
+                        ),
+                    ]
                 )
             )
     elif secao == "produtos":
         produtos = list(
             ConsultaProdutoUtilizado.objects
-            .filter(consulta=consulta)
+            .filter(consulta_id=consulta.pk)
             .select_related("produto")
             .order_by("created_at"),
         )
@@ -287,17 +313,17 @@ def gerar_pdf_consulta_secao(consulta, secao: str) -> BytesIO:
     elif secao in ("evolucao", "evolucoes"):
         evolucoes = list(
             ConsultaEvolucao.objects
-            .filter(consulta=consulta)
+            .filter(consulta_id=consulta.pk)
             .select_related("professional")
             .order_by("created_at"),
         )
         if evolucoes:
             for ev in evolucoes:
-                elements.extend(_build_evolucao_elements(ev, styles))
+                elements.append(KeepTogether(_build_evolucao_elements(ev, styles)))
         else:
             elements.append(Paragraph("Nenhuma evolução registrada nesta consulta.", styles["DocBody"]))
 
-    elements.extend(_build_rodape_impressao(styles))
+    # Data de impressão e paginação ficam no rodapé do canvas (_NumberedCanvas).
     return _build_pdf(loja_id, elements)
 
 
@@ -321,7 +347,7 @@ def gerar_pdf_secao(patient_id: int, secao: str) -> BytesIO:
         leftMargin=MARGIN,
         rightMargin=MARGIN,
         topMargin=get_top_margin(loja_id),
-        bottomMargin=MARGIN + 6 * mm,
+        bottomMargin=MARGIN + 10 * mm,
     )
 
     elements = []
@@ -376,7 +402,6 @@ def gerar_pdf_secao(patient_id: int, secao: str) -> BytesIO:
     else:
         elements.append(Paragraph("Nenhum documento registrado nesta seção.", styles["DocBody"]))
 
-    elements.extend(_build_rodape_impressao(styles))
     doc.build(elements, canvasmaker=_NumberedCanvas)
     buffer.seek(0)
     return _finalize_pdf_bytes(loja_id, buffer)
@@ -402,7 +427,7 @@ def gerar_pdf_prontuario_completo(patient_id: int) -> BytesIO:
         leftMargin=MARGIN,
         rightMargin=MARGIN,
         topMargin=get_top_margin(loja_id),
-        bottomMargin=MARGIN + 6 * mm,
+        bottomMargin=MARGIN + 10 * mm,
     )
 
     elements = []
@@ -464,7 +489,6 @@ def gerar_pdf_prontuario_completo(patient_id: int) -> BytesIO:
 
         elements.append(Spacer(1, 6 * mm))
 
-    elements.extend(_build_rodape_impressao(styles))
     doc.build(elements, canvasmaker=_NumberedCanvas)
     buffer.seek(0)
     return _finalize_pdf_bytes(loja_id, buffer)

@@ -154,7 +154,13 @@ class ConsultaSecaoPDFView(APIView):
 
         consulta = get_consulta_for_tenant(
             consulta_id,
-            select_related=("patient", "professional", "procedure", "protocol"),
+            select_related=(
+                "patient",
+                "professional",
+                "procedure",
+                "protocol",
+                "appointment",
+            ),
         )
         if not consulta:
             return Response({"error": "Consulta não encontrada."}, status=status.HTTP_404_NOT_FOUND)
@@ -178,7 +184,10 @@ class ConsultaSecaoPDFView(APIView):
                 error=MSG_ERRO_PDF,
             )
 
-        filename = f"consulta_{consulta_id}_{secao}.pdf"
+        from clinica_beleza.prontuario_pdf.elements import _numero_atendimento
+
+        numero = _numero_atendimento(consulta) or str(consulta_id)
+        filename = f"atendimento_{numero}_{secao}.pdf"
         from clinica_beleza.media_docs_service import arquivar_pdf_gerado
         arquivar_pdf_gerado(consulta.loja_id, consulta.patient, buffer.getvalue(), filename)
         response = HttpResponse(buffer.getvalue(), content_type="application/pdf")

@@ -19,8 +19,12 @@ class PrecisaRenomearPdfTests(SimpleTestCase):
 
 class NomePdfConsultaTextoTests(SimpleTestCase):
     def test_secao_atendimento(self):
-        texto = "Atendimento\nPaciente: LUIS\nConsulta: #10\nNotas do atendimento\n"
+        texto = "Atendimento\nPaciente: LUIS\nAtendimento: #10\nNotas do atendimento\n"
         self.assertEqual(nome_pdf_consulta_do_texto(texto), "consulta_10_atendimento.pdf")
+
+    def test_secao_atendimento_legado_consulta(self):
+        texto = "Atendimento\nPaciente: LUIS\nConsulta: #188\nNotas do atendimento\n"
+        self.assertEqual(nome_pdf_consulta_do_texto(texto), "consulta_188_atendimento.pdf")
 
     def test_secao_produtos(self):
         texto = "Produtos utilizados\nConsulta: #22\n"

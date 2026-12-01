@@ -232,6 +232,27 @@ def oculta_notas_clinicas(request) -> bool:
     )
 
 
+def request_pode_ver_financeiro(request) -> bool:
+    """True para owner, admin, recepção ou caixa — alinhado a IsClinicaFinanceiro."""
+    if request is None:
+        return False
+    return IsClinicaFinanceiro().has_permission(request, None)
+
+
+# Valores monetários omitidos no histórico clínico para quem não tem perfil financeiro.
+CAMPOS_FINANCEIROS_CONSULTA = (
+    "valor_pago",
+    "valor_restante",
+    "desconto",
+    "valor_pagamento",
+    "valor_procedimentos",
+    "cobranca_protocolo",
+    "payment_id",
+    "payment_date",
+    "payment_data_vencimento",
+)
+
+
 def is_clinica_admin(request) -> bool:
     """True se o usuário é superuser, owner da loja ou perfil administrador.
 

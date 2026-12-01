@@ -38,9 +38,29 @@ function consultaMs(c: Consulta): number {
   return Number.isNaN(t) ? 0 : t;
 }
 
+/**
+ * Mesma regra do badge "Retorno" na tabela: isento sem valor cobrado.
+ * `retorno_gratuito` com procedimento cobrado continua como Finalizada.
+ */
+export function consultaExibidaComoRetorno(c: Consulta): boolean {
+  return consultaPagamentoUi(c).mostrarIsento;
+}
+
+/** @deprecated Preferir consultaExibidaComoRetorno (alinhado ao badge). */
 export function isConsultaRetornoRealizado(c: Consulta): boolean {
-  if (!consultaFoiRealizada(c)) return false;
-  return Boolean(c.retorno_gratuito) || consultaPagamentoUi(c).mostrarIsento;
+  return consultaFoiRealizada(c) && consultaExibidaComoRetorno(c);
+}
+
+/** Saldo em aberto com obrigação financeira válida (não cancela “fantasma”). */
+export function consultaTemSaldoAReceber(c: Consulta): boolean {
+  if (c.status === "CANCELLED") return false;
+  const restante = Math.max(0, Number(c.valor_restante ?? 0) || 0);
+  if (restante <= 0.009) return false;
+  if (c.payment_method === "PRAZO") return true;
+  if (c.payment_status === "PENDING" || c.payment_status === "PARTIAL") return true;
+  if (c.payment_id && restante > 0.009) return true;
+  // Sem payment: ainda há valor listado em aberto (ex.: RECEBER).
+  return Number(c.valor_pagamento ?? c.valor_consulta ?? 0) > 0.009;
 }
 
 export function buildProntuarioResumoKpis(consultas: Consulta[]): ProntuarioResumoKpis {
@@ -57,10 +77,11 @@ export function buildProntuarioResumoKpis(consultas: Consulta[]): ProntuarioResu
     }
     if (consultaFoiRealizada(c)) {
       finalizados += 1;
-      if (isConsultaRetornoRealizado(c)) retornos += 1;
+      if (consultaExibidaComoRetorno(c)) retornos += 1;
     }
+    // Movimentação efetiva (parcelas pagas / à vista), já descontando estornos.
     totalRecebido += Math.max(0, Number(c.valor_pago ?? 0) || 0);
-    if (c.status !== "CANCELLED") {
+    if (consultaTemSaldoAReceber(c)) {
       aReceber += Math.max(0, Number(c.valor_restante ?? 0) || 0);
     }
   }
@@ -119,7 +140,7 @@ export function filtrarConsultasResumo(
     }
     if (statusFiltro) {
       if (statusFiltro === "RETORNO") {
-        if (!isConsultaRetornoRealizado(c) && !consultaPagamentoUi(c).mostrarIsento) return false;
+        if (!consultaExibidaComoRetorno(c)) return false;
       } else if (c.status !== statusFiltro) {
         return false;
       }

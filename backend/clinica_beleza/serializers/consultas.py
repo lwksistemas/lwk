@@ -134,16 +134,23 @@ class ConsultaSerializer(TenantQuerysetMixin, serializers.ModelSerializer):
         request = self.context.get("request")
         if request is None:
             return data
-        from ..permissions import oculta_notas_clinicas
+        from ..permissions import (
+            CAMPOS_FINANCEIROS_CONSULTA,
+            oculta_notas_clinicas,
+            recusar_andamento_alheio,
+            request_pode_ver_financeiro,
+        )
 
         if oculta_notas_clinicas(request):
             data["observacoes_gerais"] = ""
             data["protocolo_notas"] = ""
-        from ..permissions import recusar_andamento_alheio
-
         if recusar_andamento_alheio(request, instance) is not None:
             data["observacoes_gerais"] = ""
             data["protocolo_notas"] = ""
+        if not request_pode_ver_financeiro(request):
+            for campo in CAMPOS_FINANCEIROS_CONSULTA:
+                if campo in data:
+                    data[campo] = None
         return data
 
     def get_numero(self, obj):

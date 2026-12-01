@@ -16,6 +16,7 @@ export const meApi = {
       is_administrador?: boolean;
       perfil?: string | null;
       pode_ver_consulta?: boolean;
+      pode_ver_financeiro?: boolean;
     }>("/me/"),
 };
 

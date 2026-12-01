@@ -35,18 +35,37 @@ def limites_fotos_consulta(consulta_id: int, loja_id: int | None = None) -> dict
 def serializar_foto(foto) -> dict:
     consulta = foto.consulta
     data_consulta = ""
+    professional_name = ""
+    procedure_name = ""
+    consulta_numero = ""
     if consulta and consulta.data_inicio:
         data_consulta = timezone.localtime(consulta.data_inicio).strftime("%d/%m/%Y %H:%M")
     elif consulta and consulta.created_at:
         data_consulta = timezone.localtime(consulta.created_at).strftime("%d/%m/%Y")
-    url = foto.url
+    if consulta is not None:
+        profissional = getattr(consulta, "professional", None)
+        if profissional is not None:
+            professional_name = (getattr(profissional, "nome", None) or "").strip()
+        procedimento = getattr(consulta, "procedure", None)
+        if procedimento is not None:
+            procedure_name = (getattr(procedimento, "nome", None) or "").strip()
+        if not procedure_name:
+            procedure_name = (getattr(consulta, "procedure_name", None) or "").strip()
+        display = getattr(consulta, "numero_display", None)
+        if display:
+            consulta_numero = str(display)
+        elif getattr(consulta, "numero", None) is not None:
+            consulta_numero = str(consulta.numero).zfill(3)
     return {
         "id": foto.id,
-        "url": url,
+        "url": foto.url,
         "origem": foto.origem,
         "origem_display": foto.get_origem_display(),
         "consulta_id": foto.consulta_id,
         "consulta_data": data_consulta,
+        "consulta_numero": consulta_numero,
+        "professional_name": professional_name,
+        "procedure_name": procedure_name,
         "created_at": foto.created_at.isoformat() if foto.created_at else "",
     }
 
@@ -56,7 +75,7 @@ def listar_fotos_paciente(patient_id: int) -> list[dict]:
 
     fotos = (
         PacienteFotoAcompanhamento.objects.filter(patient_id=patient_id)
-        .select_related("consulta")
+        .select_related("consulta", "consulta__professional", "consulta__procedure")
         .order_by("-created_at")
     )
     return [serializar_foto(f) for f in fotos]

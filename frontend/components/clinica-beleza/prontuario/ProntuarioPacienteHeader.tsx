@@ -32,6 +32,7 @@ type Props = {
   slug: string;
   paciente: ProntuarioPacienteHeaderData | null;
   loading?: boolean;
+  compact?: boolean;
   totalAtendimentos: number;
   ultimoAtendimentoEm?: string | null;
   proximoAtendimentoEm?: string | null;
@@ -64,6 +65,7 @@ export function ProntuarioPacienteHeader({
   slug,
   paciente,
   loading = false,
+  compact = false,
   totalAtendimentos,
   ultimoAtendimentoEm,
   proximoAtendimentoEm,
@@ -93,6 +95,36 @@ export function ProntuarioPacienteHeader({
           </div>
         </div>
       </div>
+    );
+  }
+
+  if (compact) {
+    return (
+      <section className="rounded-xl border border-gray-200/90 bg-white px-3 py-2 shadow-sm dark:border-neutral-800 dark:bg-neutral-900">
+        <div className="flex items-center gap-3">
+          <PacienteAvatar fotoUrl={paciente?.foto_url} name={nome} size="md" />
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="truncate text-base font-bold tracking-tight text-gray-900 dark:text-gray-50 sm:text-lg">
+                {nome}
+              </h2>
+              {idade != null ? (
+                <span className="rounded-full bg-gray-100 px-2 py-0.5 text-[11px] font-semibold text-gray-700 dark:bg-neutral-800 dark:text-gray-200">
+                  {idade} {idade === 1 ? "ano" : "anos"}
+                </span>
+              ) : null}
+            </div>
+          </div>
+          <Link
+            href={cadastroHref}
+            className="inline-flex min-h-9 shrink-0 items-center justify-center gap-1.5 rounded-full border border-gray-200 bg-white px-3 text-xs font-semibold text-gray-800 transition hover:bg-gray-50 dark:border-neutral-700 dark:bg-neutral-900 dark:text-gray-100 dark:hover:bg-neutral-800"
+            style={{ color: "var(--cb-primary, #8B3D52)" }}
+          >
+            <UserRound className="h-3.5 w-3.5" />
+            <span className="hidden sm:inline">Cadastro</span>
+          </Link>
+        </div>
+      </section>
     );
   }
 

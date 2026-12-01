@@ -70,6 +70,17 @@ def build_me_payload(user, loja_id: int | None) -> dict:
         ProfissionalUsuario.PERFIL_RECEPCAO,
         ProfissionalUsuario.PERFIL_RECEPCIONISTA,
     )
+    pode_ver_financeiro = bool(
+        is_administrador
+        or getattr(user, "is_superuser", False)
+        or perfil
+        in (
+            ProfissionalUsuario.PERFIL_ADMINISTRADOR,
+            ProfissionalUsuario.PERFIL_RECEPCAO,
+            ProfissionalUsuario.PERFIL_RECEPCIONISTA,
+            ProfissionalUsuario.PERFIL_CAIXA,
+        )
+    )
     return {
         "user_display_name": resolve_user_display_name(user, professional_nome=professional_nome),
         "username": getattr(user, "username", "") or "",
@@ -78,5 +89,6 @@ def build_me_payload(user, loja_id: int | None) -> dict:
         "perfil": perfil,
         "pode_ver_consulta": pode_ver_consulta,
         "pode_abrir_consultas": pode_abrir_consultas,
+        "pode_ver_financeiro": pode_ver_financeiro,
         "pode_importar_backup": pode_importar_backup,
     }

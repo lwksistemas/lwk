@@ -18,7 +18,7 @@ const consulta = (partial: Partial<Consulta> & Pick<Consulta, "id" | "status">):
   }) as Consulta;
 
 describe("prontuario resumo utils", () => {
-  it("monta KPIs clínicos e financeiros", () => {
+  it("monta KPIs clínicos e financeiros alinhados ao badge", () => {
     const kpis = buildProntuarioResumoKpis([
       consulta({
         id: 1,
@@ -26,14 +26,30 @@ describe("prontuario resumo utils", () => {
         data_fim: "2026-10-01T10:00:00",
         valor_pago: 100,
         valor_restante: 0,
+        payment_status: "PAID",
       }),
       consulta({
         id: 2,
         status: "COMPLETED",
         data_fim: "2026-11-01T10:00:00",
         retorno_gratuito: true,
+        valor_consulta: 0,
+        valor_pagamento: 0,
         valor_pago: 0,
         valor_restante: 0,
+      }),
+      // retorno_gratuito com procedimento cobrado NÃO conta como Retorno no badge
+      consulta({
+        id: 5,
+        status: "COMPLETED",
+        data_fim: "2026-10-15T10:00:00",
+        retorno_gratuito: true,
+        valor_consulta: 0,
+        valor_procedimentos: 200,
+        valor_pagamento: 200,
+        valor_pago: 200,
+        valor_restante: 0,
+        payment_status: "PAID",
       }),
       consulta({ id: 3, status: "CANCELLED", valor_pago: 0, valor_restante: 50 }),
       consulta({
@@ -42,14 +58,16 @@ describe("prontuario resumo utils", () => {
         appointment_date: "2026-12-01T10:00:00",
         valor_pago: 40,
         valor_restante: 60,
+        payment_status: "PARTIAL",
+        valor_pagamento: 100,
       }),
     ]);
-    expect(kpis.total).toBe(4);
-    expect(kpis.finalizados).toBe(2);
+    expect(kpis.total).toBe(5);
+    expect(kpis.finalizados).toBe(3);
     expect(kpis.retornos).toBe(1);
     expect(kpis.cancelados).toBe(1);
     expect(kpis.ultimoEm).toBe("2026-11-01T10:00:00");
-    expect(kpis.totalRecebido).toBe(140);
+    expect(kpis.totalRecebido).toBe(340);
     expect(kpis.aReceber).toBe(60);
   });
 

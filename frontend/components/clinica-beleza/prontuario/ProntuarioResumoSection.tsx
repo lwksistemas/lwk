@@ -184,7 +184,6 @@ export function ProntuarioResumoSection({
 }: ProntuarioResumoSectionProps) {
   const [filtros, setFiltros] = useState<ProntuarioResumoFiltros>(RESUMO_FILTROS_VAZIOS);
 
-  const kpis = useMemo(() => buildProntuarioResumoKpis(consultas), [consultas]);
   const profissionais = useMemo(() => profissionaisDoHistorico(consultas), [consultas]);
   const procedimentos = useMemo(() => procedimentosDoHistorico(consultas), [consultas]);
   const lista = useMemo(() => filtrarConsultasResumo(consultas, filtros), [consultas, filtros]);
@@ -193,6 +192,13 @@ export function ProntuarioResumoSection({
     Boolean(filtros.profissional) ||
     Boolean(filtros.procedimento) ||
     Boolean(filtros.status);
+  const kpis = useMemo(
+    () => buildProntuarioResumoKpis(filtrosAtivos ? lista : consultas),
+    [consultas, lista, filtrosAtivos],
+  );
+  const escopoIndicadores = filtrosAtivos
+    ? `Indicadores do filtro (${lista.length} de ${consultas.length})`
+    : "Indicadores de todo o histórico";
 
   if (loading) {
     return (
@@ -213,10 +219,32 @@ export function ProntuarioResumoSection({
 
   return (
     <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-xs font-medium text-gray-500 dark:text-gray-400">{escopoIndicadores}</p>
+        {filtrosAtivos ? (
+          <button
+            type="button"
+            onClick={() => setFiltros(RESUMO_FILTROS_VAZIOS)}
+            className="rounded-full border border-gray-200 px-3 py-1 text-xs font-semibold dark:border-neutral-700"
+            style={{ color: "var(--cb-primary, #8B3D52)" }}
+          >
+            Limpar filtros
+          </button>
+        ) : null}
+      </div>
+
       <section className="grid grid-cols-2 gap-3 lg:grid-cols-5">
         <KpiCard label="Total" value={String(kpis.total)} />
-        <KpiCard label="Finalizados" value={String(kpis.finalizados)} />
-        <KpiCard label="Retornos" value={String(kpis.retornos)} />
+        <KpiCard
+          label="Finalizados"
+          value={String(kpis.finalizados)}
+          hint={kpis.retornos > 0 ? `Inclui ${kpis.retornos} retorno(s)` : undefined}
+        />
+        <KpiCard
+          label="Retornos"
+          value={String(kpis.retornos)}
+          hint="Já incluídos em Finalizados"
+        />
         <KpiCard label="Cancelados" value={String(kpis.cancelados)} />
         <KpiCard
           label="Último atendimento"
@@ -236,6 +264,9 @@ export function ProntuarioResumoSection({
               <p className="text-lg font-bold text-emerald-950 dark:text-emerald-100">
                 {formatCurrency(kpis.totalRecebido)}
               </p>
+              <p className="mt-0.5 text-xs text-emerald-900/70 dark:text-emerald-200/70">
+                Valores efetivamente recebidos (após descontos e estornos). A coluna Valor da tabela mostra o valor do atendimento.
+              </p>
             </div>
           </div>
           <div className="flex items-start gap-3 rounded-2xl border border-amber-200/80 bg-amber-50/70 px-4 py-3 dark:border-amber-900/50 dark:bg-amber-950/30">
@@ -246,6 +277,9 @@ export function ProntuarioResumoSection({
               </p>
               <p className="text-lg font-bold text-amber-950 dark:text-amber-100">
                 {formatCurrency(kpis.aReceber)}
+              </p>
+              <p className="mt-0.5 text-xs text-amber-900/70 dark:text-amber-200/70">
+                Somente obrigações financeiras válidas (exclui cancelados).
               </p>
             </div>
           </div>
@@ -262,8 +296,7 @@ export function ProntuarioResumoSection({
             <button
               type="button"
               onClick={() => setFiltros(RESUMO_FILTROS_VAZIOS)}
-              className="text-xs font-semibold"
-              style={{ color: "var(--cb-primary, #8B3D52)" }}
+              className="rounded-lg bg-gray-100 px-3 py-1.5 text-xs font-semibold text-gray-800 hover:bg-gray-200 dark:bg-neutral-800 dark:text-gray-100 dark:hover:bg-neutral-700"
             >
               Limpar filtros
             </button>
@@ -335,9 +368,9 @@ export function ProntuarioResumoSection({
       </section>
 
       <section className="overflow-hidden rounded-2xl border border-gray-200/90 bg-white shadow-sm dark:border-neutral-800 dark:bg-neutral-900">
-        <div className="overflow-x-auto">
+        <div className="max-h-[min(70vh,40rem)] overflow-auto">
           <table className="w-full text-sm">
-            <thead className="border-b border-gray-200 bg-gray-50 dark:border-neutral-700 dark:bg-neutral-800/80">
+            <thead className="sticky top-0 z-10 border-b border-gray-200 bg-gray-50 shadow-sm dark:border-neutral-700 dark:bg-neutral-800">
               <tr>
                 <th className="px-4 py-3 text-left font-semibold">Nº</th>
                 <th className="px-4 py-3 text-left font-semibold">Data</th>

@@ -6,6 +6,11 @@ export interface PacienteFotoItem {
   origem_display: string;
   consulta_id: number;
   consulta_data: string;
+  consulta_numero?: string;
+  professional_name?: string;
+  procedure_name?: string;
+  /** Região corporal — só quando cadastrada no registro. */
+  regiao_corporal?: string | null;
   created_at: string;
 }
 

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, BookOpen } from "lucide-react";
 import { ConsultaProfessionalSelectModal } from "@/components/clinica-beleza/consultas/ConsultaProfessionalSelectModal";
 import { textoModalProfissional } from "@/components/clinica-beleza/consultas/consulta-acesso";
@@ -55,22 +55,44 @@ export function ProntuarioPageContent() {
   } = useProntuarioPage();
 
   const [isAdmin, setIsAdmin] = useState(false);
+  const [podeVerFinanceiro, setPodeVerFinanceiro] = useState(false);
   const [prazoAberto, setPrazoAberto] = useState(false);
   const [protocoloAberto, setProtocoloAberto] = useState(false);
+  const [headerCompacto, setHeaderCompacto] = useState(false);
+  const scrollSentinelRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     let ativo = true;
     ClinicaBelezaAPI.me
       .get()
       .then((me) => {
-        if (ativo) setIsAdmin(Boolean(me.is_administrador));
+        if (!ativo) return;
+        setIsAdmin(Boolean(me.is_administrador));
+        setPodeVerFinanceiro(
+          Boolean(me.pode_ver_financeiro ?? me.is_administrador),
+        );
       })
       .catch(() => {
-        if (ativo) setIsAdmin(false);
+        if (!ativo) return;
+        setIsAdmin(false);
+        setPodeVerFinanceiro(false);
       });
     return () => {
       ativo = false;
     };
+  }, []);
+
+  useEffect(() => {
+    const sentinel = scrollSentinelRef.current;
+    if (!sentinel || typeof IntersectionObserver === "undefined") return;
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        setHeaderCompacto(!entry.isIntersecting);
+      },
+      { root: null, threshold: 0, rootMargin: "-8px 0px 0px 0px" },
+    );
+    observer.observe(sentinel);
+    return () => observer.disconnect();
   }, []);
 
   const showDocsLoading = loading && !isProntuarioLocalTab(activeTab);
@@ -86,20 +108,24 @@ export function ProntuarioPageContent() {
       />
 
       <div className="flex min-h-full flex-col bg-[var(--cb-page-bg,#f7f2f4)] dark:bg-gray-950">
-        <div className="sticky top-0 z-20 space-y-3 border-b border-gray-200/90 bg-white/95 px-4 py-3 shadow-sm backdrop-blur dark:border-neutral-800 dark:bg-neutral-950/95 md:px-6">
-          <button
-            type="button"
-            onClick={voltarHub}
-            className="inline-flex items-center gap-1.5 text-sm font-medium text-gray-600 transition hover:text-gray-900 dark:text-gray-400 dark:hover:text-gray-100"
-          >
-            <ArrowLeft size={16} />
-            Buscar outro paciente
-          </button>
+        <div ref={scrollSentinelRef} className="h-px w-full shrink-0" aria-hidden />
+        <div className="sticky top-0 z-20 space-y-2 border-b border-gray-200/90 bg-white/95 px-4 py-2.5 shadow-sm backdrop-blur dark:border-neutral-800 dark:bg-neutral-950/95 md:px-6 sm:space-y-3 sm:py-3">
+          {!headerCompacto ? (
+            <button
+              type="button"
+              onClick={voltarHub}
+              className="inline-flex items-center gap-1.5 text-sm font-medium text-gray-600 transition hover:text-gray-900 dark:text-gray-400 dark:hover:text-gray-100"
+            >
+              <ArrowLeft size={16} />
+              Buscar outro paciente
+            </button>
+          ) : null}
 
           <ProntuarioPacienteHeader
             slug={slug}
             paciente={paciente}
             loading={pacienteLoading}
+            compact={headerCompacto}
             totalAtendimentos={totalAtendimentos}
             ultimoAtendimentoEm={ultimoAtendimentoEm}
             proximoAtendimentoEm={proximoAtendimentoEm}
@@ -147,7 +173,7 @@ export function ProntuarioPageContent() {
               iniciandoId={iniciandoId}
               excluindoId={excluindoId}
               recebendoId={abrindoReceberId}
-              mostrarFinanceiro={isAdmin}
+              mostrarFinanceiro={podeVerFinanceiro}
               onAbrirConsulta={abrirConsulta}
               onIniciarConsulta={(c) => void iniciarConsulta(c)}
               onReceberConsulta={(c) => void abrirReceber(c)}

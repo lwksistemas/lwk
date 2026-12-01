@@ -1,12 +1,17 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Check, Columns2, Eraser, Expand, Filter } from "lucide-react";
+import { Check, Columns2, Eraser, Expand } from "lucide-react";
 import { ClinicaBelezaPanel } from "@/components/clinica-beleza/ClinicaBelezaPageContent";
 import { PacienteFotoZoomModal } from "@/components/clinica-beleza/consultas/PacienteFotoZoomModal";
 import { ConsultaFotosComparacaoModal } from "@/components/clinica-beleza/consultas/fotos-tab/ConsultaFotosComparacaoModal";
 import { ClinicaBelezaAPI, type PacienteFotoItem } from "@/lib/clinica-beleza-api";
 import { useToast } from "@/components/ui/Toast";
+import {
+  PRONTUARIO_FILTRO_SELECT_CLASS,
+  ProntuarioFiltrosPainel,
+  contarFiltrosAtivos,
+} from "./ProntuarioFiltrosPainel";
 import {
   FOTOS_FILTROS_VAZIOS,
   agruparFotosPorAtendimento,
@@ -20,9 +25,6 @@ import {
 
 const MIN_COMPARAR = 2;
 const MAX_COMPARAR = 3;
-
-const SELECT_CLASS =
-  "w-full rounded-xl border border-gray-200 bg-white px-3 py-2 text-sm text-gray-800 outline-none dark:border-neutral-700 dark:bg-neutral-900 dark:text-gray-100";
 
 interface ProntuarioFotosSectionProps {
   consultaId: number | null;
@@ -59,11 +61,8 @@ export function ProntuarioFotosSection({ consultaId }: ProntuarioFotosSectionPro
     void carregar();
   }, [carregar]);
 
-  const filtrosAtivos =
-    Boolean(filtros.periodo) ||
-    Boolean(filtros.consultaId) ||
-    Boolean(filtros.procedimento) ||
-    Boolean(filtros.regiao);
+  const qtdFiltrosAtivos = contarFiltrosAtivos(filtros);
+  const filtrosAtivos = qtdFiltrosAtivos > 0;
 
   const filtradas = useMemo(() => filtrarFotosProntuario(fotos, filtros), [fotos, filtros]);
   const grupos = useMemo(() => agruparFotosPorAtendimento(filtradas), [filtradas]);
@@ -106,27 +105,23 @@ export function ProntuarioFotosSection({ consultaId }: ProntuarioFotosSectionPro
         Selecione fotos de qualquer atendimento para comparar.
       </p>
 
-      <section className="rounded-2xl border border-gray-200/90 bg-white p-4 shadow-sm dark:border-neutral-800 dark:bg-neutral-900">
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-          <p className="inline-flex items-center gap-1.5 text-sm font-semibold text-gray-800 dark:text-gray-100">
-            <Filter className="h-4 w-4" aria-hidden />
-            Filtros
-          </p>
-          {filtrosAtivos ? (
-            <button
-              type="button"
-              onClick={() => setFiltros(FOTOS_FILTROS_VAZIOS)}
-              className="rounded-lg bg-gray-100 px-3 py-1.5 text-xs font-semibold text-gray-800 hover:bg-gray-200 dark:bg-neutral-800 dark:text-gray-100"
-            >
-              Limpar filtros
-            </button>
-          ) : null}
-        </div>
-        <div className={`grid grid-cols-1 gap-3 sm:grid-cols-2 ${regioes.length ? "lg:grid-cols-4" : "lg:grid-cols-3"}`}>
+      <ProntuarioFiltrosPainel
+        ativos={qtdFiltrosAtivos}
+        onLimpar={() => setFiltros(FOTOS_FILTROS_VAZIOS)}
+        resumo={
+          <span className="font-medium">
+            {filtradas.length} foto{filtradas.length === 1 ? "" : "s"}
+            {filtrosAtivos ? ` (de ${fotos.length})` : " no histórico"}
+          </span>
+        }
+      >
+        <div
+          className={`grid grid-cols-1 gap-3 sm:grid-cols-2 ${regioes.length ? "lg:grid-cols-4" : "lg:grid-cols-3"}`}
+        >
           <label className="block text-xs font-medium text-gray-500 dark:text-gray-400">
             Período
             <select
-              className={`${SELECT_CLASS} mt-1`}
+              className={`${PRONTUARIO_FILTRO_SELECT_CLASS} mt-1`}
               value={filtros.periodo}
               onChange={(e) =>
                 setFiltros((f) => ({ ...f, periodo: e.target.value as FotosPeriodoFiltro }))
@@ -141,7 +136,7 @@ export function ProntuarioFotosSection({ consultaId }: ProntuarioFotosSectionPro
           <label className="block text-xs font-medium text-gray-500 dark:text-gray-400">
             Atendimento
             <select
-              className={`${SELECT_CLASS} mt-1`}
+              className={`${PRONTUARIO_FILTRO_SELECT_CLASS} mt-1`}
               value={filtros.consultaId}
               onChange={(e) => setFiltros((f) => ({ ...f, consultaId: e.target.value }))}
             >
@@ -156,7 +151,7 @@ export function ProntuarioFotosSection({ consultaId }: ProntuarioFotosSectionPro
           <label className="block text-xs font-medium text-gray-500 dark:text-gray-400">
             Procedimento
             <select
-              className={`${SELECT_CLASS} mt-1`}
+              className={`${PRONTUARIO_FILTRO_SELECT_CLASS} mt-1`}
               value={filtros.procedimento}
               onChange={(e) => setFiltros((f) => ({ ...f, procedimento: e.target.value }))}
             >
@@ -172,7 +167,7 @@ export function ProntuarioFotosSection({ consultaId }: ProntuarioFotosSectionPro
             <label className="block text-xs font-medium text-gray-500 dark:text-gray-400">
               Região corporal
               <select
-                className={`${SELECT_CLASS} mt-1`}
+                className={`${PRONTUARIO_FILTRO_SELECT_CLASS} mt-1`}
                 value={filtros.regiao}
                 onChange={(e) => setFiltros((f) => ({ ...f, regiao: e.target.value }))}
               >
@@ -186,7 +181,7 @@ export function ProntuarioFotosSection({ consultaId }: ProntuarioFotosSectionPro
             </label>
           ) : null}
         </div>
-      </section>
+      </ProntuarioFiltrosPainel>
 
       {loading ? (
         <p className="py-12 text-center text-sm text-gray-500 dark:text-gray-400">Carregando fotos…</p>

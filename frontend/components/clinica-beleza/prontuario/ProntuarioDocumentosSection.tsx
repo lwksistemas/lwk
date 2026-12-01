@@ -1,10 +1,14 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { Filter } from "lucide-react";
 import { ClinicaBelezaPanel } from "@/components/clinica-beleza/ClinicaBelezaPageContent";
 import type { ProntuarioDocItem } from "@/lib/clinica-beleza-api";
 import { ProntuarioDocumentoCard } from "./ProntuarioDocumentoCard";
+import {
+  PRONTUARIO_FILTRO_SELECT_CLASS,
+  ProntuarioFiltrosPainel,
+  contarFiltrosAtivos,
+} from "./ProntuarioFiltrosPainel";
 import { documentoCardKey } from "./prontuario-utils";
 import {
   DOCS_FILTROS_VAZIOS,
@@ -14,9 +18,6 @@ import {
   type DocsPeriodoFiltro,
   type ProntuarioDocsFiltros,
 } from "./prontuario-documentos-utils";
-
-const SELECT_CLASS =
-  "w-full rounded-xl border border-gray-200 bg-white px-3 py-2 text-sm text-gray-800 outline-none dark:border-neutral-700 dark:bg-neutral-900 dark:text-gray-100";
 
 interface ProntuarioDocumentosSectionProps {
   docs: ProntuarioDocItem[];
@@ -32,8 +33,8 @@ export function ProntuarioDocumentosSection({
   const profissionais = useMemo(() => profissionaisDosDocumentos(docs), [docs]);
   const tipos = useMemo(() => tiposDosDocumentos(docs), [docs]);
   const lista = useMemo(() => filtrarDocumentosProntuario(docs, filtros), [docs, filtros]);
-  const filtrosAtivos =
-    Boolean(filtros.periodo) || Boolean(filtros.profissional) || Boolean(filtros.tipo);
+  const qtdFiltrosAtivos = contarFiltrosAtivos(filtros);
+  const filtrosAtivos = qtdFiltrosAtivos > 0;
 
   if (docs.length === 0) {
     return (
@@ -45,36 +46,22 @@ export function ProntuarioDocumentosSection({
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-xs font-medium text-gray-500 dark:text-gray-400">
-          {filtrosAtivos
-            ? `Exibindo ${lista.length} de ${docs.length} documento(s)`
-            : `${docs.length} documento(s) no histórico`}
-        </p>
-        {filtrosAtivos ? (
-          <button
-            type="button"
-            onClick={() => setFiltros(DOCS_FILTROS_VAZIOS)}
-            className="rounded-full border border-gray-200 px-3 py-1 text-xs font-semibold dark:border-neutral-700"
-            style={{ color: "var(--cb-primary, #8B3D52)" }}
-          >
-            Limpar filtros
-          </button>
-        ) : null}
-      </div>
-
-      <section className="rounded-2xl border border-gray-200/90 bg-white p-4 shadow-sm dark:border-neutral-800 dark:bg-neutral-900">
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-          <p className="inline-flex items-center gap-1.5 text-sm font-semibold text-gray-800 dark:text-gray-100">
-            <Filter className="h-4 w-4" aria-hidden />
-            Filtros
-          </p>
-        </div>
+      <ProntuarioFiltrosPainel
+        ativos={qtdFiltrosAtivos}
+        onLimpar={() => setFiltros(DOCS_FILTROS_VAZIOS)}
+        resumo={
+          <span className="font-medium">
+            {filtrosAtivos
+              ? `Exibindo ${lista.length} de ${docs.length} documento(s)`
+              : `${docs.length} documento(s) no histórico`}
+          </span>
+        }
+      >
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
           <label className="block text-xs font-medium text-gray-500 dark:text-gray-400">
             Período
             <select
-              className={`${SELECT_CLASS} mt-1`}
+              className={`${PRONTUARIO_FILTRO_SELECT_CLASS} mt-1`}
               value={filtros.periodo}
               onChange={(e) =>
                 setFiltros((f) => ({ ...f, periodo: e.target.value as DocsPeriodoFiltro }))
@@ -89,7 +76,7 @@ export function ProntuarioDocumentosSection({
           <label className="block text-xs font-medium text-gray-500 dark:text-gray-400">
             Profissional
             <select
-              className={`${SELECT_CLASS} mt-1`}
+              className={`${PRONTUARIO_FILTRO_SELECT_CLASS} mt-1`}
               value={filtros.profissional}
               onChange={(e) => setFiltros((f) => ({ ...f, profissional: e.target.value }))}
             >
@@ -104,7 +91,7 @@ export function ProntuarioDocumentosSection({
           <label className="block text-xs font-medium text-gray-500 dark:text-gray-400">
             Tipo de documento
             <select
-              className={`${SELECT_CLASS} mt-1`}
+              className={`${PRONTUARIO_FILTRO_SELECT_CLASS} mt-1`}
               value={filtros.tipo}
               onChange={(e) => setFiltros((f) => ({ ...f, tipo: e.target.value }))}
             >
@@ -117,7 +104,7 @@ export function ProntuarioDocumentosSection({
             </select>
           </label>
         </div>
-      </section>
+      </ProntuarioFiltrosPainel>
 
       {lista.length === 0 ? (
         <ClinicaBelezaPanel className="p-10 text-center text-sm text-gray-500 dark:text-gray-400">

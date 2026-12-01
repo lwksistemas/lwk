@@ -42,9 +42,22 @@ export function ProntuarioDocumentoCard({ doc }: ProntuarioDocumentoCardProps) {
     setOpening(true);
     const janela =
       doc.source === "memed" || doc.source === "resultado_exame" ? abrirJanelaPdf() : undefined;
+    if (janela) {
+      try {
+        janela.document.write(
+          `<!doctype html><html><head><meta charset="utf-8"><title>Documento</title></head>
+           <body style="font-family:system-ui;padding:24px;color:#333"><p>Gerando PDF…</p></body></html>`,
+        );
+        janela.document.close();
+      } catch {
+        /* PWA/sandbox pode bloquear write — direcionar depois */
+      }
+    }
     try {
       await printProntuarioDocument(doc, janela);
     } catch (e) {
+      const { fecharJanelaPdf } = await import("@/lib/consulta-print");
+      fecharJanelaPdf(janela ?? null);
       toast.error(e instanceof Error ? e.message : "Não foi possível visualizar o documento.");
     } finally {
       setOpening(false);

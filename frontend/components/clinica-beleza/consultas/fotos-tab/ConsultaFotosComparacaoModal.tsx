@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { ArrowLeftRight, Printer, RotateCcw, X, ZoomIn, ZoomOut } from "lucide-react";
+import { ArrowLeftRight, Loader2, Printer, RotateCcw, X, ZoomIn, ZoomOut } from "lucide-react";
+import { useToast } from "@/components/ui/Toast";
 import type { PacienteFotoItem } from "@/lib/clinica-beleza-api";
 import {
   intervaloDiasResumo,
@@ -20,9 +21,7 @@ const ZOOM_MIN = 1;
 const ZOOM_MAX = 4;
 const ZOOM_STEP = 0.25;
 
-function imprimirComparacao(fotos: PacienteFotoItem[], invertido: boolean) {
-  const win = window.open("", "_blank", "noopener,noreferrer,width=1100,height=800");
-  if (!win) return;
+function montarHtmlComparacao(fotos: PacienteFotoItem[], invertido: boolean): string {
   const intervalo = intervaloDiasResumo(fotos);
   const cards = fotos
     .map((f, i) => {
@@ -40,28 +39,97 @@ function imprimirComparacao(fotos: PacienteFotoItem[], invertido: boolean) {
   const ordem = invertido
     ? "Ordem invertida (mais recente à esquerda)"
     : "Ordem cronológica (mais antiga à esquerda)";
-  win.document.write(`<!doctype html><html><head><title>Comparação fotográfica</title>
+  return `<!doctype html><html><head><meta charset="utf-8"><title>Comparação fotográfica</title>
     <style>
       @page { margin: 12mm; }
-      body { margin: 0; font-family: system-ui, sans-serif; color: #111; }
+      body { margin: 16px; font-family: system-ui, sans-serif; color: #111; }
       h1 { font-size: 16px; margin: 0 0 8px; }
       .meta { font-size:12px;color:#555;margin:0 0 16px; }
       .grid { display: grid; grid-template-columns: ${cols}; gap: 12px; }
-      @media print { button { display: none !important; } }
+      @media print { .no-print { display: none !important; } }
     </style></head><body>
+    <p class="no-print meta">Preparando impressão…</p>
     <h1>Comparação fotográfica — ${fotos.length} fotos</h1>
     <p class="meta">${ordem}${intervalo ? ` · ${intervalo}` : ""}. Análise visual de apoio. Não altera as fotografias originais.</p>
     <div class="grid">${cards}</div>
-    <script>window.onload=function(){window.focus();window.print();}</script>
-    </body></html>`);
-  win.document.close();
+    </body></html>`;
+}
+
+function aguardarImagens(doc: Document, timeoutMs = 10000): Promise<void> {
+  const imgs = Array.from(doc.images || []);
+  if (imgs.length === 0) return Promise.resolve();
+  return new Promise((resolve) => {
+    let pendentes = imgs.filter((img) => !img.complete).length;
+    if (pendentes === 0) {
+      resolve();
+      return;
+    }
+    let finalizado = false;
+    const finish = () => {
+      if (finalizado) return;
+      finalizado = true;
+      window.clearTimeout(timer);
+      resolve();
+    };
+    const timer = window.setTimeout(finish, timeoutMs);
+    for (const img of imgs) {
+      if (img.complete) continue;
+      const one = () => {
+        pendentes -= 1;
+        if (pendentes <= 0) finish();
+      };
+      img.addEventListener("load", one, { once: true });
+      img.addEventListener("error", one, { once: true });
+    }
+  });
+}
+
+/**
+ * Abre a comparação para impressão/PDF.
+ * Evita `noopener` (retorna null / janela sem escrita) e não deixa aba branca:
+ * mostra "Preparando…", espera as imagens e só então dispara o print.
+ */
+async function imprimirComparacao(fotos: PacienteFotoItem[], invertido: boolean): Promise<void> {
+  // Sem noopener: precisamos escrever no documento. Sem features que zeravam a ref no Chrome/PWA.
+  const win = window.open("about:blank", "_blank");
+  if (!win) {
+    throw new Error("Permita pop-ups para gerar o PDF da comparação.");
+  }
+  try {
+    win.document.open();
+    win.document.write(
+      `<!doctype html><html><head><meta charset="utf-8"><title>Comparação fotográfica</title></head>
+       <body style="font-family:system-ui;padding:24px;color:#333">
+         <p>Preparando comparação…</p>
+       </body></html>`,
+    );
+    win.document.close();
+
+    const html = montarHtmlComparacao(fotos, invertido);
+    win.document.open();
+    win.document.write(html);
+    win.document.close();
+
+    await aguardarImagens(win.document);
+    win.focus();
+    win.print();
+  } catch (e) {
+    try {
+      win.close();
+    } catch {
+      /* silencioso */
+    }
+    throw e instanceof Error ? e : new Error("Não foi possível gerar o PDF da comparação.");
+  }
 }
 
 export function ConsultaFotosComparacaoModal({ fotos, onClose }: ConsultaFotosComparacaoModalProps) {
+  const toast = useToast();
   const [invertido, setInvertido] = useState(false);
   const [zoomSync, setZoomSync] = useState(true);
   const [zoomGlobal, setZoomGlobal] = useState(1);
   const [zoomPorFoto, setZoomPorFoto] = useState<Record<number, number>>({});
+  const [gerandoPdf, setGerandoPdf] = useState(false);
 
   const ordenadas = useMemo(() => {
     const base = ordenarFotosCronologicas(fotos);
@@ -172,12 +240,23 @@ export function ConsultaFotosComparacaoModal({ fotos, onClose }: ConsultaFotosCo
             </button>
             <button
               type="button"
-              onClick={() => imprimirComparacao(ordenadas, invertido)}
-              className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium hover:bg-white/10"
+              disabled={gerandoPdf}
+              onClick={() => {
+                if (gerandoPdf) return;
+                setGerandoPdf(true);
+                void imprimirComparacao(ordenadas, invertido)
+                  .catch((e) => {
+                    toast.error(
+                      e instanceof Error ? e.message : "Não foi possível gerar o PDF da comparação.",
+                    );
+                  })
+                  .finally(() => setGerandoPdf(false));
+              }}
+              className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium hover:bg-white/10 disabled:opacity-60"
               title="Gerar PDF / imprimir comparação"
             >
-              <Printer size={16} />
-              PDF
+              {gerandoPdf ? <Loader2 size={16} className="animate-spin" /> : <Printer size={16} />}
+              {gerandoPdf ? "Gerando…" : "PDF"}
             </button>
             <button type="button" onClick={onClose} className="rounded-lg p-2 hover:bg-white/10" title="Fechar">
               <X size={22} />

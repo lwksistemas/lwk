@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { CalendarDays, Filter, Play, Trash2, Wallet } from "lucide-react";
+import { CalendarDays, Play, Trash2, Wallet } from "lucide-react";
 import { ClinicaBelezaPanel } from "@/components/clinica-beleza/ClinicaBelezaPageContent";
 import { ConsultaPagamentoButton } from "@/components/clinica-beleza/consultas/ConsultaPagamentoButton";
 import { ConsultaStatusBadge } from "@/components/clinica-beleza/consultas/ConsultaStatusBadge";
@@ -13,6 +13,11 @@ import {
   consultaProcedimentoLabel,
   prontuarioConsultaAtualAcoes,
 } from "./prontuario-consultas-utils";
+import {
+  PRONTUARIO_FILTRO_SELECT_CLASS,
+  ProntuarioFiltrosPainel,
+  contarFiltrosAtivos,
+} from "./ProntuarioFiltrosPainel";
 import { formatarDataCurtaBr } from "./prontuario-utils";
 import {
   RESUMO_FILTROS_VAZIOS,
@@ -167,9 +172,6 @@ function AcoesConsulta({
   );
 }
 
-const SELECT_CLASS =
-  "w-full rounded-xl border border-gray-200 bg-white px-3 py-2 text-sm text-gray-800 outline-none focus:border-[color-mix(in_srgb,var(--cb-primary,#8B3D52)_45%,#d1d5db)] dark:border-neutral-700 dark:bg-neutral-900 dark:text-gray-100";
-
 export function ProntuarioResumoSection({
   consultas,
   loading,
@@ -187,11 +189,8 @@ export function ProntuarioResumoSection({
   const profissionais = useMemo(() => profissionaisDoHistorico(consultas), [consultas]);
   const procedimentos = useMemo(() => procedimentosDoHistorico(consultas), [consultas]);
   const lista = useMemo(() => filtrarConsultasResumo(consultas, filtros), [consultas, filtros]);
-  const filtrosAtivos =
-    Boolean(filtros.periodo) ||
-    Boolean(filtros.profissional) ||
-    Boolean(filtros.procedimento) ||
-    Boolean(filtros.status);
+  const qtdFiltrosAtivos = contarFiltrosAtivos(filtros);
+  const filtrosAtivos = qtdFiltrosAtivos > 0;
   const kpis = useMemo(
     () => buildProntuarioResumoKpis(filtrosAtivos ? lista : consultas),
     [consultas, lista, filtrosAtivos],
@@ -219,19 +218,7 @@ export function ProntuarioResumoSection({
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-xs font-medium text-gray-500 dark:text-gray-400">{escopoIndicadores}</p>
-        {filtrosAtivos ? (
-          <button
-            type="button"
-            onClick={() => setFiltros(RESUMO_FILTROS_VAZIOS)}
-            className="rounded-full border border-gray-200 px-3 py-1 text-xs font-semibold dark:border-neutral-700"
-            style={{ color: "var(--cb-primary, #8B3D52)" }}
-          >
-            Limpar filtros
-          </button>
-        ) : null}
-      </div>
+      <p className="text-xs font-medium text-gray-500 dark:text-gray-400">{escopoIndicadores}</p>
 
       <section className="grid grid-cols-2 gap-3 lg:grid-cols-5">
         <KpiCard label="Total" value={String(kpis.total)} />
@@ -286,27 +273,21 @@ export function ProntuarioResumoSection({
         </section>
       ) : null}
 
-      <section className="rounded-2xl border border-gray-200/90 bg-white p-4 shadow-sm dark:border-neutral-800 dark:bg-neutral-900">
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-          <p className="inline-flex items-center gap-1.5 text-sm font-semibold text-gray-800 dark:text-gray-100">
-            <Filter className="h-4 w-4" aria-hidden />
-            Filtros
-          </p>
-          {filtrosAtivos ? (
-            <button
-              type="button"
-              onClick={() => setFiltros(RESUMO_FILTROS_VAZIOS)}
-              className="rounded-lg bg-gray-100 px-3 py-1.5 text-xs font-semibold text-gray-800 hover:bg-gray-200 dark:bg-neutral-800 dark:text-gray-100 dark:hover:bg-neutral-700"
-            >
-              Limpar filtros
-            </button>
-          ) : null}
-        </div>
+      <ProntuarioFiltrosPainel
+        ativos={qtdFiltrosAtivos}
+        onLimpar={() => setFiltros(RESUMO_FILTROS_VAZIOS)}
+        resumo={
+          <span className="font-medium">
+            {lista.length} atendimento{lista.length === 1 ? "" : "s"}
+            {filtrosAtivos ? ` (de ${consultas.length})` : " no histórico"}
+          </span>
+        }
+      >
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <label className="block min-w-0 text-xs font-medium text-gray-500 dark:text-gray-400">
             Período
             <select
-              className={`${SELECT_CLASS} mt-1`}
+              className={`${PRONTUARIO_FILTRO_SELECT_CLASS} mt-1`}
               value={filtros.periodo}
               onChange={(e) =>
                 setFiltros((f) => ({ ...f, periodo: e.target.value as ResumoPeriodoFiltro }))
@@ -321,7 +302,7 @@ export function ProntuarioResumoSection({
           <label className="block min-w-0 text-xs font-medium text-gray-500 dark:text-gray-400">
             Profissional
             <select
-              className={`${SELECT_CLASS} mt-1`}
+              className={`${PRONTUARIO_FILTRO_SELECT_CLASS} mt-1`}
               value={filtros.profissional}
               onChange={(e) => setFiltros((f) => ({ ...f, profissional: e.target.value }))}
             >
@@ -336,7 +317,7 @@ export function ProntuarioResumoSection({
           <label className="block min-w-0 text-xs font-medium text-gray-500 dark:text-gray-400">
             Procedimento
             <select
-              className={`${SELECT_CLASS} mt-1`}
+              className={`${PRONTUARIO_FILTRO_SELECT_CLASS} mt-1`}
               value={filtros.procedimento}
               onChange={(e) => setFiltros((f) => ({ ...f, procedimento: e.target.value }))}
             >
@@ -351,7 +332,7 @@ export function ProntuarioResumoSection({
           <label className="block min-w-0 text-xs font-medium text-gray-500 dark:text-gray-400">
             Status
             <select
-              className={`${SELECT_CLASS} mt-1`}
+              className={`${PRONTUARIO_FILTRO_SELECT_CLASS} mt-1`}
               value={filtros.status}
               onChange={(e) => setFiltros((f) => ({ ...f, status: e.target.value }))}
             >
@@ -365,7 +346,7 @@ export function ProntuarioResumoSection({
             </select>
           </label>
         </div>
-      </section>
+      </ProntuarioFiltrosPainel>
 
       <section className="overflow-hidden rounded-2xl border border-gray-200/90 bg-white shadow-sm dark:border-neutral-800 dark:bg-neutral-900">
         <div className="max-h-[min(70vh,40rem)] overflow-auto">

@@ -1,9 +1,14 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { ExternalLink, Filter } from "lucide-react";
+import { ExternalLink } from "lucide-react";
 import { ClinicaBelezaPanel } from "@/components/clinica-beleza/ClinicaBelezaPageContent";
 import type { ProntuarioEvolucaoItem } from "@/lib/clinica-beleza-api";
+import {
+  PRONTUARIO_FILTRO_SELECT_CLASS,
+  ProntuarioFiltrosPainel,
+  contarFiltrosAtivos,
+} from "./ProntuarioFiltrosPainel";
 import {
   evolucaoTemConteudoExtra,
   extractEvolucaoDisplayFields,
@@ -18,9 +23,6 @@ import {
   type ClinicoPeriodoFiltro,
   type EvolucaoFiltros,
 } from "./prontuario-clinico-utils";
-
-const SELECT_CLASS =
-  "w-full rounded-xl border border-gray-200 bg-white px-3 py-2 text-sm text-gray-800 outline-none dark:border-neutral-700 dark:bg-neutral-900 dark:text-gray-100";
 
 interface ProntuarioEvolucaoSectionProps {
   evolucoes: ProntuarioEvolucaoItem[] | null | undefined;
@@ -46,8 +48,8 @@ export function ProntuarioEvolucaoSection({
   const profissionais = useMemo(() => profissionaisDasEvolucoes(listaBase), [listaBase]);
   const procedimentos = useMemo(() => procedimentosDasEvolucoes(listaBase), [listaBase]);
   const lista = useMemo(() => filtrarEvolucoes(listaBase, filtros), [listaBase, filtros]);
-  const filtrosAtivos =
-    Boolean(filtros.periodo) || Boolean(filtros.profissional) || Boolean(filtros.procedimento);
+  const qtdFiltrosAtivos = contarFiltrosAtivos(filtros);
+  const filtrosAtivos = qtdFiltrosAtivos > 0;
 
   if (listaBase.length === 0) {
     return (
@@ -59,32 +61,26 @@ export function ProntuarioEvolucaoSection({
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-xs text-gray-500 dark:text-gray-400">
-          Linha do tempo clínica (consulta do histórico). Lançamentos novos seguem o fluxo do atendimento.
-        </p>
-        {filtrosAtivos ? (
-          <button
-            type="button"
-            onClick={() => setFiltros(EVOLUCAO_FILTROS_VAZIOS)}
-            className="rounded-full border border-gray-200 px-3 py-1 text-xs font-semibold dark:border-neutral-700"
-            style={{ color: "var(--cb-primary, #8B3D52)" }}
-          >
-            Limpar filtros
-          </button>
-        ) : null}
-      </div>
+      <p className="text-xs text-gray-500 dark:text-gray-400">
+        Linha do tempo clínica (consulta do histórico). Lançamentos novos seguem o fluxo do atendimento.
+      </p>
 
-      <section className="rounded-2xl border border-gray-200/90 bg-white p-4 shadow-sm dark:border-neutral-800 dark:bg-neutral-900">
-        <p className="mb-3 inline-flex items-center gap-1.5 text-sm font-semibold text-gray-800 dark:text-gray-100">
-          <Filter className="h-4 w-4" aria-hidden />
-          Filtros
-        </p>
+      <ProntuarioFiltrosPainel
+        ativos={qtdFiltrosAtivos}
+        onLimpar={() => setFiltros(EVOLUCAO_FILTROS_VAZIOS)}
+        resumo={
+          <span className="font-medium text-gray-700 dark:text-gray-200">
+            {lista.length} registro{lista.length === 1 ? "" : "s"} encontrado
+            {lista.length === 1 ? "" : "s"}
+            {filtrosAtivos ? " com os filtros atuais" : ""}
+          </span>
+        }
+      >
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
           <label className="block text-xs font-medium text-gray-500 dark:text-gray-400">
             Período
             <select
-              className={`${SELECT_CLASS} mt-1`}
+              className={`${PRONTUARIO_FILTRO_SELECT_CLASS} mt-1`}
               value={filtros.periodo}
               onChange={(e) =>
                 setFiltros((f) => ({ ...f, periodo: e.target.value as ClinicoPeriodoFiltro }))
@@ -99,7 +95,7 @@ export function ProntuarioEvolucaoSection({
           <label className="block text-xs font-medium text-gray-500 dark:text-gray-400">
             Profissional
             <select
-              className={`${SELECT_CLASS} mt-1`}
+              className={`${PRONTUARIO_FILTRO_SELECT_CLASS} mt-1`}
               value={filtros.profissional}
               onChange={(e) => setFiltros((f) => ({ ...f, profissional: e.target.value }))}
             >
@@ -114,7 +110,7 @@ export function ProntuarioEvolucaoSection({
           <label className="block text-xs font-medium text-gray-500 dark:text-gray-400">
             Procedimento
             <select
-              className={`${SELECT_CLASS} mt-1`}
+              className={`${PRONTUARIO_FILTRO_SELECT_CLASS} mt-1`}
               value={filtros.procedimento}
               onChange={(e) => setFiltros((f) => ({ ...f, procedimento: e.target.value }))}
             >
@@ -127,13 +123,7 @@ export function ProntuarioEvolucaoSection({
             </select>
           </label>
         </div>
-      </section>
-
-      <p className="text-sm font-medium text-gray-700 dark:text-gray-200">
-        {lista.length} registro{lista.length === 1 ? "" : "s"} encontrado
-        {lista.length === 1 ? "" : "s"}
-        {filtrosAtivos ? " com os filtros atuais" : ""}
-      </p>
+      </ProntuarioFiltrosPainel>
 
       {lista.length === 0 ? (
         <ClinicaBelezaPanel className="p-10 text-center text-sm text-gray-500 dark:text-gray-400">

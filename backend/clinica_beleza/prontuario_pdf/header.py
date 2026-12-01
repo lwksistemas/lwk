@@ -125,7 +125,7 @@ def _build_header_elements(loja_id, styles):
 
 
 def _formatar_endereco(loja) -> str:
-    """Formata endereço da loja para exibição no cabeçalho."""
+    """Formata endereço e contatos da loja para o cabeçalho (sem hardcode de clínica)."""
     partes = []
     if loja.logradouro:
         endereco = loja.logradouro
@@ -138,6 +138,12 @@ def _formatar_endereco(loja) -> str:
         partes.append(endereco)
     if loja.cpf_cnpj:
         partes.append(f"CNPJ: {loja.cpf_cnpj}")
+    telefone = (getattr(loja, "telefone_contato", None) or getattr(loja, "owner_telefone", None) or "").strip()
+    if telefone:
+        partes.append(f"Tel.: {telefone}")
+    email = (getattr(loja, "email_contato", None) or "").strip()
+    if email:
+        partes.append(email)
     return " · ".join(partes) if partes else ""
 
 

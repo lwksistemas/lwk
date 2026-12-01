@@ -221,6 +221,7 @@ from .views_pedido_compra import (
     PedidoCompraPdfView,
 )
 from .views_prontuario import (
+    ComparacaoFotosPDFView,
     DocumentoPDFView,
     ProntuarioPDFView,
     ProntuarioView,
@@ -604,6 +605,7 @@ urlpatterns = [
     # Prontuário do paciente
     path("patients/<int:patient_id>/prontuario/", ProntuarioView.as_view(), name="prontuario"),
     path("patients/<int:patient_id>/prontuario/pdf/", ProntuarioPDFView.as_view(), name="prontuario-pdf"),
+    path("fotos/comparacao/pdf/", ComparacaoFotosPDFView.as_view(), name="fotos-comparacao-pdf"),
     # PDF de documento individual
     path("documentos/<int:doc_id>/pdf/", DocumentoPDFView.as_view(), name="documento-pdf"),
     # Relatórios

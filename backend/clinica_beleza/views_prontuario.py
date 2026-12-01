@@ -181,6 +181,97 @@ class ProntuarioPDFView(APIView):
         return response
 
 
+class ComparacaoFotosPDFView(APIView):
+    """POST /clinica-beleza/fotos/comparacao/pdf/
+
+    Body JSON: { "foto_ids": [1, 2, 3], "invertido": false }
+    Gera PDF com papel timbrado/logo da clínica (não altera as imagens originais).
+    As fotos devem pertencer ao mesmo paciente (isolamento por loja via manager).
+    """
+
+    permission_classes = CLINICA_CLINICAL
+
+    def post(self, request):
+        from .models import PacienteFotoAcompanhamento
+        from .prontuario_pdf import ComparacaoFotosPdfError, gerar_pdf_comparacao_fotos
+
+        foto_ids = request.data.get("foto_ids") or request.data.get("ids") or []
+        if not isinstance(foto_ids, list):
+            return Response(
+                {"error": "Informe a lista foto_ids."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        try:
+            ids = [int(x) for x in foto_ids]
+        except (TypeError, ValueError):
+            return Response(
+                {"error": "foto_ids inválidos."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        if len(ids) != len(set(ids)):
+            return Response(
+                {"error": "Há fotografias duplicadas na seleção."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        invertido = bool(request.data.get("invertido") or False)
+
+        fotos = list(
+            PacienteFotoAcompanhamento.objects.filter(id__in=ids)
+            .select_related(
+                "patient",
+                "consulta",
+                "consulta__professional",
+                "consulta__procedure",
+            )
+        )
+        by_id = {f.id: f for f in fotos}
+        ordenadas_pedido = [by_id[i] for i in ids if i in by_id]
+        if len(ordenadas_pedido) != len(ids):
+            return Response(
+                {"error": "Uma ou mais fotografias não foram encontradas."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        patient_ids = {f.patient_id for f in ordenadas_pedido}
+        if len(patient_ids) != 1:
+            return Response(
+                {"error": "As fotografias devem pertencer ao mesmo paciente."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        patient = ordenadas_pedido[0].patient
+
+        try:
+            buffer = gerar_pdf_comparacao_fotos(
+                patient=patient,
+                fotos=ordenadas_pedido,
+                invertido=invertido,
+            )
+        except ComparacaoFotosPdfError as e:
+            return Response({"error": str(e)}, status=status.HTTP_400_BAD_REQUEST)
+        except Exception:
+            logger.exception(
+                "Erro ao gerar PDF de comparação fotográfica (paciente %s)", patient.id,
+            )
+            return Response(
+                {"error": "Não foi possível gerar o PDF. Tente novamente."},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            )
+
+        from django.utils.text import slugify
+
+        slug = (slugify(patient.nome or "") or "cliente").replace("-", "_")[:50].upper()
+        filename = f"Relatorio_Comparacao_Fotografica_{slug}.pdf"
+        _arquivar_prontuario_em_segundo_plano(
+            getattr(patient, "loja_id", None),
+            patient.id,
+            buffer.getvalue(),
+            filename,
+        )
+        response = HttpResponse(buffer.getvalue(), content_type="application/pdf")
+        response["Content-Disposition"] = f'inline; filename="{filename}"'
+        registrar_leitura_clinica(request, patient.id, "Comparação fotográfica PDF")
+        return response
+
+
 class DocumentoPDFView(GetObjectMixin, APIView):
     """GET /clinica-beleza/documentos/<doc_id>/pdf/
     Gera PDF de um documento individual.

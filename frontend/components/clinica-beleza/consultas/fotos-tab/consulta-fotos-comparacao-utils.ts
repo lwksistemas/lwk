@@ -29,7 +29,7 @@ export function rotuloPosicaoCronologica(
   const ultimo = invertido ? "Anterior" : "Posterior";
   if (index === 0) return primeiro;
   if (index === total - 1) return ultimo;
-  return "Intermediário";
+  return "Intermediária";
 }
 
 /** Dia civil (UTC) da foto: prioriza data do atendimento (dd/MM/yyyy). */

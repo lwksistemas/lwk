@@ -4,6 +4,12 @@ import { useEffect, useMemo, useState } from "react";
 import { ArrowLeftRight, Loader2, Printer, RotateCcw, X, ZoomIn, ZoomOut } from "lucide-react";
 import { useToast } from "@/components/ui/Toast";
 import type { PacienteFotoItem } from "@/lib/clinica-beleza-api";
+import { clinicaBelezaFetch } from "@/lib/clinica-beleza-api";
+import {
+  abrirJanelaPdf,
+  abrirPdfBlobFromResponse,
+  fecharJanelaPdf,
+} from "@/lib/consulta-print";
 import {
   intervaloDiasResumo,
   legendaComparacaoFoto,
@@ -21,106 +27,31 @@ const ZOOM_MIN = 1;
 const ZOOM_MAX = 4;
 const ZOOM_STEP = 0.25;
 
-function montarHtmlComparacao(fotos: PacienteFotoItem[], invertido: boolean): string {
-  const intervalo = intervaloDiasResumo(fotos);
-  const cards = fotos
-    .map((f, i) => {
-      const caption = legendaComparacaoFoto(f, i, fotos.length, invertido)
-        .replace(/</g, "&lt;")
-        .replace(/>/g, "&gt;");
-      const src = String(f.url || "").replace(/"/g, "&quot;");
-      return `<figure style="margin:0;break-inside:avoid">
-        <img src="${src}" alt="${caption}" style="width:100%;height:auto;object-fit:contain;max-height:70vh;background:#111" />
-        <figcaption style="font:12px/1.4 system-ui,sans-serif;padding:8px 4px;color:#222">${caption}</figcaption>
-      </figure>`;
-    })
-    .join("");
-  const cols = fotos.length >= 3 ? "1fr 1fr 1fr" : fotos.length === 2 ? "1fr 1fr" : "1fr";
-  const ordem = invertido
-    ? "Ordem invertida (mais recente à esquerda)"
-    : "Ordem cronológica (mais antiga à esquerda)";
-  return `<!doctype html><html><head><meta charset="utf-8"><title>Comparação fotográfica</title>
-    <style>
-      @page { margin: 12mm; }
-      body { margin: 16px; font-family: system-ui, sans-serif; color: #111; }
-      h1 { font-size: 16px; margin: 0 0 8px; }
-      .meta { font-size:12px;color:#555;margin:0 0 16px; }
-      .grid { display: grid; grid-template-columns: ${cols}; gap: 12px; }
-      @media print { .no-print { display: none !important; } }
-    </style></head><body>
-    <p class="no-print meta">Preparando impressão…</p>
-    <h1>Comparação fotográfica — ${fotos.length} fotos</h1>
-    <p class="meta">${ordem}${intervalo ? ` · ${intervalo}` : ""}. Análise visual de apoio. Não altera as fotografias originais.</p>
-    <div class="grid">${cards}</div>
-    </body></html>`;
-}
-
-function aguardarImagens(doc: Document, timeoutMs = 10000): Promise<void> {
-  const imgs = Array.from(doc.images || []);
-  if (imgs.length === 0) return Promise.resolve();
-  return new Promise((resolve) => {
-    let pendentes = imgs.filter((img) => !img.complete).length;
-    if (pendentes === 0) {
-      resolve();
-      return;
-    }
-    let finalizado = false;
-    const finish = () => {
-      if (finalizado) return;
-      finalizado = true;
-      window.clearTimeout(timer);
-      resolve();
-    };
-    const timer = window.setTimeout(finish, timeoutMs);
-    for (const img of imgs) {
-      if (img.complete) continue;
-      const one = () => {
-        pendentes -= 1;
-        if (pendentes <= 0) finish();
-      };
-      img.addEventListener("load", one, { once: true });
-      img.addEventListener("error", one, { once: true });
-    }
+async function gerarPdfComparacao(
+  fotos: PacienteFotoItem[],
+  invertido: boolean,
+  janela: Window | null,
+): Promise<void> {
+  const response = await clinicaBelezaFetch("/fotos/comparacao/pdf/", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      foto_ids: fotos.map((f) => f.id),
+      invertido,
+    }),
   });
-}
-
-/**
- * Abre a comparação para impressão/PDF.
- * Evita `noopener` (retorna null / janela sem escrita) e não deixa aba branca:
- * mostra "Preparando…", espera as imagens e só então dispara o print.
- */
-async function imprimirComparacao(fotos: PacienteFotoItem[], invertido: boolean): Promise<void> {
-  // Sem noopener: precisamos escrever no documento. Sem features que zeravam a ref no Chrome/PWA.
-  const win = window.open("about:blank", "_blank");
-  if (!win) {
-    throw new Error("Permita pop-ups para gerar o PDF da comparação.");
-  }
-  try {
-    win.document.open();
-    win.document.write(
-      `<!doctype html><html><head><meta charset="utf-8"><title>Comparação fotográfica</title></head>
-       <body style="font-family:system-ui;padding:24px;color:#333">
-         <p>Preparando comparação…</p>
-       </body></html>`,
-    );
-    win.document.close();
-
-    const html = montarHtmlComparacao(fotos, invertido);
-    win.document.open();
-    win.document.write(html);
-    win.document.close();
-
-    await aguardarImagens(win.document);
-    win.focus();
-    win.print();
-  } catch (e) {
+  if (!response.ok) {
+    fecharJanelaPdf(janela);
+    let detail = `Erro ao gerar PDF (${response.status})`;
     try {
-      win.close();
+      const data = (await response.json()) as { error?: string; detail?: string };
+      detail = data.error || data.detail || detail;
     } catch {
-      /* silencioso */
+      /* ignore */
     }
-    throw e instanceof Error ? e : new Error("Não foi possível gerar o PDF da comparação.");
+    throw new Error(detail);
   }
+  await abrirPdfBlobFromResponse(response, "visualizar", janela);
 }
 
 export function ConsultaFotosComparacaoModal({ fotos, onClose }: ConsultaFotosComparacaoModalProps) {
@@ -173,6 +104,34 @@ export function ConsultaFotosComparacaoModal({ fotos, onClose }: ConsultaFotosCo
     return () => window.removeEventListener("keydown", onKey);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [onClose, zoomSync, zoomGlobal, zoomPorFoto]);
+
+  const handlePdf = () => {
+    if (gerandoPdf) return;
+    setGerandoPdf(true);
+    const janela = abrirJanelaPdf();
+    if (janela) {
+      try {
+        janela.document.write(
+          `<!doctype html><html><head><meta charset="utf-8"><title>Relatório de comparação fotográfica</title></head>
+           <body style="font-family:system-ui;padding:24px;color:#333">
+             <p>Gerando relatório com papel timbrado da clínica…</p>
+           </body></html>`,
+        );
+        janela.document.close();
+      } catch {
+        /* PWA pode restringir write */
+      }
+    }
+    // Ordem cronológica no backend; invertido só altera a disposição visual.
+    const baseCronologica = ordenarFotosCronologicas(fotos);
+    void gerarPdfComparacao(baseCronologica, invertido, janela)
+      .catch((e) => {
+        toast.error(
+          e instanceof Error ? e.message : "Não foi possível gerar o PDF da comparação.",
+        );
+      })
+      .finally(() => setGerandoPdf(false));
+  };
 
   return (
     <div
@@ -241,19 +200,9 @@ export function ConsultaFotosComparacaoModal({ fotos, onClose }: ConsultaFotosCo
             <button
               type="button"
               disabled={gerandoPdf}
-              onClick={() => {
-                if (gerandoPdf) return;
-                setGerandoPdf(true);
-                void imprimirComparacao(ordenadas, invertido)
-                  .catch((e) => {
-                    toast.error(
-                      e instanceof Error ? e.message : "Não foi possível gerar o PDF da comparação.",
-                    );
-                  })
-                  .finally(() => setGerandoPdf(false));
-              }}
+              onClick={handlePdf}
               className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium hover:bg-white/10 disabled:opacity-60"
-              title="Gerar PDF / imprimir comparação"
+              title="Gerar PDF com papel timbrado da clínica"
             >
               {gerandoPdf ? <Loader2 size={16} className="animate-spin" /> : <Printer size={16} />}
               {gerandoPdf ? "Gerando…" : "PDF"}

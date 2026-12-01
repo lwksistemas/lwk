@@ -59,11 +59,16 @@ class _NumberedCanvas(canvas.Canvas):
 
     def _draw_page_number(self, total: int):
         page = self._pageNumber
-        self.setFont("Helvetica", 8)
+        self.setFont("Helvetica", 7)
         self.setFillGray(0.35)
         self.drawCentredString(
             A4[0] / 2,
-            10 * mm,
+            12 * mm,
+            "Documento confidencial — uso exclusivo da clínica e do paciente.",
+        )
+        self.drawCentredString(
+            A4[0] / 2,
+            8 * mm,
             f"Página {page} de {total}",
         )
 

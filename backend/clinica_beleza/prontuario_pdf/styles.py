@@ -75,4 +75,20 @@ def _get_styles():
         spaceAfter=3 * mm,
         textColor=colors.HexColor("#333333"),
     ))
+    styles.add(ParagraphStyle(
+        "FotoLegenda",
+        parent=styles["DocFooter"],
+        fontSize=8,
+        leading=10,
+        alignment=1,
+        spaceAfter=0,
+    ))
+    styles.add(ParagraphStyle(
+        "DocConfidencial",
+        parent=styles["DocFooter"],
+        fontSize=8,
+        leading=10,
+        textColor=colors.HexColor("#555555"),
+        spaceBefore=2 * mm,
+    ))
     return styles

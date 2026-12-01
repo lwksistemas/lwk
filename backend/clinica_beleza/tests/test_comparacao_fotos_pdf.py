@@ -10,6 +10,7 @@ from PIL import Image
 
 from clinica_beleza.prontuario_pdf.comparacao_fotos import (
     ComparacaoFotosPdfError,
+    _datetime_legenda,
     _dias_calendario,
     gerar_pdf_comparacao_fotos,
     momentos_cronologicos_distintos,
@@ -148,3 +149,12 @@ class GerarPdfComparacaoTests(SimpleTestCase):
             consulta_id=2,
         )
         self.assertEqual(_dias_calendario(antiga, recente), 86)
+
+    def test_legenda_usa_horario_do_atendimento(self):
+        foto = _foto(
+            1,
+            created=datetime(2026, 8, 28, 9, 49),
+            consulta_inicio=datetime(2026, 8, 27, 16, 3),
+            consulta_id=10,
+        )
+        self.assertEqual(_datetime_legenda(foto), "27/08/2026 16:03")

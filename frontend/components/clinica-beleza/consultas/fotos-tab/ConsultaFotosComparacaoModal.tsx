@@ -13,6 +13,7 @@ import {
 import {
   intervaloDiasResumo,
   legendaComparacaoFoto,
+  momentosCronologicosDistintos,
   ordenarFotosCronologicas,
 } from "./consulta-fotos-comparacao-utils";
 
@@ -62,12 +63,19 @@ export function ConsultaFotosComparacaoModal({ fotos, onClose }: ConsultaFotosCo
   const [zoomPorFoto, setZoomPorFoto] = useState<Record<number, number>>({});
   const [gerandoPdf, setGerandoPdf] = useState(false);
 
-  const ordenadas = useMemo(() => {
-    const base = ordenarFotosCronologicas(fotos);
-    return invertido ? [...base].reverse() : base;
-  }, [fotos, invertido]);
+  const baseCronologica = useMemo(() => ordenarFotosCronologicas(fotos), [fotos]);
 
-  const intervalo = useMemo(() => intervaloDiasResumo(ordenarFotosCronologicas(fotos)), [fotos]);
+  const ordenadas = useMemo(
+    () => (invertido ? [...baseCronologica].reverse() : baseCronologica),
+    [baseCronologica, invertido],
+  );
+
+  const momentosDistintos = useMemo(
+    () => momentosCronologicosDistintos(baseCronologica),
+    [baseCronologica],
+  );
+
+  const intervalo = useMemo(() => intervaloDiasResumo(baseCronologica), [baseCronologica]);
 
   const colsComparacao =
     ordenadas.length >= MAX_COMPARAR
@@ -127,7 +135,6 @@ export function ConsultaFotosComparacaoModal({ fotos, onClose }: ConsultaFotosCo
       }
     }
     // Ordem cronológica no backend; invertido só altera a disposição visual.
-    const baseCronologica = ordenarFotosCronologicas(fotos);
     void gerarPdfComparacao(baseCronologica, invertido, janela)
       .catch((e) => {
         fecharJanelaPdf(janela);
@@ -225,7 +232,9 @@ export function ConsultaFotosComparacaoModal({ fotos, onClose }: ConsultaFotosCo
           return (
             <div key={f.id} className="relative flex min-h-0 flex-col border-r border-white/10 last:border-r-0">
               <div className="shrink-0 bg-black/60 px-3 py-1.5 text-center text-xs text-white/85">
-                <p className="font-semibold">{legendaComparacaoFoto(f, i, ordenadas.length, invertido)}</p>
+                <p className="font-semibold">
+                  {legendaComparacaoFoto(f, i, ordenadas.length, invertido, momentosDistintos)}
+                </p>
                 {!zoomSync ? (
                   <div className="mt-1 flex items-center justify-center gap-1">
                     <button
@@ -253,7 +262,7 @@ export function ConsultaFotosComparacaoModal({ fotos, onClose }: ConsultaFotosCo
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img
                     src={f.url}
-                    alt={legendaComparacaoFoto(f, i, ordenadas.length, invertido)}
+                    alt={legendaComparacaoFoto(f, i, ordenadas.length, invertido, momentosDistintos)}
                     className="max-h-full max-w-full object-contain"
                     style={{ transform: `scale(${zoom})`, transformOrigin: "center center" }}
                     draggable={false}

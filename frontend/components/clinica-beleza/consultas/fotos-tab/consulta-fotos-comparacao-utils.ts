@@ -1,22 +1,36 @@
 import type { PacienteFotoItem } from "@/lib/clinica-beleza-api";
 
-export function fotoComparacaoMs(f: PacienteFotoItem): number {
-  const raw = f.created_at || f.consulta_data || "";
-  // consulta_data pode vir como "dd/MM/yyyy HH:mm"
-  if (/^\d{2}\/\d{2}\/\d{4}/.test(raw)) {
-    const [data, hora = "00:00"] = raw.split(/\s+/);
+/** Parse de data BR "dd/MM/yyyy HH:mm" ou ISO → ms local. */
+function parseDataHoraMs(raw: string): number {
+  const s = (raw || "").trim();
+  if (!s) return 0;
+  if (/^\d{2}\/\d{2}\/\d{4}/.test(s)) {
+    const [data, hora = "00:00"] = s.split(/\s+/);
     const [d, m, y] = data.split("/").map(Number);
     const [hh, mm] = hora.split(":").map((x) => Number(x) || 0);
     const dt = new Date(y, m - 1, d, hh, mm);
     return Number.isNaN(dt.getTime()) ? 0 : dt.getTime();
   }
-  const t = Date.parse(raw);
+  const t = Date.parse(s);
   return Number.isNaN(t) ? 0 : t;
 }
 
-/** Mais antiga → mais recente (esquerda → direita). */
+/**
+ * Referência temporal da comparação: data/hora do atendimento;
+ * inclusão da foto (`created_at`) só como fallback.
+ */
+export function fotoComparacaoMs(f: PacienteFotoItem): number {
+  const atendimento = parseDataHoraMs(f.consulta_data || "");
+  if (atendimento) return atendimento;
+  return parseDataHoraMs(f.created_at || "");
+}
+
+/** Mais antiga → mais recente (esquerda → direita); id desempata. */
 export function ordenarFotosCronologicas(fotos: PacienteFotoItem[]): PacienteFotoItem[] {
-  return [...fotos].sort((a, b) => fotoComparacaoMs(a) - fotoComparacaoMs(b));
+  return [...fotos].sort((a, b) => {
+    const da = fotoComparacaoMs(a) - fotoComparacaoMs(b);
+    return da !== 0 ? da : a.id - b.id;
+  });
 }
 
 export function rotuloPosicaoCronologica(
@@ -32,7 +46,32 @@ export function rotuloPosicaoCronologica(
   return "Intermediária";
 }
 
-/** Dia civil (UTC) da foto: prioriza data do atendimento (dd/MM/yyyy). */
+function chaveMomento(f: PacienteFotoItem): string {
+  if (f.consulta_id != null && Number(f.consulta_id) > 0) {
+    return `consulta:${f.consulta_id}`;
+  }
+  const dia = dataCalendarioUtcMs(f);
+  if (dia != null) return `dia:${dia}`;
+  return `foto:${f.id}`;
+}
+
+/** True se cada foto é de um atendimento/momento diferente. */
+export function momentosCronologicosDistintos(fotos: PacienteFotoItem[]): boolean {
+  if (fotos.length <= 1) return true;
+  return new Set(fotos.map(chaveMomento)).size === fotos.length;
+}
+
+export function rotuloIdentificacaoFoto(
+  index: number,
+  total: number,
+  invertido: boolean,
+  momentosDistintos: boolean,
+): string {
+  if (!momentosDistintos) return `Foto ${index + 1}`;
+  return rotuloPosicaoCronologica(index, total, invertido);
+}
+
+/** Dia civil: prioriza data do atendimento (dd/MM/yyyy). */
 function dataCalendarioUtcMs(f: PacienteFotoItem): number | null {
   const consulta = (f.consulta_data || "").trim();
   if (/^\d{2}\/\d{2}\/\d{4}/.test(consulta)) {
@@ -51,7 +90,7 @@ function dataCalendarioUtcMs(f: PacienteFotoItem): number | null {
   return Date.UTC(dt.getFullYear(), dt.getMonth(), dt.getDate());
 }
 
-/** Diferença em dias de calendário (ex.: 27/08 → 21/11 = 86), independente do horário. */
+/** Diferença em dias de calendário (ex.: 27/08 → 21/11 = 86). */
 export function diasEntreFotos(a: PacienteFotoItem, b: PacienteFotoItem): number | null {
   const ua = dataCalendarioUtcMs(a);
   const ub = dataCalendarioUtcMs(b);
@@ -73,8 +112,9 @@ export function legendaComparacaoFoto(
   index: number,
   total: number,
   invertido: boolean,
+  momentosDistintos: boolean,
 ): string {
-  const pos = rotuloPosicaoCronologica(index, total, invertido);
+  const pos = rotuloIdentificacaoFoto(index, total, invertido, momentosDistintos);
   const partes = [
     pos,
     f.consulta_data || null,

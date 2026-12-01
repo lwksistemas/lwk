@@ -37,14 +37,20 @@ def _idade_anos(nasc: date | None, ref: date | None = None) -> int | None:
 
 
 def _foto_ordenacao_dt(foto) -> datetime:
+    """Ordenação: data/hora do atendimento; created_at só como fallback/desempate."""
+    consulta = getattr(foto, "consulta", None)
+    if consulta and getattr(consulta, "data_inicio", None):
+        return timezone.localtime(consulta.data_inicio)
     if foto.created_at:
         return timezone.localtime(foto.created_at)
-    consulta = getattr(foto, "consulta", None)
-    if consulta and consulta.data_inicio:
-        return timezone.localtime(consulta.data_inicio)
-    if consulta and consulta.created_at:
+    if consulta and getattr(consulta, "created_at", None):
         return timezone.localtime(consulta.created_at)
     return timezone.make_aware(datetime(1970, 1, 1))
+
+
+def _foto_ordenacao_chave(foto) -> tuple:
+    """Atendimento primeiro; id da foto desempata fotos do mesmo atendimento."""
+    return (_foto_ordenacao_dt(foto), getattr(foto, "id", 0) or 0)
 
 
 def _data_calendario(foto) -> date | None:
@@ -117,12 +123,12 @@ def _format_dt_br(dt: datetime | None) -> str:
 
 
 def _datetime_legenda(foto) -> str:
-    """Horário da fotografia; fallback para o início do atendimento."""
-    if foto.created_at:
-        return _format_dt_br(foto.created_at)
+    """Data/hora do atendimento vinculado; fallback para inclusão da foto."""
     consulta = getattr(foto, "consulta", None)
     if consulta and getattr(consulta, "data_inicio", None):
         return _format_dt_br(consulta.data_inicio)
+    if foto.created_at:
+        return _format_dt_br(foto.created_at)
     return "—"
 
 
@@ -256,7 +262,7 @@ def gerar_pdf_comparacao_fotos(*, patient, fotos: list, invertido: bool = False)
     if n < _MIN_FOTOS or n > _MAX_FOTOS:
         raise ComparacaoFotosPdfError("Selecione 2 ou 3 fotografias para o relatório.")
 
-    ordenadas = sorted(fotos, key=_foto_ordenacao_dt)
+    ordenadas = sorted(fotos, key=_foto_ordenacao_chave)
     exibicao = list(reversed(ordenadas)) if invertido else list(ordenadas)
     distintos = momentos_cronologicos_distintos(ordenadas)
 

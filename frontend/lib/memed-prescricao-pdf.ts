@@ -1,7 +1,6 @@
 import { ClinicaBelezaAPI, type PrescricaoMemedItem } from "@/lib/clinica-beleza-api";
 import {
-  abrirPdfUrl,
-  direcionarJanelaPdf,
+  baixarPdfUrlComNome,
   fecharJanelaPdf,
   type ConsultaPdfModo,
 } from "@/lib/consulta-print";
@@ -17,24 +16,11 @@ function mensagemErroApi(erro: unknown): string {
 }
 
 /**
- * Abre o PDF da prescrição Memed.
+ * Abre/baixa o PDF da prescrição Memed.
  *
- * Se a clínica já tem o arquivo, a aba abre na hora. O link da Memed dura
- * 10 minutos e não é aberto: o backend baixa o PDF e devolve o arquivo da clínica.
+ * O arquivo original na mídia não é renomeado (assinatura/vínculo preservados).
+ * O download local usa nome estável via blob + <a download>.
  */
-function caminhoPdf(url: string): string {
-  try {
-    return new URL(url).pathname;
-  } catch {
-    return url.split("?")[0];
-  }
-}
-
-function abrir(url: string, modo: ConsultaPdfModo, janela?: Window | null) {
-  if (janela !== undefined) direcionarJanelaPdf(janela, url, modo);
-  else abrirPdfUrl(url, modo);
-}
-
 function linkTemporarioMemed(url: string): boolean {
   try {
     const host = new URL(url).hostname.toLowerCase();
@@ -48,6 +34,19 @@ function arquivoDaClinica(url: string): boolean {
   return url.includes("media.lwksistemas.com.br/files/") && !linkTemporarioMemed(url);
 }
 
+function nomeLocalPrescricao(prescricao: Pick<PrescricaoMemedItem, "id" | "pdf_url">): string {
+  const url = (prescricao.pdf_url || "").trim();
+  try {
+    const base = new URL(url).pathname.split("/").pop() || "";
+    if (base.toLowerCase().endsWith(".pdf") && !/^[0-9a-f-]{36}\.pdf$/i.test(base)) {
+      return decodeURIComponent(base);
+    }
+  } catch {
+    /* ignore */
+  }
+  return `Prescricao_Memed_${prescricao.id}.pdf`;
+}
+
 export async function abrirPdfPrescricaoMemed(
   prescricao: Pick<PrescricaoMemedItem, "id" | "pdf_url">,
   modo: ConsultaPdfModo = "visualizar",
@@ -55,18 +54,29 @@ export async function abrirPdfPrescricaoMemed(
 ): Promise<string> {
   const salvo = (prescricao.pdf_url || "").trim();
   const salvoNaClinica = arquivoDaClinica(salvo);
-  if (salvoNaClinica) abrir(salvo, modo, janela);
+  const nome = nomeLocalPrescricao(prescricao);
+
   try {
     const res = await ClinicaBelezaAPI.memed.obterPdf(prescricao.id);
     const url = arquivoDaClinica((res.pdf_url || "").trim()) ? res.pdf_url.trim() : "";
     if (url) {
-      if (!salvoNaClinica || caminhoPdf(url) !== caminhoPdf(salvo)) abrir(url, modo, janela);
+      await baixarPdfUrlComNome(url, nome, modo, janela);
       return url;
     }
-    if (salvoNaClinica) return salvo;
+    if (salvoNaClinica) {
+      await baixarPdfUrlComNome(salvo, nome, modo, janela);
+      return salvo;
+    }
     throw new Error("PDF da prescrição não disponível.");
   } catch (erro) {
-    if (salvoNaClinica) return salvo;
+    if (salvoNaClinica) {
+      try {
+        await baixarPdfUrlComNome(salvo, nome, modo, janela);
+        return salvo;
+      } catch {
+        /* cai no throw abaixo */
+      }
+    }
     if (janela !== undefined) fecharJanelaPdf(janela);
     throw new Error(mensagemErroApi(erro));
   }

@@ -34,6 +34,7 @@ from .elements import (
     _build_prescricao_memed_elements,
     _build_produtos_consulta_elements,
     _build_resultado_exame_elements,
+    _build_termo_consentimento_resumo_elements,
 )
 from .header import _build_header_elements, _resolver_cabecalho, get_top_margin
 from .styles import _get_styles
@@ -536,7 +537,8 @@ def gerar_pdf_consulta_secao(consulta, secao: str) -> BytesIO:
     elif secao == "anamnese":
         anamnese = PatientAnamnese.objects.filter(patient_id=consulta.patient_id).first()
         if anamnese:
-            elements.extend(_build_anamnese_elements(anamnese, styles))
+            # Título já vem de _build_consulta_meta_elements(…, "Anamnese", …).
+            elements.extend(_build_anamnese_elements(anamnese, styles, include_title=False))
         else:
             elements.append(Paragraph("Nenhuma anamnese registrada.", styles["DocBody"]))
     elif secao in ("evolucao", "evolucoes"):
@@ -728,6 +730,29 @@ def gerar_pdf_prontuario_completo(patient_id: int) -> BytesIO:
         [_build_evolucao_elements(ev, styles) for ev in evolucoes],
         styles,
         vazio="Nenhuma evolução registrada.",
+    )
+
+    # 3b) Termos de consentimento (referência — não embute PDF assinado)
+    from clinica_beleza.models import ConsultaTermoProcedimento
+
+    termos = list(
+        ConsultaTermoProcedimento.objects.filter(consulta__patient_id=patient_id)
+        .exclude(consulta__status="CANCELLED")
+        .select_related(
+            "consulta",
+            "procedure",
+            "procedure__termo_template",
+        )
+        .prefetch_related("assinaturas")
+        .order_by("-consulta__data_inicio", "-id")
+    )
+    _append_secao_com_blocos(
+        elements,
+        "Termos de consentimento",
+        [_build_termo_consentimento_resumo_elements(t, styles) for t in termos],
+        styles,
+        vazio="Nenhum termo de consentimento vinculado a este prontuário.",
+        omitir_se_vazia=True,
     )
 
     # 4–6) Documentos por tipo (Memed = resumo textual; original permanece na Memed)

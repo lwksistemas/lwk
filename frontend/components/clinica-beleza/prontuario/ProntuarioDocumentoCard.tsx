@@ -64,15 +64,28 @@ export function ProntuarioDocumentoCard({ doc }: ProntuarioDocumentoCardProps) {
     }
   };
 
-  /** Memed: resolve o original via API (não usa só o href em cache). */
+  /** Memed: resolve o original via API e baixa com nome estável (não renomeia mídia). */
   const handleBaixarMemed = async () => {
     if (opening) return;
     setOpening(true);
     try {
       const { abrirPdfPrescricaoMemed } = await import("@/lib/memed-prescricao-pdf");
-      await abrirPdfPrescricaoMemed({ id: doc.id, pdf_url: doc.pdf_url }, "visualizar");
+      await abrirPdfPrescricaoMemed({ id: doc.id, pdf_url: doc.pdf_url }, "baixar");
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Não foi possível baixar o PDF da Memed.");
+    } finally {
+      setOpening(false);
+    }
+  };
+
+  const handleBaixarClinico = async () => {
+    if (opening || !doc.pdf_url) return;
+    setOpening(true);
+    try {
+      const { baixarPdfUrlComNome } = await import("@/lib/consulta-print");
+      await baixarPdfUrlComNome(doc.pdf_url, `Documento_Clinico_${doc.id}.pdf`, "baixar");
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Não foi possível baixar o PDF.");
     } finally {
       setOpening(false);
     }
@@ -147,16 +160,16 @@ export function ProntuarioDocumentoCard({ doc }: ProntuarioDocumentoCardProps) {
                 Baixar PDF
               </button>
             ) : (
-              <a
-                href={doc.pdf_url}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-1.5 rounded-lg border border-gray-200 px-3 py-1.5 text-xs font-semibold text-gray-700 hover:bg-gray-50 dark:border-neutral-700 dark:text-gray-200 dark:hover:bg-neutral-800"
-                title="Baixar PDF"
+              <button
+                type="button"
+                onClick={() => void handleBaixarClinico()}
+                disabled={opening}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-gray-200 px-3 py-1.5 text-xs font-semibold text-gray-700 hover:bg-gray-50 disabled:opacity-50 dark:border-neutral-700 dark:text-gray-200 dark:hover:bg-neutral-800"
+                title="Baixar PDF com nome estável"
               >
                 <Download size={14} />
                 Baixar PDF
-              </a>
+              </button>
             )
           ) : null}
         </div>

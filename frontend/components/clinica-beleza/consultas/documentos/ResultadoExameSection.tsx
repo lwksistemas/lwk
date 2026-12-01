@@ -127,7 +127,7 @@ export function ResultadoExameSection({
 
   const imprimirAnalise = async (
     resultadoId: number,
-    _modo: ConsultaPdfModo,
+    modo: ConsultaPdfModo,
     janela?: Window | null,
   ) => {
     const path = ClinicaBelezaAPI.consultas.resultadosExame.pdfUrl(consultaId, resultadoId);
@@ -136,7 +136,7 @@ export function ResultadoExameSection({
       fecharJanelaPdf(janela ?? null);
       throw new Error("Não foi possível gerar o PDF da análise.");
     }
-    await abrirPdfBlobFromResponse(response, "visualizar", janela);
+    await abrirPdfBlobFromResponse(response, modo, janela);
   };
 
   const carregar = useCallback(async () => {
@@ -284,14 +284,25 @@ export function ResultadoExameSection({
             <li key={r.id} className="rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 p-3 space-y-2">
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
-                  <a
-                    href={r.pdf_url}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="text-sm font-medium text-violet-700 dark:text-violet-300 truncate block"
+                  <button
+                    type="button"
+                    className="text-sm font-medium text-violet-700 dark:text-violet-300 truncate block text-left"
+                    onClick={() => {
+                      void import("@/lib/consulta-print")
+                        .then(({ baixarPdfUrlComNome }) =>
+                          baixarPdfUrlComNome(
+                            r.pdf_url,
+                            (r.nome_arquivo || `Resultado_${r.id}`).replace(/\.pdf$/i, "") + ".pdf",
+                            "visualizar",
+                          ),
+                        )
+                        .catch(() => {
+                          /* fallback silencioso — análise PDF abaixo */
+                        });
+                    }}
                   >
                     {r.nome_arquivo || "Resultado.pdf"}
-                  </a>
+                  </button>
                   {r.created_at ? (
                     <p className="text-[11px] text-gray-500">
                       {new Date(r.created_at).toLocaleString("pt-BR")}

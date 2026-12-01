@@ -293,6 +293,68 @@ def _build_evolucao_elements(evolucao, styles, *, compact: bool = False):
     return elements
 
 
+def _build_termo_consentimento_resumo_elements(termo, styles) -> list:
+    """Referência textual ao termo — não embute PDF assinado nem altera registros."""
+    from clinica_beleza.consentimento_service import STATUS_TERMO_DISPLAY
+
+    elements = []
+    consulta = getattr(termo, "consulta", None)
+    procedure = getattr(termo, "procedure", None)
+    numero = _numero_atendimento(consulta)
+    proc_nome = xml_escape((getattr(procedure, "nome", None) or "Procedimento").strip())
+    status = (getattr(termo, "status_assinatura_termo", None) or "rascunho").strip()
+    status_label = STATUS_TERMO_DISPLAY.get(status, status)
+
+    titulo = "Termo de consentimento"
+    if numero:
+        titulo = f"{titulo} — Atendimento #{xml_escape(numero)}"
+    elements.append(Paragraph(titulo, styles["DocTitle"]))
+    elements.append(Paragraph(f"<b>Procedimento:</b> {proc_nome}", styles["DocBody"]))
+
+    # Nome do termo: template do procedimento, se houver.
+    template = getattr(procedure, "termo_template", None) if procedure else None
+    nome_termo = (
+        (getattr(template, "nome", None) or "").strip()
+        or (getattr(procedure, "nome", None) or "").strip()
+        or "Termo de consentimento"
+    )
+    elements.append(
+        Paragraph(f"<b>Nome do termo:</b> {xml_escape(nome_termo)}", styles["DocBody"])
+    )
+    elements.append(
+        Paragraph(
+            f"<b>Situação do envio/assinatura:</b> {xml_escape(str(status_label))}",
+            styles["DocBody"],
+        )
+    )
+
+    # Data da assinatura (paciente), quando existir — só leitura.
+    data_assinatura = ""
+    try:
+        assinaturas = list(
+            termo.assinaturas.filter(assinado=True, tipo="paciente").order_by("assinado_em")
+        )
+        if assinaturas and getattr(assinaturas[-1], "assinado_em", None):
+            data_assinatura = _format_datetime_br(assinaturas[-1].assinado_em)
+    except Exception:
+        data_assinatura = ""
+    if data_assinatura:
+        elements.append(
+            Paragraph(f"<b>Data da assinatura:</b> {xml_escape(data_assinatura)}", styles["DocBody"])
+        )
+
+    elements.append(
+        Paragraph(
+            "Documento original disponível em Visualizar/Baixar no atendimento "
+            "(termo de consentimento). Registros assinados não são alterados nesta exportação.",
+            styles["DocMeta"],
+        )
+    )
+    elements.append(_linha_separadora())
+    elements.append(Spacer(1, 2 * mm))
+    return elements
+
+
 def _numero_atendimento(consulta) -> str:
     if consulta is None:
         return ""

@@ -123,7 +123,8 @@ export function ProntuarioAtendimentoDetalhe({
     if (pdfLoading) return;
     setPdfLoading(true);
     try {
-      await imprimirConsultaPdfLazy(consulta.id, "atendimento", "visualizar");
+      // "baixar" = só <a download> com Content-Disposition (evita UUID do viewer blob:).
+      await imprimirConsultaPdfLazy(consulta.id, "atendimento", "baixar");
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Não foi possível gerar o PDF do atendimento.");
     } finally {
@@ -339,15 +340,29 @@ export function ProntuarioAtendimentoDetalhe({
                           {r.created_at ? ` · ${formatDate(r.created_at)}` : ""}
                         </span>
                         {r.pdf_url ? (
-                          <a
-                            href={r.pdf_url}
-                            target="_blank"
-                            rel="noopener noreferrer"
+                          <button
+                            type="button"
                             className="shrink-0 text-xs font-semibold"
                             style={{ color: "var(--cb-primary, #8B3D52)" }}
+                            onClick={() => {
+                              void import("@/lib/consulta-print")
+                                .then(({ baixarPdfUrlComNome }) =>
+                                  baixarPdfUrlComNome(
+                                    r.pdf_url,
+                                    (r.nome_arquivo || `Resultado_${r.id}`).replace(/\.pdf$/i, "") +
+                                      ".pdf",
+                                    "visualizar",
+                                  ),
+                                )
+                                .catch((e) =>
+                                  toast.error(
+                                    e instanceof Error ? e.message : "Não foi possível abrir o PDF.",
+                                  ),
+                                );
+                            }}
                           >
                             Abrir
-                          </a>
+                          </button>
                         ) : null}
                       </li>
                     ))}

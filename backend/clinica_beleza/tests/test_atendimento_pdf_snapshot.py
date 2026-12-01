@@ -107,6 +107,69 @@ class AtendimentoPdfSnapshotTests(TestCase):
         tabelas = [e for e in els[1]._content if isinstance(e, Table)]
         self.assertEqual(len(tabelas), 1)
 
+    def test_anamnese_consulta_sem_titulo_duplicado(self):
+        """PDF da aba Anamnese do atendimento: meta já traz 'Anamnese'."""
+        from io import BytesIO
+        from unittest.mock import MagicMock, patch
+
+        from clinica_beleza.prontuario_pdf.generators import gerar_pdf_consulta_secao
+
+        anamnese = MagicMock()
+        anamnese.queixa_principal = "Teste"
+        anamnese.historico_medico = ""
+        anamnese.medicamentos_uso = ""
+        anamnese.alergias = ""
+        anamnese.condicoes_clinicas = ""
+        anamnese.tipo_pele = ""
+        anamnese.pressao_arterial = ""
+        anamnese.observacoes = ""
+        anamnese.peso = None
+        anamnese.altura = None
+        anamnese.updated_at = None
+
+        consulta = SimpleNamespace(
+            pk=550,
+            loja_id=6,
+            patient_id=2242,
+            patient=SimpleNamespace(
+                nome="BIANCA DE SOUZA PINA",
+                cpf="",
+                data_nascimento=None,
+                sexo="",
+                telefone="",
+                endereco="",
+                cidade="",
+                estado="",
+            ),
+            professional=None,
+            procedure=None,
+            appointment=None,
+            data_inicio=None,
+            numero=550,
+            numero_display="550",
+            status="COMPLETED",
+            get_status_display=lambda: "Concluída",
+            protocol=None,
+        )
+
+        with (
+            patch(
+                "clinica_beleza.prontuario_pdf.generators.PatientAnamnese.objects.filter",
+            ) as mock_filter,
+            patch(
+                "clinica_beleza.prontuario_pdf.generators._build_pdf",
+                return_value=BytesIO(b"%PDF-test"),
+            ),
+            patch(
+                "clinica_beleza.prontuario_pdf.generators._build_anamnese_elements",
+            ) as mock_anamnese,
+        ):
+            mock_filter.return_value.first.return_value = anamnese
+            mock_anamnese.return_value = []
+            gerar_pdf_consulta_secao(consulta, "anamnese")
+            mock_anamnese.assert_called_once()
+            self.assertFalse(mock_anamnese.call_args.kwargs.get("include_title", True))
+
     def test_nome_arquivo_atendimento_e_comparacao(self):
         from datetime import datetime
 

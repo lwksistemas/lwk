@@ -10,9 +10,9 @@ export interface ConsultaPrintMeta {
 
 export type ConsultaPrintSecao = "atendimento" | "produtos" | "anamnese" | "evolucao" | "evolucoes";
 
-/** visualizar = abrir PDF na aba; imprimir = mesma coisa (viewer nativo do Chrome imprime certo).
- *  O wrapper com iframe+print() gera preview em branco no Chrome — não usar. */
-export type ConsultaPdfModo = "visualizar" | "imprimir";
+/** visualizar = abrir na aba; baixar = só download com nome do Content-Disposition;
+ *  imprimir = abrir na aba (viewer nativo). Não usar iframe+print() (preview em branco). */
+export type ConsultaPdfModo = "visualizar" | "imprimir" | "baixar";
 
 /**
  * @deprecated Preferir abrir o PDF nativo (location.href). Mantido só para testes legados.
@@ -146,6 +146,67 @@ function filenameFromContentDisposition(header: string | null | undefined): stri
   return plain?.[1]?.trim() || null;
 }
 
+/** Abre PDF com nome estável: baixar = só <a download>; visualizar = página com botão Baixar. */
+export async function abrirPdfBlobNomeado(
+  blob: Blob,
+  nomeArquivo: string,
+  modo: ConsultaPdfModo = "visualizar",
+  janela?: Window | null,
+): Promise<void> {
+  const nome =
+    nomeArquivo && nomeArquivo.toLowerCase().endsWith(".pdf")
+      ? nomeArquivo.replace(/[/\\?%*:|"<>]/g, "_")
+      : "documento.pdf";
+  const { downloadBlobFile } = await import("@/lib/download-blob");
+
+  if (modo === "baixar") {
+    downloadBlobFile(blob, nome);
+    fecharJanelaPdf(janela ?? null);
+    return;
+  }
+
+  // Visualizar/imprimir: NÃO dispara download automático (evita arquivo duplicado).
+  // Chrome/PWA: "Salvar" no viewer de blob: gera UUID — a página oferece um <a download> com o nome certo.
+  const arquivo = new File([blob], nome, { type: "application/pdf" });
+  const url = window.URL.createObjectURL(arquivo);
+  const html = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>${nome.replace(/</g, "")}</title>
+<style>
+  html,body{margin:0;height:100%;background:#1a1a1a;font-family:system-ui,sans-serif}
+  .bar{display:flex;gap:12px;align-items:center;padding:10px 14px;background:#111;color:#eee;flex-wrap:wrap}
+  .bar a{color:#fff;background:#8B3D52;padding:8px 14px;border-radius:8px;text-decoration:none;font-weight:600;font-size:14px}
+  .bar span{font-size:13px;opacity:.85;word-break:break-all}
+  iframe{border:0;width:100%;height:calc(100% - 52px);background:#333}
+</style></head><body>
+<div class="bar"><a id="dl" download="${nome.replace(/"/g, "")}" href="${url}">Baixar ${nome.replace(/</g, "")}</a>
+<span>Use o botão Baixar para gravar com o nome correto (Chrome/PWA).</span></div>
+<iframe title="${nome.replace(/"/g, "")}" src="${url}"></iframe>
+</body></html>`;
+
+  try {
+    const alvo = janela && !janela.closed ? janela : window.open("", "_blank");
+    if (!alvo) {
+      downloadBlobFile(blob, nome);
+      return;
+    }
+    alvo.document.open();
+    alvo.document.write(html);
+    alvo.document.close();
+  } catch {
+    downloadBlobFile(blob, nome);
+    if (janela !== undefined) {
+      try {
+        direcionarJanelaPdf(janela, url, modo);
+      } catch {
+        fecharJanelaPdf(janela ?? null);
+      }
+    } else {
+      abrirPdfUrl(url, modo);
+    }
+  }
+  setTimeout(() => window.URL.revokeObjectURL(url), 120_000);
+}
+
 export async function abrirPdfBlobFromResponse(
   response: Response,
   modo: ConsultaPdfModo = "visualizar",
@@ -165,24 +226,41 @@ export async function abrirPdfBlobFromResponse(
     nomeHeader && nomeHeader.toLowerCase().endsWith(".pdf")
       ? nomeHeader
       : "documento.pdf";
+  await abrirPdfBlobNomeado(blob, nome, modo, janela);
+}
 
-  // Chrome/PWA: Salvar a partir de blob: na aba usa UUID. O <a download> preserva o nome.
-  const { downloadBlobFile } = await import("@/lib/download-blob");
-  downloadBlobFile(blob, nome);
-
-  const arquivo = new File([blob], nome, { type: "application/pdf" });
-  const url = window.URL.createObjectURL(arquivo);
-  try {
-    if (janela !== undefined) {
-      direcionarJanelaPdf(janela, url, modo);
-    } else {
-      abrirPdfUrl(url, modo);
-    }
-  } catch (e) {
-    window.URL.revokeObjectURL(url);
-    throw e;
+/** Baixa PDF de URL externa/mídia com nome explícito (não altera o arquivo no servidor). */
+export async function baixarPdfUrlComNome(
+  url: string,
+  nomeArquivo: string,
+  modo: ConsultaPdfModo = "baixar",
+  janela?: Window | null,
+): Promise<void> {
+  const response = await fetch(url, { credentials: "omit", mode: "cors" });
+  if (!response.ok) {
+    throw new Error("Não foi possível obter o PDF.");
   }
-  setTimeout(() => window.URL.revokeObjectURL(url), 60_000);
+  const blob = await response.blob();
+  if (blob.size < 100) {
+    throw new Error("PDF vazio ou inválido.");
+  }
+  const nomeHeader = filenameFromContentDisposition(response.headers.get("content-disposition"));
+  const nomePath = (() => {
+    try {
+      const path = new URL(url).pathname.split("/").pop() || "";
+      return path.toLowerCase().endsWith(".pdf") ? decodeURIComponent(path) : "";
+    } catch {
+      return "";
+    }
+  })();
+  // Preferência: nome clínico passado pelo app > Content-Disposition > nome do arquivo na mídia.
+  const nome =
+    (nomeArquivo && nomeArquivo.toLowerCase().endsWith(".pdf") && nomeArquivo) ||
+    (nomeHeader && nomeHeader.toLowerCase().endsWith(".pdf") && nomeHeader) ||
+    nomePath ||
+    "documento.pdf";
+  // Se a mídia ainda tem UUID no path, o nome clínico sobrescreve no download local.
+  await abrirPdfBlobNomeado(blob, nome, modo, janela);
 }
 
 /** Gera PDF da seção da consulta (logo ou papel timbrado) e abre em nova aba. */
@@ -202,16 +280,22 @@ export async function imprimirConsultaPdf(
   await abrirPdfBlobFromResponse(response, modo);
 }
 
-/** Gera PDF do documento clínico e abre em nova aba. */
+/** Gera PDF do documento clínico e abre/baixa com nome estável. */
 export async function imprimirDocumentoPdf(
   doc: {
     id: number;
     pdf_url?: string | null;
   },
   modo: ConsultaPdfModo = "visualizar",
+  janela?: Window | null,
 ): Promise<void> {
   if (doc.pdf_url) {
-    abrirPdfUrl(doc.pdf_url, modo);
+    await baixarPdfUrlComNome(
+      doc.pdf_url,
+      `Documento_Clinico_${doc.id}.pdf`,
+      modo,
+      janela,
+    );
     return;
   }
 
@@ -222,5 +306,5 @@ export async function imprimirDocumentoPdf(
     logger.warn("Erro ao gerar PDF do documento:", response.status, msg);
     throw new Error(msg);
   }
-  await abrirPdfBlobFromResponse(response, modo);
+  await abrirPdfBlobFromResponse(response, modo, janela);
 }

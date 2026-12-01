@@ -682,9 +682,9 @@ def gerar_pdf_prontuario_completo(patient_id: int) -> BytesIO:
             styles["SectionTitle"],
         )
     )
-    elements.append(Spacer(1, 2 * mm))
+    elements.append(Spacer(1, 1 * mm))
     elements.extend(_build_identificacao_paciente(patient, styles))
-    elements.append(Spacer(1, 2 * mm))
+    elements.append(Spacer(1, 1 * mm))
 
     prontuario = listar_prontuario_paciente(patient_id)
 

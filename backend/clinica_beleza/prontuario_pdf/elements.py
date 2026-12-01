@@ -179,8 +179,20 @@ def _build_documento_elements(documento, styles, include_header=True):
     titulo = getattr(documento, "titulo", None) or tipo_display
     elements.append(Paragraph(xml_escape(str(titulo)), styles["DocTitle"]))
 
-    # Conteúdo com formatação rich text preservada
+    # Conteúdo com formatação rich text preservada.
+    # Atestados/declarações: limpeza só de exibição (não altera o registro).
     conteudo = documento.conteudo or ""
+    tipo_doc = (getattr(documento, "tipo", "") or "").strip().lower()
+    titulo_l = str(titulo).casefold()
+    if tipo_doc == "atestado" or "declara" in titulo_l or "comparecimento" in titulo_l:
+        from clinica_beleza.documento_texto import sanitizar_declaracao_comparecimento_exibicao
+
+        paciente_doc = getattr(documento, "patient", None)
+        conteudo = sanitizar_declaracao_comparecimento_exibicao(
+            conteudo,
+            cpf_paciente=getattr(paciente_doc, "cpf", "") or "",
+            professional=getattr(documento, "professional", None),
+        )
     fragmentos = _formatar_conteudo_rich_text(conteudo)
 
     bullet_style = ParagraphStyle(
@@ -200,11 +212,11 @@ def _build_documento_elements(documento, styles, include_header=True):
         else:
             elements.append(Paragraph(texto, styles["DocBody"]))
 
-    elements.append(Spacer(1, 6 * mm))
+    elements.append(Spacer(1, 4 * mm))
 
     # Rodapé do documento: profissional + data
     elements.append(_linha_separadora())
-    elements.append(Spacer(1, 2 * mm))
+    elements.append(Spacer(1, 1 * mm))
 
     if documento.professional:
         rotulo = _rotulo_profissional(documento.professional)
@@ -621,10 +633,9 @@ def _build_atendimento_resumo_chunks(consulta, styles) -> list[list]:
             titulo=f"{rotulo} — Fotografias",
             titulo_continuacao=f"{rotulo} — Fotografias (continuação)",
         ):
-            if isinstance(el, KeepTogether):
-                chunks.append(list(el._content))
-            else:
-                chunks.append([el])
+            # Mantém KeepTogether intacto: título de continuação cola na linha
+            # de fotos e o flowable _TituloSeTopoPagina só aparece no topo da página.
+            chunks.append([el])
 
     return chunks
 
@@ -833,8 +844,16 @@ def _build_atendimento_fotos_elements(
             elements.append(KeepTogether([titulo_p, Spacer(1, 1 * mm), table]))
             primeira_linha = False
         elif cont_txt:
-            elements.append(_TituloSeTopoPagina(cont_txt, styles["DocTitle"]))
-            elements.append(table)
+            # Título + linha juntos: se a linha for para a página seguinte,
+            # o título "… (continuação)" acompanha (só desenha no topo).
+            elements.append(
+                KeepTogether(
+                    [
+                        _TituloSeTopoPagina(cont_txt, styles["DocTitle"]),
+                        table,
+                    ]
+                )
+            )
         else:
             elements.append(table)
 
@@ -919,18 +938,24 @@ def _build_produtos_consulta_elements(produtos, styles):
 
 
 def _build_prescricao_memed_elements(prescricao, styles):
-    """Constrói elementos para uma prescrição Memed (fallback local sem assinatura).
+    """Constrói elementos para uma prescrição Memed (resumo textual LWK).
 
-    Inclui os mesmos dados essenciais do PDF da Memed: tipo do documento, paciente
-    (nome + CPF), itens, e profissional (nome + conselho/registro).
+    Não altera o PDF/resumo gravados na Memed. Declarações passam por limpeza
+    só de exibição (CPF, categoria, CID vazio). Aviso de assinatura reflete se
+    há PDF original Memed ou apenas fallback local.
     """
+    from clinica_beleza.documento_texto import (
+        pdf_memed_parece_original,
+        sanitizar_declaracao_comparecimento_exibicao,
+    )
+    from clinica_beleza.memed_classificacao import classificar_secao_prescricao_memed
+
     elements = []
 
     data_str = _format_datetime_br(prescricao.created_at)
     titulo = _titulo_prescricao_memed(prescricao)
     elements.append(Paragraph(f"{titulo} — {data_str}", styles["DocTitle"]))
 
-    # Dados do paciente (nome + CPF).
     paciente = getattr(prescricao, "patient", None)
     if paciente:
         nome_pac = xml_escape((getattr(paciente, "nome", "") or "").strip())
@@ -939,10 +964,22 @@ def _build_prescricao_memed_elements(prescricao, styles):
         cpf_pac = _formatar_cpf(getattr(paciente, "cpf", "") or "")
         if cpf_pac:
             elements.append(Paragraph(f"<b>CPF:</b> {cpf_pac}", styles["DocMeta"]))
-        elements.append(Spacer(1, 4 * mm))
+        elements.append(Spacer(1, 2 * mm))
+
+    prof = getattr(prescricao, "professional", None) if getattr(prescricao, "professional_id", None) else None
+    if prof is None:
+        prof = getattr(prescricao, "professional", None)
 
     if prescricao.resumo:
-        texto = xml_escape(str(prescricao.resumo)).replace("\n", "<br/>")
+        bruto = str(prescricao.resumo)
+        secao = classificar_secao_prescricao_memed(prescricao)
+        if secao == "atestado" or "declara" in titulo.casefold() or "comparecimento" in titulo.casefold():
+            bruto = sanitizar_declaracao_comparecimento_exibicao(
+                bruto,
+                cpf_paciente=getattr(paciente, "cpf", "") or "",
+                professional=prof,
+            )
+        texto = xml_escape(bruto).replace("\n", "<br/>")
         elements.append(Paragraph(texto, styles["DocBody"]))
     elif prescricao.itens:
         linhas = []
@@ -958,26 +995,34 @@ def _build_prescricao_memed_elements(prescricao, styles):
         if linhas:
             elements.append(Paragraph("<br/>".join(linhas), styles["DocBody"]))
 
-    # Dados do profissional (nome + conselho/registro/UF).
-    elements.append(Spacer(1, 6 * mm))
-    prof = getattr(prescricao, "professional", None) if prescricao.professional_id else None
+    elements.append(Spacer(1, 4 * mm))
     if prof:
         rotulo = _rotulo_profissional(prof)
         if rotulo:
             elements.append(Paragraph(f"<b>Profissional:</b> {rotulo}", styles["DocMeta"]))
         elements.append(Paragraph(_linha_assinatura_profissional(), styles["DocFooter"]))
 
-    elements.append(
-        Paragraph(
-            "Este documento não foi assinado eletronicamente. Para ser considerado "
-            "válido, deve conter assinatura eletrônica ou impressão, carimbo e "
-            "assinatura física.",
-            styles["DocAviso"],
+    if pdf_memed_parece_original(getattr(prescricao, "pdf_url", None)):
+        elements.append(
+            Paragraph(
+                "Resumo textual para consulta no prontuário. O documento original Memed "
+                "permanece disponível em Visualizar/Baixar, com a situação de assinatura "
+                "preservada.",
+                styles["DocMeta"],
+            )
         )
-    )
+    else:
+        elements.append(
+            Paragraph(
+                "Este documento não foi assinado eletronicamente. Para ser considerado "
+                "válido, deve conter assinatura eletrônica ou impressão, carimbo e "
+                "assinatura física.",
+                styles["DocAviso"],
+            )
+        )
 
     elements.append(_linha_separadora())
-    elements.append(Spacer(1, 3 * mm))
+    elements.append(Spacer(1, 2 * mm))
 
     return elements
 
@@ -1077,13 +1122,13 @@ def _build_identificacao_paciente(patient, styles) -> list:
     if not linhas:
         return []
     elements = [Paragraph(linha, styles["DocBody"]) for linha in linhas]
-    elements.append(Spacer(1, 3 * mm))
+    elements.append(Spacer(1, 2 * mm))
     return elements
 
 
 def _build_rodape_impressao(styles) -> list:
     agora = _format_datetime_br(timezone.now())
     return [
-        Spacer(1, 4 * mm),
+        Spacer(1, 2 * mm),
         Paragraph(f"Cópia impressa em {agora}.", styles["DocFooter"]),
     ]

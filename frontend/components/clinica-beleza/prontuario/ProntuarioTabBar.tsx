@@ -32,6 +32,13 @@ export function ProntuarioTabBar({
   prazoAberto = false,
   onTogglePrazo,
 }: ProntuarioTabBarProps) {
+  const secaoAtiva = PRONTUARIO_TABS.find((t) => t.id === activeTab);
+  const rotuloSecao = secaoAtiva?.label || "seção";
+  const labelBaixarSecao =
+    printando === "secao" ? "Gerando…" : `Baixar ${rotuloSecao}`;
+  const labelBaixarCompleto =
+    printando === "completo" ? "Gerando…" : "Baixar Prontuário";
+
   return (
     <div className="flex flex-col gap-3">
       {/* Navegação do prontuário — quebra de linha, sem esconder abas */}
@@ -73,10 +80,10 @@ export function ProntuarioTabBar({
             onClick={onPrintSecao}
             disabled={!!printando}
             className={`${btnBase} ${btnMuted} disabled:opacity-50`}
-            title="Baixa o PDF desta seção com o nome da cliente"
+            title={`Baixa o PDF da seção ${rotuloSecao} com o nome da cliente`}
           >
             <Printer size={16} className="shrink-0" />
-            <span>{printando === "secao" ? "Gerando…" : "Baixar seção"}</span>
+            <span>{labelBaixarSecao}</span>
           </button>
         ) : null}
 
@@ -102,10 +109,10 @@ export function ProntuarioTabBar({
           disabled={!!printando}
           className={`${btnBase} text-white shadow-sm disabled:opacity-50`}
           style={{ backgroundColor: "var(--cb-primary, #8B3D52)" }}
-          title="Baixa o prontuário completo com o nome da cliente"
+          title="Baixa Prontuario_NOME.pdf (Chrome/PWA usam este nome)"
         >
           <Printer size={16} className="shrink-0" />
-          <span>{printando === "completo" ? "Gerando…" : "Baixar completo"}</span>
+          <span>{labelBaixarCompleto}</span>
         </button>
 
         <button

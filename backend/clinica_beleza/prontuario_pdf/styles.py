@@ -32,28 +32,28 @@ def _get_styles():
         fontSize=12,
         leading=15,
         fontName="Helvetica-Bold",
-        spaceAfter=4 * mm,
+        spaceAfter=2 * mm,
     ))
     styles.add(ParagraphStyle(
         "DocBody",
         parent=styles["Normal"],
         fontSize=10,
-        leading=14,
-        spaceAfter=3 * mm,
+        leading=13,
+        spaceAfter=2 * mm,
     ))
     styles.add(ParagraphStyle(
         "DocFooter",
         parent=styles["Normal"],
         fontSize=9,
         leading=12,
-        spaceAfter=2 * mm,
+        spaceAfter=1 * mm,
         textColor=colors.HexColor("#444444"),
     ))
     styles.add(ParagraphStyle(
         "DocMeta",
         parent=styles["Normal"],
         fontSize=10,
-        leading=14,
+        leading=13,
         spaceAfter=1 * mm,
         textColor=colors.HexColor("#222222"),
     ))
@@ -62,7 +62,7 @@ def _get_styles():
         parent=styles["Normal"],
         fontSize=8,
         leading=11,
-        spaceBefore=3 * mm,
+        spaceBefore=2 * mm,
         textColor=colors.HexColor("#B00020"),
     ))
     styles.add(ParagraphStyle(
@@ -71,8 +71,8 @@ def _get_styles():
         fontSize=13,
         leading=16,
         fontName="Helvetica-Bold",
-        spaceBefore=6 * mm,
-        spaceAfter=3 * mm,
+        spaceBefore=4 * mm,
+        spaceAfter=2 * mm,
         textColor=colors.HexColor("#333333"),
     ))
     styles.add(ParagraphStyle(

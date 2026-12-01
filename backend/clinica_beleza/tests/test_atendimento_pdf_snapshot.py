@@ -89,12 +89,23 @@ class AtendimentoPdfSnapshotTests(TestCase):
     def test_fotos_grid_pagina_em_linhas(self):
         from reportlab.platypus import KeepTogether, Table
 
+        from clinica_beleza.prontuario_pdf.elements import _TituloSeTopoPagina
+
         fotos = [SimpleNamespace(url="", id=i) for i in range(1, 5)]
-        els = _build_atendimento_fotos_elements(fotos, self.styles)
-        # 1ª linha: KeepTogether(título + tabela); 2ª linha: Table
-        self.assertTrue(any(isinstance(e, KeepTogether) for e in els))
-        tabelas_soltas = [e for e in els if isinstance(e, Table)]
-        self.assertEqual(len(tabelas_soltas), 1)
+        els = _build_atendimento_fotos_elements(
+            fotos,
+            self.styles,
+            titulo="Atendimento #056 — Fotografias",
+            titulo_continuacao="Atendimento #056 — Fotografias (continuação)",
+        )
+        # 1ª linha: KeepTogether(título + tabela); 2ª: KeepTogether(continuação + tabela)
+        self.assertEqual(len(els), 2)
+        self.assertTrue(all(isinstance(e, KeepTogether) for e in els))
+        cont = [e for e in els[1]._content if isinstance(e, _TituloSeTopoPagina)]
+        self.assertEqual(len(cont), 1)
+        self.assertIn("continuação", cont[0]._para.text)
+        tabelas = [e for e in els[1]._content if isinstance(e, Table)]
+        self.assertEqual(len(tabelas), 1)
 
     def test_nome_arquivo_atendimento_e_comparacao(self):
         from datetime import datetime

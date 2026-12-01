@@ -105,6 +105,14 @@ class DocumentTemplateListView(APIView):
                 status=status.HTTP_403_FORBIDDEN,
             )
 
+        # Modelo novo de declaração (só cria se ainda não existir; não reescreve).
+        from .documento_service import garantir_template_declaracao_comparecimento
+
+        try:
+            garantir_template_declaracao_comparecimento(professional)
+        except Exception:
+            pass
+
         qs = DocumentTemplate.objects.filter(
             professional=professional,
             is_active=True,

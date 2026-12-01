@@ -3,10 +3,17 @@ criação de documentos durante consulta e agregação do prontuário.
 """
 from django.utils.timezone import now
 
+from .documento_texto import (
+    MODELO_DECLARACAO_COMPARECIMENTO,
+    NOME_TEMPLATE_DECLARACAO_COMPARECIMENTO,
+    categoria_atendimento_profissional,
+    formatar_cpf_exibicao,
+)
 from .models import (
     Consulta,
     ConsultaEvolucao,
     DocumentoClinico,
+    DocumentTemplate,
     PatientAnamnese,
     PrescricaoMemed,
     ResultadoExamePaciente,
@@ -18,7 +25,7 @@ from .models import (
 
 PLACEHOLDERS = {
     "{{paciente_nome}}": lambda ctx: ctx["patient"].nome,
-    "{{paciente_cpf}}": lambda ctx: ctx["patient"].cpf or "",
+    "{{paciente_cpf}}": lambda ctx: formatar_cpf_exibicao(ctx["patient"].cpf or ""),
     "{{paciente_data_nascimento}}": lambda ctx: str(ctx["patient"].data_nascimento or ""),
     "{{profissional_nome}}": lambda ctx: ctx["professional"].nome,
     "{{profissional_registro}}": lambda ctx: ctx["professional"].registro_profissional or "",
@@ -27,9 +34,46 @@ PLACEHOLDERS = {
         if hasattr(ctx["professional"], "formatar_conselho")
         else (ctx["professional"].conselho or "")
     ),
+    "{{categoria_atendimento}}": lambda ctx: categoria_atendimento_profissional(ctx["professional"]),
     "{{data_atual}}": lambda ctx: ctx["now"].strftime("%d/%m/%Y"),
     "{{consulta_procedimento}}": lambda ctx: ctx["consulta"].procedure.nome if ctx["consulta"].procedure else "",
 }
+
+
+def garantir_template_declaracao_comparecimento(professional, *, loja_id=None) -> DocumentTemplate | None:
+    """Cria (se faltar) o modelo LWK de declaração — não altera templates existentes.
+
+    Usado para novos documentos; não reescreve conteúdo já personalizado pelo profissional.
+    """
+    if professional is None:
+        return None
+    loja = loja_id if loja_id is not None else getattr(professional, "loja_id", None)
+    qs = DocumentTemplate.objects.filter(
+        professional=professional,
+        tipo="atestado",
+        nome=NOME_TEMPLATE_DECLARACAO_COMPARECIMENTO,
+        is_active=True,
+    )
+    if loja is not None:
+        qs = qs.filter(loja_id=loja)
+    existente = qs.first()
+    if existente:
+        return existente
+
+    from tenants.middleware import get_current_tenant_db
+
+    tenant_db = get_current_tenant_db()
+    manager = DocumentTemplate.objects
+    if tenant_db and tenant_db != "default":
+        manager = manager.using(tenant_db)
+    return manager.create(
+        professional=professional,
+        nome=NOME_TEMPLATE_DECLARACAO_COMPARECIMENTO,
+        tipo="atestado",
+        conteudo=MODELO_DECLARACAO_COMPARECIMENTO,
+        is_active=True,
+        loja_id=loja,
+    )
 
 
 def render_template(template_content: str, context: dict) -> str:

@@ -87,7 +87,11 @@ export function ProntuarioAtendimentoDetalhe({
         setFotos(filtrarFotosDaConsulta(todas, consulta.id));
         setPrescricoes(Array.isArray(presc) ? presc : []);
         setDocumentos(Array.isArray(docs) ? docs : []);
-        setResultados(Array.isArray(resEx?.resultados) ? resEx.resultados : []);
+        // Só laudos importados nesta consulta (não consulta_origem / não paciente inteiro).
+        const resultadosConsulta = Array.isArray(resEx?.resultados)
+          ? resEx.resultados.filter((r) => r.consulta_id === consulta.id)
+          : [];
+        setResultados(resultadosConsulta);
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -206,9 +210,9 @@ export function ProntuarioAtendimentoDetalhe({
                 )}
               </Bloco>
 
-              <Bloco titulo="Produtos utilizados">
+              <Bloco titulo="Produtos utilizados (estoque)">
                 {produtos.length === 0 ? (
-                  <Vazio texto="Nenhum produto registrado neste atendimento." />
+                  <Vazio texto="Nenhum produto lançado no estoque deste atendimento. Itens citados só na evolução clínica permanecem no texto da evolução." />
                 ) : (
                   <ul className="space-y-1 text-sm text-gray-700 dark:text-gray-300">
                     {produtos.map((p) => (

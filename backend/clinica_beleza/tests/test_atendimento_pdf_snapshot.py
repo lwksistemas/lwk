@@ -13,6 +13,21 @@ from clinica_beleza.prontuario_pdf.elements import (
 from clinica_beleza.prontuario_pdf.styles import _get_styles
 
 
+def _textos_flowables(els) -> str:
+    partes: list[str] = []
+
+    def _walk(items):
+        for e in items or []:
+            if hasattr(e, "text"):
+                partes.append(str(e.text))
+            inner = getattr(e, "_content", None)
+            if inner:
+                _walk(inner)
+
+    _walk(els)
+    return " ".join(partes)
+
+
 class AtendimentoPdfSnapshotTests(TestCase):
     def setUp(self):
         self.styles = _get_styles()
@@ -20,9 +35,9 @@ class AtendimentoPdfSnapshotTests(TestCase):
     def test_notas_vazias_ainda_tem_titulo(self):
         consulta = SimpleNamespace(observacoes_gerais="", protocolo_notas="")
         els = _build_atendimento_elements(consulta, self.styles)
-        textos = [getattr(e, "text", "") for e in els if hasattr(e, "text")]
-        self.assertTrue(any("Notas do atendimento" in t for t in textos))
-        self.assertTrue(any("Nenhuma anotação" in t for t in textos))
+        textos = _textos_flowables(els)
+        self.assertIn("Notas do atendimento", textos)
+        self.assertIn("Nenhuma anotação", textos)
 
     def test_memed_refs_nao_incluem_aviso_de_assinatura_local(self):
         presc = SimpleNamespace(
@@ -31,7 +46,7 @@ class AtendimentoPdfSnapshotTests(TestCase):
             created_at=None,
         )
         els = _build_atendimento_memed_refs_elements([presc], self.styles)
-        textos = " ".join(getattr(e, "text", "") for e in els if hasattr(e, "text"))
+        textos = _textos_flowables(els)
         self.assertIn("Documentos Memed", textos)
         self.assertIn("Receituário", textos)
         self.assertIn("Visualizar/Baixar", textos)
@@ -39,13 +54,21 @@ class AtendimentoPdfSnapshotTests(TestCase):
 
     def test_fotos_contagem(self):
         els = _build_atendimento_fotos_ref_elements(2, self.styles)
-        textos = " ".join(getattr(e, "text", "") for e in els if hasattr(e, "text"))
+        textos = _textos_flowables(els)
         self.assertIn("2 fotografias", textos)
 
     def test_fotos_vazias_na_consulta(self):
         els = _build_atendimento_fotos_elements([], self.styles)
-        textos = " ".join(getattr(e, "text", "") for e in els if hasattr(e, "text"))
+        textos = _textos_flowables(els)
         self.assertIn("Nenhuma fotografia vinculada", textos)
+
+    def test_produtos_estoque_vazio_explica_evolucao(self):
+        from clinica_beleza.prontuario_pdf.elements import _build_produtos_consulta_elements
+
+        els = _build_produtos_consulta_elements([], self.styles)
+        joined = _textos_flowables(els)
+        self.assertIn("estoque", joined.lower())
+        self.assertIn("evolução", joined.lower())
 
     def test_meta_usa_numero_publico_e_procedimentos(self):
         proc_a = SimpleNamespace(nome="Botox")

@@ -204,8 +204,10 @@ def gerar_pdf_consulta_secao(consulta, secao: str) -> BytesIO:
 
     if secao == "atendimento":
         # Snapshot clínico só desta consulta (sem embutir PDF Memed assinado).
+        vazios: list[str] = []
+
         elements.extend(_build_atendimento_elements(consulta, styles))
-        elements.append(Spacer(1, 3 * mm))
+        elements.append(Spacer(1, 2 * mm))
 
         evolucoes = list(
             ConsultaEvolucao.objects
@@ -217,18 +219,7 @@ def gerar_pdf_consulta_secao(consulta, secao: str) -> BytesIO:
             for ev in evolucoes:
                 elements.append(KeepTogether(_build_evolucao_elements(ev, styles)))
         else:
-            elements.append(
-                KeepTogether(
-                    [
-                        Paragraph("Evolução clínica", styles["DocTitle"]),
-                        Paragraph(
-                            "Nenhuma evolução registrada nesta consulta.",
-                            styles["DocBody"],
-                        ),
-                        Spacer(1, 2 * mm),
-                    ]
-                )
-            )
+            vazios.append("Evolução clínica")
 
         produtos = list(
             ConsultaProdutoUtilizado.objects
@@ -236,7 +227,8 @@ def gerar_pdf_consulta_secao(consulta, secao: str) -> BytesIO:
             .select_related("produto")
             .order_by("created_at"),
         )
-        elements.extend(_build_produtos_consulta_elements(produtos, styles))
+        # Sempre renderiza a seção de estoque (vazia explica diferença vs texto da evolução).
+        elements.append(KeepTogether(_build_produtos_consulta_elements(produtos, styles)))
         elements.append(Spacer(1, 2 * mm))
 
         fotos = list(
@@ -244,14 +236,20 @@ def gerar_pdf_consulta_secao(consulta, secao: str) -> BytesIO:
             .filter(consulta_id=consulta.pk)
             .order_by("created_at", "id"),
         )
-        elements.extend(_build_atendimento_fotos_elements(fotos, styles))
+        if fotos:
+            elements.extend(_build_atendimento_fotos_elements(fotos, styles))
+        else:
+            vazios.append("Fotografias")
 
         prescricoes = list(
             PrescricaoMemed.objects
             .filter(consulta_id=consulta.pk)
             .order_by("created_at"),
         )
-        elements.extend(_build_atendimento_memed_refs_elements(prescricoes, styles))
+        if prescricoes:
+            elements.extend(_build_atendimento_memed_refs_elements(prescricoes, styles))
+        else:
+            vazios.append("Documentos Memed")
 
         resultados = list(
             ResultadoExamePaciente.objects
@@ -262,18 +260,7 @@ def gerar_pdf_consulta_secao(consulta, secao: str) -> BytesIO:
             for resultado in resultados:
                 elements.append(KeepTogether(_build_resultado_exame_elements(resultado, styles)))
         else:
-            elements.append(
-                KeepTogether(
-                    [
-                        Paragraph("Resultados de exames", styles["DocTitle"]),
-                        Paragraph(
-                            "Nenhum resultado de exame vinculado a este atendimento.",
-                            styles["DocBody"],
-                        ),
-                        Spacer(1, 2 * mm),
-                    ]
-                )
-            )
+            vazios.append("Resultados de exames")
 
         documentos = list(
             DocumentoClinico.objects
@@ -285,17 +272,15 @@ def gerar_pdf_consulta_secao(consulta, secao: str) -> BytesIO:
             for documento in documentos:
                 elements.append(KeepTogether(_build_documento_elements(documento, styles)))
         else:
-            elements.append(
-                KeepTogether(
-                    [
-                        Paragraph("Documentos clínicos", styles["DocTitle"]),
-                        Paragraph(
-                            "Nenhum documento clínico vinculado a este atendimento.",
-                            styles["DocBody"],
-                        ),
-                    ]
+            vazios.append("Documentos clínicos")
+
+        if vazios:
+            bloco_vazio = [Paragraph("Sem registros nestas seções", styles["DocTitle"])]
+            for nome in vazios:
+                bloco_vazio.append(
+                    Paragraph(f"• {xml_escape(nome)}", styles["DocBody"]),
                 )
-            )
+            elements.append(KeepTogether(bloco_vazio))
     elif secao == "produtos":
         produtos = list(
             ConsultaProdutoUtilizado.objects

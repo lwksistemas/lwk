@@ -513,9 +513,14 @@ def serializar_resultado(resultado: ResultadoExamePaciente, *, incluir_comparaca
 
 
 def listar_resultados_consulta(consulta: Consulta) -> dict:
+    """Resultados importados nesta consulta (`consulta_id`).
+
+    Não lista por paciente nem por `consulta_origem` — o pedido permanece no
+    atendimento de origem; o laudo fica só onde foi importado.
+    """
     patient_id = consulta.patient_id
     resultados = list(
-        ResultadoExamePaciente.objects.filter(patient_id=patient_id)
+        ResultadoExamePaciente.objects.filter(consulta_id=consulta.id)
         .select_related("patient")
         .order_by("-created_at")[:40]
     )

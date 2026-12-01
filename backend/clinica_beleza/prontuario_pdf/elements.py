@@ -375,19 +375,27 @@ def _build_consulta_meta_elements(consulta, titulo: str, styles):
 
     for linha in linhas:
         elements.append(Paragraph(linha, styles["DocBody"]))
-    elements.append(Spacer(1, 4 * mm))
+    elements.append(Spacer(1, 2 * mm))
     return elements
 
 
 def _build_atendimento_elements(consulta, styles):
     """Notas do atendimento da consulta."""
-    elements = []
-    elements.append(Paragraph("Notas do atendimento", styles["DocTitle"]))
+    from reportlab.platypus import KeepTogether
+
+    titulo = Paragraph("Notas do atendimento", styles["DocTitle"])
     conteudo = (consulta.observacoes_gerais or consulta.protocolo_notas or "").strip()
     if not conteudo:
-        elements.append(Paragraph("Nenhuma anotação registrada.", styles["DocBody"]))
-        return elements
+        return [
+            KeepTogether(
+                [
+                    titulo,
+                    Paragraph("Nenhuma anotação registrada.", styles["DocBody"]),
+                ]
+            )
+        ]
 
+    elements = [titulo]
     for frag_type, texto in _formatar_conteudo_rich_text(conteudo):
         if frag_type == "spacer":
             elements.append(Spacer(1, 2 * mm))
@@ -400,37 +408,43 @@ def _build_atendimento_elements(consulta, styles):
 
 def _build_atendimento_memed_refs_elements(prescricoes, styles):
     """Referências textuais às prescrições Memed (não embute o PDF assinado)."""
-    elements = []
-    elements.append(Paragraph("Documentos Memed (referência)", styles["DocTitle"]))
-    if not prescricoes:
-        elements.append(
-            Paragraph(
-                "Nenhuma receita, pedido de exame ou atestado Memed vinculado a este atendimento.",
-                styles["DocBody"],
-            )
-        )
-        return elements
+    from reportlab.platypus import KeepTogether
 
-    elements.append(
+    titulo = Paragraph("Documentos Memed (referência)", styles["DocTitle"])
+    if not prescricoes:
+        return [
+            KeepTogether(
+                [
+                    titulo,
+                    Paragraph(
+                        "Nenhuma receita, pedido de exame ou atestado Memed vinculado a este atendimento.",
+                        styles["DocBody"],
+                    ),
+                ]
+            )
+        ]
+
+    elements = [
+        titulo,
         Paragraph(
             "Os PDFs originais assinados pela Memed permanecem nos botões Visualizar/Baixar do prontuário.",
             styles["DocMeta"],
-        )
-    )
-    elements.append(Spacer(1, 2 * mm))
+        ),
+        Spacer(1, 1 * mm),
+    ]
     for presc in prescricoes:
-        titulo = _titulo_prescricao_memed(presc)
+        titulo_item = _titulo_prescricao_memed(presc)
         data_str = _format_datetime_br(getattr(presc, "created_at", None))
         resumo = (getattr(presc, "resumo", "") or "").strip().replace("\n", " ")
         if len(resumo) > 160:
             resumo = f"{resumo[:157]}…"
-        linha = f"<b>{xml_escape(titulo)}</b>"
+        linha = f"<b>{xml_escape(titulo_item)}</b>"
         if data_str:
             linha = f"{linha} — {xml_escape(data_str)}"
-        elements.append(Paragraph(linha, styles["DocBody"]))
+        bloco = [Paragraph(linha, styles["DocBody"])]
         if resumo:
-            elements.append(Paragraph(xml_escape(resumo), styles["DocMeta"]))
-    elements.append(Spacer(1, 3 * mm))
+            bloco.append(Paragraph(xml_escape(resumo), styles["DocMeta"]))
+        elements.append(KeepTogether(bloco))
     return elements
 
 
@@ -465,55 +479,39 @@ def _imagem_foto_atendimento(url: str, max_w, max_h):
 
 
 def _build_atendimento_fotos_elements(fotos, styles):
-    """Fotografias vinculadas à consulta (consulta_id), embutidas no PDF."""
-    from reportlab.platypus import KeepTogether, Table, TableStyle
+    """Fotografias vinculadas à consulta (consulta_id), embutidas no PDF.
 
-    elements = []
-    elements.append(Paragraph("Fotografias", styles["DocTitle"]))
+    Evita Table+KeepTogether+Image (ReportLab calcula altura infinita e quebra o layout).
+    """
+    from reportlab.platypus import KeepTogether
+
+    titulo = Paragraph("Fotografias", styles["DocTitle"])
     if not fotos:
-        elements.append(
-            Paragraph("Nenhuma fotografia vinculada a este atendimento.", styles["DocBody"])
-        )
-        elements.append(Spacer(1, 2 * mm))
-        return elements
+        return [
+            KeepTogether(
+                [
+                    titulo,
+                    Paragraph(
+                        "Nenhuma fotografia vinculada a este atendimento.",
+                        styles["DocBody"],
+                    ),
+                ]
+            )
+        ]
 
-    col_w = 55 * mm
-    max_h = 55 * mm
-    cells = []
-    row = []
+    elements = [titulo]
+    max_w = 70 * mm
+    max_h = 70 * mm
     for idx, foto in enumerate(fotos, start=1):
         url = (getattr(foto, "url", None) or "").strip()
-        img = _imagem_foto_atendimento(url, col_w - 4 * mm, max_h - 8 * mm) if url else None
+        img = _imagem_foto_atendimento(url, max_w, max_h) if url else None
         if img is None:
-            corpo = Paragraph("<i>Indisponível</i>", styles["DocFooter"])
-        else:
-            corpo = img
-        legenda = Paragraph(f"Foto {idx}", styles["DocFooter"])
-        bloco = KeepTogether([corpo, Spacer(1, 1 * mm), legenda])
-        row.append(bloco)
-        if len(row) == 3:
-            cells.append(row)
-            row = []
-    if row:
-        while len(row) < 3:
-            row.append("")
-        cells.append(row)
-
-    table = Table(cells, colWidths=[col_w, col_w, col_w])
-    table.setStyle(
-        TableStyle(
-            [
-                ("VALIGN", (0, 0), (-1, -1), "TOP"),
-                ("ALIGN", (0, 0), (-1, -1), "CENTER"),
-                ("LEFTPADDING", (0, 0), (-1, -1), 2),
-                ("RIGHTPADDING", (0, 0), (-1, -1), 2),
-                ("TOPPADDING", (0, 0), (-1, -1), 2),
-                ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
+            bloco = [
+                Paragraph(f"<i>Foto {idx} indisponível para exportação.</i>", styles["DocFooter"]),
             ]
-        )
-    )
-    elements.append(table)
-    elements.append(Spacer(1, 2 * mm))
+        else:
+            bloco = [img, Paragraph(f"Foto {idx}", styles["DocFooter"])]
+        elements.append(KeepTogether(bloco + [Spacer(1, 2 * mm)]))
     return elements
 
 
@@ -538,12 +536,25 @@ def _build_atendimento_fotos_ref_elements(fotos_count: int, styles):
 
 
 def _build_produtos_consulta_elements(produtos, styles):
-    """Lista de produtos utilizados na consulta."""
-    elements = []
-    elements.append(Paragraph("Produtos utilizados", styles["DocTitle"]))
+    """Lista de produtos lançados no estoque da consulta (não o texto da evolução)."""
+    from reportlab.platypus import KeepTogether
+
+    titulo = Paragraph("Produtos utilizados (estoque)", styles["DocTitle"])
     if not produtos:
-        elements.append(Paragraph("Nenhum produto registrado nesta consulta.", styles["DocBody"]))
-        return elements
+        return [
+            KeepTogether(
+                [
+                    titulo,
+                    Paragraph(
+                        "Nenhum produto lançado no estoque deste atendimento. "
+                        "Itens citados só na evolução clínica permanecem no texto da evolução.",
+                        styles["DocBody"],
+                    ),
+                ]
+            )
+        ]
+
+    elements = [titulo]
 
     from reportlab.platypus import Table, TableStyle
 

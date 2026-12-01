@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { CalendarDays, Play, Trash2, Wallet } from "lucide-react";
+import { Info, Play, Trash2 } from "lucide-react";
 import { ClinicaBelezaPanel } from "@/components/clinica-beleza/ClinicaBelezaPageContent";
 import { ConsultaPagamentoButton } from "@/components/clinica-beleza/consultas/ConsultaPagamentoButton";
 import { ConsultaStatusBadge } from "@/components/clinica-beleza/consultas/ConsultaStatusBadge";
@@ -42,22 +42,61 @@ interface ProntuarioResumoSectionProps {
   onExcluirConsulta: (consulta: Consulta) => void;
 }
 
+type KpiTone = "neutral" | "green" | "amber";
+
 function KpiCard({
   label,
   value,
   hint,
+  tone = "neutral",
 }: {
   label: string;
   value: string;
   hint?: string;
+  tone?: KpiTone;
 }) {
+  const shell =
+    tone === "green"
+      ? "border-emerald-200/80 bg-emerald-50/70 dark:border-emerald-900/50 dark:bg-emerald-950/30"
+      : tone === "amber"
+        ? "border-amber-200/80 bg-amber-50/70 dark:border-amber-900/50 dark:bg-amber-950/30"
+        : "border-gray-200/90 bg-white dark:border-neutral-800 dark:bg-neutral-900";
+  const labelTone =
+    tone === "green"
+      ? "text-emerald-800/80 dark:text-emerald-200/80"
+      : tone === "amber"
+        ? "text-amber-800/80 dark:text-amber-200/80"
+        : "text-gray-500 dark:text-gray-400";
+  const valueTone =
+    tone === "green"
+      ? "text-emerald-950 dark:text-emerald-100"
+      : tone === "amber"
+        ? "text-amber-950 dark:text-amber-100"
+        : "text-gray-900 dark:text-gray-50";
+  const infoTone =
+    tone === "green"
+      ? "text-emerald-700/80 hover:text-emerald-900 dark:text-emerald-300/80 dark:hover:text-emerald-100"
+      : tone === "amber"
+        ? "text-amber-700/80 hover:text-amber-900 dark:text-amber-300/80 dark:hover:text-amber-100"
+        : "text-gray-400 hover:text-gray-600 dark:text-gray-500 dark:hover:text-gray-300";
+
   return (
-    <div className="min-w-0 rounded-2xl border border-gray-200/90 bg-white px-4 py-3 shadow-sm dark:border-neutral-800 dark:bg-neutral-900">
-      <p className="text-[11px] font-medium uppercase tracking-wide text-gray-500 dark:text-gray-400">
-        {label}
-      </p>
-      <p className="mt-1 truncate text-lg font-bold text-gray-900 dark:text-gray-50">{value}</p>
-      {hint ? <p className="mt-0.5 text-xs text-gray-500 dark:text-gray-400">{hint}</p> : null}
+    <div className={`min-w-0 rounded-xl border px-2.5 py-2 ${shell}`}>
+      <div className="flex items-center gap-1">
+        <p className={`min-w-0 truncate text-[10px] font-medium uppercase tracking-wide ${labelTone}`}>
+          {label}
+        </p>
+        {hint ? (
+          <span
+            className={`inline-flex shrink-0 rounded-full p-0.5 ${infoTone}`}
+            title={hint}
+            aria-label={hint}
+          >
+            <Info size={12} strokeWidth={2.25} aria-hidden />
+          </span>
+        ) : null}
+      </div>
+      <p className={`mt-0.5 truncate text-sm font-bold tabular-nums ${valueTone}`}>{value}</p>
     </div>
   );
 }
@@ -220,7 +259,13 @@ export function ProntuarioResumoSection({
     <div className="space-y-4">
       <p className="text-xs font-medium text-gray-500 dark:text-gray-400">{escopoIndicadores}</p>
 
-      <section className="grid grid-cols-2 gap-3 lg:grid-cols-5">
+      <section
+        className={`grid gap-2 ${
+          mostrarFinanceiro
+            ? "grid-cols-2 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-7"
+            : "grid-cols-2 sm:grid-cols-3 lg:grid-cols-5"
+        }`}
+      >
         <KpiCard label="Total" value={String(kpis.total)} />
         <KpiCard
           label="Finalizados"
@@ -238,40 +283,23 @@ export function ProntuarioResumoSection({
           value={formatarDataCurtaBr(kpis.ultimoEm) || "—"}
           hint="Somente realizados"
         />
+        {mostrarFinanceiro ? (
+          <>
+            <KpiCard
+              label="Total recebido"
+              value={formatCurrency(kpis.totalRecebido)}
+              tone="green"
+              hint="Valores efetivamente recebidos (após descontos e estornos). A coluna Valor da tabela mostra o valor do atendimento."
+            />
+            <KpiCard
+              label="A receber"
+              value={formatCurrency(kpis.aReceber)}
+              tone="amber"
+              hint="Somente obrigações financeiras válidas (exclui cancelados)."
+            />
+          </>
+        ) : null}
       </section>
-
-      {mostrarFinanceiro ? (
-        <section className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <div className="flex items-start gap-3 rounded-2xl border border-emerald-200/80 bg-emerald-50/70 px-4 py-3 dark:border-emerald-900/50 dark:bg-emerald-950/30">
-            <Wallet className="mt-0.5 h-4 w-4 shrink-0 text-emerald-700 dark:text-emerald-300" />
-            <div className="min-w-0">
-              <p className="text-[11px] font-medium uppercase tracking-wide text-emerald-800/80 dark:text-emerald-200/80">
-                Total recebido
-              </p>
-              <p className="text-lg font-bold text-emerald-950 dark:text-emerald-100">
-                {formatCurrency(kpis.totalRecebido)}
-              </p>
-              <p className="mt-0.5 text-xs text-emerald-900/70 dark:text-emerald-200/70">
-                Valores efetivamente recebidos (após descontos e estornos). A coluna Valor da tabela mostra o valor do atendimento.
-              </p>
-            </div>
-          </div>
-          <div className="flex items-start gap-3 rounded-2xl border border-amber-200/80 bg-amber-50/70 px-4 py-3 dark:border-amber-900/50 dark:bg-amber-950/30">
-            <CalendarDays className="mt-0.5 h-4 w-4 shrink-0 text-amber-700 dark:text-amber-300" />
-            <div className="min-w-0">
-              <p className="text-[11px] font-medium uppercase tracking-wide text-amber-800/80 dark:text-amber-200/80">
-                A receber
-              </p>
-              <p className="text-lg font-bold text-amber-950 dark:text-amber-100">
-                {formatCurrency(kpis.aReceber)}
-              </p>
-              <p className="mt-0.5 text-xs text-amber-900/70 dark:text-amber-200/70">
-                Somente obrigações financeiras válidas (exclui cancelados).
-              </p>
-            </div>
-          </div>
-        </section>
-      ) : null}
 
       <ProntuarioFiltrosPainel
         ativos={qtdFiltrosAtivos}

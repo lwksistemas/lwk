@@ -1,14 +1,25 @@
 "use client";
 
-import { ClipboardList, Printer } from "lucide-react";
-import { isProntuarioLocalTab } from "./prontuario-utils";
+import { useEffect, useId, useRef, useState } from "react";
+import { ChevronDown, ClipboardList, Download } from "lucide-react";
 import { PRONTUARIO_TABS, type ProntuarioTabId } from "./prontuario-types";
+
+/** Opções de PDF do cabeçalho — reutilizam as mesmas seções da API. */
+export const PRONTUARIO_PDF_MENU = [
+  { secao: undefined, label: "Prontuário completo" },
+  { secao: "anamnese" as const, label: "Anamnese" },
+  { secao: "evolucao" as const, label: "Evolução" },
+  { secao: "receituario" as const, label: "Receitas" },
+  { secao: "pedido_exame" as const, label: "Exames" },
+  { secao: "atestado" as const, label: "Atestados e declarações" },
+] as const;
+
+export type ProntuarioPdfSecao = (typeof PRONTUARIO_PDF_MENU)[number]["secao"];
 
 interface ProntuarioTabBarProps {
   activeTab: ProntuarioTabId;
   onTabChange: (tabId: ProntuarioTabId) => void;
-  onPrintSecao: () => void;
-  onPrintCompleto: () => void;
+  onBaixarPdf: (secao?: ProntuarioPdfSecao) => void;
   printando?: "secao" | "completo" | null;
   onAbrirProtocolo: () => void;
   /** Exibe a aba Financeiro (só quem pode ver financeiro). */
@@ -32,8 +43,7 @@ const btnAcao =
 export function ProntuarioTabBar({
   activeTab,
   onTabChange,
-  onPrintSecao,
-  onPrintCompleto,
+  onBaixarPdf,
   printando = null,
   onAbrirProtocolo,
   showFinanceiroTab = false,
@@ -41,12 +51,32 @@ export function ProntuarioTabBar({
   const tabs = showFinanceiroTab
     ? PRONTUARIO_TABS
     : PRONTUARIO_TABS.filter((t) => t.id !== "financeiro");
-  const secaoAtiva = tabs.find((t) => t.id === activeTab) || PRONTUARIO_TABS.find((t) => t.id === activeTab);
-  const rotuloSecao = secaoAtiva?.label || "seção";
-  const labelBaixarSecao =
-    printando === "secao" ? "Gerando…" : `Baixar ${rotuloSecao}`;
-  const labelBaixarCompleto =
-    printando === "completo" ? "Gerando…" : "Baixar Prontuário";
+  const [menuAberto, setMenuAberto] = useState(false);
+  const menuRef = useRef<HTMLDivElement | null>(null);
+  const menuId = useId();
+
+  useEffect(() => {
+    if (!menuAberto) return;
+    const fechar = (event: MouseEvent) => {
+      if (!menuRef.current?.contains(event.target as Node)) {
+        setMenuAberto(false);
+      }
+    };
+    const tecla = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setMenuAberto(false);
+    };
+    document.addEventListener("mousedown", fechar);
+    document.addEventListener("keydown", tecla);
+    return () => {
+      document.removeEventListener("mousedown", fechar);
+      document.removeEventListener("keydown", tecla);
+    };
+  }, [menuAberto]);
+
+  const baixar = (secao?: ProntuarioPdfSecao) => {
+    setMenuAberto(false);
+    onBaixarPdf(secao);
+  };
 
   return (
     <div className="flex flex-wrap items-center gap-2">
@@ -73,29 +103,44 @@ export function ProntuarioTabBar({
       </nav>
 
       <div className="flex flex-wrap items-center gap-2 sm:ms-auto">
-        {!isProntuarioLocalTab(activeTab) ? (
+        <div className="relative" ref={menuRef}>
           <button
             type="button"
-            onClick={onPrintSecao}
+            onClick={() => setMenuAberto((v) => !v)}
             disabled={!!printando}
             className={`${btnBase} ${btnAcao}`}
-            title={`Baixa o PDF da seção ${rotuloSecao} com o nome da cliente`}
+            aria-haspopup="menu"
+            aria-expanded={menuAberto}
+            aria-controls={menuId}
+            title="Baixar PDF do prontuário ou de uma seção"
           >
-            <Printer size={16} className="shrink-0" />
-            <span>{labelBaixarSecao}</span>
+            <Download size={16} className="shrink-0" />
+            <span>{printando ? "Gerando…" : "Baixar PDF"}</span>
+            <ChevronDown size={14} className="shrink-0 opacity-70" aria-hidden />
           </button>
-        ) : null}
 
-        <button
-          type="button"
-          onClick={onPrintCompleto}
-          disabled={!!printando}
-          className={`${btnBase} ${btnAcao}`}
-          title="Baixa Prontuario_NOME.pdf (Chrome/PWA usam este nome)"
-        >
-          <Printer size={16} className="shrink-0" />
-          <span>{labelBaixarCompleto}</span>
-        </button>
+          {menuAberto ? (
+            <div
+              id={menuId}
+              role="menu"
+              aria-label="Opções de PDF"
+              className="absolute right-0 z-50 mt-1.5 min-w-[14rem] overflow-hidden rounded-xl border border-gray-200 bg-white py-1 shadow-lg dark:border-neutral-700 dark:bg-neutral-900"
+            >
+              {PRONTUARIO_PDF_MENU.map((opcao) => (
+                <button
+                  key={opcao.label}
+                  type="button"
+                  role="menuitem"
+                  disabled={!!printando}
+                  onClick={() => baixar(opcao.secao)}
+                  className="flex w-full items-center px-3 py-2 text-left text-sm text-gray-700 hover:bg-gray-100 hover:text-[color:var(--cb-primary)] disabled:opacity-50 dark:text-gray-200 dark:hover:bg-neutral-800"
+                >
+                  {opcao.label}
+                </button>
+              ))}
+            </div>
+          ) : null}
+        </div>
 
         <button
           type="button"

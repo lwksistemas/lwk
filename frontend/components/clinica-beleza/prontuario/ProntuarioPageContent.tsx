@@ -42,8 +42,7 @@ export function ProntuarioPageContent() {
     handleTabChange,
     voltarHub,
     abrirConsulta,
-    handlePrintSecao,
-    handlePrintCompleto,
+    handleBaixarPdf,
     iniciarConsulta,
     confirmarProfissional,
     fecharProfessionalModal,
@@ -177,8 +176,7 @@ export function ProntuarioPageContent() {
           <ProntuarioTabBar
             activeTab={activeTab}
             onTabChange={handleTabChange}
-            onPrintSecao={() => void handlePrintSecao()}
-            onPrintCompleto={() => void handlePrintCompleto()}
+            onBaixarPdf={(secao) => void handleBaixarPdf(secao)}
             printando={printando}
             onAbrirProtocolo={() => setProtocoloAberto(true)}
             showFinanceiroTab={podeVerFinanceiro}

@@ -155,25 +155,19 @@ export function useProntuarioPage() {
     router.push(buildConsultaDetailHref(slug, consultaId));
   };
 
-  const handlePrintSecao = async () => {
-    if (isProntuarioLocalTab(activeTab) || printando) return;
-    setPrintando("secao");
-    try {
-      await imprimirProntuarioPdf(patientId, activeTab, patientName);
-    } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Erro ao gerar PDF da seção.");
-    } finally {
-      setPrintando(null);
-    }
-  };
-
-  const handlePrintCompleto = async () => {
+  const handleBaixarPdf = async (secao?: string) => {
     if (printando) return;
-    setPrintando("completo");
+    setPrintando(secao ? "secao" : "completo");
     try {
-      await imprimirProntuarioPdf(patientId, undefined, patientName);
+      await imprimirProntuarioPdf(patientId, secao, patientName);
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Erro ao gerar PDF do prontuário.");
+      toast.error(
+        e instanceof Error
+          ? e.message
+          : secao
+            ? "Erro ao gerar PDF da seção."
+            : "Erro ao gerar PDF do prontuário.",
+      );
     } finally {
       setPrintando(null);
     }
@@ -300,8 +294,7 @@ export function useProntuarioPage() {
     handleTabChange,
     voltarHub,
     abrirConsulta,
-    handlePrintSecao,
-    handlePrintCompleto,
+    handleBaixarPdf,
     iniciarConsulta,
     confirmarProfissional,
     fecharProfessionalModal: () => {

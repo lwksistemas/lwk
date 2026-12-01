@@ -79,7 +79,7 @@ def _get_styles():
         "FotoLegenda",
         parent=styles["DocFooter"],
         fontSize=8,
-        leading=10,
+        leading=11,
         alignment=1,
         spaceAfter=0,
     ))

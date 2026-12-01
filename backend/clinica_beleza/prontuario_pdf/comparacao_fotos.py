@@ -65,6 +65,26 @@ def _dias_calendario(a, b) -> int | None:
     return abs((db - da).days)
 
 
+def _chave_momento(foto) -> tuple:
+    """Identifica o atendimento/momento da foto (consulta, senão dia civil)."""
+    consulta = getattr(foto, "consulta", None)
+    if consulta is not None:
+        cid = getattr(consulta, "id", None) or getattr(foto, "consulta_id", None)
+        if cid is not None:
+            return ("consulta", cid)
+    dia = _data_calendario(foto)
+    if dia is not None:
+        return ("dia", dia.isoformat())
+    return ("foto", getattr(foto, "id", id(foto)))
+
+
+def momentos_cronologicos_distintos(fotos: list) -> bool:
+    """True se cada foto pertence a um atendimento/momento diferente."""
+    if len(fotos) <= 1:
+        return True
+    return len({_chave_momento(f) for f in fotos}) == len(fotos)
+
+
 def rotulo_posicao_cronologica(index: int, total: int, invertido: bool) -> str:
     if total <= 1:
         return "Registro"
@@ -77,49 +97,76 @@ def rotulo_posicao_cronologica(index: int, total: int, invertido: bool) -> str:
     return "Intermediária"
 
 
+def rotulo_identificacao_foto(
+    index: int,
+    total: int,
+    invertido: bool,
+    *,
+    momentos_distintos: bool,
+) -> str:
+    """Anterior/Intermediária/Posterior só com momentos distintos; senão Foto 1..N."""
+    if not momentos_distintos:
+        return f"Foto {index + 1}"
+    return rotulo_posicao_cronologica(index, total, invertido)
+
+
 def _format_dt_br(dt: datetime | None) -> str:
     if not dt:
         return "—"
     return timezone.localtime(dt).strftime("%d/%m/%Y %H:%M")
 
 
-def _legenda_foto(foto, index: int, total: int, invertido: bool) -> str:
-    pos = rotulo_posicao_cronologica(index, total, invertido)
+def _datetime_legenda(foto) -> str:
+    """Horário da fotografia; fallback para o início do atendimento."""
+    if foto.created_at:
+        return _format_dt_br(foto.created_at)
     consulta = getattr(foto, "consulta", None)
-    data = "—"
     if consulta and getattr(consulta, "data_inicio", None):
-        data = _format_dt_br(consulta.data_inicio)
-    elif foto.created_at:
-        data = _format_dt_br(foto.created_at)
-    prof = ""
-    proc = ""
+        return _format_dt_br(consulta.data_inicio)
+    return "—"
+
+
+def _linhas_legenda_foto(
+    foto,
+    index: int,
+    total: int,
+    invertido: bool,
+    *,
+    momentos_distintos: bool,
+) -> list[str]:
+    """Linhas: identificação, data/hora, profissional, procedimento."""
+    linhas = [
+        rotulo_identificacao_foto(
+            index, total, invertido, momentos_distintos=momentos_distintos,
+        ),
+        _datetime_legenda(foto),
+    ]
+    consulta = getattr(foto, "consulta", None)
     if consulta is not None:
         profissional = getattr(consulta, "professional", None)
         if profissional is not None:
             prof = (getattr(profissional, "nome", None) or "").strip()
+            if prof:
+                linhas.append(prof)
         procedimento = getattr(consulta, "procedure", None)
         if procedimento is not None:
             proc = (getattr(procedimento, "nome", None) or "").strip()
-    partes = [pos, data]
-    if prof:
-        partes.append(prof)
-    if proc:
-        partes.append(proc)
-    return " · ".join(partes)
+            if proc:
+                linhas.append(proc)
+    return linhas
 
 
 def _imagem_proporcional(url: str, max_w, max_h):
-    """Carrega imagem da mídia preservando proporção (sem crop)."""
+    """Carrega bytes originais e escala só no ReportLab (sem crop/distorção)."""
     from reportlab.platypus import Image as RLImage
     from PIL import Image as PILImage
 
-    conteudo = baixar_logo(url, timeout=12)
+    conteudo = baixar_logo(url, timeout=20)
     if not conteudo:
         return None
-    buf = BytesIO(conteudo)
     try:
-        pil = PILImage.open(buf)
-        iw, ih = pil.size
+        with PILImage.open(BytesIO(conteudo)) as pil:
+            iw, ih = pil.size
         if iw <= 0 or ih <= 0:
             return None
         aspect = ih / float(iw)
@@ -128,8 +175,8 @@ def _imagem_proporcional(url: str, max_w, max_h):
         if height > max_h:
             height = float(max_h)
             width = height / aspect
-        buf.seek(0)
-        img = RLImage(buf, width=width, height=height)
+        # Novo buffer com os bytes originais (sem reencode PIL)
+        img = RLImage(BytesIO(conteudo), width=width, height=height)
         img.hAlign = "CENTER"
         return img
     except Exception:
@@ -137,7 +184,16 @@ def _imagem_proporcional(url: str, max_w, max_h):
         return None
 
 
-def _quadro_foto(foto, index: int, total: int, invertido: bool, col_w, styles):
+def _quadro_foto(
+    foto,
+    index: int,
+    total: int,
+    invertido: bool,
+    col_w,
+    styles,
+    *,
+    momentos_distintos: bool,
+):
     """Quadro de dimensão uniforme com imagem centrada (object-contain)."""
     max_h = 95 * mm
     inner_pad = 2 * mm
@@ -166,7 +222,15 @@ def _quadro_foto(foto, index: int, total: int, invertido: bool, col_w, styles):
             ]
         )
     )
-    legenda = Paragraph(xml_escape(_legenda_foto(foto, index, total, invertido)), styles["FotoLegenda"])
+    linhas = _linhas_legenda_foto(
+        foto, index, total, invertido, momentos_distintos=momentos_distintos,
+    )
+    # Primeira linha em negrito (identificação); demais em linhas separadas
+    html_linhas = []
+    for i, linha in enumerate(linhas):
+        esc = xml_escape(linha)
+        html_linhas.append(f"<b>{esc}</b>" if i == 0 else esc)
+    legenda = Paragraph("<br/>".join(html_linhas), styles["FotoLegenda"])
     coluna = Table([[box], [legenda]], colWidths=[col_w])
     coluna.setStyle(
         TableStyle(
@@ -194,6 +258,7 @@ def gerar_pdf_comparacao_fotos(*, patient, fotos: list, invertido: bool = False)
 
     ordenadas = sorted(fotos, key=_foto_ordenacao_dt)
     exibicao = list(reversed(ordenadas)) if invertido else list(ordenadas)
+    distintos = momentos_cronologicos_distintos(ordenadas)
 
     loja_id = patient.loja_id
     styles = _get_styles()
@@ -236,7 +301,12 @@ def gerar_pdf_comparacao_fotos(*, patient, fotos: list, invertido: bool = False)
     usable = A4[0] - 2 * MARGIN
     gap = 4 * mm
     col_w = (usable - gap * (n - 1)) / n
-    row = [_quadro_foto(foto, i, n, invertido, col_w, styles) for i, foto in enumerate(exibicao)]
+    row = [
+        _quadro_foto(
+            foto, i, n, invertido, col_w, styles, momentos_distintos=distintos,
+        )
+        for i, foto in enumerate(exibicao)
+    ]
     grid = Table([row], colWidths=[col_w] * n)
     grid.setStyle(
         TableStyle(
@@ -251,17 +321,11 @@ def gerar_pdf_comparacao_fotos(*, patient, fotos: list, invertido: bool = False)
     )
     elements.append(grid)
     elements.append(Spacer(1, 6 * mm))
+    # Aviso clínico no corpo; confidencialidade fica só no rodapé (_NumberedCanvas).
     elements.append(
         Paragraph(
             "A comparação fotográfica é um recurso de acompanhamento visual e "
             "não substitui a avaliação clínica do profissional.",
-            styles["DocConfidencial"],
-        )
-    )
-    elements.append(
-        Paragraph(
-            "Documento confidencial — uso exclusivo da clínica e do paciente. "
-            "Protegido pela LGPD.",
             styles["DocConfidencial"],
         )
     )

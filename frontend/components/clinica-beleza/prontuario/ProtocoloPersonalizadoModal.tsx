@@ -8,7 +8,12 @@ import { formatCurrency } from "@/lib/financeiro-helpers";
 import { useToast } from "@/components/ui/Toast";
 import { PROTOCOLO_FORM_FIELDS_RIGHT } from "@/components/clinica-beleza/protocolos-page/protocolos-page-types";
 import { precoDaPromocao } from "@/components/clinica-beleza/protocolos-page/protocolos-page-utils";
-import type { DescontoTipo } from "./protocolo-personalizado-utils";
+import {
+  montarResumoFinanceiroProtocoloForm,
+  rotuloSituacaoProtocolo,
+  type DescontoTipo,
+} from "./protocolo-personalizado-utils";
+import { useParams, useRouter } from "next/navigation";
 
 interface Opcao {
   id: number;
@@ -60,9 +65,20 @@ interface ProtocoloSalvo {
   desconto_tipo: DescontoTipo;
   desconto_valor: string;
   valor_total: string;
+  valor_recebido?: string;
+  saldo?: string;
   na_agenda: number;
+  sessoes_realizadas?: number;
+  sessoes_agendadas?: number;
+  sessoes_restantes?: number;
+  progresso_percentual?: number;
+  situacao?: string;
+  created_at?: string | null;
+  profissional_nome?: string;
+  proxima_sessao?: { data?: string | null; sessao_numero?: number | null } | null;
   pode_editar: boolean;
   pode_excluir: boolean;
+  pode_reagendar?: boolean;
   procedimentos: ProcedimentoEscolhido[];
   produtos: ProdutoEscolhido[];
 }
@@ -103,9 +119,14 @@ function categoriasDe(itens: Array<{ categoria: string; categoria_nome: string }
 
 export function ProtocoloPersonalizadoModal({ patientId, onClose }: ProtocoloPersonalizadoModalProps) {
   const toast = useToast();
+  const router = useRouter();
+  const params = useParams();
+  const slug = typeof params?.slug === "string" ? params.slug : "";
   const [opcoes, setOpcoes] = useState<OpcoesProtocolo | null>(null);
   const [salvos, setSalvos] = useState<ProtocoloSalvo[]>([]);
   const [editandoId, setEditandoId] = useState<number | null>(null);
+  const [somenteLeitura, setSomenteLeitura] = useState(false);
+  const [criandoNovo, setCriandoNovo] = useState(false);
   const [carregando, setCarregando] = useState(true);
   const [salvando, setSalvando] = useState(false);
   const [excluindoId, setExcluindoId] = useState<number | null>(null);
@@ -163,6 +184,8 @@ export function ProtocoloPersonalizadoModal({ patientId, onClose }: ProtocoloPer
 
   const limparFormulario = () => {
     setEditandoId(null);
+    setSomenteLeitura(false);
+    setCriandoNovo(false);
     setEscolhidos([]);
     setProdutos([]);
     setDescontoEscopo("total");
@@ -182,13 +205,7 @@ export function ProtocoloPersonalizadoModal({ patientId, onClose }: ProtocoloPer
     setErro("");
   };
 
-  const editar = (item: ProtocoloSalvo) => {
-    if (!item.pode_editar) {
-      setErro("Este protocolo já está na agenda. Exclua o pacote para tirar as sessões que ainda não foram atendidas.");
-      return;
-    }
-    setErro("");
-    setEditandoId(item.id);
+  const preencherFormulario = (item: ProtocoloSalvo) => {
     setEscolhidos(item.procedimentos.map((procedimento) => ({
       ...procedimento,
       desconto_tipo: procedimento.desconto_tipo === "fixo" ? "fixo" : "percentual",
@@ -211,6 +228,31 @@ export function ProtocoloPersonalizadoModal({ patientId, onClose }: ProtocoloPer
       contraindicacoes: item.contraindicacoes || "",
       cuidados_especiais: item.cuidados_especiais || "",
     });
+  };
+
+  const visualizar = (item: ProtocoloSalvo) => {
+    setErro("");
+    setCriandoNovo(false);
+    setSomenteLeitura(true);
+    setEditandoId(item.id);
+    preencherFormulario(item);
+  };
+
+  const editar = (item: ProtocoloSalvo) => {
+    if (!item.pode_editar) {
+      setErro("Este protocolo já está na agenda. Exclua o pacote para tirar as sessões que ainda não foram atendidas.");
+      return;
+    }
+    setErro("");
+    setCriandoNovo(false);
+    setSomenteLeitura(false);
+    setEditandoId(item.id);
+    preencherFormulario(item);
+  };
+
+  const iniciarNovo = () => {
+    limparFormulario();
+    setCriandoNovo(true);
   };
 
   const excluir = async (item: ProtocoloSalvo) => {
@@ -246,6 +288,12 @@ export function ProtocoloPersonalizadoModal({ patientId, onClose }: ProtocoloPer
     descontoTipo,
     Number(String(descontoValor).replace(",", ".")) || 0,
   );
+  const resumoFinanceiro = montarResumoFinanceiroProtocoloForm(conta, sessoes);
+
+  const irParaAgenda = () => {
+    onClose();
+    if (slug) router.push(`/loja/${slug}/clinica-beleza/agenda`);
+  };
 
   const procedimentosClinica = useMemo(
     () => (opcoes?.procedimentos ?? []).filter((item) => item.categoria !== "protocolo"),
@@ -318,7 +366,8 @@ export function ProtocoloPersonalizadoModal({ patientId, onClose }: ProtocoloPer
     setErroProduto("");
   };
 
-  const mostrarFormulario = salvos.length === 0 || editandoId !== null;
+  const mostrarFormulario = salvos.length === 0 || editandoId !== null || criandoNovo;
+  const formularioBloqueado = somenteLeitura;
 
   const salvar = async () => {
     setErro("");
@@ -375,7 +424,8 @@ export function ProtocoloPersonalizadoModal({ patientId, onClose }: ProtocoloPer
               Protocolo personalizado
             </h3>
             <p className="text-sm text-gray-500 mt-0.5">
-              Configure o tratamento personalizado do paciente. Qualquer profissional pode atender.
+              Crie um plano de tratamento exclusivo para o paciente, definindo procedimentos, sessões,
+              produtos e condições comerciais.
             </p>
           </div>
           <button type="button" onClick={onClose} className="p-1.5 rounded-lg text-gray-500" aria-label="Fechar">
@@ -389,58 +439,128 @@ export function ProtocoloPersonalizadoModal({ patientId, onClose }: ProtocoloPer
           ) : (
             <>
               <div className="space-y-2">
-                <p className="text-sm font-medium text-gray-900 dark:text-white">Protocolos do paciente</p>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-sm font-medium text-gray-900 dark:text-white">Protocolos do paciente</p>
+                  {salvos.length > 0 && !criandoNovo && editandoId === null ? (
+                    <button
+                      type="button"
+                      onClick={iniciarNovo}
+                      className="rounded-lg border border-gray-300 px-2.5 py-1 text-xs dark:border-neutral-600"
+                    >
+                      Novo protocolo
+                    </button>
+                  ) : null}
+                </div>
                 {salvos.length === 0 ? (
                   <p className="text-sm text-gray-500">Nenhum protocolo personalizado ainda.</p>
                 ) : (
-                  salvos.map((item) => (
-                    <div
-                      key={item.id}
-                      className="flex flex-wrap items-start justify-between gap-2 rounded-lg border border-gray-200 dark:border-neutral-700 px-3 py-2"
-                    >
-                      <div className="min-w-0 text-sm">
-                        <p className="font-medium break-words">{item.nome}</p>
-                        <p className="text-gray-500">
-                          {item.sessoes} sessões · {formatCurrency(item.valor_total)}
-                          {" · "}
-                          {item.na_agenda > 0 ? `${item.na_agenda} na agenda` : "Ainda não agendado"}
-                        </p>
-                        {!item.pode_editar ? (
-                          <p className="text-xs text-gray-500">A edição fica bloqueada porque as sessões já estão na agenda.</p>
-                        ) : null}
-                        {!item.pode_excluir ? (
-                          <p className="text-xs text-gray-500">Não pode ser excluído: já teve atendimento ou pagamento.</p>
-                        ) : null}
+                  salvos.map((item) => {
+                    const realizadas = item.sessoes_realizadas ?? 0;
+                    const restantes = item.sessoes_restantes ?? Math.max(0, item.sessoes - realizadas);
+                    const progresso = item.progresso_percentual ?? 0;
+                    const situacao = rotuloSituacaoProtocolo(item.situacao || "aguardando_inicio");
+                    const proxima = item.proxima_sessao?.data
+                      ? new Date(item.proxima_sessao.data).toLocaleString("pt-BR", {
+                          day: "2-digit",
+                          month: "2-digit",
+                          year: "numeric",
+                          hour: "2-digit",
+                          minute: "2-digit",
+                        })
+                      : null;
+                    return (
+                      <div
+                        key={item.id}
+                        className="rounded-xl border border-gray-200 px-3 py-2.5 dark:border-neutral-700"
+                      >
+                        <div className="flex flex-wrap items-start justify-between gap-2">
+                          <div className="min-w-0 flex-1 text-sm">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <p className="font-semibold break-words text-gray-900 dark:text-gray-50">{item.nome}</p>
+                              <span className="rounded-full bg-gray-100 px-2 py-0.5 text-[11px] font-medium text-gray-600 dark:bg-neutral-800 dark:text-gray-300">
+                                {situacao}
+                              </span>
+                            </div>
+                            <p className="mt-0.5 text-xs text-gray-500">
+                              {item.created_at
+                                ? `Cadastro ${new Date(item.created_at).toLocaleDateString("pt-BR")}`
+                                : null}
+                              {item.profissional_nome ? ` · ${item.profissional_nome}` : ""}
+                            </p>
+                            <div className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1 text-xs text-gray-600 dark:text-gray-300 sm:grid-cols-4">
+                              <span>Total {item.sessoes}</span>
+                              <span>Feitas {realizadas}</span>
+                              <span>Agenda {item.sessoes_agendadas ?? item.na_agenda}</span>
+                              <span>Restam {restantes}</span>
+                              <span>Contratado {formatCurrency(item.valor_total)}</span>
+                              <span>Recebido {formatCurrency(item.valor_recebido || 0)}</span>
+                              <span>Saldo {formatCurrency(item.saldo || item.valor_total)}</span>
+                              <span>{proxima ? `Próxima ${proxima}` : "Sem próxima sessão"}</span>
+                            </div>
+                            <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-gray-100 dark:bg-neutral-800">
+                              <div
+                                className="h-full rounded-full transition-all"
+                                style={{
+                                  width: `${Math.min(100, progresso)}%`,
+                                  backgroundColor: "var(--cb-primary)",
+                                }}
+                              />
+                            </div>
+                          </div>
+                          <div className="flex shrink-0 flex-wrap gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => visualizar(item)}
+                              className="rounded-lg border border-gray-300 px-2.5 py-1 text-xs dark:border-neutral-600"
+                            >
+                              Visão
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => editar(item)}
+                              disabled={!item.pode_editar}
+                              title={item.pode_editar ? "Editar" : "Já está na agenda"}
+                              className="rounded-lg border border-gray-300 px-2.5 py-1 text-xs disabled:opacity-40 dark:border-neutral-600"
+                            >
+                              Editar
+                            </button>
+                            {item.pode_reagendar || item.na_agenda === 0 ? (
+                              <button
+                                type="button"
+                                onClick={irParaAgenda}
+                                className="rounded-lg border border-gray-300 px-2.5 py-1 text-xs dark:border-neutral-600"
+                              >
+                                Agendar
+                              </button>
+                            ) : null}
+                            <button
+                              type="button"
+                              onClick={() => void excluir(item)}
+                              disabled={!item.pode_excluir || excluindoId === item.id}
+                              title={item.pode_excluir ? "Excluir" : "Já teve atendimento ou pagamento"}
+                              className="rounded-lg border border-red-300 px-2.5 py-1 text-xs text-red-600 disabled:opacity-40 dark:border-red-800"
+                            >
+                              {excluindoId === item.id ? "Excluindo..." : "Excluir"}
+                            </button>
+                          </div>
+                        </div>
                       </div>
-                      <div className="flex shrink-0 gap-2">
-                        <button
-                          type="button"
-                          onClick={() => editar(item)}
-                          disabled={!item.pode_editar}
-                          title={item.pode_editar ? "Editar" : "Já está na agenda"}
-                          className="px-3 py-1.5 text-sm rounded-lg border disabled:opacity-40"
-                        >
-                          Editar
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => void excluir(item)}
-                          disabled={!item.pode_excluir || excluindoId === item.id}
-                          title={item.pode_excluir ? "Excluir" : "Já teve atendimento ou pagamento"}
-                          className="px-3 py-1.5 text-sm rounded-lg border text-red-600 disabled:opacity-40"
-                        >
-                          {excluindoId === item.id ? "Excluindo..." : "Excluir"}
-                        </button>
-                      </div>
-                    </div>
-                  ))
+                    );
+                  })
                 )}
               </div>
               {mostrarFormulario ? (
+              <fieldset disabled={formularioBloqueado} className="min-w-0 border-0 p-0 m-0 disabled:opacity-90">
               <div className="grid grid-cols-1 md:grid-cols-2 gap-x-8 gap-y-4 items-start">
               <div className="space-y-4 min-w-0">
               <div className="space-y-4 border-t border-gray-200 dark:border-neutral-700 pt-4">
-                <p className={SECAO}>{editandoId ? "Editar protocolo" : "Dados do protocolo"}</p>
+                <p className={SECAO}>
+                  {somenteLeitura
+                    ? "Visão do protocolo"
+                    : editandoId
+                      ? "Editar protocolo"
+                      : "Dados do protocolo"}
+                </p>
                 <div className="grid grid-cols-1 sm:grid-cols-[minmax(0,1fr)_8rem] gap-3">
                   <label className="text-sm block min-w-0">
                     Nome do protocolo *
@@ -601,11 +721,9 @@ export function ProtocoloPersonalizadoModal({ patientId, onClose }: ProtocoloPer
                       </label>
                     </div>
                   ) : null}
-                  <div className="text-sm rounded-lg border border-gray-200 dark:border-neutral-700 px-3 py-2 max-w-sm">
-                    <p>Soma {formatCurrency(conta.bruto)}</p>
-                    <p>Desconto {formatCurrency(conta.desconto)}</p>
-                    <p className="font-semibold">Total {formatCurrency(conta.liquido)}</p>
-                  </div>
+                  <p className="text-xs text-gray-500">
+                    Subtotal da sessão {formatCurrency(conta.liquido)} (após desconto da composição).
+                  </p>
                 </div>
               ) : (
                 <p className="text-sm text-gray-500">Nenhum procedimento incluído.</p>
@@ -707,28 +825,68 @@ export function ProtocoloPersonalizadoModal({ patientId, onClose }: ProtocoloPer
                 </div>
               </details>
               </div>
+              </fieldset>
               ) : null}
             </>
           )}
           {erro ? <p className="text-sm text-red-600">{erro}</p> : null}
         </div>
 
+        {mostrarFormulario && escolhidos.length > 0 ? (
+          <div className="shrink-0 border-t border-gray-200 bg-gray-50 px-5 py-3 dark:border-neutral-700 dark:bg-neutral-900/60">
+            <p className="text-[11px] font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">
+              Resumo financeiro
+            </p>
+            <div className="mt-1.5 grid grid-cols-2 gap-x-4 gap-y-1 text-sm sm:grid-cols-3 lg:grid-cols-6">
+              <p>
+                <span className="text-gray-500">Valor/sessão </span>
+                <span className="font-medium tabular-nums">{formatCurrency(resumoFinanceiro.valorPorSessao)}</span>
+              </p>
+              <p>
+                <span className="text-gray-500">Sessões </span>
+                <span className="font-medium tabular-nums">{resumoFinanceiro.quantidadeSessoes}</span>
+              </p>
+              <p>
+                <span className="text-gray-500">Total </span>
+                <span className="font-medium tabular-nums">{formatCurrency(resumoFinanceiro.valorTotalSemDesconto)}</span>
+              </p>
+              <p>
+                <span className="text-gray-500">Desconto </span>
+                <span className="font-medium tabular-nums">{formatCurrency(resumoFinanceiro.desconto)}</span>
+              </p>
+              <p>
+                <span className="text-gray-500">Final </span>
+                <span className="font-semibold tabular-nums" style={{ color: "var(--cb-primary)" }}>
+                  {formatCurrency(resumoFinanceiro.valorFinal)}
+                </span>
+              </p>
+              <p>
+                <span className="text-gray-500">Final/sessão </span>
+                <span className="font-medium tabular-nums">{formatCurrency(resumoFinanceiro.valorPorSessaoComDesconto)}</span>
+              </p>
+            </div>
+            <p className="mt-1 text-[11px] text-gray-500">
+              O cadastro não gera recebimento. A forma (integral ou por sessão) é escolhida no Receber.
+            </p>
+          </div>
+        ) : null}
+
         <div className="shrink-0 flex justify-end gap-2 px-5 py-3 border-t border-gray-200 dark:border-neutral-700">
-          {editandoId ? (
+          {editandoId || criandoNovo ? (
             <button type="button" onClick={limparFormulario} className="px-4 py-2 text-sm border rounded-lg">
-              Cancelar edição
+              {somenteLeitura ? "Fechar visão" : editandoId ? "Cancelar edição" : "Cancelar cadastro"}
             </button>
           ) : null}
           <button type="button" onClick={onClose} className="px-4 py-2 text-sm border rounded-lg">
-            {mostrarFormulario ? "Cancelar" : "Fechar"}
+            {mostrarFormulario && !somenteLeitura ? "Cancelar" : "Fechar"}
           </button>
-          {mostrarFormulario ? (
+          {mostrarFormulario && !somenteLeitura ? (
           <button
             type="button"
             onClick={() => void salvar()}
             disabled={salvando || carregando || escolhidos.length === 0}
             className="px-4 py-2 text-sm text-white rounded-lg disabled:opacity-50"
-            style={{ backgroundColor: "var(--cb-primary, #8B3D52)" }}
+            style={{ backgroundColor: "var(--cb-primary)" }}
           >
             {salvando ? "Salvando..." : editandoId ? "Salvar alterações" : "Cadastrar protocolo"}
           </button>

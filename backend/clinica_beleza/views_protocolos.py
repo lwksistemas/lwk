@@ -236,6 +236,7 @@ class ProtocoloPersonalizadoCreateView(APIView):
             return patient
         contratos = (
             ProtocoloContrato.objects.filter(patient=patient, protocol__isnull=True)
+            .select_related("professional")
             .prefetch_related("procedimentos__procedure", "produtos_sessao__produto", "agendamentos")
             .order_by("-created_at")
         )
@@ -328,15 +329,21 @@ class ProtocoloPersonalizadoPendentesView(APIView):
     permission_classes = CLINICA_AGENDA
 
     def get(self, request):
-        from django.db.models import Count
+        from django.db.models import Count, Q
 
         patient = _buscar(Patient, request.query_params.get("patient"), "Cliente não encontrada.")
         if isinstance(patient, Response):
             return patient
+        # Ignora CANCELLED/NO_SHOW para permitir reagendar após cancelar todas as sessões.
         contratos = (
             ProtocoloContrato.objects.filter(patient=patient, protocol__isnull=True)
-            .annotate(sessoes_na_agenda=Count("agendamentos"))
-            .filter(sessoes_na_agenda=0)
+            .annotate(
+                sessoes_vivas=Count(
+                    "agendamentos",
+                    filter=~Q(agendamentos__status__in=("CANCELLED", "NO_SHOW")),
+                ),
+            )
+            .filter(sessoes_vivas=0)
             .order_by("-created_at")
         )
         return Response([
@@ -404,12 +411,17 @@ class ProtocoloPersonalizadoAgendarView(APIView):
 
 def _serializar_protocolo_personalizado(contrato):
     from .models import Payment
+    from .protocolo_acompanhamento import montar_acompanhamento_contrato
 
     status_lista = [item.status for item in contrato.agendamentos.all()]
-    vivos = [item for item in contrato.agendamentos.all() if item.status not in ("CANCELLED", "NO_SHOW")]
-    tem_pagamento = Payment.objects.filter(
-        appointment_id__in=[item.id for item in vivos],
-    ).exclude(status="CANCELLED").exists() if vivos else False
+    appt_ids = [item.id for item in contrato.agendamentos.all()]
+    tem_pagamento = (
+        Payment.objects.filter(appointment_id__in=appt_ids)
+        .exclude(status="CANCELLED")
+        .exists()
+        if appt_ids
+        else False
+    )
     rotulos = _rotulos_categoria_procedimento()
     procedimentos = []
     for linha in contrato.procedimentos.all():
@@ -434,6 +446,7 @@ def _serializar_protocolo_personalizado(contrato):
             "categoria": slug,
             "categoria_nome": rotulo,
         })
+    acompanhamento = montar_acompanhamento_contrato(contrato)
     return {
         "id": contrato.id,
         "nome": contrato.nome or "Protocolo personalizado",
@@ -451,12 +464,13 @@ def _serializar_protocolo_personalizado(contrato):
         "desconto_tipo": contrato.desconto_tipo or "percentual",
         "desconto_valor": str(contrato.desconto_valor),
         "valor_bruto": str(contrato.valor_bruto),
-        "valor_total": str(contrato.valor_total),
-        "na_agenda": len(vivos),
+        "valor_total": acompanhamento["valor_total"],
+        "na_agenda": acompanhamento["sessoes_agenda"],
         "pode_editar": protocolo_pode_editar(status_lista),
         "pode_excluir": motivo_impede_exclusao(status_lista, tem_pagamento) == "",
         "procedimentos": procedimentos,
         "produtos": produtos,
+        **acompanhamento,
     }
 
 

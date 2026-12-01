@@ -206,6 +206,10 @@ def criar_protocolo_personalizado(
     loja_id = patient.loja_id
     tipo_gravado = "" if modo == "individual" else (desconto_tipo or "").strip().lower()
     valor_gravado = conta["desconto"] if modo == "individual" else Decimal(str(desconto_valor or 0)).quantize(Decimal("0.01"))
+    # Composição é por sessão; valor_total/bruto guardam o pacote (× sessões) para POR_CONSULTA/TOTAL.
+    qtd_sessoes = int(sessoes)
+    valor_bruto_pacote = (Decimal(str(conta["bruto"])) * qtd_sessoes).quantize(Decimal("0.01"))
+    valor_total_pacote = (Decimal(str(conta["liquido"])) * qtd_sessoes).quantize(Decimal("0.01"))
 
     with transaction.atomic():
         contrato = ProtocoloContrato.objects.create(
@@ -215,16 +219,16 @@ def criar_protocolo_personalizado(
             local_atendimento=None,
             forma_cobranca="",
             nome=titulo,
-            valor_bruto=conta["bruto"],
+            valor_bruto=valor_bruto_pacote,
             desconto_escopo=modo,
             desconto_tipo=tipo_gravado,
             desconto_valor=valor_gravado,
-            valor_total=conta["liquido"],
+            valor_total=valor_total_pacote,
             tempo_minutos=int(tempo_minutos),
             intervalo_quantidade=int(intervalo_quantidade),
             intervalo_unidade=intervalo_unidade,
             data_inicio=None,
-            sessoes=int(sessoes),
+            sessoes=qtd_sessoes,
             loja_id=loja_id,
             **etapas_do_pedido(etapas),
         )
@@ -248,9 +252,9 @@ def criar_protocolo_personalizado(
     return {
         "contrato_id": contrato.id,
         "nome": titulo,
-        "valor_bruto": str(conta["bruto"]),
-        "desconto": str(conta["desconto"]),
-        "valor_total": str(conta["liquido"]),
+        "valor_bruto": str(valor_bruto_pacote),
+        "desconto": str((Decimal(str(conta["desconto"])) * qtd_sessoes).quantize(Decimal("0.01"))),
+        "valor_total": str(valor_total_pacote),
     }
 
 
@@ -319,18 +323,21 @@ def atualizar_protocolo_personalizado(
     titulo = (nome or "").strip() or "Protocolo personalizado"
     tipo_gravado = "" if modo == "individual" else (desconto_tipo or "").strip().lower()
     valor_gravado = conta["desconto"] if modo == "individual" else Decimal(str(desconto_valor or 0)).quantize(Decimal("0.01"))
+    qtd_sessoes = int(sessoes)
+    valor_bruto_pacote = (Decimal(str(conta["bruto"])) * qtd_sessoes).quantize(Decimal("0.01"))
+    valor_total_pacote = (Decimal(str(conta["liquido"])) * qtd_sessoes).quantize(Decimal("0.01"))
 
     with transaction.atomic():
         contrato.nome = titulo
-        contrato.valor_bruto = conta["bruto"]
+        contrato.valor_bruto = valor_bruto_pacote
         contrato.desconto_escopo = modo
         contrato.desconto_tipo = tipo_gravado
         contrato.desconto_valor = valor_gravado
-        contrato.valor_total = conta["liquido"]
+        contrato.valor_total = valor_total_pacote
         contrato.tempo_minutos = int(tempo_minutos)
         contrato.intervalo_quantidade = int(intervalo_quantidade)
         contrato.intervalo_unidade = intervalo_unidade
-        contrato.sessoes = int(sessoes)
+        contrato.sessoes = qtd_sessoes
         for chave, texto in etapas_do_pedido(etapas).items():
             setattr(contrato, chave, texto)
         contrato.save()
@@ -339,9 +346,9 @@ def atualizar_protocolo_personalizado(
     return {
         "contrato_id": contrato.id,
         "nome": titulo,
-        "valor_bruto": str(conta["bruto"]),
-        "desconto": str(conta["desconto"]),
-        "valor_total": str(conta["liquido"]),
+        "valor_bruto": str(valor_bruto_pacote),
+        "desconto": str((Decimal(str(conta["desconto"])) * qtd_sessoes).quantize(Decimal("0.01"))),
+        "valor_total": str(valor_total_pacote),
     }
 
 
@@ -353,15 +360,20 @@ def excluir_protocolo_personalizado(contrato) -> None:
         raise AgendaValidationError("Este protocolo é do catálogo da clínica.")
     agendamentos = list(contrato.agendamentos.all())
     status = [item.status for item in agendamentos]
-    vivos = [item for item in agendamentos if item.status not in _STATUS_IGNORADO]
-    tem_pagamento = Payment.objects.filter(
-        appointment_id__in=[item.id for item in vivos],
-    ).exclude(status="CANCELLED").exists() if vivos else False
+    appt_ids = [item.id for item in agendamentos]
+    tem_pagamento = (
+        Payment.objects.filter(appointment_id__in=appt_ids)
+        .exclude(status="CANCELLED")
+        .exists()
+        if appt_ids
+        else False
+    )
     motivo = motivo_impede_exclusao(status, tem_pagamento)
     if motivo:
         raise AgendaValidationError(motivo)
     with transaction.atomic():
-        for item in vivos:
+        # Remove vivos e também CANCELLED/NO_SHOW para não deixar órfãos com SET_NULL.
+        for item in agendamentos:
             item.delete()
         contrato.delete()
 
@@ -380,10 +392,10 @@ def agendar_protocolo_personalizado(
     from .models import Appointment, AppointmentProcedure
     from .protocolo_comercial import _ciente
 
+    from .protocolo_acompanhamento import contrato_tem_agendamento_vivo
+
     if getattr(contrato, "protocol_id", None):
         raise AgendaValidationError("Este protocolo é do catálogo. Agende pelo procedimento.")
-    if contrato.agendamentos.exists():
-        raise AgendaValidationError("Este protocolo já está na agenda.")
     if not professional:
         raise AgendaValidationError("Selecione a profissional.")
     if not local_atendimento:
@@ -460,6 +472,16 @@ def agendar_protocolo_personalizado(
         convenio = convenio_paciente
 
     with transaction.atomic():
+        from .models import ProtocoloContrato as _ProtocoloContrato
+
+        contrato_locked = (
+            _ProtocoloContrato.objects.select_for_update().filter(pk=contrato.pk).first()
+        )
+        if contrato_locked is None:
+            raise AgendaValidationError("Protocolo não encontrado.")
+        if contrato_tem_agendamento_vivo(contrato_locked):
+            raise AgendaValidationError("Este protocolo já está na agenda.")
+        contrato = contrato_locked
         contrato.professional = professional
         contrato.local_atendimento = local_atendimento
         contrato.data_inicio = slots[0]["inicio"]
@@ -553,7 +575,7 @@ def definir_pagamento_protocolo(contrato, forma: str, appointment_id=None) -> No
     atual = (getattr(contrato, "forma_cobranca", None) or "").strip()
     if atual == forma:
         return
-    if atual in FORMAS_COBRANCA and contrato_tem_recebimento(contrato):
+    if contrato_tem_recebimento(contrato):
         raise AgendaValidationError(
             "Este protocolo já teve recebimento. A forma de cobrança não muda.",
         )

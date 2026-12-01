@@ -267,7 +267,8 @@ class ResumoFinanceiroPacienteContratoTest(SimpleTestCase):
         self.assertTrue(resultado[0]["personalizado"])
         self.assertEqual(resultado[0]["valor_total"], "2000.00")
         self.assertEqual(resultado[0]["valor_recebido"], "0.00")
-        self.assertEqual(resultado[0]["saldo"], "0.00")
+        # Sem recebimentos: saldo contratual aberto = valor_total − recebido
+        self.assertEqual(resultado[0]["saldo"], "2000.00")
 
     def test_patient_id_invalido_retorna_lista_vazia(self):
         from clinica_beleza.financeiro_service import listar_contratos_financeiros_paciente

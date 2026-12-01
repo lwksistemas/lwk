@@ -1,20 +1,35 @@
 import { describe, expect, it } from "vitest";
-import { aplicarDescontoProtocolo } from "@/components/clinica-beleza/prontuario/protocolo-personalizado-utils";
-import { dividirValorProtocolo } from "@/components/clinica-beleza/protocolos-page/protocolos-page-utils";
+import {
+  montarResumoFinanceiroProtocoloForm,
+  rotuloSituacaoProtocolo,
+} from "@/components/clinica-beleza/prontuario/protocolo-personalizado-utils";
 
-describe("protocolo personalizado", () => {
-  it("tira 10% de 3650 e divide 3285 em 5 sessões", () => {
-    const { desconto, liquido } = aplicarDescontoProtocolo(3650, "percentual", 10);
-    expect(desconto).toBe(365);
-    expect(liquido).toBe(3285);
-    expect(dividirValorProtocolo(liquido, 5, "POR_CONSULTA")).toEqual([657, 657, 657, 657, 657]);
+describe("montarResumoFinanceiroProtocoloForm", () => {
+  it("multiplica composição da sessão pela quantidade", () => {
+    const resumo = montarResumoFinanceiroProtocoloForm(
+      { bruto: 350, desconto: 35, liquido: 315 },
+      4,
+    );
+    expect(resumo.valorPorSessao).toBe(350);
+    expect(resumo.quantidadeSessoes).toBe(4);
+    expect(resumo.valorTotalSemDesconto).toBe(1400);
+    expect(resumo.desconto).toBe(140);
+    expect(resumo.valorFinal).toBe(1260);
+    expect(resumo.valorPorSessaoComDesconto).toBe(315);
   });
 
-  it("desconto fixo não passa da soma", () => {
-    expect(aplicarDescontoProtocolo(150, "fixo", 200)).toEqual({ desconto: 150, liquido: 0 });
+  it("usa ao menos uma sessão", () => {
+    const resumo = montarResumoFinanceiroProtocoloForm({ bruto: 100, desconto: 0, liquido: 100 }, 0);
+    expect(resumo.quantidadeSessoes).toBe(1);
+    expect(resumo.valorFinal).toBe(100);
   });
+});
 
-  it("pagar tudo deixa o pacote na primeira sessão", () => {
-    expect(dividirValorProtocolo(3285, 5, "TOTAL")).toEqual([3285, 0, 0, 0, 0]);
+describe("rotuloSituacaoProtocolo", () => {
+  it("rotula situações derivadas", () => {
+    expect(rotuloSituacaoProtocolo("aguardando_inicio")).toBe("Aguardando início");
+    expect(rotuloSituacaoProtocolo("em_andamento")).toBe("Em andamento");
+    expect(rotuloSituacaoProtocolo("concluido")).toBe("Concluído");
+    expect(rotuloSituacaoProtocolo("cancelado")).toBe("Cancelado");
   });
 });

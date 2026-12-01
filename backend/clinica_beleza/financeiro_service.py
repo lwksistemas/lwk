@@ -477,6 +477,7 @@ def montar_resumo_financeiro_paciente(patient_id, *, hoje: date | None = None) -
 def listar_contratos_financeiros_paciente(patient_id) -> list[dict]:
     """Pacotes/protocolos do paciente com recebido e saldo derivados das sessões."""
     from .models import ProtocoloContrato
+    from .protocolo_acompanhamento import montar_acompanhamento_contrato
 
     try:
         pid = int(patient_id)
@@ -484,33 +485,13 @@ def listar_contratos_financeiros_paciente(patient_id) -> list[dict]:
         return []
     contratos = (
         ProtocoloContrato.objects.filter(patient_id=pid)
-        .select_related("protocol")
+        .select_related("protocol", "professional")
         .prefetch_related("agendamentos")
         .order_by("-created_at")
     )
     resultado = []
     for contrato in contratos:
-        vivos = [
-            item for item in contrato.agendamentos.all()
-            if item.status not in ("CANCELLED", "NO_SHOW")
-        ]
-        appt_ids = [item.id for item in vivos]
-        payments = list(
-            payments_visiveis_financeiro(
-                Payment.objects.filter(appointment_id__in=appt_ids),
-            ).prefetch_related("parcelas"),
-        ) if appt_ids else []
-        recebido = Decimal("0.00")
-        saldo = Decimal("0.00")
-        for payment in payments:
-            try:
-                recebido += Decimal(str(payment.valor_pago_parcelas or 0))
-            except Exception:
-                recebido += Decimal(str(payment.amount or 0))
-            try:
-                saldo += Decimal(str(payment.saldo_devedor or 0))
-            except Exception:
-                pass
+        acomp = montar_acompanhamento_contrato(contrato)
         nome = (contrato.nome or "").strip()
         if not nome and contrato.protocol_id:
             nome = getattr(contrato.protocol, "nome", "") or "Protocolo"
@@ -520,13 +501,17 @@ def listar_contratos_financeiros_paciente(patient_id) -> list[dict]:
             "id": contrato.id,
             "nome": nome,
             "personalizado": contrato.protocol_id is None,
-            "forma_cobranca": contrato.forma_cobranca or "",
+            "forma_cobranca": acomp["forma_cobranca"],
             "sessoes": contrato.sessoes,
-            "sessoes_agenda": len(vivos),
-            "valor_total": str(contrato.valor_total),
-            "valor_recebido": str(recebido.quantize(Decimal("0.01"))),
-            "saldo": str(max(Decimal("0.00"), saldo).quantize(Decimal("0.01"))),
-            "data_inicio": contrato.data_inicio.isoformat() if contrato.data_inicio else None,
+            "sessoes_agenda": acomp["sessoes_agenda"],
+            "sessoes_realizadas": acomp["sessoes_realizadas"],
+            "sessoes_restantes": acomp["sessoes_restantes"],
+            "situacao": acomp["situacao"],
+            "valor_total": acomp["valor_total"],
+            "valor_recebido": acomp["valor_recebido"],
+            "saldo": acomp["saldo"],
+            "data_inicio": acomp["data_inicio"],
+            "proxima_sessao": acomp["proxima_sessao"],
         })
     return resultado
 

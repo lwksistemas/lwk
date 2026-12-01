@@ -271,17 +271,23 @@ class ConsultaSerializer(TenantQuerysetMixin, serializers.ModelSerializer):
         if contrato is None or getattr(contrato, "protocol_id", None):
             return None
         from ..protocolo_comercial import dividir_valor_protocolo
-
-        sessoes = int(contrato.sessoes or 1)
-        partes = dividir_valor_protocolo(contrato.valor_total, sessoes, "POR_CONSULTA")
-        indice = (getattr(appointment, "sessao_numero", None) or 1) - 1
-        parcela = partes[indice] if 0 <= indice < len(partes) else Decimal(0)
-        bruto = Decimal(str(contrato.valor_bruto or 0))
-        liquido = Decimal(str(contrato.valor_total or 0))
         from ..protocolo_personalizado import contrato_tem_recebimento
 
+        sessoes = int(contrato.sessoes or 1)
+        bruto = Decimal(str(contrato.valor_bruto or 0))
+        liquido = Decimal(str(contrato.valor_total or 0))
         forma = (contrato.forma_cobranca or "").strip()
         pendente = forma not in ("POR_CONSULTA", "TOTAL") or not contrato_tem_recebimento(contrato)
+        if forma in ("POR_CONSULTA", "TOTAL"):
+            forma_divisao = forma
+        else:
+            # Sem forma ainda: mostra o pacote inteiro; a escolha no Receber redefine a parcela.
+            forma_divisao = "TOTAL"
+        partes = dividir_valor_protocolo(contrato.valor_total, sessoes, forma_divisao)
+        indice = (getattr(appointment, "sessao_numero", None) or 1) - 1
+        parcela = partes[indice] if 0 <= indice < len(partes) else Decimal(0)
+        if pendente and forma not in ("POR_CONSULTA", "TOTAL"):
+            parcela = liquido
         return {
             "nome": contrato.nome or "Protocolo personalizado",
             "forma_cobranca": forma,

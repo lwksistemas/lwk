@@ -2,8 +2,9 @@
 from types import SimpleNamespace
 from unittest import TestCase
 
+from clinica_beleza.consentimento_service import formatar_rotulo_resposta_tcle
 from clinica_beleza.termo_consentimento_pdf import (
-    METODO_ASSINATURA_ELETRONICA,
+    ROTULO_ASSINADO_ELETRONICAMENTE,
     _texto_rodape_assinaturas,
     content_disposition_termo,
     nome_arquivo_pdf_termo,
@@ -13,7 +14,7 @@ from clinica_beleza.termo_consentimento_pdf import (
 class TermoAssinaturaRodapeTest(TestCase):
     def test_bilateral_nao_declara_validade_juridica(self):
         texto = _texto_rodape_assinaturas(object(), object())
-        self.assertIn("assinatura eletrônica", texto.lower())
+        self.assertIn("eletronicamente", texto.lower())
         self.assertNotIn("validade jurídica", texto.lower())
         self.assertNotIn("digitais", texto.lower())
 
@@ -27,10 +28,14 @@ class TermoAssinaturaRodapeTest(TestCase):
         texto = _texto_rodape_assinaturas(None, None)
         self.assertIn("nenhuma assinatura eletrônica", texto.lower())
 
-    def test_metodo_usa_eletronica_com_auditoria(self):
-        self.assertIn("eletrônica", METODO_ASSINATURA_ELETRONICA.lower())
-        self.assertIn("clique", METODO_ASSINATURA_ELETRONICA.lower())
-        self.assertNotIn("digital", METODO_ASSINATURA_ELETRONICA.lower())
+    def test_rotulo_assinado_eletronico(self):
+        self.assertEqual(ROTULO_ASSINADO_ELETRONICAMENTE, "Assinado eletronicamente")
+        self.assertNotIn("digital", ROTULO_ASSINADO_ELETRONICAMENTE.lower())
+
+    def test_resposta_nao_com_acento(self):
+        self.assertEqual(formatar_rotulo_resposta_tcle("nao"), "NÃO")
+        self.assertEqual(formatar_rotulo_resposta_tcle("NAO"), "NÃO")
+        self.assertEqual(formatar_rotulo_resposta_tcle("sim"), "SIM")
 
 
 class TermoNomeArquivoTest(TestCase):

@@ -67,20 +67,26 @@ def _watermark_bytes(logo_url: str, intensidade: int = round(WM_OPACIDADE * 100)
     return watermark_logo_bytes(logo_url, opacidade=intensidade / 100)
 
 
-METODO_ASSINATURA_ELETRONICA = (
-    "Assinatura eletrônica (aceite por clique com registro de auditoria)"
-)
+# Identificação no quadro — mesmo padrão visual do CRM (eletrônica, não ICP-Brasil).
+ROTULO_ASSINADO_ELETRONICAMENTE = "Assinado eletronicamente"
+ROTULO_ASSINATURA_PENDENTE = "Assinatura pendente"
 
 
 def _assinaturas_efetivas_do_termo(termo_proc):
     """Última assinatura efetiva de cada parte (paciente / profissional)."""
     from .models import ConsultaAssinaturaTermo
 
+    termo_id = getattr(termo_proc, "pk", None)
+    if termo_id is None:
+        termo_id = getattr(termo_proc, "id", None)
+    if not isinstance(termo_id, int):
+        return None, None
+
     ass_paciente = None
     ass_profissional = None
     qs = (
         ConsultaAssinaturaTermo.objects.filter(
-            termo_procedimento=termo_proc,
+            termo_procedimento_id=termo_id,
             assinado=True,
         ).order_by("assinado_em", "id")
     )
@@ -113,7 +119,7 @@ def _linhas_assinatura_parte(
     assinatura,
     incluir_detalhes: bool,
 ) -> list[str]:
-    """Monta as linhas da coluna de uma parte com a situação real da assinatura."""
+    """Coluna no padrão CRM: nome, e-mail, data/hora, IP e identificação eletrônica."""
     linhas = [f"{rotulo}: {_pdf_text(nome)}"]
     if identificacao:
         linhas.append(f"<font size='8'>{_pdf_text(identificacao)}</font>")
@@ -121,17 +127,15 @@ def _linhas_assinatura_parte(
         linhas.append(f"<font size='8'>Email: {_pdf_text(email)}</font>")
     if assinatura and incluir_detalhes:
         quando = _ts_local(assinatura.assinado_em)
-        linhas.append(f"<font size='8'>Situação: assinada</font>")
-        linhas.append(f"<font size='8'>Data e horário: {_pdf_text(quando)}</font>")
+        linhas.append(f"<font size='8'>Assinado em: {_pdf_text(quando)}</font>")
         ip = str(getattr(assinatura, "ip_address", "") or "").strip()
         if ip and ip != "0.0.0.0":
             linhas.append(f"<font size='8'>IP: {_pdf_text(ip)}</font>")
-        linhas.append(f"<font size='8'>Método: {_pdf_text(METODO_ASSINATURA_ELETRONICA)}</font>")
+        linhas.append(f"<font size='8'>{ROTULO_ASSINADO_ELETRONICAMENTE}</font>")
     elif assinatura and not incluir_detalhes:
-        # Mantém compatibilidade do parâmetro: situação real sem detalhes de auditoria.
-        linhas.append("<font size='8'>Situação: assinada</font>")
+        linhas.append(f"<font size='8'>{ROTULO_ASSINADO_ELETRONICAMENTE}</font>")
     else:
-        linhas.append("<font size='8'>Situação: assinatura pendente</font>")
+        linhas.append(f"<font size='8'>{ROTULO_ASSINATURA_PENDENTE}</font>")
     return linhas
 
 
@@ -139,8 +143,8 @@ def _texto_rodape_assinaturas(ass_paciente, ass_profissional) -> str:
     """Rodapé factual — sem declarar validade jurídica automaticamente."""
     if ass_paciente and ass_profissional:
         return (
-            "Ambas as partes registraram assinatura eletrônica neste documento, "
-            "com data, horário e endereço IP nos registros de auditoria."
+            "Ambas as partes assinaram eletronicamente este documento, "
+            "com registro de data, horário e endereço IP."
         )
     if ass_paciente or ass_profissional:
         return (
@@ -219,7 +223,14 @@ def _montar_quadro_assinaturas(termo_proc, compact_style, incluir_assinaturas: b
     return ass_paciente, ass_profissional, t
 
 
-def _watermark_flowable(wm_bytes: bytes, tamanho: int = 100):
+def _watermark_flowable(
+    wm_bytes: bytes,
+    tamanho: int = 100,
+    *,
+    coluna_esquerda: bool = True,
+    coluna_direita: bool = True,
+):
+    """Marca-d'água só nas colunas de quem assinou (padrão LWK / CRM)."""
     from clinica_beleza.pdf_common.watermark import MarcaDaguaColunas
 
     fator = max(30, min(100, int(tamanho))) / 100
@@ -229,6 +240,8 @@ def _watermark_flowable(wm_bytes: bytes, tamanho: int = 100):
         max_h=WM_MAX_H_CM * cm * fator,
         y_factor=WM_Y_FACTOR,
         descer=WM_DESCER_CM * cm,
+        coluna_esquerda=coluna_esquerda,
+        coluna_direita=coluna_direita,
     )
 
 
@@ -265,7 +278,12 @@ def _build_bloco_assinaturas_keep(
         Paragraph("<b>Assinaturas</b>", section),
     ]
     if wm_bytes and (ass_paciente or ass_profissional):
-        bloco.append(_watermark_flowable(wm_bytes, wm_tamanho))
+        bloco.append(_watermark_flowable(
+            wm_bytes,
+            wm_tamanho,
+            coluna_esquerda=bool(ass_paciente),
+            coluna_direita=bool(ass_profissional),
+        ))
     bloco.append(tabela)
     bloco.append(Spacer(1, 0.08 * cm))
     bloco.append(
@@ -419,6 +437,7 @@ def _build_cabecalho_logo_termo(elements: list, loja, styles, nome_clinica: str)
 def _build_conteudo_texto_termo(elements: list, termo_proc, consulta, procedure, body_style) -> None:
     """Adiciona o conteúdo textual do termo (parágrafos) aos elements."""
     from .consentimento_service import (
+        formatar_rotulo_resposta_tcle,
         limpar_conteudo_termo_exibicao,
         montar_conteudo_termo_procedimento,
         renderizar_texto_termo,
@@ -443,12 +462,15 @@ def _build_conteudo_texto_termo(elements: list, termo_proc, consulta, procedure,
 
     tpl = template_do_procedimento(procedure)
     if tpl and tpl.is_interativo:
+        from .models.termos_consentimento import SECAO_PROFISSIONAL
+
         intro = renderizar_texto_termo((tpl.introducao or "").strip(), consulta, procedure)
         if intro:
             elements.append(Paragraph(_pdf_multiline(intro), body_style))
         respostas = termo_proc.respostas_interativo if isinstance(
             getattr(termo_proc, "respostas_interativo", None), dict,
         ) else {}
+        _, ass_profissional = _assinaturas_efetivas_do_termo(termo_proc)
         compact = ParagraphStyle(
             "Resp", parent=body_style, fontSize=9, leading=11,
             textColor=colors.HexColor("#333"), spaceAfter=1,
@@ -463,8 +485,23 @@ def _build_conteudo_texto_termo(elements: list, termo_proc, consulta, procedure,
             texto_secao = renderizar_texto_termo(secao["texto"], consulta, procedure)
             if texto_secao:
                 pedacos.append(Paragraph(_pdf_multiline(texto_secao), body_style))
+            if secao["tipo"] == SECAO_PROFISSIONAL:
+                if ass_profissional:
+                    pedacos.append(
+                        Paragraph(
+                            f"<i>{ROTULO_ASSINADO_ELETRONICAMENTE} pelo profissional.</i>",
+                            compact,
+                        ),
+                    )
+                else:
+                    pedacos.append(
+                        Paragraph(
+                            "<i>Aguardando assinatura eletrônica do profissional.</i>",
+                            compact,
+                        ),
+                    )
             resp = respostas.get(secao["id"]) or {}
-            sim = (resp.get("sim_nao") or "").upper()
+            sim = formatar_rotulo_resposta_tcle(resp.get("sim_nao") or "")
             if sim:
                 pedacos.append(Paragraph(f"Resposta: <b>{_pdf_text(sim)}</b>", compact))
             duvida = (resp.get("duvidas") or "").strip()[:DUVIDAS_MAX_LEN]
@@ -478,7 +515,7 @@ def _build_conteudo_texto_termo(elements: list, termo_proc, consulta, procedure,
                     pedacos.append(
                         Paragraph(f"Data da última menstruação: {_pdf_text(dum)}", compact),
                     )
-            cons = (resp.get("consinto") or "").upper()
+            cons = formatar_rotulo_resposta_tcle(resp.get("consinto") or "")
             if cons:
                 pedacos.append(Paragraph(f"Manifestação: <b>{_pdf_text(cons)}</b>", compact))
             # Seções longas não entram em KeepTogether (quebrariam com página em branco).

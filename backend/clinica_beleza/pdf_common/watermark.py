@@ -31,11 +31,10 @@ def watermark_logo_bytes(logo_url: str, opacidade: float | None = None) -> bytes
 
 
 class MarcaDaguaColunas(Flowable):
-    """Marca d'água repetida em duas colunas (ex.: atrás das assinaturas do termo).
+    """Marca d'água em colunas de assinatura (padrão CRM / termo).
 
-    Flowable de altura 0: desenha a logo nas colunas esquerda e direita, abaixo
-    da linha-base, com offset vertical configurável. Deve ser inserido logo antes
-    da tabela de duas colunas que ele decora.
+    Flowable de altura 0: desenha a logo atrás da(s) coluna(s) que efetivamente
+    assinaram. Deve ser inserido logo antes da tabela de duas colunas.
     """
 
     def __init__(
@@ -47,6 +46,8 @@ class MarcaDaguaColunas(Flowable):
         max_h=3.6 * cm,
         y_factor: float = 1.12,
         descer=0.48 * cm,
+        coluna_esquerda: bool = True,
+        coluna_direita: bool = True,
     ):
         Flowable.__init__(self)
         self.wm_bytes = wm_bytes
@@ -56,9 +57,13 @@ class MarcaDaguaColunas(Flowable):
         self._max_h = max_h
         self._y_factor = y_factor
         self._descer = descer
+        self._coluna_esquerda = bool(coluna_esquerda)
+        self._coluna_direita = bool(coluna_direita)
 
     def draw(self):
         if not self.wm_bytes:
+            return
+        if not (self._coluna_esquerda or self._coluna_direita):
             return
         try:
             img = ImageReader(BytesIO(self.wm_bytes))
@@ -72,12 +77,15 @@ class MarcaDaguaColunas(Flowable):
                 wm_w = wm_h / (ih / float(iw))
             y_offset = -(wm_h * self._y_factor) - self._descer
             metade = self.width / 2
-            x_left = (metade - wm_w) / 2
-            x_right = metade + (metade - wm_w) / 2
-            for x in (x_left, x_right):
+            if self._coluna_esquerda:
                 self.canv.drawImage(
-                    img, x, y_offset, width=wm_w, height=wm_h,
-                    mask="auto", preserveAspectRatio=True,
+                    img, (metade - wm_w) / 2, y_offset,
+                    width=wm_w, height=wm_h, mask="auto", preserveAspectRatio=True,
+                )
+            if self._coluna_direita:
+                self.canv.drawImage(
+                    img, metade + (metade - wm_w) / 2, y_offset,
+                    width=wm_w, height=wm_h, mask="auto", preserveAspectRatio=True,
                 )
         except Exception:
             pass

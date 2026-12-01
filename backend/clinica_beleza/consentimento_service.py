@@ -154,6 +154,29 @@ def _dados_loja(loja_id: int) -> dict:
     }
 
 
+def formatar_rotulo_resposta_tcle(valor: str) -> str:
+    """Exibe SIM/NÃO/CONSINTO com acentuação — sem alterar o valor gravado."""
+    bruto = (valor or "").strip()
+    if not bruto:
+        return ""
+    chave = (
+        bruto.upper()
+        .replace("Ã", "A")
+        .replace("Á", "A")
+        .replace("À", "A")
+        .replace("_", " ")
+    )
+    chave = " ".join(chave.split())
+    mapa = {
+        "NAO": "NÃO",
+        "SIM": "SIM",
+        "CONSINTO": "CONSINTO",
+        "NAO CONSINTO": "NÃO CONSINTO",
+        "RECUSO": "RECUSO",
+    }
+    return mapa.get(chave, bruto.upper())
+
+
 def sanitizar_cpf_vazio_no_texto_termo(texto: str) -> str:
     """Remove cláusulas de CPF vazio só na exibição — não inventa CPF nem grava no banco.
 
@@ -270,9 +293,9 @@ def texto_termo_com_respostas(termo_proc) -> str:
             resp = respostas.get(secao["id"]) or {}
             if not isinstance(resp, dict):
                 continue
-            sim = (resp.get("sim_nao") or "").strip()
+            sim = formatar_rotulo_resposta_tcle(resp.get("sim_nao") or "")
             if sim:
-                linhas.append(f"Resposta: {sim.upper()}")
+                linhas.append(f"Resposta: {sim}")
             duvida = (resp.get("duvidas") or "").strip()[:DUVIDAS_MAX_LEN]
             if duvida:
                 linhas.append(f"Dúvidas: {duvida}")
@@ -282,9 +305,9 @@ def texto_termo_com_respostas(termo_proc) -> str:
                 elif (resp.get("dum") or "").strip():
                     dum = str(resp.get("dum") or "").strip()[:DUM_MAX_LEN]
                     linhas.append(f"Data da última menstruação: {dum}")
-            cons = (resp.get("consinto") or "").strip()
+            cons = formatar_rotulo_resposta_tcle(resp.get("consinto") or "")
             if cons:
-                linhas.append(f"Manifestação: {cons.upper()}")
+                linhas.append(f"Manifestação: {cons}")
         return "\n\n".join(linhas).strip()
 
     return limpar_conteudo_termo_exibicao(
@@ -317,6 +340,17 @@ def texto_termo_assinado(termo_proc) -> str:
     return congelar_termo_assinado(termo_proc)
 
 
+def _acentuar_respostas_tcle_exibicao(texto: str) -> str:
+    """Corrige NAO → NÃO só na exibição de respostas/manifestações congeladas."""
+    import re
+
+    out = texto or ""
+    out = re.sub(r"(Resposta:\s*)NAO\b", r"\1NÃO", out, flags=re.IGNORECASE)
+    out = re.sub(r"(Manifestação:\s*)NAO\b", r"\1NÃO", out, flags=re.IGNORECASE)
+    out = re.sub(r"(Manifestacao:\s*)NAO\b", r"\1NÃO", out, flags=re.IGNORECASE)
+    return out
+
+
 def limpar_conteudo_termo_exibicao(conteudo: str) -> str:
     """Remove cabeçalho legado e cláusulas de CPF vazio só na exibição (não grava)."""
     texto = (conteudo or "").strip()
@@ -330,6 +364,7 @@ def limpar_conteudo_termo_exibicao(conteudo: str) -> str:
             if resto:
                 texto = resto
     texto = sanitizar_cpf_vazio_no_texto_termo(texto)
+    texto = _acentuar_respostas_tcle_exibicao(texto)
     return normalizar_caixa_termo(texto)
 
 

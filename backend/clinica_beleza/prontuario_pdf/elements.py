@@ -159,9 +159,13 @@ def _build_documento_elements(documento, styles, include_header=True):
     return elements
 
 
-def _build_evolucao_elements(evolucao, styles):
-    """Constrói elementos para uma evolução clínica."""
+def _build_evolucao_elements(evolucao, styles, *, compact: bool = False):
+    """Constrói elementos para uma evolução clínica.
+
+    compact=True reduz espaçamentos (PDF do atendimento individual).
+    """
     elements = []
+    gap = 1 * mm if compact else 3 * mm
 
     data_str = _format_datetime_br(evolucao.created_at)
     elements.append(Paragraph(f"Evolução — {data_str}", styles["DocTitle"]))
@@ -194,7 +198,7 @@ def _build_evolucao_elements(evolucao, styles):
             )
         )
 
-    elements.append(Spacer(1, 3 * mm))
+    elements.append(Spacer(1, gap))
 
     if evolucao.professional:
         rotulo = _rotulo_profissional(evolucao.professional)
@@ -212,7 +216,7 @@ def _build_evolucao_elements(evolucao, styles):
     elements.append(Paragraph(_linha_assinatura_profissional(), styles["DocFooter"]))
 
     elements.append(_linha_separadora())
-    elements.append(Spacer(1, 3 * mm))
+    elements.append(Spacer(1, gap))
 
     return elements
 
@@ -504,7 +508,7 @@ def _celula_foto_atendimento(foto, idx: int, col_w, max_h, styles):
             ]
         )
     )
-    legenda = Paragraph(f"Foto {idx}", styles["DocFooter"])
+    legenda = Paragraph(f"Foto {idx}", styles["FotoLegenda"])
     coluna = Table([[box], [legenda]], colWidths=[col_w])
     coluna.setStyle(
         TableStyle(
@@ -522,13 +526,32 @@ def _celula_foto_atendimento(foto, idx: int, col_w, max_h, styles):
     return coluna
 
 
+def _tabela_linha_fotos(row, col_w, n_cols):
+    from reportlab.platypus import Table, TableStyle
+
+    while len(row) < n_cols:
+        row.append("")
+    table = Table([row], colWidths=[col_w] * n_cols)
+    table.setStyle(
+        TableStyle(
+            [
+                ("VALIGN", (0, 0), (-1, -1), "TOP"),
+                ("ALIGN", (0, 0), (-1, -1), "CENTER"),
+                ("LEFTPADDING", (0, 0), (-1, -1), 1),
+                ("RIGHTPADDING", (0, 0), (-1, -1), 1),
+            ]
+        )
+    )
+    return table
+
+
 def _build_atendimento_fotos_elements(fotos, styles):
     """Fotografias do atendimento em até 3 colunas (somente PDF individual).
 
-    Usa quadros de altura fixa (padrão da comparação) — sem KeepTogether+Image
-    dentro da célula, que gerava LayoutError.
+    Título fica junto à primeira linha (KeepTogether). Quadros de altura fixa
+    evitam LayoutError; linhas seguintes paginam naturalmente.
     """
-    from reportlab.platypus import KeepTogether, Table, TableStyle
+    from reportlab.platypus import KeepTogether
 
     titulo = Paragraph("Fotografias", styles["DocTitle"])
     if not fotos:
@@ -548,42 +571,27 @@ def _build_atendimento_fotos_elements(fotos, styles):
     col_w = 54 * mm
     max_h = 58 * mm
     n_cols = 3
-    elements = [titulo, Spacer(1, 1 * mm)]
-
+    elements: list = []
     row: list = []
+    primeira_linha = True
+
     for idx, foto in enumerate(fotos, start=1):
         row.append(_celula_foto_atendimento(foto, idx, col_w, max_h, styles))
         if len(row) == n_cols:
-            table = Table([row], colWidths=[col_w] * n_cols)
-            table.setStyle(
-                TableStyle(
-                    [
-                        ("VALIGN", (0, 0), (-1, -1), "TOP"),
-                        ("ALIGN", (0, 0), (-1, -1), "CENTER"),
-                        ("LEFTPADDING", (0, 0), (-1, -1), 1),
-                        ("RIGHTPADDING", (0, 0), (-1, -1), 1),
-                    ]
-                )
-            )
-            # Uma linha por flowable: paginação natural entre linhas.
-            elements.append(table)
+            table = _tabela_linha_fotos(row, col_w, n_cols)
+            if primeira_linha:
+                elements.append(KeepTogether([titulo, Spacer(1, 1 * mm), table]))
+                primeira_linha = False
+            else:
+                elements.append(table)
             row = []
 
     if row:
-        while len(row) < n_cols:
-            row.append("")
-        table = Table([row], colWidths=[col_w] * n_cols)
-        table.setStyle(
-            TableStyle(
-                [
-                    ("VALIGN", (0, 0), (-1, -1), "TOP"),
-                    ("ALIGN", (0, 0), (-1, -1), "CENTER"),
-                    ("LEFTPADDING", (0, 0), (-1, -1), 1),
-                    ("RIGHTPADDING", (0, 0), (-1, -1), 1),
-                ]
-            )
-        )
-        elements.append(table)
+        table = _tabela_linha_fotos(row, col_w, n_cols)
+        if primeira_linha:
+            elements.append(KeepTogether([titulo, Spacer(1, 1 * mm), table]))
+        else:
+            elements.append(table)
 
     return elements
 

@@ -14,9 +14,11 @@ from .models import DocumentoClinico, Patient
 from .permissions import CLINICA_CLINICAL
 from .acesso_leitura import registrar_leitura_clinica
 from .prontuario_pdf import (
+    content_disposition_pdf,
     gerar_pdf_documento,
     gerar_pdf_prontuario_completo,
     gerar_pdf_secao,
+    nome_arquivo_pdf_comparacao_fotos,
     nome_arquivo_pdf_prontuario,
 )
 from .serializers import ProntuarioSectionSerializer
@@ -176,7 +178,8 @@ class ProntuarioPDFView(APIView):
             )
 
         response = HttpResponse(buffer.getvalue(), content_type="application/pdf")
-        response["Content-Disposition"] = f'inline; filename="{filename}"'
+        response["Content-Disposition"] = content_disposition_pdf(filename)
+        response["Access-Control-Expose-Headers"] = "Content-Disposition"
         registrar_leitura_clinica(request, patient_id, "Prontuário PDF")
         return response
 
@@ -256,10 +259,7 @@ class ComparacaoFotosPDFView(APIView):
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR,
             )
 
-        from django.utils.text import slugify
-
-        slug = (slugify(patient.nome or "") or "cliente").replace("-", "_")[:50].upper()
-        filename = f"Relatorio_Comparacao_Fotografica_{slug}.pdf"
+        filename = nome_arquivo_pdf_comparacao_fotos(getattr(patient, "nome", "") or "")
         _arquivar_prontuario_em_segundo_plano(
             getattr(patient, "loja_id", None),
             patient.id,
@@ -267,7 +267,8 @@ class ComparacaoFotosPDFView(APIView):
             filename,
         )
         response = HttpResponse(buffer.getvalue(), content_type="application/pdf")
-        response["Content-Disposition"] = f'inline; filename="{filename}"'
+        response["Content-Disposition"] = content_disposition_pdf(filename)
+        response["Access-Control-Expose-Headers"] = "Content-Disposition"
         registrar_leitura_clinica(request, patient.id, "Comparação fotográfica PDF")
         return response
 
@@ -293,11 +294,22 @@ class DocumentoPDFView(GetObjectMixin, APIView):
                 logger, f"Erro ao gerar PDF do documento {doc_id}", e, error=MSG_ERRO_PDF,
             )
 
-        tipo = obj.tipo or "documento"
-        filename = f"{tipo}_{obj.id}.pdf"
+        from clinica_beleza.prontuario_pdf.generators import slug_nome_arquivo_paciente
+
+        tipo = (obj.tipo or "documento").strip().lower()
+        rotulo = {
+            "receituario": "Receituario",
+            "pedido_exame": "Exames",
+            "atestado": "Atestado",
+            "documento_personalizado": "Atendimento",
+            "protocolo": "Protocolo",
+        }.get(tipo, "Documento")
+        nome = slug_nome_arquivo_paciente(getattr(getattr(obj, "patient", None), "nome", "") or "")
+        filename = f"{rotulo}_{nome}.pdf"
         from clinica_beleza.media_docs_service import arquivar_pdf_gerado
         arquivar_pdf_gerado(obj.loja_id, obj.patient, buffer.getvalue(), filename)
         response = HttpResponse(buffer.getvalue(), content_type="application/pdf")
-        response["Content-Disposition"] = f'inline; filename="{filename}"'
+        response["Content-Disposition"] = content_disposition_pdf(filename)
+        response["Access-Control-Expose-Headers"] = "Content-Disposition"
         registrar_leitura_clinica(request, getattr(obj, "patient_id", None), "Documento clínico")
         return response

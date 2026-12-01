@@ -73,9 +73,13 @@ class RotuloProfissionalProntuarioTest(SimpleTestCase):
     def test_nome_do_arquivo_leva_o_cliente(self):
         self.assertEqual(
             nome_arquivo_pdf_prontuario("BIANCA ORNELLAS DE ALMEIDA", "evolucao"),
-            "Prontuario_Evolucao_BIANCA_ORNELLAS_DE_ALMEIDA.pdf",
+            "Evolucao_BIANCA_ORNELLAS_DE_ALMEIDA.pdf",
         )
         self.assertEqual(
             nome_arquivo_pdf_prontuario("AMANDA TENELLO"),
             "Prontuario_AMANDA_TENELLO.pdf",
+        )
+        self.assertEqual(
+            nome_arquivo_pdf_prontuario("LUIZ HENRIQUE FELIX", "pedido_exame"),
+            "Exames_LUIZ_HENRIQUE_FELIX.pdf",
         )

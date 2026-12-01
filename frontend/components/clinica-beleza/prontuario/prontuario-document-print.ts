@@ -55,15 +55,34 @@ export async function printProntuarioDocument(
   }
 }
 
+const ROTULO_SECAO_ARQUIVO: Record<string, string> = {
+  evolucao: "Evolucao",
+  anamnese: "Anamnese",
+  receituario: "Receituario",
+  pedido_exame: "Exames",
+  atestado: "Atestado",
+  documento_personalizado: "Atendimento",
+  protocolo: "Protocolo",
+};
+
 function nomeArquivoProntuario(nomeCliente?: string, secao?: string): string {
-  const slug = (nomeCliente || "cliente")
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .replace(/[^A-Za-z0-9]+/g, "_")
-    .replace(/^_|_$/g, "")
-    .slice(0, 60)
-    .toUpperCase() || "CLIENTE";
-  return secao ? `Prontuario_${secao}_${slug}.pdf` : `Prontuario_${slug}.pdf`;
+  const slug =
+    (nomeCliente || "cliente")
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .replace(/[^A-Za-z0-9]+/g, "_")
+      .replace(/^_|_$/g, "")
+      .slice(0, 60)
+      .toUpperCase() || "CLIENTE";
+  const key = (secao || "").trim().toLowerCase();
+  if (!key) return `Prontuario_${slug}.pdf`;
+  const rotulo =
+    ROTULO_SECAO_ARQUIVO[key] ||
+    key
+      .replace(/[^a-z0-9]+/gi, "_")
+      .replace(/^_|_$/g, "")
+      .replace(/(^|_)([a-z])/g, (_, _s, c: string) => c.toUpperCase());
+  return `${rotulo}_${slug}.pdf`;
 }
 
 function nomeDoHeader(header: string | null, fallback: string): string {

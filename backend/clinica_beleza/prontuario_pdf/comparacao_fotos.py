@@ -15,7 +15,7 @@ from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, Tabl
 from core.pdf_logo import baixar_logo
 from ..pdf_common import finalize_pdf_com_timbrado
 from .constants import MARGIN
-from .generators import _NumberedCanvas
+from .generators import make_numbered_canvas
 from .header import _build_header_elements, _resolver_cabecalho, get_top_margin
 from .styles import _get_styles
 
@@ -336,7 +336,10 @@ def gerar_pdf_comparacao_fotos(*, patient, fotos: list, invertido: bool = False)
         )
     )
 
-    doc.build(elements, canvasmaker=_NumberedCanvas)
+    doc.build(
+        elements,
+        canvasmaker=make_numbered_canvas(getattr(patient, "nome", "") or ""),
+    )
     buffer.seek(0)
     tipo_cab, dados_cab = _resolver_cabecalho(loja_id)
     return finalize_pdf_com_timbrado(buffer, tipo_cab, dados_cab)

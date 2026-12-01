@@ -193,14 +193,17 @@ class ConsultaSecaoPDFView(APIView):
                 error=MSG_ERRO_PDF,
             )
 
-        from clinica_beleza.prontuario_pdf.elements import _numero_atendimento
+        from clinica_beleza.prontuario_pdf.generators import (
+            content_disposition_pdf,
+            nome_arquivo_pdf_consulta_secao,
+        )
 
-        numero = _numero_atendimento(consulta) or str(consulta_id)
-        filename = f"atendimento_{numero}_{secao}.pdf"
+        filename = nome_arquivo_pdf_consulta_secao(consulta, secao)
         from clinica_beleza.media_docs_service import arquivar_pdf_gerado
         arquivar_pdf_gerado(consulta.loja_id, consulta.patient, buffer.getvalue(), filename)
         response = HttpResponse(buffer.getvalue(), content_type="application/pdf")
-        response["Content-Disposition"] = f'inline; filename="{filename}"'
+        response["Content-Disposition"] = content_disposition_pdf(filename)
+        response["Access-Control-Expose-Headers"] = "Content-Disposition"
         return response
 
 

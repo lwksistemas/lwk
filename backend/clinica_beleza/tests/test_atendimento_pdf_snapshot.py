@@ -71,8 +71,8 @@ class AtendimentoPdfSnapshotTests(TestCase):
         self.assertIn("evolução", joined.lower())
 
     def test_fotos_grid_tres_colunas_sem_keeptogether_infinito(self):
-        """Três fotos → uma Table 1×3; células usam altura fixa (sem LayoutError)."""
-        from reportlab.platypus import Table
+        """Três fotos → KeepTogether(título + Table 1×3); altura fixa (sem LayoutError)."""
+        from reportlab.platypus import KeepTogether, Table
 
         fotos = [
             SimpleNamespace(url="", id=1),
@@ -80,17 +80,45 @@ class AtendimentoPdfSnapshotTests(TestCase):
             SimpleNamespace(url="", id=3),
         ]
         els = _build_atendimento_fotos_elements(fotos, self.styles)
-        tabelas = [e for e in els if isinstance(e, Table)]
+        self.assertEqual(len(els), 1)
+        self.assertIsInstance(els[0], KeepTogether)
+        tabelas = [e for e in els[0]._content if isinstance(e, Table)]
         self.assertEqual(len(tabelas), 1)
         self.assertEqual(len(tabelas[0]._argW), 3)
 
     def test_fotos_grid_pagina_em_linhas(self):
-        from reportlab.platypus import Table
+        from reportlab.platypus import KeepTogether, Table
 
         fotos = [SimpleNamespace(url="", id=i) for i in range(1, 5)]
         els = _build_atendimento_fotos_elements(fotos, self.styles)
-        tabelas = [e for e in els if isinstance(e, Table)]
-        self.assertEqual(len(tabelas), 2)  # 3 + 1
+        # 1ª linha: KeepTogether(título + tabela); 2ª linha: Table
+        self.assertTrue(any(isinstance(e, KeepTogether) for e in els))
+        tabelas_soltas = [e for e in els if isinstance(e, Table)]
+        self.assertEqual(len(tabelas_soltas), 1)
+
+    def test_nome_arquivo_atendimento_e_comparacao(self):
+        from datetime import datetime
+
+        from clinica_beleza.prontuario_pdf.generators import (
+            nome_arquivo_pdf_comparacao_fotos,
+            nome_arquivo_pdf_consulta_secao,
+        )
+
+        consulta = SimpleNamespace(
+            patient=SimpleNamespace(nome="Luiz Henrique Felix"),
+            numero_display="056",
+            numero=56,
+            data_inicio=datetime(2026, 8, 27, 14, 0, 0),
+            appointment=None,
+        )
+        self.assertEqual(
+            nome_arquivo_pdf_consulta_secao(consulta, "atendimento"),
+            "Atendimento_056_LUIZ_HENRIQUE_FELIX_2026-08-27.pdf",
+        )
+        self.assertEqual(
+            nome_arquivo_pdf_comparacao_fotos("Luiz Henrique Felix"),
+            "Comparacao_Fotos_LUIZ_HENRIQUE_FELIX.pdf",
+        )
 
     def test_meta_usa_numero_publico_e_procedimentos(self):
         proc_a = SimpleNamespace(nome="Botox")

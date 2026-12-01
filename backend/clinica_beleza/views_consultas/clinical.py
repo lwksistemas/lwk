@@ -64,9 +64,18 @@ class ConsultaEvolucaoListView(APIView):
             return Response({"error": "Consulta não encontrada"}, status=status.HTTP_404_NOT_FOUND)
         if bloqueio := recusar_andamento_alheio(request, consulta):
             return bloqueio
-        qs = ConsultaEvolucao.objects.filter(consulta_id=consulta_id).select_related(
-            "patient", "professional",
-        ).order_by("-created_at")
+        qs = (
+            ConsultaEvolucao.objects.filter(consulta_id=consulta_id)
+            .select_related(
+                "patient",
+                "professional",
+                "consulta",
+                "consulta__appointment",
+                "consulta__procedure",
+            )
+            .prefetch_related("consulta__appointment__appointment_procedures__procedure")
+            .order_by("-created_at")
+        )
         registrar_leitura_clinica(request, consulta.patient_id, "Evolução")
         return Response(ConsultaEvolucaoSerializer(qs, many=True).data)
 

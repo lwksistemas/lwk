@@ -11,6 +11,8 @@ from ..models import Consulta, ConsultaEvolucao, Convenio, LocalAtendimento, Pre
 class ConsultaEvolucaoSerializer(serializers.ModelSerializer):
     patient_name = serializers.CharField(source="patient.nome", read_only=True)
     professional_name = serializers.CharField(source="professional.nome", read_only=True, default=None)
+    professional_conselho = serializers.SerializerMethodField()
+    procedimentos = serializers.SerializerMethodField()
     satisfacao = serializers.IntegerField(
         min_value=1,
         max_value=5,
@@ -27,10 +29,26 @@ class ConsultaEvolucaoSerializer(serializers.ModelSerializer):
         model = ConsultaEvolucao
         fields = [
             "id", "consulta", "patient", "patient_name", "professional", "professional_name",
+            "professional_conselho", "procedimentos",
             "descricao", "procedimento_realizado", "produtos_utilizados", "orientacoes",
             "protocolo_snapshot", "satisfacao", "created_at", "updated_at", "loja_id",
         ]
         read_only_fields = ["created_at", "updated_at", "loja_id"]
+
+    def get_professional_conselho(self, obj) -> str:
+        prof = getattr(obj, "professional", None)
+        if prof is None:
+            return ""
+        formatar = getattr(prof, "formatar_conselho", None)
+        if callable(formatar):
+            return (formatar() or "").strip()
+        return ""
+
+    def get_procedimentos(self, obj) -> list[str]:
+        """Mesma regra do PDF: campo da evolução + procedimentos do agendamento."""
+        from clinica_beleza.prontuario_pdf.elements import _procedimentos_evolucao
+
+        return _procedimentos_evolucao(obj)
 
 
 class PrescricaoMemedSerializer(serializers.ModelSerializer):

@@ -478,12 +478,57 @@ def _imagem_foto_atendimento(url: str, max_w, max_h):
         return None
 
 
-def _build_atendimento_fotos_elements(fotos, styles):
-    """Fotografias vinculadas à consulta (consulta_id), embutidas no PDF.
+def _celula_foto_atendimento(foto, idx: int, col_w, max_h, styles):
+    """Uma coluna: quadro de altura fixa + legenda centralizada (sem KeepTogether)."""
+    from reportlab.platypus import Table, TableStyle
 
-    Evita Table+KeepTogether+Image (ReportLab calcula altura infinita e quebra o layout).
+    url = (getattr(foto, "url", None) or "").strip()
+    pad = 2 * mm
+    img = _imagem_foto_atendimento(url, col_w - 2 * pad, max_h - 2 * pad) if url else None
+    if img is None:
+        corpo = Paragraph("<i>Indisponível</i>", styles["DocFooter"])
+    else:
+        corpo = img
+
+    # Altura fixa evita LayoutError (Image sem altura finita dentro de Table).
+    box = Table([[corpo]], colWidths=[col_w], rowHeights=[max_h])
+    box.setStyle(
+        TableStyle(
+            [
+                ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+                ("ALIGN", (0, 0), (-1, -1), "CENTER"),
+                ("LEFTPADDING", (0, 0), (-1, -1), 2),
+                ("RIGHTPADDING", (0, 0), (-1, -1), 2),
+                ("TOPPADDING", (0, 0), (-1, -1), 2),
+                ("BOTTOMPADDING", (0, 0), (-1, -1), 2),
+            ]
+        )
+    )
+    legenda = Paragraph(f"Foto {idx}", styles["DocFooter"])
+    coluna = Table([[box], [legenda]], colWidths=[col_w])
+    coluna.setStyle(
+        TableStyle(
+            [
+                ("VALIGN", (0, 0), (-1, -1), "TOP"),
+                ("ALIGN", (0, 0), (-1, -1), "CENTER"),
+                ("LEFTPADDING", (0, 0), (-1, -1), 1),
+                ("RIGHTPADDING", (0, 0), (-1, -1), 1),
+                ("TOPPADDING", (0, 0), (-1, -1), 0),
+                ("BOTTOMPADDING", (0, 0), (0, 0), 1 * mm),
+                ("BOTTOMPADDING", (0, 1), (0, 1), 2 * mm),
+            ]
+        )
+    )
+    return coluna
+
+
+def _build_atendimento_fotos_elements(fotos, styles):
+    """Fotografias do atendimento em até 3 colunas (somente PDF individual).
+
+    Usa quadros de altura fixa (padrão da comparação) — sem KeepTogether+Image
+    dentro da célula, que gerava LayoutError.
     """
-    from reportlab.platypus import KeepTogether
+    from reportlab.platypus import KeepTogether, Table, TableStyle
 
     titulo = Paragraph("Fotografias", styles["DocTitle"])
     if not fotos:
@@ -499,19 +544,47 @@ def _build_atendimento_fotos_elements(fotos, styles):
             )
         ]
 
-    elements = [titulo]
-    max_w = 70 * mm
-    max_h = 70 * mm
+    # Largura útil ≈ A4 − 2×MARGIN (2cm) ≈ 170mm → 3 colunas.
+    col_w = 54 * mm
+    max_h = 58 * mm
+    n_cols = 3
+    elements = [titulo, Spacer(1, 1 * mm)]
+
+    row: list = []
     for idx, foto in enumerate(fotos, start=1):
-        url = (getattr(foto, "url", None) or "").strip()
-        img = _imagem_foto_atendimento(url, max_w, max_h) if url else None
-        if img is None:
-            bloco = [
-                Paragraph(f"<i>Foto {idx} indisponível para exportação.</i>", styles["DocFooter"]),
-            ]
-        else:
-            bloco = [img, Paragraph(f"Foto {idx}", styles["DocFooter"])]
-        elements.append(KeepTogether(bloco + [Spacer(1, 2 * mm)]))
+        row.append(_celula_foto_atendimento(foto, idx, col_w, max_h, styles))
+        if len(row) == n_cols:
+            table = Table([row], colWidths=[col_w] * n_cols)
+            table.setStyle(
+                TableStyle(
+                    [
+                        ("VALIGN", (0, 0), (-1, -1), "TOP"),
+                        ("ALIGN", (0, 0), (-1, -1), "CENTER"),
+                        ("LEFTPADDING", (0, 0), (-1, -1), 1),
+                        ("RIGHTPADDING", (0, 0), (-1, -1), 1),
+                    ]
+                )
+            )
+            # Uma linha por flowable: paginação natural entre linhas.
+            elements.append(table)
+            row = []
+
+    if row:
+        while len(row) < n_cols:
+            row.append("")
+        table = Table([row], colWidths=[col_w] * n_cols)
+        table.setStyle(
+            TableStyle(
+                [
+                    ("VALIGN", (0, 0), (-1, -1), "TOP"),
+                    ("ALIGN", (0, 0), (-1, -1), "CENTER"),
+                    ("LEFTPADDING", (0, 0), (-1, -1), 1),
+                    ("RIGHTPADDING", (0, 0), (-1, -1), 1),
+                ]
+            )
+        )
+        elements.append(table)
+
     return elements
 
 

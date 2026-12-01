@@ -28,7 +28,12 @@ type EvolucaoItem = {
   descricao?: string;
   conteudo?: string;
   texto?: string;
+  procedimento_realizado?: string;
+  produtos_utilizados?: string;
+  orientacoes?: string;
+  procedimentos?: string[];
   professional_name?: string | null;
+  professional_conselho?: string | null;
   created_at?: string | null;
 };
 
@@ -80,7 +85,14 @@ export function ProntuarioAtendimentoDetalhe({
           ClinicaBelezaAPI.consultas.resultadosExame.list(consulta.id).catch(() => ({ resultados: [] })),
         ]);
         if (cancelled) return;
-        setEvolucoes(Array.isArray(ev) ? (ev as EvolucaoItem[]) : []);
+        // Ordem cronológica (igual ao PDF).
+        const listaEv = Array.isArray(ev) ? ([...ev] as EvolucaoItem[]) : [];
+        listaEv.sort((a, b) => {
+          const ta = a.created_at ? Date.parse(a.created_at) : 0;
+          const tb = b.created_at ? Date.parse(b.created_at) : 0;
+          return ta - tb;
+        });
+        setEvolucoes(listaEv);
         setProdutos(Array.isArray(prod) ? (prod as ProdutoItem[]) : []);
         // Endpoint devolve todas as fotos do paciente — restringe por consulta_id.
         const todas = Array.isArray(fot?.fotos) ? fot.fotos : [];
@@ -192,20 +204,65 @@ export function ProntuarioAtendimentoDetalhe({
                   <Vazio texto="Nenhuma evolução vinculada a este atendimento." />
                 ) : (
                   <ul className="space-y-3">
-                    {evolucoes.map((ev) => (
-                      <li
-                        key={ev.id}
-                        className="rounded-lg border border-gray-100 p-3 text-sm dark:border-neutral-800"
-                      >
-                        <p className="text-xs text-gray-500">
-                          {ev.created_at ? formatDate(ev.created_at) : "—"}
-                          {ev.professional_name ? ` · ${ev.professional_name}` : ""}
-                        </p>
-                        <pre className="mt-1 whitespace-pre-wrap font-sans text-sm text-gray-700 dark:text-gray-300">
-                          {(ev.descricao || ev.conteudo || ev.texto || "").trim() || "—"}
-                        </pre>
-                      </li>
-                    ))}
+                    {evolucoes.map((ev) => {
+                      const texto = (ev.descricao || ev.conteudo || ev.texto || "").trim();
+                      const procedimentos =
+                        (ev.procedimentos && ev.procedimentos.length > 0
+                          ? ev.procedimentos
+                          : (ev.procedimento_realizado || "")
+                              .split(",")
+                              .map((p) => p.trim())
+                              .filter(Boolean)
+                        );
+                      const produtosEvo = (ev.produtos_utilizados || "").trim();
+                      const orientacoes = (ev.orientacoes || "").trim();
+                      const conselho = (ev.professional_conselho || "").trim();
+                      return (
+                        <li
+                          key={ev.id}
+                          className="space-y-2 rounded-lg border border-gray-100 p-3 text-sm dark:border-neutral-800"
+                        >
+                          <p className="text-xs text-gray-500">
+                            {ev.created_at ? formatDate(ev.created_at) : "—"}
+                            {ev.professional_name ? ` · ${ev.professional_name}` : ""}
+                            {conselho ? ` · ${conselho}` : ""}
+                          </p>
+                          {texto ? (
+                            <pre className="whitespace-pre-wrap font-sans text-sm text-gray-700 dark:text-gray-300">
+                              {texto}
+                            </pre>
+                          ) : null}
+                          {procedimentos.length > 0 ? (
+                            <p className="text-sm text-gray-700 dark:text-gray-300">
+                              <span className="font-medium text-gray-800 dark:text-gray-100">
+                                {procedimentos.length > 1 ? "Procedimentos:" : "Procedimento:"}
+                              </span>{" "}
+                              {procedimentos.join(", ")}
+                            </p>
+                          ) : null}
+                          {produtosEvo ? (
+                            <p className="text-sm text-gray-700 dark:text-gray-300">
+                              <span className="font-medium text-gray-800 dark:text-gray-100">
+                                Produtos (evolução clínica):
+                              </span>{" "}
+                              {produtosEvo}
+                            </p>
+                          ) : null}
+                          {orientacoes ? (
+                            <p className="text-sm text-gray-700 dark:text-gray-300">
+                              <span className="font-medium text-gray-800 dark:text-gray-100">
+                                Orientações:
+                              </span>{" "}
+                              <span className="whitespace-pre-wrap">{orientacoes}</span>
+                            </p>
+                          ) : null}
+                          <p className="text-[11px] text-gray-500 dark:text-gray-400">
+                            Situação da assinatura: sem assinatura eletrônica válida neste registro.
+                            Cópia para consulta do histórico clínico.
+                          </p>
+                        </li>
+                      );
+                    })}
                   </ul>
                 )}
               </Bloco>

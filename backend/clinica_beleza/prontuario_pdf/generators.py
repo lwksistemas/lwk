@@ -227,9 +227,11 @@ def gerar_pdf_consulta_secao(consulta, secao: str) -> BytesIO:
             .select_related("produto")
             .order_by("created_at"),
         )
-        # Sempre renderiza a seção de estoque (vazia explica diferença vs texto da evolução).
-        elements.append(KeepTogether(_build_produtos_consulta_elements(produtos, styles)))
-        elements.append(Spacer(1, 2 * mm))
+        if produtos:
+            elements.append(KeepTogether(_build_produtos_consulta_elements(produtos, styles)))
+            elements.append(Spacer(1, 2 * mm))
+        else:
+            vazios.append("Produtos utilizados (estoque)")
 
         fotos = list(
             PacienteFotoAcompanhamento.objects
@@ -275,12 +277,20 @@ def gerar_pdf_consulta_secao(consulta, secao: str) -> BytesIO:
             vazios.append("Documentos clínicos")
 
         if vazios:
-            bloco_vazio = [Paragraph("Sem registros nestas seções", styles["DocTitle"])]
-            for nome in vazios:
-                bloco_vazio.append(
-                    Paragraph(f"• {xml_escape(nome)}", styles["DocBody"]),
+            # Um parágrafo compacto — evita página só com títulos vazios.
+            lista = "; ".join(vazios)
+            aviso_estoque = ""
+            if "Produtos utilizados (estoque)" in vazios:
+                aviso_estoque = (
+                    " Produtos citados só na evolução permanecem no texto da evolução."
                 )
-            elements.append(KeepTogether(bloco_vazio))
+            elements.append(
+                Paragraph(
+                    f"<i>Sem registros neste atendimento: {xml_escape(lista)}.</i>"
+                    f"{xml_escape(aviso_estoque)}",
+                    styles["DocMeta"],
+                )
+            )
     elif secao == "produtos":
         produtos = list(
             ConsultaProdutoUtilizado.objects

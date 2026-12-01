@@ -70,6 +70,28 @@ class AtendimentoPdfSnapshotTests(TestCase):
         self.assertIn("estoque", joined.lower())
         self.assertIn("evolução", joined.lower())
 
+    def test_fotos_grid_tres_colunas_sem_keeptogether_infinito(self):
+        """Três fotos → uma Table 1×3; células usam altura fixa (sem LayoutError)."""
+        from reportlab.platypus import Table
+
+        fotos = [
+            SimpleNamespace(url="", id=1),
+            SimpleNamespace(url="", id=2),
+            SimpleNamespace(url="", id=3),
+        ]
+        els = _build_atendimento_fotos_elements(fotos, self.styles)
+        tabelas = [e for e in els if isinstance(e, Table)]
+        self.assertEqual(len(tabelas), 1)
+        self.assertEqual(len(tabelas[0]._argW), 3)
+
+    def test_fotos_grid_pagina_em_linhas(self):
+        from reportlab.platypus import Table
+
+        fotos = [SimpleNamespace(url="", id=i) for i in range(1, 5)]
+        els = _build_atendimento_fotos_elements(fotos, self.styles)
+        tabelas = [e for e in els if isinstance(e, Table)]
+        self.assertEqual(len(tabelas), 2)  # 3 + 1
+
     def test_meta_usa_numero_publico_e_procedimentos(self):
         proc_a = SimpleNamespace(nome="Botox")
         proc_b = SimpleNamespace(nome="Peeling")

@@ -848,6 +848,11 @@ class AgendamentoOnlinePublicoPacienteLookupView(APIView):
     permission_classes = [AllowAny]
     authentication_classes = []
 
+    def get_throttles(self):
+        from .throttles import PublicPacienteLookupThrottle
+
+        return [PublicPacienteLookupThrottle()]
+
     def post(self, request, slug):
         loja = _loja_from_slug(slug)
         if not loja or not _ativar_tenant(loja):

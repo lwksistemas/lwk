@@ -97,9 +97,9 @@ export function Calendario({
   }, [ano, mes, inicioSemana, diasNoMes, primeiroDoMes, ultimoDoMes]);
 
   return (
-    <div className="overflow-hidden rounded-3xl border border-pink-100/90 bg-white shadow-[0_10px_28px_-16px_rgba(190,24,93,0.28)]">
+    <div className="overflow-hidden rounded-2xl border border-pink-100/90 bg-white shadow-[0_10px_28px_-16px_rgba(190,24,93,0.28)]">
       <div
-        className="flex items-center justify-between px-4 py-3.5 sm:px-5"
+        className="flex items-center justify-between px-2.5 py-2 sm:px-3 sm:py-2.5"
         style={{
           background:
             "linear-gradient(135deg, color-mix(in srgb, var(--ao-primary) 12%, white) 0%, color-mix(in srgb, var(--ao-secondary) 8%, white) 100%)",
@@ -110,38 +110,38 @@ export function Calendario({
           onClick={() => setCursor(new Date(ano, mes - 1, 1))}
           disabled={!podeVoltar}
           aria-label="Mês anterior"
-          className="flex h-9 w-9 items-center justify-center rounded-full bg-white/80 text-gray-700 shadow-sm ring-1 ring-pink-100 transition hover:bg-white disabled:opacity-30"
+          className="flex h-8 w-8 items-center justify-center rounded-full bg-white/80 text-gray-700 shadow-sm ring-1 ring-pink-100 transition hover:bg-white disabled:opacity-30"
         >
-          <ChevronLeft className="h-5 w-5" />
+          <ChevronLeft className="h-4 w-4" />
         </button>
         <div className="text-center">
-          <p className="text-base font-bold tracking-tight text-gray-900 sm:text-lg">
+          <p className="text-sm font-bold tracking-tight text-gray-900 sm:text-base">
             {MESES[mes]}
           </p>
-          <p className="text-xs font-medium text-gray-500">{ano}</p>
+          <p className="text-[11px] font-medium text-gray-500">{ano}</p>
         </div>
         <button
           type="button"
           onClick={() => setCursor(new Date(ano, mes + 1, 1))}
           disabled={!podeAvancar}
           aria-label="Próximo mês"
-          className="flex h-9 w-9 items-center justify-center rounded-full bg-white/80 text-gray-700 shadow-sm ring-1 ring-pink-100 transition hover:bg-white disabled:opacity-30"
+          className="flex h-8 w-8 items-center justify-center rounded-full bg-white/80 text-gray-700 shadow-sm ring-1 ring-pink-100 transition hover:bg-white disabled:opacity-30"
         >
-          <ChevronRight className="h-5 w-5" />
+          <ChevronRight className="h-4 w-4" />
         </button>
       </div>
 
-      <div className="px-3 pb-3 pt-3 sm:px-4 sm:pb-4">
-        <div className="mb-1.5 grid grid-cols-7 gap-1 text-center text-[11px] font-semibold uppercase tracking-wide text-gray-400">
+      <div className="px-2 pb-2 pt-2 sm:px-3 sm:pb-2.5">
+        <div className="mb-1 grid grid-cols-7 gap-0.5 text-center text-[10px] font-semibold uppercase tracking-wide text-gray-400 sm:gap-1">
           {SEMANA.map((d, i) => (
-            <span key={i} className="py-1">
+            <span key={i} className="py-0.5">
               {d}
             </span>
           ))}
         </div>
-        <div className="grid grid-cols-7 gap-1 sm:gap-1.5">
+        <div className="grid grid-cols-7 gap-0.5 sm:gap-1">
           {celulas.map((dia, i) => {
-            if (dia === null) return <span key={`v-${i}`} className="aspect-square" />;
+            if (dia === null) return <span key={`v-${i}`} className="aspect-square max-h-8 sm:max-h-9" />;
             const chave = chaveMes(ano, mes, dia);
             const livre = disponiveis.has(chave);
             const ativo = chave === selecionado;
@@ -154,7 +154,7 @@ export function Calendario({
                 onClick={() => onSelect(chave)}
                 aria-pressed={ativo}
                 aria-label={`${dia} de ${MESES[mes]}${livre ? "" : " (indisponível)"}`}
-                className={`relative mx-auto flex aspect-square w-full max-w-[2.75rem] flex-col items-center justify-center rounded-2xl text-sm font-semibold transition sm:max-w-none ${
+                className={`relative mx-auto flex aspect-square w-full max-h-8 max-w-[2rem] flex-col items-center justify-center rounded-lg text-xs font-semibold transition sm:max-h-9 sm:max-w-[2.25rem] sm:rounded-xl sm:text-[13px] ${
                   ativo
                     ? "text-white shadow-md"
                     : livre
@@ -193,10 +193,10 @@ export function Calendario({
           })}
         </div>
 
-        <div className="mt-3 flex flex-wrap items-center justify-center gap-4 border-t border-pink-50 pt-3 text-[11px] text-gray-500">
+        <div className="mt-2 flex flex-wrap items-center justify-center gap-3 border-t border-pink-50 pt-2 text-[10px] text-gray-500 sm:text-[11px]">
           <span className="inline-flex items-center gap-1.5">
             <span
-              className="flex h-5 w-5 items-center justify-center rounded-md"
+              className="flex h-4 w-4 items-center justify-center rounded-md"
               style={{
                 boxShadow: "inset 0 0 0 1.5px color-mix(in srgb, var(--ao-primary) 40%, white)",
                 background: "color-mix(in srgb, var(--ao-primary) 4%, white)",
@@ -207,7 +207,7 @@ export function Calendario({
             Com horário
           </span>
           <span className="inline-flex items-center gap-1.5">
-            <span className="flex h-5 w-5 items-center justify-center rounded-md text-[10px] font-semibold text-gray-300">
+            <span className="flex h-4 w-4 items-center justify-center rounded-md text-[9px] font-semibold text-gray-300">
               12
             </span>
             Indisponível

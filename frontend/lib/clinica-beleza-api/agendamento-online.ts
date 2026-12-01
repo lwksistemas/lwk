@@ -195,8 +195,21 @@ export function mensagemErroAgendamentoOnline(err: unknown, fallback = "Não foi
   if (typeof err === "string") return err;
   if (axios.isAxiosError(err)) {
     const d = err.response?.data as { error?: string; detail?: string } | undefined;
-    if (d?.error) return d.error;
-    if (d?.detail) return d.detail;
+    const raw = d?.error || d?.detail || "";
+    if (raw) {
+      const lower = raw.toLowerCase();
+      if (
+        lower.includes("disponib") ||
+        lower.includes("conflito") ||
+        lower.includes("ocupado") ||
+        lower.includes("já existe") ||
+        lower.includes("horario") ||
+        lower.includes("horário")
+      ) {
+        return "Este horário acabou de ser ocupado. Escolha outro horário para continuar.";
+      }
+      return raw;
+    }
     if (err.code === "ECONNABORTED") return "Tempo esgotado. Tente novamente.";
     if (!err.response) return "Sem conexão com o servidor. Verifique sua internet.";
     return fallback;

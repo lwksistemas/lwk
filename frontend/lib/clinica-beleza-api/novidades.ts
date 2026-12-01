@@ -17,6 +17,7 @@ export type Novidade = {
   imagem_url: string;
   modo_exibicao: NovidadeModo;
   procedure_id: number | null;
+  categoria_slug: string;
   selo: string;
   condicao_especial: string;
   preco_de: string | null;

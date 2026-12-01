@@ -55,6 +55,12 @@ class Novidade(LojaIsolationMixin, models.Model):
         blank=True,
         help_text="Procedimento vinculado à propaganda (opcional).",
     )
+    categoria_slug = models.CharField(
+        max_length=80,
+        blank=True,
+        default="",
+        help_text="Slug da categoria vinculada (opcional; usado se não houver procedimento).",
+    )
     selo = models.CharField(
         max_length=40,
         blank=True,

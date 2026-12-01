@@ -73,10 +73,30 @@ export type DominioProprioConfig = {
   ativo_publico: boolean;
 };
 
+export type DominioHostStatus = {
+  host: string;
+  tipo: string;
+  dns: { ok: boolean; mensagem?: string; ips?: string[] };
+  validacao: { ok: boolean; mensagem?: string };
+  ssl: { ok: boolean; mensagem?: string; expira_em?: string | null };
+  http: { ok: boolean; mensagem?: string; status?: number | null };
+  funcionando: boolean;
+  url: string;
+  renovacao_ssl?: string;
+};
+
+export type DominioProprioVerificacao = {
+  ip_dns: string;
+  app: DominioHostStatus;
+  publico: DominioHostStatus;
+};
+
 export const dominioProprioApi = {
   config: () => cbGet<DominioProprioConfig>("/dominio-proprio/"),
   salvar: (data: { dominio_app?: string; dominio_publico?: string }) =>
     cbPatch<DominioProprioConfig>("/dominio-proprio/", data),
+  verificar: (data?: { dominio_app?: string; dominio_publico?: string }) =>
+    cbPost<DominioProprioVerificacao>("/dominio-proprio/verificar/", data || {}),
 };
 
 export const financeiroApi = {

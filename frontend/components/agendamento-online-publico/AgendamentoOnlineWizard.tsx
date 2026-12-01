@@ -277,6 +277,8 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
   const headerRef = useRef<HTMLElement>(null);
   const confiancaRef = useRef<HTMLUListElement>(null);
   const mainRef = useRef<HTMLElement>(null);
+  const conteudoScrollRef = useRef<HTMLDivElement>(null);
+  const horariosRef = useRef<HTMLDivElement>(null);
 
   const temCategorias = categorias.length > 0;
   const mostrarAvaliacao = Boolean(info?.permitir_consulta_avaliacao);
@@ -381,10 +383,10 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
       return;
     }
 
-    const MARGEM_INFERIOR = 12;
-    const PAD_TOP_MIN = 8;
-    const GAP_CONFIANCA = 12;
-    const GAP_COLS = 20;
+    const MARGEM_INFERIOR = 8;
+    const PAD_TOP_MIN = 4;
+    const GAP_CONFIANCA = 8;
+    const GAP_COLS = 16;
 
     const medir = () => {
       const vh = window.innerHeight;
@@ -403,11 +405,10 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
       const hPorAltura = availMain - trustH - GAP_CONFIANCA;
       const h = Math.max(260, Math.min(hPorLargura, hPorAltura));
       const maxW = Math.min(availW, h * NOVIDADE_BANNER_ASPECT * 2 + GAP_COLS);
-      const sobra = Math.max(0, hPorAltura - h);
+      // Usa a altura disponível: pouco padding no topo, sem empurrar os quadros para baixo.
       setQuadroH(Math.round(h));
       setQuadroMaxW(Math.round(maxW));
-      // Sobra de altura sobe para o topo; margem inferior fica só em pb-3.
-      setEspacoTopo(Math.round(PAD_TOP_MIN + sobra));
+      setEspacoTopo(PAD_TOP_MIN);
     };
 
     medir();
@@ -507,7 +508,12 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
   const irPara = useCallback((s: Step) => {
     setErroPasso("");
     setStep(s);
-    requestAnimationFrame(() => topoRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }));
+    requestAnimationFrame(() => {
+      if (conteudoScrollRef.current) {
+        conteudoScrollRef.current.scrollTop = 0;
+      }
+      topoRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+    });
   }, []);
 
   const voltar = () => {
@@ -564,29 +570,28 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
   const escolherDia = (d: string) => {
     setDia(d);
     setHora("");
+    requestAnimationFrame(() => {
+      horariosRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    });
   };
 
   const buscarCadastroPaciente = useCallback(async (forcar = false) => {
     const cpfDigits = apenasDigitos(cpf);
     const telDigits = apenasDigitos(telefone);
-    const emailLimpo = email.trim();
-    const nomeLimpo = nome.trim();
     const temCpf = cpfDigits.length === 11 && cpfValido(cpfDigits);
     const temTel = telDigits.length >= 10;
-    const temEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailLimpo);
-    if (!temCpf && !temTel && !temEmail) return;
+    // LGPD: só consulta com CPF + celular (verificação mínima de identidade).
+    if (!temCpf || !temTel) return;
 
-    const chave = [cpfDigits || "-", telDigits || "-", emailLimpo.toLowerCase() || "-", nomeLimpo.toLowerCase() || "-"].join("|");
+    const chave = `${cpfDigits}|${telDigits}`;
     if (!forcar && ultimaConsultaRef.current === chave) return;
 
     setBuscandoPaciente(true);
     setStatusPaciente("");
     try {
       const paciente = await api.buscarPaciente(slug, {
-        cpf: temCpf ? cpfDigits : undefined,
-        nome: nomeLimpo || undefined,
-        telefone: temTel ? telefoneInternacionalBr(telefone) : undefined,
-        email: temEmail ? emailLimpo : undefined,
+        cpf: cpfDigits,
+        telefone: telefoneInternacionalBr(telefone),
       });
       ultimaConsultaRef.current = chave;
       if (paciente.found) {
@@ -597,14 +602,12 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
         if (paciente.email) setEmail(paciente.email);
         if (paciente.data_nascimento) setNascimento(paciente.data_nascimento);
         setStatusPaciente(
-          `Cadastro encontrado na clínica: ${paciente.nome || "paciente"}. Confira e complete os dados obrigatórios.`,
+          `Cadastro encontrado na clínica: ${paciente.nome || "paciente"}. Confira e complete os dados.`,
         );
       } else {
         setPacienteEncontrado(false);
         setStatusPaciente(
-          temCpf
-            ? "Cadastro não encontrado. Preencha todos os dados obrigatórios para concluir o cadastro."
-            : "Não encontramos este cadastro. Continue preenchendo CPF, nome, celular, e-mail e nascimento.",
+          "Cadastro não encontrado com este CPF e celular. Preencha nome e demais dados para continuar.",
         );
       }
     } catch (err) {
@@ -613,22 +616,20 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
     } finally {
       setBuscandoPaciente(false);
     }
-  }, [cpf, email, nome, slug, telefone]);
+  }, [cpf, slug, telefone]);
 
   useEffect(() => {
     const cpfDigits = apenasDigitos(cpf);
     const telDigits = apenasDigitos(telefone);
-    const emailLimpo = email.trim();
     const temCpf = cpfDigits.length === 11 && cpfValido(cpfDigits);
     const temTel = telDigits.length >= 10;
-    const temEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailLimpo);
-    if (!temCpf && !temTel && !temEmail) return;
-    if (pacienteEncontrado && temCpf) return;
+    if (!temCpf || !temTel) return;
+    if (pacienteEncontrado) return;
     const t = window.setTimeout(() => {
       void buscarCadastroPaciente();
-    }, temCpf ? 250 : 450);
+    }, 400);
     return () => window.clearTimeout(t);
-  }, [buscarCadastroPaciente, cpf, email, pacienteEncontrado, telefone]);
+  }, [buscarCadastroPaciente, cpf, pacienteEncontrado, telefone]);
 
   const validarForm = () => {
     const e: Record<string, string> = {};
@@ -637,9 +638,9 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
     if (nome.trim().split(/\s+/).filter(Boolean).length < 2) e.nome = "Informe nome e sobrenome.";
     const digitos = apenasDigitos(telefone);
     if (digitos.length < 10) e.telefone = "Informe um celular válido com DDD.";
-    if (!email.trim()) e.email = "Informe o e-mail.";
-    else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) e.email = "E-mail inválido.";
-    if (!nascimento) e.nascimento = "Informe a data de nascimento.";
+    if (email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
+      e.email = "E-mail inválido.";
+    }
     if (!aceite) e.aceite = "Aceite os termos para continuar.";
     setErrosForm(e);
     return Object.keys(e).length === 0;
@@ -980,6 +981,73 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
   /* --------------------------------- Layout --------------------------------- */
 
   const iniciar = () => irPara(temCategorias ? 1 : 2);
+
+  const aplicarPromocaoNovidade = async (item?: Novidade) => {
+    if (!item || item.botao_url) {
+      iniciar();
+      return;
+    }
+    const destinoProcId = item.procedure_id || null;
+    const destinoCat = (item.categoria_slug || "").trim();
+    if (!destinoProcId && !destinoCat) {
+      iniciar();
+      return;
+    }
+
+    const mudaria =
+      (destinoProcId && procedimento?.id !== destinoProcId) ||
+      (!destinoProcId && destinoCat && (categoria?.slug || "") !== destinoCat);
+    if (step > 0 && mudaria) {
+      const ok = window.confirm(
+        "Você já iniciou um agendamento. Deseja trocar pelo procedimento/categoria desta promoção?",
+      );
+      if (!ok) return;
+    }
+
+    setErroPasso("");
+    try {
+      if (destinoProcId) {
+        const lista = await api.procedimentos(slug, undefined);
+        const proc = lista.find((p) => p.id === destinoProcId);
+        if (!proc) {
+          iniciar();
+          return;
+        }
+        const cat =
+          categorias.find((c) => c.slug === proc.categoria) ||
+          (proc.categoria
+            ? ({ slug: proc.categoria, nome: proc.categoria, cor: "", quantidade: 0 } as PublicoCategoria)
+            : null);
+        setCategoria(cat);
+        setProcedimento(proc);
+        setProfissional(null);
+        setDia("");
+        setHora("");
+        setBusca("");
+        setProcs({
+          chave: cat?.slug ?? "",
+          itens: lista.filter((p) => !cat || p.categoria === cat.slug),
+        });
+        irPara(3);
+        return;
+      }
+      const cat = categorias.find((c) => c.slug === destinoCat);
+      if (!cat) {
+        iniciar();
+        return;
+      }
+      setCategoria(cat);
+      setProcedimento(null);
+      setProfissional(null);
+      setDia("");
+      setHora("");
+      setBusca("");
+      irPara(2);
+    } catch {
+      iniciar();
+    }
+  };
+
   const mostrarNovidades = mostrarNovidadesLayout;
   const layoutViewport = Boolean(desktop && mostrarNovidades && quadroH);
   const quadroStyle: CSSProperties | undefined = layoutViewport
@@ -1012,9 +1080,9 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
       <main
         ref={mainRef}
         className={`relative z-[1] flex w-full min-h-0 flex-1 flex-col px-3 sm:px-5 lg:px-6 xl:px-8 ${
-          layoutViewport ? "pb-3" : "pb-8 pt-3 sm:pt-4"
+          layoutViewport ? "pb-2" : "pb-8 pt-2 sm:pt-3"
         }`}
-        style={layoutViewport ? { paddingTop: espacoTopo || 8 } : undefined}
+        style={layoutViewport ? { paddingTop: espacoTopo || 4 } : undefined}
       >
         {step >= 0 && step <= 6 ? (
           <div
@@ -1035,7 +1103,10 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
                   <div className="shrink-0 border-b border-pink-50 px-4 pt-4 sm:px-5 sm:pt-5">
                     <StepperPassos step={step} />
                   </div>
-                  <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3 pb-5 sm:px-5 [scrollbar-width:thin]">
+                  <div
+                    ref={conteudoScrollRef}
+                    className="min-h-0 flex-1 overflow-y-auto px-4 py-3 pb-5 sm:px-5 [scrollbar-width:thin]"
+                  >
                   {step === 1 && (
           <Secao titulo="Escolha uma categoria" desc="Que tipo de atendimento você procura?">
             {mostrarAvaliacao ? (
@@ -1229,7 +1300,10 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
               <div className="space-y-4">
                 <Calendario diasDisponiveis={dias.itens} selecionado={dia} onSelect={escolherDia} />
                 {dia ? (
-                  <div className="overflow-hidden rounded-3xl border border-pink-100 bg-white shadow-[0_10px_28px_-16px_rgba(190,24,93,0.22)]">
+                  <div
+                    ref={horariosRef}
+                    className="overflow-hidden rounded-3xl border border-pink-100 bg-white shadow-[0_10px_28px_-16px_rgba(190,24,93,0.22)]"
+                  >
                     <div
                       className="flex flex-wrap items-center justify-between gap-2 border-b border-pink-50 px-4 py-3 sm:px-5"
                       style={{
@@ -1311,89 +1385,96 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
               className="space-y-4"
             >
               <Card className="space-y-4">
-                <Campo label="CPF *" erro={errosForm.cpf}>
-                  <input
-                    value={cpf}
-                    onChange={(e) => {
-                      setPacienteEncontrado(false);
-                      setCpf(formatCpfCnpj(e.target.value));
-                    }}
-                    onBlur={() => void buscarCadastroPaciente(true)}
-                    inputMode="numeric"
-                    autoComplete="off"
-                    className={inputCls}
-                    placeholder="000.000.000-00"
-                  />
-                  <p className="mt-1 text-xs text-gray-500">
-                    Preencha CPF, nome, celular, e-mail e nascimento. O sistema localiza o cadastro na clínica ao digitar esses dados.
-                  </p>
-                  {buscandoPaciente ? (
-                    <p className="mt-1 text-xs text-gray-500">Consultando cadastro na clínica...</p>
-                  ) : null}
-                  {!buscandoPaciente && statusPaciente ? (
-                    <p
-                      className={`mt-1 text-xs ${
-                        statusPaciente.startsWith("Cadastro encontrado")
-                          ? "font-medium text-emerald-700"
-                          : "text-gray-600"
-                      }`}
-                    >
-                      {statusPaciente}
+                <div className="grid gap-4 md:grid-cols-2">
+                  <Campo label="CPF *" erro={errosForm.cpf}>
+                    <input
+                      value={cpf}
+                      onChange={(e) => {
+                        setPacienteEncontrado(false);
+                        setCpf(formatCpfCnpj(e.target.value));
+                      }}
+                      onBlur={() => void buscarCadastroPaciente(true)}
+                      inputMode="numeric"
+                      autoComplete="off"
+                      className={inputCls}
+                      placeholder="000.000.000-00"
+                    />
+                  </Campo>
+                  <Campo label="Data de nascimento" erro={errosForm.nascimento}>
+                    <input
+                      type="date"
+                      value={nascimento}
+                      max={new Date().toISOString().slice(0, 10)}
+                      onChange={(e) => setNascimento(e.target.value)}
+                      autoComplete="bday"
+                      className={inputCls}
+                    />
+                  </Campo>
+                  <div className="md:col-span-2">
+                    <Campo label="Nome completo *" erro={errosForm.nome}>
+                      <input
+                        value={nome}
+                        onChange={(e) => setNome(e.target.value)}
+                        onBlur={() => void buscarCadastroPaciente()}
+                        autoComplete="name"
+                        className={inputCls}
+                        placeholder="Maria Silva"
+                      />
+                    </Campo>
+                  </div>
+                  <Campo label="Celular (WhatsApp) *" erro={errosForm.telefone}>
+                    <input
+                      value={telefone}
+                      onChange={(e) => setTelefone(mascaraCelular(e.target.value))}
+                      onBlur={() => void buscarCadastroPaciente()}
+                      inputMode="tel"
+                      autoComplete="tel"
+                      className={inputCls}
+                      placeholder="(11) 99999-8888"
+                    />
+                  </Campo>
+                  <Campo label="E-mail" erro={errosForm.email}>
+                    <input
+                      type="email"
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      onBlur={() => void buscarCadastroPaciente()}
+                      autoComplete="email"
+                      className={inputCls}
+                      placeholder="voce@email.com"
+                    />
+                  </Campo>
+                  <div className="md:col-span-2">
+                    <p className="text-xs text-gray-500">
+                      Informe CPF e celular para localizar seu cadastro. E-mail e nascimento são opcionais.
                     </p>
-                  ) : null}
-                </Campo>
-                <Campo label="Nome completo *" erro={errosForm.nome}>
-                  <input
-                    value={nome}
-                    onChange={(e) => setNome(e.target.value)}
-                    onBlur={() => void buscarCadastroPaciente()}
-                    autoComplete="name"
-                    className={inputCls}
-                    placeholder="Maria Silva"
-                  />
-                </Campo>
-                <Campo label="Celular (WhatsApp) *" erro={errosForm.telefone}>
-                  <input
-                    value={telefone}
-                    onChange={(e) => setTelefone(mascaraCelular(e.target.value))}
-                    onBlur={() => void buscarCadastroPaciente()}
-                    inputMode="tel"
-                    autoComplete="tel"
-                    className={inputCls}
-                    placeholder="(11) 99999-8888"
-                  />
-                </Campo>
-                <Campo label="E-mail *" erro={errosForm.email}>
-                  <input
-                    type="email"
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    onBlur={() => void buscarCadastroPaciente()}
-                    autoComplete="email"
-                    className={inputCls}
-                    placeholder="voce@email.com"
-                  />
-                </Campo>
-                <Campo label="Data de nascimento *" erro={errosForm.nascimento}>
-                  <input
-                    type="date"
-                    value={nascimento}
-                    max={new Date().toISOString().slice(0, 10)}
-                    onChange={(e) => setNascimento(e.target.value)}
-                    autoComplete="bday"
-                    className={inputCls}
-                    required
-                  />
-                </Campo>
-                <Campo label="Observações (opcional)">
-                  <textarea
-                    rows={3}
-                    value={observacoes}
-                    onChange={(e) => setObservacoes(e.target.value)}
-                    className={inputCls}
-                    placeholder="Alguma informação que devemos saber?"
-                  />
-                </Campo>
+                    {buscandoPaciente ? (
+                      <p className="mt-1 text-xs text-gray-500">Consultando cadastro na clínica...</p>
+                    ) : null}
+                    {!buscandoPaciente && statusPaciente ? (
+                      <p
+                        className={`mt-1 text-xs ${
+                          statusPaciente.startsWith("Cadastro encontrado")
+                            ? "font-medium text-emerald-700"
+                            : "text-gray-600"
+                        }`}
+                      >
+                        {statusPaciente}
+                      </p>
+                    ) : null}
+                  </div>
+                  <div className="md:col-span-2">
+                    <Campo label="Observações (opcional)">
+                      <textarea
+                        rows={3}
+                        value={observacoes}
+                        onChange={(e) => setObservacoes(e.target.value)}
+                        className={inputCls}
+                        placeholder="Alguma informação que devemos saber?"
+                      />
+                    </Campo>
+                  </div>
+                </div>
               </Card>
 
               <Card>
@@ -1494,9 +1575,9 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
                 </div>
               )}
             </div>
-            {mostrarNovidades ? (
+            {mostrarNovidades && desktop ? (
               <div
-                className="order-2 relative min-w-0 overflow-hidden rounded-[1.5rem] shadow-[0_16px_44px_-20px_rgba(0,0,0,0.35)] ring-1 ring-black/5"
+                className="order-2 relative hidden min-w-0 overflow-hidden rounded-[1.5rem] shadow-[0_16px_44px_-20px_rgba(0,0,0,0.35)] ring-1 ring-black/5 lg:block"
                 style={quadroStyle ?? { aspectRatio: `${NOVIDADE_BANNER_ASPECT} / 1` }}
               >
                 <div className="absolute inset-0">
@@ -1504,7 +1585,7 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
                     itens={novidades}
                     intervaloSegundos={novidadesIntervalo}
                     primary={primaria}
-                    onAgendar={iniciar}
+                    onAgendar={(item) => void aplicarPromocaoNovidade(item)}
                     fillHeight
                     className="h-full w-full"
                     framed

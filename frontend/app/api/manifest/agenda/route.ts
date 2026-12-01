@@ -1,5 +1,6 @@
 import { NextRequest } from "next/server";
 import { isHostLwk } from "@/lib/dominio-customizado";
+import { nomeCurtoLoja } from "@/lib/loja-nome-curto";
 import { logger } from "@/lib/logger";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
@@ -30,6 +31,7 @@ export async function GET(request: NextRequest) {
   const noHostProprio = Boolean(host) && !isHostLwk(host);
 
   let themeColor = "#ec4899";
+  let nomeCurto = "Clínica";
   try {
     const res = await fetch(
       `${API_BASE}/superadmin/lojas/info_publica/?slug=${encodeURIComponent(slugTrim)}`,
@@ -38,19 +40,23 @@ export async function GET(request: NextRequest) {
     if (res.ok) {
       const loja: LojaInfoPublica = await res.json();
       if (loja.cor_primaria?.trim()) themeColor = loja.cor_primaria.trim();
+      nomeCurto = nomeCurtoLoja(loja.nome);
     }
   } catch (e) {
     logger.warn("Manifest agenda: falha ao ler info da loja:", e);
   }
 
+  const name = `${nomeCurto} — Agenda Online`;
+  const shortName = nomeCurto.length > 12 ? "Agenda" : nomeCurto;
   const startUrl = noHostProprio
     ? "/agendamento-online"
     : `/loja/${slugTrim}/agendamento-online`;
   const scope = noHostProprio ? "/" : `/loja/${slugTrim}/`;
+  const iconBase = `/api/pwa-icon?slug=${encodeURIComponent(slugTrim)}`;
 
   const manifest = {
-    name: "Agenda Online",
-    short_name: "Agenda Online",
+    name,
+    short_name: shortName,
     description: "Agende seu atendimento de forma prática, rápida e segura.",
     start_url: startUrl,
     display: "standalone",
@@ -59,19 +65,9 @@ export async function GET(request: NextRequest) {
     orientation: "portrait-primary",
     scope,
     icons: [
+      { src: `${iconBase}&size=192`, sizes: "192x192", type: "image/png", purpose: "any maskable" },
+      { src: `${iconBase}&size=512`, sizes: "512x512", type: "image/png", purpose: "any maskable" },
       { src: "/icons/icon.svg", sizes: "any", type: "image/svg+xml", purpose: "any" },
-      {
-        src: "/icons/icon-192.png",
-        sizes: "192x192",
-        type: "image/png",
-        purpose: "any maskable",
-      },
-      {
-        src: "/icons/icon-512.png",
-        sizes: "512x512",
-        type: "image/png",
-        purpose: "any maskable",
-      },
     ],
   };
 

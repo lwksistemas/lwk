@@ -10,7 +10,7 @@ type Props = {
   itens: Novidade[];
   intervaloSegundos?: number;
   primary: string;
-  onAgendar?: () => void;
+  onAgendar?: (item?: Novidade) => void;
   className?: string;
   /** Preenche a altura do container pai (desktop alinhado). */
   fillHeight?: boolean;
@@ -211,7 +211,7 @@ export function NovidadesCarousel({
       window.open(item.botao_url, "_blank", "noopener,noreferrer");
       return;
     }
-    onAgendar?.();
+    onAgendar?.(item);
   };
 
   return (

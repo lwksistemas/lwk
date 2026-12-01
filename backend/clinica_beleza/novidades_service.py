@@ -65,6 +65,7 @@ def serialize_novidade(item: Novidade) -> dict:
         "imagem_url": item.imagem_url,
         "modo_exibicao": item.modo_exibicao or Novidade.MODO_INFO,
         "procedure_id": item.procedure_id,
+        "categoria_slug": item.categoria_slug or "",
         "selo": item.selo,
         "condicao_especial": item.condicao_especial,
         "preco_de": str(item.preco_de) if item.preco_de is not None else None,
@@ -112,6 +113,9 @@ def aplicar_campos_novidade(item: Novidade, data: dict) -> Novidade:
 
     if "procedure_id" in data:
         item.procedure_id = _int_or_none(data.get("procedure_id"))
+
+    if "categoria_slug" in data:
+        item.categoria_slug = str(data.get("categoria_slug") or "").strip()[:80]
 
     if "preco_de" in data:
         item.preco_de = _decimal_or_none(data.get("preco_de"))

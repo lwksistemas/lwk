@@ -44,6 +44,13 @@ class PublicPdfThrottle(_IpDoProxyMixin, AnonRateThrottle):
     rate = "30/min"
 
 
+class PublicPacienteLookupThrottle(_IpDoProxyMixin, AnonRateThrottle):
+    """10 req/hora por IP — lookup público de paciente no agendamento online."""
+
+    scope = "public_paciente_lookup"
+    rate = "10/hour"
+
+
 def check_rate_limit(request, scope: str, rate: str) -> bool:
     """Verifica rate limit baseado em cache para views Django puras (não DRF).
 

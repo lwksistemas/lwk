@@ -5,13 +5,13 @@ from rest_framework.views import APIView
 
 from tenants.middleware import get_current_loja_id
 
+from .dominio_status_service import IP_DNS_LWK, checar_dns, status_host
 from .permissions import CLINICA_ADMIN
 
 MSG_UPGRADE = (
     "Seu plano não inclui domínio próprio. "
     "Faça upgrade para o Completo para usar app.sua-clinica.com.br e agenda.sua-clinica.com.br."
 )
-IP_DNS_LWK = "201.23.81.50"
 
 
 def _serialize(loja) -> dict:
@@ -71,7 +71,7 @@ class DominioProprioConfigView(APIView):
             host, err_host = _validar_host_campo(data.get("dominio_app"), loja=loja, campo="dominio_app")
             if err_host:
                 return Response({"error": err_host}, status=status.HTTP_400_BAD_REQUEST)
-            loja.dominio_app = host
+            loja.dominio_app = host or ""
             update_fields.append("dominio_app")
 
         if "dominio_publico" in data or "dominio_customizado" in data:
@@ -79,7 +79,7 @@ class DominioProprioConfigView(APIView):
             host, err_host = _validar_host_campo(raw, loja=loja, campo="dominio_customizado")
             if err_host:
                 return Response({"error": err_host}, status=status.HTTP_400_BAD_REQUEST)
-            loja.dominio_customizado = host
+            loja.dominio_customizado = host or ""
             update_fields.append("dominio_customizado")
 
         if not update_fields:
@@ -94,11 +94,56 @@ class DominioProprioConfigView(APIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
+        # Gate DNS: só ativa host novo se o A apontar para a LWK
+        for campo, host in (("dominio_app", app_h), ("dominio_customizado", pub_h)):
+            if campo not in update_fields or not host:
+                continue
+            dns = checar_dns(host, IP_DNS_LWK)
+            if not dns["ok"]:
+                return Response(
+                    {
+                        "error": (
+                            f"Não foi possível ativar {host}: {dns['mensagem']} "
+                            f"Crie o registro A apontando para {IP_DNS_LWK} e tente de novo."
+                        )
+                    },
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
         loja.save(update_fields=update_fields)
         invalidar_cache_dominios_customizados()
         LojaContextHelper.invalidate_cache(loja.id)
         loja = Loja.objects.using("default").select_related("plano").get(pk=loja.id)
         return Response(_serialize(loja))
+
+
+class DominioProprioStatusView(APIView):
+    """POST /clinica-beleza/dominio-proprio/verificar/ — status DNS/SSL/HTTPS."""
+
+    permission_classes = CLINICA_ADMIN
+
+    def post(self, request):
+        loja = _loja_atual()
+        if loja is None:
+            return Response({"error": "Contexto de loja não encontrado"}, status=status.HTTP_404_NOT_FOUND)
+
+        data = request.data or {}
+        from core.loja_public_url import normalizar_host
+
+        app_h = normalizar_host(data.get("dominio_app") or getattr(loja, "dominio_app", "") or "")
+        pub_h = normalizar_host(
+            data.get("dominio_publico")
+            or data.get("dominio_customizado")
+            or getattr(loja, "dominio_customizado", "")
+            or ""
+        )
+        return Response(
+            {
+                "ip_dns": IP_DNS_LWK,
+                "app": status_host(app_h, tipo="app", ip_esperado=IP_DNS_LWK),
+                "publico": status_host(pub_h, tipo="publico", ip_esperado=IP_DNS_LWK),
+            }
+        )
 
 
 def _loja_atual():

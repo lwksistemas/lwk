@@ -136,11 +136,10 @@ def _validar_dados_paciente_obrigatorios(
         raise AgendamentoOnlineError("Informe um celular válido com DDD.", "telefone")
 
     email_limpo = (email or "").strip()
-    if not email_limpo or "@" not in email_limpo or "." not in email_limpo.split("@")[-1]:
-        raise AgendamentoOnlineError("Informe um e-mail válido.", "email")
+    if email_limpo and ("@" not in email_limpo or "." not in email_limpo.split("@")[-1]):
+        raise AgendamentoOnlineError("E-mail inválido.", "email")
 
-    if not data_nascimento:
-        raise AgendamentoOnlineError("Informe a data de nascimento.", "data_nascimento")
+    # E-mail e data de nascimento são opcionais no agendamento online.
 
     return cpf_digits, nome_limpo, tel_digits, email_limpo
 
@@ -654,9 +653,17 @@ def buscar_ou_criar_paciente_seguro(
     )
 
 
-def buscar_paciente_publico_por_cpf(cpf: str) -> dict:
-    """Compatibilidade: busca pública apenas por CPF."""
-    return buscar_paciente_publico(cpf=cpf)
+def buscar_paciente_publico_por_cpf(cpf: str, telefone: str = "") -> dict:
+    """Compatibilidade: exige CPF + celular (sem PII sem verificação)."""
+    return buscar_paciente_publico(cpf=cpf, telefone=telefone)
+
+
+def _telefones_batem(a: str, b: str) -> bool:
+    da = "".join(c for c in (a or "") if c.isdigit())
+    db = "".join(c for c in (b or "") if c.isdigit())
+    if len(da) < 10 or len(db) < 10:
+        return False
+    return da == db or da[-9:] == db[-9:] or da[-8:] == db[-8:]
 
 
 def buscar_paciente_publico(
@@ -666,58 +673,35 @@ def buscar_paciente_publico(
     telefone: str = "",
     email: str = "",
 ) -> dict:
-    """Localiza paciente por CPF, depois telefone e e-mail."""
-    cpf_digits = somente_digitos_documento(cpf)
-    if cpf_digits:
-        if len(cpf_digits) != 11:
-            raise AgendamentoOnlineError("Informe um CPF válido.", "cpf")
-        try:
-            validate_cpf(cpf_digits)
-        except Exception:
-            raise AgendamentoOnlineError("Informe um CPF válido.", "cpf")
-        paciente = (
-            Patient.objects.filter(is_active=True)
-            .annotate(_cpf_digits=_cpf_digits_expr())
-            .filter(_cpf_digits=cpf_digits)
-            .order_by("id")
-            .first()
-        )
-        if paciente:
-            return _serializar_paciente_publico(paciente, cpf_digits)
-
-    tel_digits = "".join(c for c in (telefone or "") if c.isdigit())
-    if len(tel_digits) >= 10:
-        sufixo = tel_digits[-9:]
-        for candidato in (
-            Patient.objects.filter(is_active=True)
-            .annotate(_tel_digits=_telefone_digits_expr())
-            .filter(_tel_digits__endswith=sufixo[-8:])
-            .order_by("id")[:20]
-        ):
-            cand_digits = "".join(c for c in (candidato.telefone or "") if c.isdigit())
-            if cand_digits == tel_digits or cand_digits[-9:] == tel_digits[-9:]:
-                if cpf_digits:
-                    cand_cpf = somente_digitos_documento(getattr(candidato, "cpf", ""))
-                    if cand_cpf and cand_cpf != cpf_digits:
-                        continue
-                return _serializar_paciente_publico(candidato, cpf_digits)
-
-    email_limpo = (email or "").strip()
-    if email_limpo and "@" in email_limpo:
-        paciente = (
-            Patient.objects.filter(is_active=True, email__iexact=email_limpo)
-            .order_by("id")
-            .first()
-        )
-        if paciente:
-            if cpf_digits:
-                cand_cpf = somente_digitos_documento(getattr(paciente, "cpf", ""))
-                if cand_cpf and cand_cpf != cpf_digits:
-                    return _serializar_paciente_publico(None, cpf_digits)
-            return _serializar_paciente_publico(paciente, cpf_digits)
-
-    # Nome sozinho é ambíguo; só ajuda se já houver CPF/telefone/e-mail sem match.
+    """Localiza paciente só com CPF + celular coincidentes (sem expor PII sem verificação)."""
     _ = (nome or "").strip()
+    _ = (email or "").strip()
+    cpf_digits = somente_digitos_documento(cpf)
+    tel_digits = "".join(c for c in (telefone or "") if c.isdigit())
+
+    if not cpf_digits or len(cpf_digits) != 11:
+        raise AgendamentoOnlineError("Informe um CPF válido.", "cpf")
+    try:
+        validate_cpf(cpf_digits)
+    except Exception:
+        raise AgendamentoOnlineError("Informe um CPF válido.", "cpf")
+    if len(tel_digits) < 10:
+        raise AgendamentoOnlineError(
+            "Informe o celular cadastrado para localizar seus dados.",
+            "telefone",
+        )
+
+    paciente = (
+        Patient.objects.filter(is_active=True)
+        .annotate(_cpf_digits=_cpf_digits_expr())
+        .filter(_cpf_digits=cpf_digits)
+        .order_by("id")
+        .first()
+    )
+    if paciente and _telefones_batem(getattr(paciente, "telefone", "") or "", tel_digits):
+        return _serializar_paciente_publico(paciente, cpf_digits)
+
+    # Sem match de identidade: não devolve PII.
     return _serializar_paciente_publico(None, cpf_digits)
 
 

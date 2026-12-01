@@ -40,6 +40,7 @@ const VAZIO: NovidadePayload = {
   imagem_url: "",
   modo_exibicao: "banner",
   procedure_id: null,
+  categoria_slug: "",
   selo: "Novidades",
   condicao_especial: "",
   preco_de: null,
@@ -52,7 +53,8 @@ const VAZIO: NovidadePayload = {
   data_fim: null,
 };
 
-type ProcOpt = { id: number; nome: string };
+type ProcOpt = { id: number; nome: string; categoria?: string };
+type CatOpt = { slug: string; nome: string };
 
 export default function ClinicaBelezaNovidadesPage() {
   const slug = (useParams()?.slug as string) ?? "";
@@ -61,6 +63,7 @@ export default function ClinicaBelezaNovidadesPage() {
   const [cfg, setCfg] = useState<NovidadeConfig | null>(null);
   const [itens, setItens] = useState<Novidade[]>([]);
   const [procs, setProcs] = useState<ProcOpt[]>([]);
+  const [cats, setCats] = useState<CatOpt[]>([]);
   const [busca, setBusca] = useState("");
   const [filtro, setFiltro] = useState<"all" | "ativo" | "inativo">("all");
   const [loading, setLoading] = useState(true);
@@ -75,17 +78,25 @@ export default function ClinicaBelezaNovidadesPage() {
   const carregar = useCallback(async () => {
     setLoading(true);
     try {
-      const [c, lista, procedimentos] = await Promise.all([
+      const [c, lista, procedimentos, categorias] = await Promise.all([
         novidadesAdminApi.getConfig(),
         novidadesAdminApi.list(),
-        ClinicaBelezaAPI.procedures.list({ page_size: 200 }).catch(() => ({ results: [] as { id: number; nome: string }[] })),
+        ClinicaBelezaAPI.procedures.list({ page_size: 200 }).catch(() => ({ results: [] as { id: number; nome: string; categoria?: string }[] })),
+        ClinicaBelezaAPI.procedures.categorias.list().catch(() => [] as { id: number; nome: string; slug?: string }[]),
       ]);
       setCfg(c);
       setItens(lista);
       const rows = Array.isArray(procedimentos)
         ? procedimentos
-        : (procedimentos as { results?: { id: number; nome: string }[] }).results || [];
-      setProcs(rows.map((p) => ({ id: p.id, nome: p.nome })));
+        : (procedimentos as { results?: { id: number; nome: string; categoria?: string }[] }).results || [];
+      setProcs(rows.map((p) => ({ id: p.id, nome: p.nome, categoria: p.categoria })));
+      const catRows = Array.isArray(categorias) ? categorias : [];
+      setCats(
+        catRows.map((cat) => ({
+          slug: (cat as { slug?: string }).slug || String(cat.id),
+          nome: cat.nome,
+        })),
+      );
     } catch (err) {
       toast.error(mensagemErroNovidade(err, "Não foi possível carregar as novidades."));
     } finally {
@@ -121,6 +132,7 @@ export default function ClinicaBelezaNovidadesPage() {
       imagem_url: item.imagem_url,
       modo_exibicao: item.modo_exibicao || "info",
       procedure_id: item.procedure_id,
+      categoria_slug: item.categoria_slug || "",
       selo: item.selo,
       condicao_especial: item.condicao_especial,
       preco_de: item.preco_de,
@@ -146,6 +158,7 @@ export default function ClinicaBelezaNovidadesPage() {
       imagem_url: form.imagem_url || "",
       modo_exibicao: (form.modo_exibicao as NovidadeModo) || "info",
       procedure_id: form.procedure_id ?? null,
+      categoria_slug: form.categoria_slug || "",
       selo: form.selo || "Novidades",
       condicao_especial: form.condicao_especial || "",
       preco_de: form.preco_de ?? null,
@@ -615,7 +628,28 @@ export default function ClinicaBelezaNovidadesPage() {
                     className="w-full rounded-xl border border-[#e8d9dc] px-3 py-2"
                   />
                 </label>
-                <label className="block text-sm sm:col-span-2">
+                <label className="block text-sm">
+                  <span className="mb-1 block font-medium">Categoria vinculada (opcional)</span>
+                  <select
+                    value={form.categoria_slug || ""}
+                    onChange={(e) =>
+                      setForm({
+                        ...form,
+                        categoria_slug: e.target.value,
+                        procedure_id: e.target.value ? null : form.procedure_id,
+                      })
+                    }
+                    className="w-full rounded-xl border border-[#e8d9dc] px-3 py-2"
+                  >
+                    <option value="">Nenhuma</option>
+                    {cats.map((c) => (
+                      <option key={c.slug} value={c.slug}>
+                        {c.nome}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="block text-sm">
                   <span className="mb-1 block font-medium">Procedimento vinculado (opcional)</span>
                   <select
                     value={form.procedure_id ?? ""}
@@ -623,6 +657,7 @@ export default function ClinicaBelezaNovidadesPage() {
                       setForm({
                         ...form,
                         procedure_id: e.target.value ? Number(e.target.value) : null,
+                        categoria_slug: e.target.value ? "" : form.categoria_slug,
                       })
                     }
                     className="w-full rounded-xl border border-[#e8d9dc] px-3 py-2"
@@ -634,6 +669,9 @@ export default function ClinicaBelezaNovidadesPage() {
                       </option>
                     ))}
                   </select>
+                  <span className="mt-1 block text-xs text-[#8a6e74]">
+                    Se ambos forem preenchidos, o procedimento tem prioridade no “Agende agora”.
+                  </span>
                 </label>
                 <label className="flex items-center gap-2 text-sm sm:col-span-2">
                   <input

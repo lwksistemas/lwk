@@ -109,11 +109,19 @@ export function isClinicaBelezaNavActive(pathname: string, slug: string, path: s
   const pathOnly = normalizePath(getClinicaBelezaNavHref(slug, path));
   const current = normalizePath(pathname);
   if (path === 'dashboard') return current === pathOnly;
+  // Ficha do prontuário fica sob /pacientes/:id/prontuario → só Clientes.
+  // Hub legado /prontuario e a lista de consultas → Atendimentos.
   if (path === 'clinica-beleza/consultas') {
     return (
       current === pathOnly ||
-      isProntuarioPacientePath(current, slug) ||
       current === `/loja/${slug}/clinica-beleza/prontuario`
+    );
+  }
+  if (path === 'clinica-beleza/pacientes') {
+    return (
+      current === pathOnly ||
+      current.startsWith(`${pathOnly}/`) ||
+      isProntuarioPacientePath(current, slug)
     );
   }
   if (MODULE_REDIRECT_PREFIXES.some((prefix) => path.startsWith(prefix))) {

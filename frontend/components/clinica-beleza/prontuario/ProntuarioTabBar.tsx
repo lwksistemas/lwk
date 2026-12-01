@@ -16,6 +16,11 @@ interface ProntuarioTabBarProps {
   onTogglePrazo?: () => void;
 }
 
+const btnBase =
+  "inline-flex items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-sm font-medium transition-colors";
+const btnMuted =
+  "bg-gray-100 text-gray-700 hover:bg-gray-200 dark:bg-neutral-800 dark:text-gray-200 dark:hover:bg-neutral-700";
+
 export function ProntuarioTabBar({
   activeTab,
   onTabChange,
@@ -28,78 +33,89 @@ export function ProntuarioTabBar({
   onTogglePrazo,
 }: ProntuarioTabBarProps) {
   return (
-    <div className="flex flex-nowrap items-center gap-2 overflow-x-auto">
-      {PRONTUARIO_TABS.map(({ id, label, icon: Icon }) => (
-        <button
-          key={id}
-          type="button"
-          onClick={() => onTabChange(id)}
-          className={`flex items-center gap-1.5 px-4 py-2 rounded-lg text-sm font-medium transition-colors ${
-            activeTab === id
-              ? "text-white"
-              : "bg-gray-100 dark:bg-neutral-800 text-gray-700 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-neutral-700"
-          }`}
-          style={activeTab === id ? { backgroundColor: 'var(--cb-primary, #8B3D52)' } : undefined}
-        >
-          <Icon size={16} />
-          {label}
-        </button>
-      ))}
-
-      {!isProntuarioLocalTab(activeTab) && (
-      <div className="hidden sm:block w-px h-6 bg-gray-300 dark:bg-neutral-600 mx-1" />
-      )}
-
-      {!isProntuarioLocalTab(activeTab) && (
-      <button
-        type="button"
-        onClick={onPrintSecao}
-        disabled={!!printando}
-        className="flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm font-medium bg-gray-100 dark:bg-neutral-800 text-gray-700 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-neutral-700 transition-colors disabled:opacity-50"
-        title="Baixa o PDF desta seção com o nome da cliente"
+    <div className="flex flex-col gap-3">
+      {/* Navegação do prontuário — quebra de linha, sem esconder abas */}
+      <nav
+        aria-label="Seções do prontuário"
+        className="flex flex-wrap items-center gap-2"
       >
-        <Printer size={16} />
-        <span className="hidden md:inline">{printando === "secao" ? "Gerando…" : "Baixar seção"}</span>
-      </button>
-      )}
+        {PRONTUARIO_TABS.map(({ id, label, icon: Icon }) => {
+          const ativo = activeTab === id;
+          return (
+            <button
+              key={id}
+              type="button"
+              onClick={() => onTabChange(id)}
+              className={`${btnBase} ${
+                ativo
+                  ? "text-white shadow-sm"
+                  : btnMuted
+              }`}
+              style={ativo ? { backgroundColor: "var(--cb-primary, #8B3D52)" } : undefined}
+              aria-current={ativo ? "page" : undefined}
+            >
+              <Icon size={16} className="shrink-0" />
+              <span>{label}</span>
+            </button>
+          );
+        })}
+      </nav>
 
-      <div className="flex items-center gap-2 shrink-0 sm:ml-auto">
-        {showPrazoButton && (
+      {/* Ações — grupo separado, sempre visível */}
+      <div className="flex flex-wrap items-center gap-2 border-t border-gray-100 pt-3 dark:border-neutral-800">
+        <p className="mr-1 hidden text-[11px] font-semibold uppercase tracking-wide text-gray-400 sm:block">
+          Ações
+        </p>
+
+        {!isProntuarioLocalTab(activeTab) ? (
+          <button
+            type="button"
+            onClick={onPrintSecao}
+            disabled={!!printando}
+            className={`${btnBase} ${btnMuted} disabled:opacity-50`}
+            title="Baixa o PDF desta seção com o nome da cliente"
+          >
+            <Printer size={16} className="shrink-0" />
+            <span>{printando === "secao" ? "Gerando…" : "Baixar seção"}</span>
+          </button>
+        ) : null}
+
+        {showPrazoButton ? (
           <button
             type="button"
             onClick={onTogglePrazo}
             aria-pressed={prazoAberto}
-            className={`flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm font-medium transition-colors ${
-              prazoAberto
-                ? "text-white"
-                : "bg-gray-100 dark:bg-neutral-800 text-gray-700 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-neutral-700"
+            className={`${btnBase} ${
+              prazoAberto ? "text-white shadow-sm" : btnMuted
             }`}
             style={prazoAberto ? { backgroundColor: "var(--cb-primary, #8B3D52)" } : undefined}
             title="Financeiro da cliente: prazo e procedimentos anteriores"
           >
-            <Wallet size={16} />
-            <span className="hidden md:inline">Financeiro</span>
+            <Wallet size={16} className="shrink-0" />
+            <span>Financeiro</span>
           </button>
-        )}
+        ) : null}
+
         <button
           type="button"
           onClick={onPrintCompleto}
           disabled={!!printando}
-          className="flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm font-medium text-white transition-colors disabled:opacity-50"
-          style={{ backgroundColor: 'var(--cb-primary, #8B3D52)' }}
+          className={`${btnBase} text-white shadow-sm disabled:opacity-50`}
+          style={{ backgroundColor: "var(--cb-primary, #8B3D52)" }}
           title="Baixa o prontuário completo com o nome da cliente"
         >
-          <Printer size={16} />
-          <span className="hidden md:inline">{printando === "completo" ? "Gerando…" : "Baixar completo"}</span>
+          <Printer size={16} className="shrink-0" />
+          <span>{printando === "completo" ? "Gerando…" : "Baixar completo"}</span>
         </button>
+
         <button
           type="button"
           onClick={onAbrirProtocolo}
-          className="flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm font-medium text-white shrink-0"
+          className={`${btnBase} text-white shadow-sm`}
           style={{ backgroundColor: "var(--cb-primary, #8B3D52)" }}
         >
-          <ClipboardList size={16} />
-          <span className="whitespace-nowrap">Protocolo personalizado</span>
+          <ClipboardList size={16} className="shrink-0" />
+          <span>Protocolo personalizado</span>
         </button>
       </div>
     </div>

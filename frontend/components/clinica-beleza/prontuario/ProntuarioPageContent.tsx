@@ -9,6 +9,7 @@ import { ClinicaBelezaStandardPageHeader } from "@/components/clinica-beleza/Cli
 import { ClinicaBelezaAPI } from "@/lib/clinica-beleza-api";
 import { isProntuarioLocalTab } from "./prontuario-utils";
 import { FinanceiroPacienteCard } from "./FinanceiroPacienteCard";
+import { ProntuarioPacienteHeader } from "./ProntuarioPacienteHeader";
 import { ProntuarioTabBar } from "./ProntuarioTabBar";
 import { ProntuarioTabContent } from "./ProntuarioTabContent";
 import { useProntuarioPage } from "./useProntuarioPage";
@@ -22,6 +23,11 @@ export function ProntuarioPageContent() {
     data,
     loading,
     patientName,
+    paciente,
+    pacienteLoading,
+    alergiasTexto,
+    totalAtendimentos,
+    ultimoAtendimentoEm,
     consultas,
     consultasLoading,
     consultaParaFotosId,
@@ -73,21 +79,30 @@ export function ProntuarioPageContent() {
     <>
       <ClinicaBelezaStandardPageHeader
         title={`Prontuário — ${patientName || "Paciente"}`}
-        subtitle="Resumo, atendimentos, fotos e evolução. Inclusões só dentro do atendimento."
-        backHref={`/loja/${slug}/clinica-beleza/consultas`}
+        subtitle="Identificação do paciente, histórico e documentos clínicos."
+        backHref={`/loja/${slug}/clinica-beleza/pacientes`}
         icon={BookOpen}
       />
 
-      <div className="min-h-full bg-[var(--cb-page-bg,#f7f2f4)] dark:bg-gray-950 flex flex-col">
-        <div className="px-4 md:px-6 pt-2 pb-4 border-b border-gray-200 dark:border-neutral-800 bg-white/80 dark:bg-neutral-900/80">
+      <div className="flex min-h-full flex-col bg-[var(--cb-page-bg,#f7f2f4)] dark:bg-gray-950">
+        <div className="sticky top-0 z-20 space-y-3 border-b border-gray-200/90 bg-white/95 px-4 py-3 shadow-sm backdrop-blur dark:border-neutral-800 dark:bg-neutral-950/95 md:px-6">
           <button
             type="button"
             onClick={voltarHub}
-            className="inline-flex items-center gap-1.5 text-sm text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-gray-100 mb-3"
+            className="inline-flex items-center gap-1.5 text-sm font-medium text-gray-600 transition hover:text-gray-900 dark:text-gray-400 dark:hover:text-gray-100"
           >
             <ArrowLeft size={16} />
             Buscar outro paciente
           </button>
+
+          <ProntuarioPacienteHeader
+            slug={slug}
+            paciente={paciente}
+            loading={pacienteLoading}
+            totalAtendimentos={totalAtendimentos}
+            ultimoAtendimentoEm={ultimoAtendimentoEm}
+            alergiasTexto={alergiasTexto}
+          />
 
           <ProntuarioTabBar
             activeTab={activeTab}
@@ -102,7 +117,7 @@ export function ProntuarioPageContent() {
           />
         </div>
 
-        <div className="flex-1 p-4 md:p-6 lg:p-8 w-full space-y-4">
+        <div className="w-full flex-1 space-y-4 p-4 md:p-6 lg:p-8">
           {protocoloAberto && (
             <ProtocoloPersonalizadoModal
               patientId={patientId}
@@ -117,8 +132,8 @@ export function ProntuarioPageContent() {
             />
           )}
           {showDocsLoading ? (
-            <div className="text-center py-16 text-gray-500 dark:text-gray-400">
-              Carregando prontuário...
+            <div className="py-16 text-center text-sm text-gray-500 dark:text-gray-400">
+              Carregando prontuário…
             </div>
           ) : (
             <ProntuarioTabContent

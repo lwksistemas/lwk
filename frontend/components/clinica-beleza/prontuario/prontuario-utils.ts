@@ -42,6 +42,56 @@ export function resolvePatientDisplayName(patient: { name?: string; nome?: strin
   return patient.name || patient.nome || "Paciente";
 }
 
+/** Idade em anos completos a partir de YYYY-MM-DD (ou ISO). */
+export function calcularIdadeAnos(dataNascimento?: string | null): number | null {
+  const raw = (dataNascimento || "").trim();
+  if (!raw) return null;
+  const d = new Date(raw.length <= 10 ? `${raw}T12:00:00` : raw);
+  if (Number.isNaN(d.getTime())) return null;
+  const hoje = new Date();
+  let idade = hoje.getFullYear() - d.getFullYear();
+  const m = hoje.getMonth() - d.getMonth();
+  if (m < 0 || (m === 0 && hoje.getDate() < d.getDate())) idade -= 1;
+  if (idade < 0 || idade > 130) return null;
+  return idade;
+}
+
+export function formatarDataCurtaBr(valor?: string | null): string {
+  const raw = (valor || "").trim();
+  if (!raw) return "";
+  try {
+    const d = new Date(raw.length <= 10 ? `${raw}T12:00:00` : raw);
+    if (Number.isNaN(d.getTime())) return "";
+    return d.toLocaleDateString("pt-BR", {
+      day: "2-digit",
+      month: "2-digit",
+      year: "numeric",
+    });
+  } catch {
+    return "";
+  }
+}
+
+/**
+ * Alertas de alergia no cabeçalho.
+ * Vazio = não exibe (não interpreta como “sem alergia”).
+ * Texto de negação explícita = info suave; demais = alerta clínico.
+ */
+export function tipoAlertaAlergia(
+  texto?: string | null,
+): { tipo: "alerta" | "ok"; texto: string } | null {
+  const t = (texto || "").trim();
+  if (!t) return null;
+  const lower = t.toLowerCase();
+  if (
+    /^(nega|não|nao)\b/.test(lower) ||
+    /\b(sem alerg|nenhuma alerg|n[aã]o possui alerg|desconhece alerg|nega alerg)/.test(lower)
+  ) {
+    return { tipo: "ok", texto: t };
+  }
+  return { tipo: "alerta", texto: t };
+}
+
 export function extractAnamneseDisplayFields(anamnese: ProntuarioAnamneseItem | null | undefined) {
   if (!anamnese) return [];
   return ANAMNESE_DISPLAY_FIELDS.map(({ key, label }) => ({

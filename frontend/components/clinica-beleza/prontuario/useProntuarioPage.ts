@@ -11,6 +11,7 @@ import { buildConsultaDetailHref, buildConsultasBasePath } from "@/components/cl
 import { buildProntuarioConsultasResumo } from "./prontuario-consultas-utils";
 import { imprimirProntuarioPdf } from "./prontuario-document-print";
 import { isProntuarioLocalTab, resolvePatientDisplayName } from "./prontuario-utils";
+import type { ProntuarioPacienteHeaderData } from "./ProntuarioPacienteHeader";
 import type { ProntuarioTabId } from "./prontuario-types";
 
 export function useProntuarioPage() {
@@ -24,6 +25,9 @@ export function useProntuarioPage() {
   const [data, setData] = useState<ProntuarioData | null>(null);
   const [loading, setLoading] = useState(false);
   const [patientName, setPatientName] = useState("");
+  const [paciente, setPaciente] = useState<ProntuarioPacienteHeaderData | null>(null);
+  const [pacienteLoading, setPacienteLoading] = useState(true);
+  const [alergiasTexto, setAlergiasTexto] = useState<string | null>(null);
   const [consultas, setConsultas] = useState<Consulta[]>([]);
   const [consultasLoading, setConsultasLoading] = useState(true);
   const [printando, setPrintando] = useState<"secao" | "completo" | null>(null);
@@ -54,14 +58,50 @@ export function useProntuarioPage() {
     [patientId],
   );
 
-  const loadPatientName = useCallback(async () => {
+  const loadPaciente = useCallback(async () => {
+    setPacienteLoading(true);
     try {
-      const patient = await ClinicaBelezaAPI.get<{ name?: string; nome?: string }>(
-        `/patients/${patientId}/`,
-      );
-      setPatientName(resolvePatientDisplayName(patient));
+      const patient = await ClinicaBelezaAPI.get<{
+        id?: number;
+        name?: string;
+        nome?: string;
+        foto_url?: string | null;
+        telefone?: string | null;
+        phone?: string | null;
+        data_nascimento?: string | null;
+        birth_date?: string | null;
+        created_at?: string | null;
+      }>(`/patients/${patientId}/`);
+      const nome = resolvePatientDisplayName(patient);
+      setPatientName(nome);
+      setPaciente({
+        id: Number(patient.id) || patientId,
+        nome,
+        foto_url: patient.foto_url,
+        telefone: patient.telefone,
+        phone: patient.phone,
+        data_nascimento: patient.data_nascimento,
+        birth_date: patient.birth_date,
+        created_at: patient.created_at,
+      });
     } catch {
       setPatientName("Paciente");
+      setPaciente({ id: patientId, nome: "Paciente" });
+    } finally {
+      setPacienteLoading(false);
+    }
+  }, [patientId]);
+
+  const loadAlertasClinicos = useCallback(async () => {
+    try {
+      const result = await ClinicaBelezaAPI.prontuario.get(patientId, "anamnese");
+      const lista = Array.isArray(result.anamnese) ? result.anamnese : [];
+      const comAlergia = [...lista]
+        .reverse()
+        .find((item) => String(item?.alergias || "").trim());
+      setAlergiasTexto(comAlergia ? String(comAlergia.alergias).trim() : null);
+    } catch {
+      setAlergiasTexto(null);
     }
   }, [patientId]);
 
@@ -79,10 +119,10 @@ export function useProntuarioPage() {
   }, [patientId]);
 
   useEffect(() => {
-    void loadPatientName();
+    void loadPaciente();
     void loadConsultas();
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- carrega ao montar / mudar paciente
-  }, [loadPatientName, loadConsultas, patientId]);
+    void loadAlertasClinicos();
+  }, [loadPaciente, loadConsultas, loadAlertasClinicos, patientId]);
 
   const handleTabChange = (tabId: ProntuarioTabId) => {
     setActiveTab(tabId);
@@ -206,7 +246,17 @@ export function useProntuarioPage() {
     [loadConsultas, toast],
   );
 
-  const { consultaParaFotosId } = buildProntuarioConsultasResumo(consultas);
+  const resumoConsultas = buildProntuarioConsultasResumo(consultas);
+  const { consultaParaFotosId } = resumoConsultas;
+  const ultimoAtendimentoEm = (() => {
+    const ordenadas = [...consultas].sort((a, b) => {
+      const ta = Date.parse(a.data_inicio || a.appointment_date || a.data_fim || "") || 0;
+      const tb = Date.parse(b.data_inicio || b.appointment_date || b.data_fim || "") || 0;
+      return tb - ta;
+    });
+    const ultima = ordenadas[0];
+    return ultima?.data_inicio || ultima?.appointment_date || ultima?.data_fim || null;
+  })();
 
   return {
     slug,
@@ -215,6 +265,11 @@ export function useProntuarioPage() {
     data,
     loading,
     patientName,
+    paciente,
+    pacienteLoading,
+    alergiasTexto,
+    totalAtendimentos: resumoConsultas.total,
+    ultimoAtendimentoEm,
     consultas,
     consultasLoading,
     consultaParaFotosId,

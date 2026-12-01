@@ -51,19 +51,28 @@ describe("nav consultas", () => {
     expect(CLINICA_BELEZA_NAV_ITEMS.map((i) => i.label)).toContain("Financeiro");
   });
 
-  it("marca ativo na lista, na ficha e no hub legado", () => {
+  it("marca Atendimentos na lista e no hub; Clientes na ficha do prontuário", () => {
     const slug = "clinicaharmonis";
-    const path = "clinica-beleza/consultas";
-    expect(isClinicaBelezaNavActive("/loja/clinicaharmonis/clinica-beleza/consultas", slug, path)).toBe(
+    const pathConsultas = "clinica-beleza/consultas";
+    const pathClientes = "clinica-beleza/pacientes";
+    const ficha = "/loja/clinicaharmonis/clinica-beleza/pacientes/3/prontuario";
+
+    expect(isClinicaBelezaNavActive("/loja/clinicaharmonis/clinica-beleza/consultas", slug, pathConsultas)).toBe(
       true,
     );
-    expect(
-      isClinicaBelezaNavActive("/loja/clinicaharmonis/clinica-beleza/pacientes/3/prontuario", slug, path),
-    ).toBe(true);
-    expect(isClinicaBelezaNavActive("/loja/clinicaharmonis/clinica-beleza/prontuario", slug, path)).toBe(
+    expect(isClinicaBelezaNavActive("/loja/clinicaharmonis/clinica-beleza/prontuario", slug, pathConsultas)).toBe(
       true,
     );
-    expect(isClinicaBelezaNavActive("/loja/clinicaharmonis/clinica-beleza/pacientes", slug, path)).toBe(
+    expect(isClinicaBelezaNavActive(ficha, slug, pathConsultas)).toBe(false);
+    expect(isClinicaBelezaNavActive("/loja/clinicaharmonis/clinica-beleza/pacientes", slug, pathConsultas)).toBe(
+      false,
+    );
+
+    expect(isClinicaBelezaNavActive(ficha, slug, pathClientes)).toBe(true);
+    expect(isClinicaBelezaNavActive("/loja/clinicaharmonis/clinica-beleza/pacientes", slug, pathClientes)).toBe(
+      true,
+    );
+    expect(isClinicaBelezaNavActive("/loja/clinicaharmonis/clinica-beleza/consultas", slug, pathClientes)).toBe(
       false,
     );
   });

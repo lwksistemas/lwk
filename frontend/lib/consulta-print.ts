@@ -160,12 +160,17 @@ export async function abrirPdfBlobFromResponse(
   if (blob.size < 100) {
     throw new Error("PDF vazio ou inválido.");
   }
-  // File com nome do Content-Disposition: o Chrome usa esse nome no download (não o UUID do blob:).
-  const nome = filenameFromContentDisposition(response.headers.get("content-disposition"));
-  const arquivo =
-    nome && nome.toLowerCase().endsWith(".pdf")
-      ? new File([blob], nome, { type: "application/pdf" })
-      : blob;
+  const nomeHeader = filenameFromContentDisposition(response.headers.get("content-disposition"));
+  const nome =
+    nomeHeader && nomeHeader.toLowerCase().endsWith(".pdf")
+      ? nomeHeader
+      : "documento.pdf";
+
+  // Chrome/PWA: Salvar a partir de blob: na aba usa UUID. O <a download> preserva o nome.
+  const { downloadBlobFile } = await import("@/lib/download-blob");
+  downloadBlobFile(blob, nome);
+
+  const arquivo = new File([blob], nome, { type: "application/pdf" });
   const url = window.URL.createObjectURL(arquivo);
   try {
     if (janela !== undefined) {

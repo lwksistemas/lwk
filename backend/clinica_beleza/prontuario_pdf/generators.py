@@ -45,6 +45,8 @@ class _NumberedCanvas(canvas.Canvas):
 
     patient_label: str = ""
     atendimento_label: str = ""
+    # Distância do topo da página até o início da área útil (igual ao topMargin do doc).
+    top_margin: float = MARGIN
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -63,7 +65,7 @@ class _NumberedCanvas(canvas.Canvas):
         super().save()
 
     def _draw_continuacao(self):
-        """Nome do paciente / atendimento — só a partir da 2ª página."""
+        """Nome do paciente / atendimento — só a partir da 2ª página, abaixo do timbrado."""
         if self._pageNumber <= 1:
             return
         partes: list[str] = []
@@ -78,9 +80,12 @@ class _NumberedCanvas(canvas.Canvas):
         texto = " · ".join(partes)
         if len(texto) > 95:
             texto = texto[:92] + "…"
+        # Logo/timbrado ocupa o topo; desenha perto do fim da margem superior (área útil).
+        top = float(getattr(self, "top_margin", None) or MARGIN)
+        y = A4[1] - top + 3.5 * mm
         self.setFont("Helvetica", 7)
         self.setFillGray(0.45)
-        self.drawString(MARGIN, A4[1] - 12 * mm, texto)
+        self.drawString(MARGIN, y, texto)
 
     def _draw_page_number(self, total: int):
         from django.utils import timezone
@@ -107,7 +112,11 @@ class _NumberedCanvas(canvas.Canvas):
         )
 
 
-def make_numbered_canvas(patient_label: str = "", atendimento_label: str = ""):
+def make_numbered_canvas(
+    patient_label: str = "",
+    atendimento_label: str = "",
+    top_margin: float | None = None,
+):
     """Factory para SimpleDocTemplate (canvasmaker) com identificação do paciente."""
 
     class _Canvas(_NumberedCanvas):
@@ -115,6 +124,7 @@ def make_numbered_canvas(patient_label: str = "", atendimento_label: str = ""):
             super().__init__(*args, **kwargs)
             self.patient_label = (patient_label or "").strip()
             self.atendimento_label = (atendimento_label or "").strip()
+            self.top_margin = float(top_margin) if top_margin is not None else float(MARGIN)
 
     return _Canvas
 
@@ -262,12 +272,13 @@ def _build_pdf(
     """Monta PDF com cabeçalho (logo/texto) e mescla timbrado se houver."""
     buffer = BytesIO()
     styles = _get_styles()
+    top = get_top_margin(loja_id)
     doc = SimpleDocTemplate(
         buffer,
         pagesize=A4,
         leftMargin=MARGIN,
         rightMargin=MARGIN,
-        topMargin=get_top_margin(loja_id),
+        topMargin=top,
         bottomMargin=MARGIN + 10 * mm,
     )
     all_elements = []
@@ -275,7 +286,9 @@ def _build_pdf(
     all_elements.extend(elements)
     doc.build(
         all_elements,
-        canvasmaker=make_numbered_canvas(patient_label, atendimento_label),
+        canvasmaker=make_numbered_canvas(
+            patient_label, atendimento_label, top_margin=top,
+        ),
     )
     buffer.seek(0)
     return _finalize_pdf_bytes(loja_id, buffer)
@@ -361,10 +374,11 @@ def gerar_pdf_consulta_secao(consulta, secao: str) -> BytesIO:
         else:
             vazios.append("estoque")
 
+        # Mesma ordem da janela: API lista por -created_at (mais recente primeiro).
         fotos = list(
             PacienteFotoAcompanhamento.objects
             .filter(consulta_id=consulta.pk)
-            .order_by("created_at", "id"),
+            .order_by("-created_at", "-id"),
         )
         if fotos:
             elements.extend(_build_atendimento_fotos_elements(fotos, styles))
@@ -470,13 +484,14 @@ def gerar_pdf_secao(patient_id: int, secao: str) -> BytesIO:
         raise ValueError(f"Paciente {patient_id} não encontrado.")
 
     loja_id = patient.loja_id
+    top = get_top_margin(loja_id)
 
     doc = SimpleDocTemplate(
         buffer,
         pagesize=A4,
         leftMargin=MARGIN,
         rightMargin=MARGIN,
-        topMargin=get_top_margin(loja_id),
+        topMargin=top,
         bottomMargin=MARGIN + 10 * mm,
     )
 
@@ -534,7 +549,10 @@ def gerar_pdf_secao(patient_id: int, secao: str) -> BytesIO:
 
     doc.build(
         elements,
-        canvasmaker=make_numbered_canvas(getattr(patient, "nome", "") or ""),
+        canvasmaker=make_numbered_canvas(
+            getattr(patient, "nome", "") or "",
+            top_margin=top,
+        ),
     )
     buffer.seek(0)
     return _finalize_pdf_bytes(loja_id, buffer)
@@ -553,13 +571,14 @@ def gerar_pdf_prontuario_completo(patient_id: int) -> BytesIO:
         raise ValueError(f"Paciente {patient_id} não encontrado.")
 
     loja_id = patient.loja_id
+    top = get_top_margin(loja_id)
 
     doc = SimpleDocTemplate(
         buffer,
         pagesize=A4,
         leftMargin=MARGIN,
         rightMargin=MARGIN,
-        topMargin=get_top_margin(loja_id),
+        topMargin=top,
         bottomMargin=MARGIN + 10 * mm,
     )
 
@@ -624,7 +643,10 @@ def gerar_pdf_prontuario_completo(patient_id: int) -> BytesIO:
 
     doc.build(
         elements,
-        canvasmaker=make_numbered_canvas(getattr(patient, "nome", "") or ""),
+        canvasmaker=make_numbered_canvas(
+            getattr(patient, "nome", "") or "",
+            top_margin=top,
+        ),
     )
     buffer.seek(0)
     return _finalize_pdf_bytes(loja_id, buffer)

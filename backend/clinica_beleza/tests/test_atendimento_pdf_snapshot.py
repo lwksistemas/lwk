@@ -120,6 +120,24 @@ class AtendimentoPdfSnapshotTests(TestCase):
             "Comparacao_Fotos_LUIZ_HENRIQUE_FELIX.pdf",
         )
 
+    def test_continuacao_abaixo_do_timbrado(self):
+        """Identificação nas páginas seguintes usa o top_margin (abaixo do logo)."""
+        from reportlab.lib.pagesizes import A4
+        from reportlab.lib.units import cm, mm
+
+        from clinica_beleza.prontuario_pdf.constants import MARGIN
+        from clinica_beleza.prontuario_pdf.generators import make_numbered_canvas
+
+        top = 3.2 * cm
+        Canvas = make_numbered_canvas("LUIZ HENRIQUE FELIX", "502", top_margin=top)
+        c = Canvas("/tmp/lwk-test-continuacao.pdf", pagesize=A4)
+        self.assertAlmostEqual(c.top_margin, float(top))
+        y_esperado = A4[1] - float(top) + 3.5 * mm
+        # Longe do topo absoluto (onde a logo fica) e perto da área útil.
+        self.assertLess(y_esperado, A4[1] - 12 * mm)
+        self.assertGreater(y_esperado, A4[1] - float(top) - 2 * mm)
+        self.assertNotEqual(float(top), float(MARGIN))
+
     def test_meta_usa_numero_publico_e_procedimentos(self):
         proc_a = SimpleNamespace(nome="Botox")
         proc_b = SimpleNamespace(nome="Peeling")

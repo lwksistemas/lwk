@@ -268,6 +268,7 @@ def gerar_pdf_comparacao_fotos(*, patient, fotos: list, invertido: bool = False)
 
     loja_id = patient.loja_id
     styles = _get_styles()
+    top = get_top_margin(loja_id)
 
     buffer = BytesIO()
     doc = SimpleDocTemplate(
@@ -275,7 +276,7 @@ def gerar_pdf_comparacao_fotos(*, patient, fotos: list, invertido: bool = False)
         pagesize=A4,
         leftMargin=MARGIN,
         rightMargin=MARGIN,
-        topMargin=get_top_margin(loja_id),
+        topMargin=top,
         bottomMargin=MARGIN + 10 * mm,
     )
 
@@ -338,7 +339,10 @@ def gerar_pdf_comparacao_fotos(*, patient, fotos: list, invertido: bool = False)
 
     doc.build(
         elements,
-        canvasmaker=make_numbered_canvas(getattr(patient, "nome", "") or ""),
+        canvasmaker=make_numbered_canvas(
+            getattr(patient, "nome", "") or "",
+            top_margin=top,
+        ),
     )
     buffer.seek(0)
     tipo_cab, dados_cab = _resolver_cabecalho(loja_id)

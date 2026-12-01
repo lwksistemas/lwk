@@ -82,5 +82,14 @@ export function filtrarFotosDaConsulta(
   fotos: PacienteFotoItem[],
   consultaId: number,
 ): PacienteFotoItem[] {
-  return fotos.filter((f) => f.consulta_id === consultaId);
+  // Mantém a ordem da API (-created_at): mais recente primeiro — igual ao PDF.
+  return fotos
+    .filter((f) => f.consulta_id === consultaId)
+    .slice()
+    .sort((a, b) => {
+      const ta = a.created_at ? Date.parse(a.created_at) : 0;
+      const tb = b.created_at ? Date.parse(b.created_at) : 0;
+      if (tb !== ta) return tb - ta;
+      return (b.id || 0) - (a.id || 0);
+    });
 }

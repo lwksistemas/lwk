@@ -18,13 +18,13 @@ const consulta = (partial: Partial<Consulta> & Pick<Consulta, "id" | "status">):
   }) as Consulta;
 
 describe("indicadores atendimento", () => {
-  it("filtra fotos só pelo consulta_id", () => {
+  it("filtra fotos só pelo consulta_id e ordena do mais recente", () => {
     const fotos = [
-      { id: 1, consulta_id: 10, url: "a", origem: "painel", origem_display: "", consulta_data: "", created_at: "" },
-      { id: 2, consulta_id: 20, url: "b", origem: "painel", origem_display: "", consulta_data: "", created_at: "" },
-      { id: 3, consulta_id: 10, url: "c", origem: "painel", origem_display: "", consulta_data: "", created_at: "" },
+      { id: 1, consulta_id: 10, url: "a", origem: "painel", origem_display: "", consulta_data: "", created_at: "2026-01-01T10:00:00Z" },
+      { id: 2, consulta_id: 20, url: "b", origem: "painel", origem_display: "", consulta_data: "", created_at: "2026-01-02T10:00:00Z" },
+      { id: 3, consulta_id: 10, url: "c", origem: "painel", origem_display: "", consulta_data: "", created_at: "2026-01-03T10:00:00Z" },
     ];
-    expect(filtrarFotosDaConsulta(fotos, 10).map((f) => f.id)).toEqual([1, 3]);
+    expect(filtrarFotosDaConsulta(fotos, 10).map((f) => f.id)).toEqual([3, 1]);
   });
 
   it("agrega indicadores por vínculo explícito", () => {

@@ -29,12 +29,16 @@ export function ProntuarioAnamneseSection({ anamnese }: ProntuarioAnamneseSectio
     );
   }
 
-  const fields = extractAnamneseDisplayFields(anamnese);
+  const fieldsResumo = extractAnamneseDisplayFields(anamnese);
+  const fieldsCompletos = extractAnamneseDisplayFields(anamnese, { incluirVazios: true });
   const alertaAlergia = tipoAlertaAlergia(anamnese.alergias);
   const condicoes = String(anamnese.condicoes_clinicas || "").trim();
   const dataRef = anamnese.updated_at || anamnese.created_at;
+  const situacao = anamnese.situacao_preenchimento || "Em branco";
+  const numero =
+    anamnese.consulta_numero || (anamnese.consulta_id ? String(anamnese.consulta_id) : "");
 
-  if (fields.length === 0) {
+  if (fieldsResumo.length === 0 && situacao === "Em branco") {
     return (
       <ClinicaBelezaPanel className="p-12 text-center text-sm text-gray-500 dark:text-gray-400">
         Anamnese sem dados preenchidos.
@@ -42,8 +46,7 @@ export function ProntuarioAnamneseSection({ anamnese }: ProntuarioAnamneseSectio
     );
   }
 
-  const camposResumo = fields.slice(0, 4);
-  const camposExibidos = completo ? fields : camposResumo;
+  const camposExibidos = completo ? fieldsCompletos : fieldsResumo.slice(0, 4);
 
   return (
     <div className="space-y-4">
@@ -59,12 +62,14 @@ export function ProntuarioAnamneseSection({ anamnese }: ProntuarioAnamneseSectio
                 {anamnese.tipo_ficha || "Ficha clínica"}
               </h3>
               <span className="rounded-full bg-gray-100 px-2 py-0.5 text-[11px] font-semibold text-gray-700 dark:bg-neutral-800 dark:text-gray-200">
-                {anamnese.situacao_preenchimento || "Preenchida"}
+                {situacao}
               </span>
             </div>
             <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
               {dataRef ? formatProntuarioDate(dataRef) : "—"}
               {anamnese.updated_at ? " · Atualizada" : " · Registrada"}
+              {anamnese.professional_name ? ` · ${anamnese.professional_name}` : ""}
+              {numero ? ` · Atendimento #${numero}` : ""}
             </p>
           </div>
           <button
@@ -112,12 +117,20 @@ export function ProntuarioAnamneseSection({ anamnese }: ProntuarioAnamneseSectio
         )}
 
         <div className="mt-4 space-y-4">
-          {camposExibidos.map(({ label, value }) => (
+          {camposExibidos.map(({ label, value, vazio }) => (
             <div key={label}>
               <p className="mb-1 text-xs font-medium uppercase tracking-wide text-gray-500 dark:text-gray-400">
                 {label}
               </p>
-              <p className="text-sm whitespace-pre-wrap text-gray-700 dark:text-gray-300">{value}</p>
+              <p
+                className={`text-sm whitespace-pre-wrap ${
+                  vazio
+                    ? "italic text-gray-400 dark:text-gray-500"
+                    : "text-gray-700 dark:text-gray-300"
+                }`}
+              >
+                {value}
+              </p>
             </div>
           ))}
         </div>

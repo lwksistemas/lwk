@@ -53,22 +53,14 @@ def re_busca_tuss(texto: str) -> bool:
 
 
 def titulo_prescricao_memed(prescricao) -> str:
-    """Título curto: usa classificação confiável; senão "Prescrição Memed"."""
+    """Título curto alinhado à aba: Receituário | Pedido de Exame | Atestado.
+
+    Itens sem sinal Memed confiável permanecem na aba Receitas (seção receituario),
+    com título "Receituário" e origem Memed no card — sem duplicar "Prescrição Memed".
+    """
     secao = classificar_secao_prescricao_memed(prescricao)
     if secao == "pedido_exame":
         return "Pedido de Exame"
     if secao == "atestado":
         return "Atestado / Declaração"
-
-    itens = prescricao.itens if isinstance(getattr(prescricao, "itens", None), list) else []
-    tem_medicamento = False
-    for item in itens:
-        if not isinstance(item, dict):
-            continue
-        tipo = str(item.get("tipo") or "").strip().lower()
-        if tipo in ("medicamento", "formula", "fórmula", "manipulado") or "medic" in tipo:
-            tem_medicamento = True
-            break
-    if tem_medicamento:
-        return "Receituário"
-    return "Prescrição Memed"
+    return "Receituário"

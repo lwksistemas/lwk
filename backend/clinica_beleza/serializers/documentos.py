@@ -197,12 +197,44 @@ class ProntuarioSectionSerializer(serializers.Serializer):
             "origem": "Análise automatizada",
         }
 
+    def _procedimentos_evolucao(self, evo) -> list[str]:
+        nomes: list[str] = []
+        vistos: set[str] = set()
+
+        def _add(nome: str | None) -> None:
+            texto = (nome or "").strip()
+            if not texto:
+                return
+            chave = texto.casefold()
+            if chave in vistos:
+                return
+            vistos.add(chave)
+            nomes.append(texto)
+
+        _add(getattr(evo, "procedimento_realizado", None))
+        consulta = getattr(evo, "consulta", None)
+        if consulta is None:
+            return nomes
+        appointment = getattr(consulta, "appointment", None)
+        if appointment is not None:
+            try:
+                for ap in appointment.appointment_procedures.all():
+                    proc = getattr(ap, "procedure", None)
+                    _add(getattr(proc, "nome", None))
+            except Exception:
+                pass
+        proc = getattr(consulta, "procedure", None)
+        _add(getattr(proc, "nome", None))
+        return nomes
+
     def _serialize_evolucao(self, evo):
         consulta = getattr(evo, "consulta", None)
+        procedimentos = self._procedimentos_evolucao(evo)
         return {
             "id": evo.id,
             "descricao": evo.descricao,
             "procedimento_realizado": evo.procedimento_realizado,
+            "procedimentos": procedimentos,
             "produtos_utilizados": evo.produtos_utilizados,
             "orientacoes": evo.orientacoes,
             "satisfacao": getattr(evo, "satisfacao", None),
@@ -214,20 +246,36 @@ class ProntuarioSectionSerializer(serializers.Serializer):
             "tipo_fonte": "evolucao",
         }
 
+    def _situacao_anamnese(self, anamnese) -> str:
+        """Em branco | Preenchimento parcial | Completa (inclui peso/altura)."""
+        texto_keys = (
+            "queixa_principal",
+            "historico_medico",
+            "medicamentos_uso",
+            "alergias",
+            "condicoes_clinicas",
+            "tipo_pele",
+            "pressao_arterial",
+            "observacoes",
+        )
+        preenchidos = 0
+        total = len(texto_keys) + 2  # peso + altura
+        for key in texto_keys:
+            if str(getattr(anamnese, key, "") or "").strip():
+                preenchidos += 1
+        if getattr(anamnese, "peso", None) is not None:
+            preenchidos += 1
+        if getattr(anamnese, "altura", None) is not None:
+            preenchidos += 1
+        if preenchidos == 0:
+            return "Em branco"
+        if preenchidos >= total:
+            return "Completa"
+        return "Preenchimento parcial"
+
     def _serialize_anamnese(self, anamnese):
         if anamnese is None:
             return None
-        campos = [
-            anamnese.queixa_principal,
-            anamnese.historico_medico,
-            anamnese.medicamentos_uso,
-            anamnese.alergias,
-            anamnese.condicoes_clinicas,
-            anamnese.tipo_pele,
-            anamnese.pressao_arterial,
-            anamnese.observacoes,
-        ]
-        preenchido = any(str(c or "").strip() for c in campos)
         return {
             "id": anamnese.id,
             "queixa_principal": anamnese.queixa_principal,
@@ -246,7 +294,7 @@ class ProntuarioSectionSerializer(serializers.Serializer):
             "data": anamnese.created_at.isoformat() if anamnese.created_at else None,
             "tipo_fonte": "anamnese",
             "tipo_ficha": "Ficha clínica",
-            "situacao_preenchimento": "Preenchida" if preenchido else "Em branco",
+            "situacao_preenchimento": self._situacao_anamnese(anamnese),
             "updated_at": anamnese.updated_at.isoformat() if anamnese.updated_at else None,
         }
 

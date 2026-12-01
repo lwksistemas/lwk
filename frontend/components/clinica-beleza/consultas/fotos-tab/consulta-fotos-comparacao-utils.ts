@@ -32,12 +32,31 @@ export function rotuloPosicaoCronologica(
   return "Intermediário";
 }
 
+/** Dia civil (UTC) da foto: prioriza data do atendimento (dd/MM/yyyy). */
+function dataCalendarioUtcMs(f: PacienteFotoItem): number | null {
+  const consulta = (f.consulta_data || "").trim();
+  if (/^\d{2}\/\d{2}\/\d{4}/.test(consulta)) {
+    const [data] = consulta.split(/\s+/);
+    const [d, m, y] = data.split("/").map(Number);
+    if (y && m && d) return Date.UTC(y, m - 1, d);
+  }
+  const iso = (f.created_at || "").trim();
+  const mIso = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso);
+  if (mIso) {
+    return Date.UTC(Number(mIso[1]), Number(mIso[2]) - 1, Number(mIso[3]));
+  }
+  const ta = fotoComparacaoMs(f);
+  if (!ta) return null;
+  const dt = new Date(ta);
+  return Date.UTC(dt.getFullYear(), dt.getMonth(), dt.getDate());
+}
+
+/** Diferença em dias de calendário (ex.: 27/08 → 21/11 = 86), independente do horário. */
 export function diasEntreFotos(a: PacienteFotoItem, b: PacienteFotoItem): number | null {
-  const ta = fotoComparacaoMs(a);
-  const tb = fotoComparacaoMs(b);
-  if (!ta || !tb) return null;
-  const diff = Math.abs(tb - ta);
-  return Math.round(diff / (24 * 60 * 60 * 1000));
+  const ua = dataCalendarioUtcMs(a);
+  const ub = dataCalendarioUtcMs(b);
+  if (ua == null || ub == null) return null;
+  return Math.round(Math.abs(ub - ua) / (24 * 60 * 60 * 1000));
 }
 
 export function intervaloDiasResumo(fotos: PacienteFotoItem[]): string | null {

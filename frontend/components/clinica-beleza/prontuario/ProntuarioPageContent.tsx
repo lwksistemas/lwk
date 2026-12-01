@@ -60,6 +60,7 @@ export function ProntuarioPageContent() {
   const [protocoloAberto, setProtocoloAberto] = useState(false);
   const [headerCompacto, setHeaderCompacto] = useState(false);
   const scrollSentinelRef = useRef<HTMLDivElement | null>(null);
+  const stickyHeaderRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     let ativo = true;
@@ -103,12 +104,29 @@ export function ProntuarioPageContent() {
       {
         root: scrollRoot,
         threshold: 0,
-        rootMargin: "-4px 0px 0px 0px",
+        // Compacta cedo para o bloco sticky não empurrar as abas para fora da tela.
+        rootMargin: "-48px 0px 0px 0px",
       },
     );
     observer.observe(sentinel);
     return () => observer.disconnect();
   }, []);
+
+  useEffect(() => {
+    const el = stickyHeaderRef.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const apply = () => {
+      const h = Math.ceil(el.getBoundingClientRect().height);
+      document.documentElement.style.setProperty("--prontuario-sticky-h", `${h}px`);
+    };
+    apply();
+    const ro = new ResizeObserver(apply);
+    ro.observe(el);
+    return () => {
+      ro.disconnect();
+      document.documentElement.style.removeProperty("--prontuario-sticky-h");
+    };
+  }, [headerCompacto, activeTab]);
 
   const showDocsLoading = loading && !isProntuarioLocalTab(activeTab);
   const mostrarPrazoButton = isAdmin && activeTab === "resumo";
@@ -124,7 +142,10 @@ export function ProntuarioPageContent() {
 
       <div className="flex min-h-full flex-col bg-[var(--cb-page-bg,#f7f2f4)] dark:bg-gray-950">
         <div ref={scrollSentinelRef} className="h-px w-full shrink-0" aria-hidden />
-        <div className="sticky top-0 z-30 space-y-2 border-b border-gray-200/90 bg-white/95 px-4 py-2.5 shadow-sm backdrop-blur supports-[backdrop-filter]:bg-white/90 dark:border-neutral-800 dark:bg-neutral-950/95 dark:supports-[backdrop-filter]:bg-neutral-950/90 md:px-6 sm:space-y-3 sm:py-3">
+        <div
+          ref={stickyHeaderRef}
+          className="sticky top-0 z-40 space-y-2 border-b border-gray-200/90 bg-white/95 px-4 py-2.5 shadow-sm backdrop-blur supports-[backdrop-filter]:bg-white/90 dark:border-neutral-800 dark:bg-neutral-950/95 dark:supports-[backdrop-filter]:bg-neutral-950/90 md:px-6 sm:space-y-3 sm:py-3"
+        >
           {!headerCompacto ? (
             <button
               type="button"
@@ -147,6 +168,7 @@ export function ProntuarioPageContent() {
             alergiasTexto={alergiasTexto}
           />
 
+          {/* Abas sempre no fim do sticky para não ficarem atrás do cabeçalho do paciente */}
           <ProntuarioTabBar
             activeTab={activeTab}
             onTabChange={handleTabChange}

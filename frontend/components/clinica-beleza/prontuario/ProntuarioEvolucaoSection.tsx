@@ -4,7 +4,11 @@ import { useMemo, useState } from "react";
 import { ExternalLink, Filter } from "lucide-react";
 import { ClinicaBelezaPanel } from "@/components/clinica-beleza/ClinicaBelezaPageContent";
 import type { ProntuarioEvolucaoItem } from "@/lib/clinica-beleza-api";
-import { extractEvolucaoDisplayFields, formatProntuarioDate } from "./prontuario-utils";
+import {
+  evolucaoTemConteudoExtra,
+  extractEvolucaoDisplayFields,
+  formatProntuarioDate,
+} from "./prontuario-utils";
 import {
   EVOLUCAO_FILTROS_VAZIOS,
   filtrarEvolucoes,
@@ -21,6 +25,14 @@ const SELECT_CLASS =
 interface ProntuarioEvolucaoSectionProps {
   evolucoes: ProntuarioEvolucaoItem[] | null | undefined;
   onAbrirConsulta?: (consultaId: number) => void;
+}
+
+function procedimentosEvolucao(evo: ProntuarioEvolucaoItem): string[] {
+  if (evo.procedimentos && evo.procedimentos.length > 0) {
+    return evo.procedimentos.filter((p) => Boolean((p || "").trim()));
+  }
+  const unico = (evo.procedimento_realizado || "").trim();
+  return unico ? [unico] : [];
 }
 
 export function ProntuarioEvolucaoSection({
@@ -117,6 +129,12 @@ export function ProntuarioEvolucaoSection({
         </div>
       </section>
 
+      <p className="text-sm font-medium text-gray-700 dark:text-gray-200">
+        {lista.length} registro{lista.length === 1 ? "" : "s"} encontrado
+        {lista.length === 1 ? "" : "s"}
+        {filtrosAtivos ? " com os filtros atuais" : ""}
+      </p>
+
       {lista.length === 0 ? (
         <ClinicaBelezaPanel className="p-10 text-center text-sm text-gray-500 dark:text-gray-400">
           Nenhuma evolução com esses filtros.
@@ -125,8 +143,10 @@ export function ProntuarioEvolucaoSection({
         <ol className="relative space-y-4 border-l-2 border-gray-200 pl-4 dark:border-neutral-700 sm:pl-5">
           {lista.map((evo) => {
             const aberto = Boolean(abertos[evo.id]);
-            const resumo = resumoEvolucao(evo.descricao || evo.procedimento_realizado || "");
+            const procs = procedimentosEvolucao(evo);
+            const resumo = resumoEvolucao(evo.descricao || procs.join(", ") || "");
             const campos = extractEvolucaoDisplayFields(evo);
+            const temExtra = evolucaoTemConteudoExtra(evo, resumo);
             const numero = evo.consulta_numero || (evo.consulta_id ? String(evo.consulta_id) : "");
             return (
               <li key={evo.id} className="relative">
@@ -143,9 +163,7 @@ export function ProntuarioEvolucaoSection({
                       </p>
                       <p className="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
                         {evo.professional_name || "Profissional não informado"}
-                        {evo.procedimento_realizado
-                          ? ` · ${evo.procedimento_realizado}`
-                          : ""}
+                        {procs.length > 0 ? ` · ${procs.join(", ")}` : ""}
                         {numero ? ` · Atendimento #${numero}` : ""}
                       </p>
                     </div>
@@ -161,9 +179,9 @@ export function ProntuarioEvolucaoSection({
                     ) : null}
                   </div>
 
-                  {resumo ? (
+                  {!aberto && resumo ? (
                     <p className="mt-3 text-sm leading-relaxed text-gray-700 dark:text-gray-300">
-                      {aberto ? null : resumo}
+                      {resumo}
                     </p>
                   ) : null}
 
@@ -182,14 +200,16 @@ export function ProntuarioEvolucaoSection({
                     </div>
                   ) : null}
 
-                  <button
-                    type="button"
-                    onClick={() => setAbertos((m) => ({ ...m, [evo.id]: !aberto }))}
-                    className="mt-2 text-xs font-semibold"
-                    style={{ color: "var(--cb-primary, #8B3D52)" }}
-                  >
-                    {aberto ? "Recolher" : "Visualizar completo"}
-                  </button>
+                  {temExtra ? (
+                    <button
+                      type="button"
+                      onClick={() => setAbertos((m) => ({ ...m, [evo.id]: !aberto }))}
+                      className="mt-2 text-xs font-semibold"
+                      style={{ color: "var(--cb-primary, #8B3D52)" }}
+                    >
+                      {aberto ? "Recolher" : "Visualizar completo"}
+                    </button>
+                  ) : null}
                 </article>
               </li>
             );

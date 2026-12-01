@@ -15,10 +15,10 @@ class MemedClassificacaoTests(TestCase):
         self.assertEqual(classificar_secao_prescricao_memed(presc), "receituario")
         self.assertEqual(titulo_prescricao_memed(presc), "Receituário")
 
-    def test_sem_classificacao_confiavel_nao_forca_receituario_no_titulo(self):
+    def test_sem_classificacao_confiavel_fica_na_aba_receitas_com_titulo_receituario(self):
         presc = SimpleNamespace(itens=[{"nome": "Item sem tipo"}], resumo="Item sem tipo")
         self.assertEqual(classificar_secao_prescricao_memed(presc), "receituario")
-        self.assertEqual(titulo_prescricao_memed(presc), "Prescrição Memed")
+        self.assertEqual(titulo_prescricao_memed(presc), "Receituário")
 
     def test_pedido_exame_por_tipo(self):
         presc = SimpleNamespace(itens=[{"tipo": "exame", "nome": "Hemograma"}], resumo="Hemograma")

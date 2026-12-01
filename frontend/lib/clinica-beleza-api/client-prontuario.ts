@@ -38,11 +38,15 @@ export function normalizarDocItem(raw: Record<string, unknown>): Record<string, 
 }
 
 function normalizarEvolucaoItem(raw: Record<string, unknown>): Record<string, unknown> {
+  const procedimentos = Array.isArray(raw.procedimentos)
+    ? (raw.procedimentos as unknown[]).map((p) => String(p || "").trim()).filter(Boolean)
+    : undefined;
   return {
     ...raw,
     professional_name: raw.professional_name ?? raw.profissional_nome ?? null,
     created_at: raw.created_at ?? raw.data ?? null,
     consulta_numero: raw.consulta_numero ?? null,
+    procedimentos,
   };
 }
 
@@ -52,7 +56,9 @@ function normalizarAnamneseItem(
   if (!raw) return null;
   return {
     ...raw,
+    professional_name: raw.professional_name ?? raw.profissional_nome ?? null,
     created_at: raw.created_at ?? raw.data ?? null,
+    consulta_numero: raw.consulta_numero ?? null,
   };
 }
 

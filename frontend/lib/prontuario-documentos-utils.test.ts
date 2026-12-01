@@ -27,7 +27,7 @@ describe("prontuario documentos utils", () => {
   it("oculta badge de tipo quando já está no título", () => {
     expect(deveExibirBadgeTipo("Receituário", "Receituário")).toBe(false);
     expect(deveExibirBadgeTipo("Pedido de Exame", "Pedido de Exame")).toBe(false);
-    expect(deveExibirBadgeTipo("Prescrição Memed", "Receituário")).toBe(true);
+    expect(deveExibirBadgeTipo("Atestado / Declaração", "Atestado / Declaração")).toBe(false);
   });
 
   it("filtra por profissional e tipo", () => {

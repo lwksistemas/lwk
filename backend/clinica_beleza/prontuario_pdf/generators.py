@@ -1,9 +1,12 @@
 """Funções públicas de geração de PDF do prontuário."""
+import logging
 from io import BytesIO
+from xml.sax.saxutils import escape as xml_escape
 
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.units import mm
-from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer
+from reportlab.pdfgen import canvas
+from reportlab.platypus import KeepTogether, Paragraph, SimpleDocTemplate, Spacer
 
 from ..documento_service import listar_prontuario_paciente
 from ..models import (
@@ -31,6 +34,64 @@ from .elements import (
 )
 from .header import _build_header_elements, _resolver_cabecalho, get_top_margin
 from .styles import _get_styles
+
+logger = logging.getLogger(__name__)
+
+
+class _NumberedCanvas(canvas.Canvas):
+    """Canvas com numeração de páginas no rodapé."""
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self._saved_page_states: list[dict] = []
+
+    def showPage(self):
+        self._saved_page_states.append(dict(self.__dict__))
+        self._startPage()
+
+    def save(self):
+        total = len(self._saved_page_states)
+        for state in self._saved_page_states:
+            self.__dict__.update(state)
+            self._draw_page_number(total)
+            super().showPage()
+        super().save()
+
+    def _draw_page_number(self, total: int):
+        page = self._pageNumber
+        self.setFont("Helvetica", 8)
+        self.setFillGray(0.35)
+        self.drawCentredString(
+            A4[0] / 2,
+            10 * mm,
+            f"Página {page} de {total}",
+        )
+
+
+def _append_documento_prontuario(elements: list, item, styles) -> None:
+    """Inclui um item do prontuário no PDF; em falha, registra aviso (não omite em silêncio)."""
+    try:
+        if isinstance(item, PrescricaoMemed):
+            elements.extend(_build_prescricao_memed_elements(item, styles))
+        elif isinstance(item, ResultadoExamePaciente):
+            elements.extend(_build_resultado_exame_elements(item, styles))
+        elif isinstance(item, DocumentoClinico):
+            elements.extend(_build_documento_elements(item, styles))
+            elements.append(Spacer(1, 4 * mm))
+        else:
+            raise TypeError(f"tipo não suportado: {type(item).__name__}")
+    except Exception as exc:
+        logger.exception("Falha ao incluir item no PDF do prontuário: %s", type(item).__name__)
+        item_id = getattr(item, "id", None)
+        rotulo = f"#{item_id}" if item_id is not None else type(item).__name__
+        elements.append(
+            Paragraph(
+                f"<b>Documento {xml_escape(str(rotulo))} não pôde ser incluído na exportação:</b> "
+                f"{xml_escape(str(exc))}",
+                styles["DocBody"],
+            )
+        )
+        elements.append(Spacer(1, 4 * mm))
 
 _ROTULOS_ARQUIVO_SECAO = {
     "evolucao": "Evolucao",
@@ -82,12 +143,12 @@ def _build_pdf(loja_id: int, elements: list) -> BytesIO:
         leftMargin=MARGIN,
         rightMargin=MARGIN,
         topMargin=get_top_margin(loja_id),
-        bottomMargin=MARGIN,
+        bottomMargin=MARGIN + 6 * mm,
     )
     all_elements = []
     all_elements.extend(_build_header_elements(loja_id, styles))
     all_elements.extend(elements)
-    doc.build(all_elements)
+    doc.build(all_elements, canvasmaker=_NumberedCanvas)
     buffer.seek(0)
     return _finalize_pdf_bytes(loja_id, buffer)
 
@@ -179,7 +240,7 @@ def gerar_pdf_secao(patient_id: int, secao: str) -> BytesIO:
         leftMargin=MARGIN,
         rightMargin=MARGIN,
         topMargin=get_top_margin(loja_id),
-        bottomMargin=MARGIN,
+        bottomMargin=MARGIN + 6 * mm,
     )
 
     elements = []
@@ -218,34 +279,24 @@ def gerar_pdf_secao(patient_id: int, secao: str) -> BytesIO:
     elif secao == "evolucao":
         if dados:
             for evolucao in dados:
-                elements.extend(_build_evolucao_elements(evolucao, styles))
+                bloco = _build_evolucao_elements(evolucao, styles)
+                elements.append(KeepTogether(bloco))
         else:
             elements.append(Paragraph("Nenhuma evolução registrada.", styles["DocBody"]))
-    elif secao == "receituario":
+    elif secao in ("receituario", "pedido_exame", "atestado", "documento_personalizado"):
         if dados:
             for item in dados:
-                if isinstance(item, PrescricaoMemed):
-                    elements.extend(_build_prescricao_memed_elements(item, styles))
-                else:
-                    elements.extend(_build_documento_elements(item, styles))
-                    elements.append(Spacer(1, 4 * mm))
+                _append_documento_prontuario(elements, item, styles)
         else:
-            elements.append(Paragraph("Nenhum receituário registrado.", styles["DocBody"]))
-    # pedido_exame, atestado, atendimento
+            elements.append(Paragraph("Nenhum documento registrado nesta seção.", styles["DocBody"]))
     elif dados:
-        for doc_item in dados:
-            if isinstance(doc_item, ResultadoExamePaciente):
-                elements.extend(_build_resultado_exame_elements(doc_item, styles))
-            elif isinstance(doc_item, DocumentoClinico):
-                elements.extend(_build_documento_elements(doc_item, styles))
-            else:
-                elements.extend(_build_documento_elements(doc_item, styles))
-            elements.append(Spacer(1, 4 * mm))
+        for item in dados:
+            _append_documento_prontuario(elements, item, styles)
     else:
         elements.append(Paragraph("Nenhum documento registrado nesta seção.", styles["DocBody"]))
 
     elements.extend(_build_rodape_impressao(styles))
-    doc.build(elements)
+    doc.build(elements, canvasmaker=_NumberedCanvas)
     buffer.seek(0)
     return _finalize_pdf_bytes(loja_id, buffer)
 
@@ -270,7 +321,7 @@ def gerar_pdf_prontuario_completo(patient_id: int) -> BytesIO:
         leftMargin=MARGIN,
         rightMargin=MARGIN,
         topMargin=get_top_margin(loja_id),
-        bottomMargin=MARGIN,
+        bottomMargin=MARGIN + 6 * mm,
     )
 
     elements = []
@@ -314,43 +365,25 @@ def gerar_pdf_prontuario_completo(patient_id: int) -> BytesIO:
         elif secao_key == "evolucao":
             if dados:
                 for evolucao in dados:
-                    elements.extend(_build_evolucao_elements(evolucao, styles))
+                    elements.append(KeepTogether(_build_evolucao_elements(evolucao, styles)))
             else:
                 elements.append(Paragraph("Nenhuma evolução registrada.", styles["DocBody"]))
 
-        elif secao_key == "receituario":
+        elif secao_key in ("receituario", "pedido_exame", "atestado", "documento_personalizado"):
             if dados:
                 for item in dados:
-                    if isinstance(item, PrescricaoMemed):
-                        elements.extend(_build_prescricao_memed_elements(item, styles))
-                    else:
-                        elements.extend(_build_documento_elements(item, styles))
-                        elements.append(Spacer(1, 4 * mm))
+                    _append_documento_prontuario(elements, item, styles)
             else:
-                elements.append(Paragraph("Nenhum receituário registrado.", styles["DocBody"]))
-
-        elif secao_key == "pedido_exame":
-            if dados:
-                for item in dados:
-                    if isinstance(item, ResultadoExamePaciente):
-                        elements.extend(_build_resultado_exame_elements(item, styles))
-                    else:
-                        elements.extend(_build_documento_elements(item, styles))
-                        elements.append(Spacer(1, 4 * mm))
-            else:
-                elements.append(Paragraph("Nenhum exame ou resultado registrado.", styles["DocBody"]))
-
-        # atestado, atendimento
+                elements.append(Paragraph("Nenhum documento registrado nesta seção.", styles["DocBody"]))
         elif dados:
-            for doc_item in dados:
-                elements.extend(_build_documento_elements(doc_item, styles))
-                elements.append(Spacer(1, 4 * mm))
+            for item in dados:
+                _append_documento_prontuario(elements, item, styles)
         else:
             elements.append(Paragraph("Nenhum documento registrado nesta seção.", styles["DocBody"]))
 
         elements.append(Spacer(1, 6 * mm))
 
     elements.extend(_build_rodape_impressao(styles))
-    doc.build(elements)
+    doc.build(elements, canvasmaker=_NumberedCanvas)
     buffer.seek(0)
     return _finalize_pdf_bytes(loja_id, buffer)

@@ -162,6 +162,7 @@ export interface ProntuarioEvolucaoItem {
   id: number;
   descricao: string;
   procedimento_realizado: string;
+  procedimentos?: string[];
   produtos_utilizados: string;
   orientacoes: string;
   satisfacao?: number | null;
@@ -185,6 +186,9 @@ export interface ProntuarioAnamneseItem {
   observacoes: string;
   tipo_ficha?: string | null;
   situacao_preenchimento?: string | null;
+  professional_name?: string | null;
+  consulta_id?: number | null;
+  consulta_numero?: string | null;
   created_at: string | null;
   updated_at: string | null;
 }

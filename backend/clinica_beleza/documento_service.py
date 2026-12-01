@@ -199,7 +199,15 @@ def listar_prontuario_paciente(patient_id: int, secao: str = None) -> dict:
             ConsultaEvolucao.objects.filter(
                 patient_id=patient_id,
                 consulta__status__in=STATUS_PRONTUARIO,
-            ).select_related("professional", "consulta", "consulta__procedure").order_by("-created_at"),
+            )
+            .select_related(
+                "professional",
+                "consulta",
+                "consulta__procedure",
+                "consulta__appointment",
+            )
+            .prefetch_related("consulta__appointment__appointment_procedures__procedure")
+            .order_by("-created_at"),
         )
 
     # --- Anamnese (não depende de consulta, é registro por paciente) ---

@@ -108,13 +108,16 @@ def _build_resultado_exame_elements(resultado, styles):
 
 
 def _build_documento_elements(documento, styles, include_header=True):
-    """Constrói elementos de um documento individual."""
+    """Constrói elementos de um documento individual (DocumentoClinico)."""
     elements = []
 
-    # Título do documento
-    tipo_display = documento.get_tipo_display() if hasattr(documento, "get_tipo_display") else documento.tipo
-    titulo = documento.titulo or tipo_display
-    elements.append(Paragraph(titulo, styles["DocTitle"]))
+    # Título do documento — PrescricaoMemed não tem .tipo; use o builder Memed.
+    if hasattr(documento, "get_tipo_display"):
+        tipo_display = documento.get_tipo_display()
+    else:
+        tipo_display = getattr(documento, "tipo", None) or "Documento"
+    titulo = getattr(documento, "titulo", None) or tipo_display
+    elements.append(Paragraph(xml_escape(str(titulo)), styles["DocTitle"]))
 
     # Conteúdo com formatação rich text preservada
     conteudo = documento.conteudo or ""
@@ -163,14 +166,33 @@ def _build_evolucao_elements(evolucao, styles):
     data_str = _format_datetime_br(evolucao.created_at)
     elements.append(Paragraph(f"Evolução — {data_str}", styles["DocTitle"]))
 
+    consulta = getattr(evolucao, "consulta", None)
+    numero = _numero_atendimento(consulta)
+    if numero:
+        elements.append(Paragraph(f"<b>Atendimento:</b> #{xml_escape(numero)}", styles["DocBody"]))
+
     if evolucao.descricao:
-        elements.append(Paragraph(evolucao.descricao, styles["DocBody"]))
-    if evolucao.procedimento_realizado:
-        elements.append(Paragraph(f"<b>Procedimento:</b> {evolucao.procedimento_realizado}", styles["DocBody"]))
+        elements.append(Paragraph(xml_escape(str(evolucao.descricao)).replace("\n", "<br/>"), styles["DocBody"]))
+
+    procedimentos = _procedimentos_evolucao(evolucao)
+    if procedimentos:
+        lista = xml_escape(", ".join(procedimentos))
+        rotulo = "Procedimentos" if len(procedimentos) > 1 else "Procedimento"
+        elements.append(Paragraph(f"<b>{rotulo}:</b> {lista}", styles["DocBody"]))
     if evolucao.produtos_utilizados:
-        elements.append(Paragraph(f"<b>Produtos:</b> {evolucao.produtos_utilizados}", styles["DocBody"]))
+        elements.append(
+            Paragraph(
+                f"<b>Produtos:</b> {xml_escape(str(evolucao.produtos_utilizados))}",
+                styles["DocBody"],
+            )
+        )
     if evolucao.orientacoes:
-        elements.append(Paragraph(f"<b>Orientações:</b> {evolucao.orientacoes}", styles["DocBody"]))
+        elements.append(
+            Paragraph(
+                f"<b>Orientações:</b> {xml_escape(str(evolucao.orientacoes)).replace(chr(10), '<br/>')}",
+                styles["DocBody"],
+            )
+        )
 
     elements.append(Spacer(1, 3 * mm))
 
@@ -178,12 +200,69 @@ def _build_evolucao_elements(evolucao, styles):
         rotulo = _rotulo_profissional(evolucao.professional)
         if rotulo:
             elements.append(Paragraph(f"Profissional: {rotulo}", styles["DocFooter"]))
-        elements.append(Paragraph(_linha_assinatura_profissional(), styles["DocFooter"]))
+
+    # Evolução não carrega assinatura eletrônica própria — não apresentar como assinado.
+    elements.append(
+        Paragraph(
+            "Situação da assinatura: sem assinatura eletrônica válida neste registro. "
+            "Cópia para consulta do histórico clínico.",
+            styles["DocFooter"],
+        )
+    )
+    elements.append(Paragraph(_linha_assinatura_profissional(), styles["DocFooter"]))
 
     elements.append(_linha_separadora())
     elements.append(Spacer(1, 3 * mm))
 
     return elements
+
+
+def _numero_atendimento(consulta) -> str:
+    if consulta is None:
+        return ""
+    display = getattr(consulta, "numero_display", None)
+    if display:
+        return str(display)
+    numero = getattr(consulta, "numero", None)
+    if numero is None:
+        return str(consulta.id) if getattr(consulta, "id", None) else ""
+    return str(numero).zfill(3)
+
+
+def _procedimentos_evolucao(evolucao) -> list[str]:
+    """Nomes de procedimentos vinculados à evolução/consulta, sem inventar dados."""
+    nomes: list[str] = []
+    vistos: set[str] = set()
+
+    def _add(nome: str | None) -> None:
+        texto = (nome or "").strip()
+        if not texto:
+            return
+        chave = texto.casefold()
+        if chave in vistos:
+            return
+        vistos.add(chave)
+        nomes.append(texto)
+
+    _add(getattr(evolucao, "procedimento_realizado", None))
+
+    consulta = getattr(evolucao, "consulta", None)
+    if consulta is None:
+        return nomes
+
+    appointment = getattr(consulta, "appointment", None)
+    if appointment is not None:
+        try:
+            qs = appointment.appointment_procedures.select_related("procedure").order_by("ordem", "id")
+            for ap in qs:
+                proc = getattr(ap, "procedure", None)
+                _add(getattr(proc, "nome", None))
+        except Exception:
+            pass
+
+    proc_principal = getattr(consulta, "procedure", None)
+    _add(getattr(proc_principal, "nome", None))
+    return nomes
 
 
 def _build_anamnese_elements(anamnese, styles):
@@ -202,10 +281,12 @@ def _build_anamnese_elements(anamnese, styles):
         ("Observações", anamnese.observacoes),
     ]
 
-    if anamnese.peso:
-        campos.append(("Peso", f"{anamnese.peso} kg"))
-    if anamnese.altura:
-        campos.append(("Altura", f"{anamnese.altura} m"))
+    if anamnese.peso is not None:
+        peso_txt = str(anamnese.peso).replace(".", ",")
+        campos.append(("Peso", f"{peso_txt} kg"))
+    if anamnese.altura is not None:
+        altura_txt = str(anamnese.altura).replace(".", ",")
+        campos.append(("Altura", f"{altura_txt} m"))
 
     for label, valor in campos:
         if valor:

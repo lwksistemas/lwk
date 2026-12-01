@@ -34,8 +34,16 @@ export function profissionaisDasEvolucoes(evolucoes: ProntuarioEvolucaoItem[]): 
 export function procedimentosDasEvolucoes(evolucoes: ProntuarioEvolucaoItem[]): string[] {
   const nomes = new Set<string>();
   for (const e of evolucoes) {
-    const nome = (e.procedimento_realizado || "").trim();
-    if (nome) nomes.add(nome);
+    const lista =
+      e.procedimentos && e.procedimentos.length > 0
+        ? e.procedimentos
+        : e.procedimento_realizado
+          ? [e.procedimento_realizado]
+          : [];
+    for (const nome of lista) {
+      const t = (nome || "").trim();
+      if (t) nomes.add(t);
+    }
   }
   return [...nomes].sort((a, b) => a.localeCompare(b, "pt-BR"));
 }
@@ -57,7 +65,16 @@ export function filtrarEvolucoes(
         if (!ms || ms < corteMs) return false;
       }
       if (prof && (e.professional_name || "").trim().toLowerCase() !== prof) return false;
-      if (proc && (e.procedimento_realizado || "").trim().toLowerCase() !== proc) return false;
+      if (proc) {
+        const lista =
+          e.procedimentos && e.procedimentos.length > 0
+            ? e.procedimentos
+            : e.procedimento_realizado
+              ? [e.procedimento_realizado]
+              : [];
+        const hit = lista.some((p) => (p || "").trim().toLowerCase() === proc);
+        if (!hit) return false;
+      }
       return true;
     })
     .sort((a, b) => evoMs(b) - evoMs(a));

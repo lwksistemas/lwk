@@ -115,22 +115,71 @@ export function tipoAlertaAlergia(
   return { tipo: "alerta", texto: t };
 }
 
-export function extractAnamneseDisplayFields(anamnese: ProntuarioAnamneseItem | null | undefined) {
+function formatNumeroBr(valor: string | number | null | undefined): string {
+  if (valor == null || valor === "") return "";
+  const n = Number(String(valor).replace(",", "."));
+  if (Number.isNaN(n)) return String(valor).trim();
+  return n.toLocaleString("pt-BR", { minimumFractionDigits: 0, maximumFractionDigits: 2 });
+}
+
+function formatAnamneseFieldValue(
+  key: (typeof ANAMNESE_DISPLAY_FIELDS)[number]["key"],
+  raw: unknown,
+  incluirVazios: boolean,
+): string {
+  if (key === "peso") {
+    if (raw == null || raw === "") return incluirVazios ? "Não informado" : "";
+    const n = formatNumeroBr(raw as string | number);
+    return n ? `${n} kg` : incluirVazios ? "Não informado" : "";
+  }
+  if (key === "altura") {
+    if (raw == null || raw === "") return incluirVazios ? "Não informado" : "";
+    const n = formatNumeroBr(raw as string | number);
+    return n ? `${n} m` : incluirVazios ? "Não informado" : "";
+  }
+  const value = raw == null ? "" : String(raw).trim();
+  if (value) return value;
+  return incluirVazios ? "Não informado" : "";
+}
+
+export function extractAnamneseDisplayFields(
+  anamnese: ProntuarioAnamneseItem | null | undefined,
+  options?: { incluirVazios?: boolean },
+) {
   if (!anamnese) return [];
+  const incluirVazios = Boolean(options?.incluirVazios);
   return ANAMNESE_DISPLAY_FIELDS.map(({ key, label }) => {
     const raw = anamnese[key as keyof ProntuarioAnamneseItem];
-    const value = raw == null ? "" : String(raw).trim();
-    return { label, value };
-  }).filter((f) => f.value);
+    const value = formatAnamneseFieldValue(key, raw, incluirVazios);
+    return { label, value, vazio: value === "Não informado" };
+  }).filter((f) => incluirVazios || (f.value && f.value !== "Não informado"));
 }
 
 export function extractEvolucaoDisplayFields(evo: ProntuarioEvolucaoItem) {
+  const procedimentos =
+    (evo.procedimentos && evo.procedimentos.length > 0
+      ? evo.procedimentos
+      : evo.procedimento_realizado
+        ? [evo.procedimento_realizado]
+        : []
+    ).filter(Boolean);
   return [
     { label: "Descrição", value: evo.descricao },
-    { label: "Procedimento Realizado", value: evo.procedimento_realizado },
+    {
+      label: procedimentos.length > 1 ? "Procedimentos" : "Procedimento Realizado",
+      value: procedimentos.join(", "),
+    },
     { label: "Produtos Utilizados", value: evo.produtos_utilizados },
     { label: "Orientações", value: evo.orientacoes },
   ].filter((f) => f.value);
+}
+
+export function evolucaoTemConteudoExtra(evo: ProntuarioEvolucaoItem, resumo: string): boolean {
+  const campos = extractEvolucaoDisplayFields(evo);
+  if (campos.length > 1) return true;
+  const texto = (evo.descricao || evo.procedimento_realizado || "").trim();
+  if (!texto) return false;
+  return texto.length > (resumo || "").replace(/…$/, "").trim().length;
 }
 
 export function documentoCardKey(doc: ProntuarioDocItem): string {

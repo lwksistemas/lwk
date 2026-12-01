@@ -370,7 +370,7 @@ export function ProntuarioResumoSection({
       <section className="overflow-hidden rounded-2xl border border-gray-200/90 bg-white shadow-sm dark:border-neutral-800 dark:bg-neutral-900">
         <div className="max-h-[min(70vh,40rem)] overflow-auto">
           <table className="w-full border-separate border-spacing-0 text-sm">
-            <thead className="sticky top-0 z-20 border-b border-gray-200 shadow-sm dark:border-neutral-700">
+            <thead className="sticky top-0 z-20 border-b border-gray-200 shadow-sm dark:border-neutral-700 [&>tr>th]:bg-gray-50 dark:[&>tr>th]:bg-neutral-800">
               <tr>
                 <th className="bg-gray-50 px-4 py-3 text-left font-semibold dark:bg-neutral-800">Nº</th>
                 <th className="bg-gray-50 px-4 py-3 text-left font-semibold dark:bg-neutral-800">Data</th>

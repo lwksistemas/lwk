@@ -23,7 +23,13 @@ export function ProntuarioDocumentoCard({ doc }: ProntuarioDocumentoCardProps) {
   const [expandido, setExpandido] = useState(false);
 
   const tipoLabel = prontuarioTipoLabel(doc.tipo);
-  const titulo = doc.titulo || tipoLabel;
+  const tituloBruto = (doc.titulo || "").trim();
+  // Evita "Prescrição Memed | Receituário | Memed" — alinha ao padrão Exames/Atestados.
+  const titulo =
+    !tituloBruto ||
+    (tituloBruto.toLowerCase() === "prescrição memed" && doc.tipo === "receituario")
+      ? tipoLabel
+      : tituloBruto;
   const resumo = resumoDocumento(doc.conteudo);
   const conteudoLongo = (doc.conteudo || "").trim().length > (resumo.length || 0);
   const origem = origemDocumento(doc);

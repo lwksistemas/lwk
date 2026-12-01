@@ -27,4 +27,14 @@ describe("comparação de fotos", () => {
     expect(rotuloPosicaoCronologica(1, 2, false)).toBe("Posterior");
     expect(intervaloDiasResumo(lista)).toMatch(/19 dias|dias/);
   });
+
+  it("calcula intervalo em dias de calendário", () => {
+    const lista = ordenarFotosCronologicas([
+      foto({ id: 1, created_at: "2026-08-27T23:30:00.000Z", consulta_data: "27/08/2026 20:30" }),
+      foto({ id: 2, created_at: "2026-11-21T01:00:00.000Z", consulta_data: "21/11/2026 08:00" }),
+    ]);
+    expect(intervaloDiasResumo(lista)).toBe(
+      "86 dias entre a mais antiga e a mais recente",
+    );
+  });
 });

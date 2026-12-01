@@ -54,7 +54,8 @@ export async function fetchDominioCustomizado(
         Accept: "application/json",
         ...(init?.headers || {}),
       },
-      cache: "no-store",
+      // Cache curto: middleware chama a cada navegação; evita 429 no anon throttle.
+      next: { revalidate: 120 },
     });
     if (!res.ok) return null;
     const data = (await res.json()) as DominioCustomizadoInfo;

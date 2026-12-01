@@ -11,6 +11,8 @@ class DominioCustomizadoResolveView(APIView):
 
     permission_classes = [AllowAny]
     authentication_classes = []
+    # Middleware Next chama a cada navegação — não usar o teto anon global.
+    throttle_classes = []
 
     def get(self, request):
         host = normalizar_host(
@@ -24,10 +26,12 @@ class DominioCustomizadoResolveView(APIView):
         if not resolved:
             return Response({"detail": "Domínio não encontrado."}, status=404)
         loja, tipo = resolved
-        return Response({
+        resp = Response({
             "slug": loja.slug,
             "atalho": loja.atalho or "",
             "dominio": host,
             "nome": loja.nome,
             "tipo": tipo,
         })
+        resp["Cache-Control"] = "public, max-age=120"
+        return resp

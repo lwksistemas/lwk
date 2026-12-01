@@ -50,6 +50,11 @@ _MESES_PT = (
     "novembro",
     "dezembro",
 )
+_UFS_BR = {
+    "AC", "AL", "AP", "AM", "BA", "CE", "DF", "ES", "GO", "MA", "MT", "MS",
+    "MG", "PA", "PB", "PR", "PE", "PI", "RJ", "RN", "RS", "RO", "RR", "SC",
+    "SP", "SE", "TO",
+}
 
 
 def _texto(valor) -> str:
@@ -80,6 +85,62 @@ def _data_extenso_pt(dt) -> str:
     dia_semana = _DIAS_PT[dt.weekday()]
     texto = f"{dia_semana}, {dt.day} de {_MESES_PT[dt.month]} de {dt.year}"
     return texto[:1].upper() + texto[1:]
+
+
+def _formatar_endereco_exibicao(texto: str) -> str:
+    """Evita endereço só em maiúsculas; preserva UF e CEP."""
+    bruto = _texto(texto)
+    if not bruto:
+        return ""
+    letras = [c for c in bruto if c.isalpha()]
+    if not letras:
+        return bruto
+    maj = sum(1 for c in letras if c.isupper()) / len(letras)
+    if maj < 0.72:
+        return bruto
+
+    partes = []
+    for token in re.split(r"(\s+)", bruto):
+        if not token or token.isspace():
+            partes.append(token)
+            continue
+        puro = token.strip(",.;")
+        sufixo = token[len(puro) :] if len(token) > len(puro) else ""
+        upper = puro.upper()
+        if upper in _UFS_BR:
+            partes.append(upper + sufixo)
+        elif upper == "CEP" or re.fullmatch(r"\d{5}-?\d{3}", puro):
+            partes.append(puro + sufixo)
+        elif re.fullmatch(r"\d+", puro):
+            partes.append(puro + sufixo)
+        elif "-" in puro and len(puro) <= 3:
+            # Ex.: "SP" já tratado; hífen solto
+            partes.append(puro + sufixo)
+        else:
+            partes.append(puro.capitalize() + sufixo)
+    return "".join(partes)
+
+
+def _digitos_telefone(valor: str) -> str:
+    return re.sub(r"\D", "", _texto(valor))
+
+
+def _texto_prazo_alteracoes(cfg) -> str:
+    """Texto dinâmico do prazo de reagendamento/cancelamento."""
+    if not cfg:
+        return ""
+    prazo = int(getattr(cfg, "prazo_cancelamento_horas", 24) or 24)
+    prazo = max(0, prazo)
+    unidade = "hora" if prazo == 1 else "horas"
+    pode_c = bool(getattr(cfg, "permitir_cancelamento_cliente", False))
+    pode_r = bool(getattr(cfg, "permitir_reagendamento_cliente", False))
+    if pode_c and pode_r:
+        return f"Alterações permitidas até {prazo} {unidade} antes do atendimento."
+    if pode_r:
+        return f"Reagendamento permitido até {prazo} {unidade} antes do atendimento."
+    if pode_c:
+        return f"Cancelamento permitido até {prazo} {unidade} antes do atendimento."
+    return "A clínica não permite reagendamento ou cancelamento pelo cliente."
 
 
 def _obter_timbrado_bytes(loja_id: int | None) -> bytes | None:
@@ -120,7 +181,7 @@ class _CardArredondado(Flowable):
         stroke_hex: str,
         stroke_width: float = 0.8,
         radius: float = 10,
-        padding: float = 9,
+        padding: float = 8,
         min_height: float = 0,
     ):
         super().__init__()
@@ -172,20 +233,8 @@ def _icone(nome: str, cor_hex: str, lado: float = 16):
     return _icone_pdf(nome, colors.HexColor(_hex_valido(cor_hex)), lado=lado)
 
 
-def _card_campo(
-    rotulo: str,
-    valor: str,
-    width: float,
-    styles: dict,
-    *,
-    fill_hex: str,
-    stroke_hex: str,
-) -> Flowable:
-    bloco = [
-        Paragraph(_esc(rotulo), styles["label"]),
-        Paragraph(_esc(valor or "—"), styles["valor"]),
-    ]
-    inner = Table([[b] for b in bloco], colWidths=[width - 18])
+def _tabela_linhas(cells, width: float) -> Table:
+    inner = Table([[c] for c in cells], colWidths=[width])
     inner.setStyle(
         TableStyle([
             ("LEFTPADDING", (0, 0), (-1, -1), 0),
@@ -195,13 +244,33 @@ def _card_campo(
             ("VALIGN", (0, 0), (-1, -1), "TOP"),
         ])
     )
+    return inner
+
+
+def _card_campo(
+    rotulo: str,
+    valor: str,
+    width: float,
+    styles: dict,
+    *,
+    fill_hex: str,
+    stroke_hex: str,
+    extra: str = "",
+    padding: float = 7,
+) -> Flowable:
+    bloco = [
+        Paragraph(_esc(rotulo), styles["label"]),
+        Paragraph(_esc(valor or "—"), styles["valor"]),
+    ]
+    if _texto(extra):
+        bloco.append(Paragraph(_esc(extra), styles["extra"]))
     return _CardArredondado(
-        inner,
+        _tabela_linhas(bloco, width - 2 * padding),
         width,
         fill_hex=fill_hex,
         stroke_hex=stroke_hex,
-        radius=10,
-        padding=9,
+        radius=9,
+        padding=padding,
     )
 
 
@@ -214,25 +283,17 @@ def _card_data_hora(
 ) -> Flowable:
     fill = _mistura_branco(cor_primaria, 0.92)
     stroke = _mistura_branco(cor_primaria, 0.55)
-    icone = _icone("calendario", cor_primaria, lado=22)
-    texto = Table(
+    icone = _icone("calendario", cor_primaria, lado=20)
+    pad = 8
+    texto = _tabela_linhas(
         [
-            [Paragraph("DATA E HORÁRIO", styles["label_destaque"])],
-            [Paragraph(_esc(data_extenso or "—"), styles["data_extenso"])],
-            [Paragraph(_esc(hora or "—"), styles["hora"])],
+            Paragraph("DATA E HORÁRIO", styles["label_destaque"]),
+            Paragraph(_esc(data_extenso or "—"), styles["data_extenso"]),
+            Paragraph(_esc(hora or "—"), styles["hora"]),
         ],
-        colWidths=[width - 18 - 28],
+        width - 2 * pad - 26,
     )
-    texto.setStyle(
-        TableStyle([
-            ("LEFTPADDING", (0, 0), (-1, -1), 0),
-            ("RIGHTPADDING", (0, 0), (-1, -1), 0),
-            ("TOPPADDING", (0, 0), (-1, -1), 0),
-            ("BOTTOMPADDING", (0, 0), (-1, -1), 1),
-            ("VALIGN", (0, 0), (-1, -1), "TOP"),
-        ])
-    )
-    row = Table([[icone, texto]], colWidths=[28, width - 18 - 28])
+    row = Table([[icone, texto]], colWidths=[26, width - 2 * pad - 26])
     row.setStyle(
         TableStyle([
             ("VALIGN", (0, 0), (0, 0), "MIDDLE"),
@@ -241,7 +302,7 @@ def _card_data_hora(
             ("RIGHTPADDING", (0, 0), (-1, -1), 0),
             ("TOPPADDING", (0, 0), (-1, -1), 0),
             ("BOTTOMPADDING", (0, 0), (-1, -1), 0),
-            ("LEFTPADDING", (1, 0), (1, 0), 8),
+            ("LEFTPADDING", (1, 0), (1, 0), 7),
         ])
     )
     return _CardArredondado(
@@ -249,9 +310,9 @@ def _card_data_hora(
         width,
         fill_hex=fill,
         stroke_hex=stroke,
-        stroke_width=1.4,
-        radius=12,
-        padding=11,
+        stroke_width=1.3,
+        radius=10,
+        padding=pad,
     )
 
 
@@ -272,37 +333,34 @@ def _card_local(
         linhas.append(("Clínica", clinica_nome))
     if endereco:
         linhas.append(("Endereço", endereco))
-    if telefone:
-        linhas.append(("Telefone", telefone))
-    if whatsapp:
-        linhas.append(("WhatsApp", whatsapp))
+
+    tel = _texto(telefone)
+    wa = _texto(whatsapp)
+    if tel and wa and _digitos_telefone(tel) == _digitos_telefone(wa):
+        linhas.append(("Telefone e WhatsApp", tel))
+    else:
+        if tel:
+            linhas.append(("Telefone", tel))
+        if wa:
+            linhas.append(("WhatsApp", wa))
     if email:
         linhas.append(("E-mail", email))
     if not linhas:
         return None
 
-    cells = [[Paragraph("LOCAL DO ATENDIMENTO", styles["label_destaque"])]]
+    cells = [Paragraph("LOCAL DO ATENDIMENTO", styles["label_destaque"])]
     for rotulo, valor in linhas:
-        cells.append([Paragraph(_esc(rotulo), styles["label_mini"])])
-        cells.append([Paragraph(_esc(valor), styles["valor_local"])])
+        cells.append(Paragraph(_esc(rotulo), styles["label_mini"]))
+        cells.append(Paragraph(_esc(valor), styles["valor_local"]))
 
-    inner = Table(cells, colWidths=[width - 18])
-    inner.setStyle(
-        TableStyle([
-            ("LEFTPADDING", (0, 0), (-1, -1), 0),
-            ("RIGHTPADDING", (0, 0), (-1, -1), 0),
-            ("TOPPADDING", (0, 0), (-1, -1), 0),
-            ("BOTTOMPADDING", (0, 0), (-1, -1), 1),
-            ("VALIGN", (0, 0), (-1, -1), "TOP"),
-        ])
-    )
+    pad = 7
     return _CardArredondado(
-        inner,
+        _tabela_linhas(cells, width - 2 * pad),
         width,
         fill_hex=fill_hex,
         stroke_hex=stroke_hex,
-        radius=10,
-        padding=9,
+        radius=9,
+        padding=pad,
     )
 
 
@@ -330,6 +388,7 @@ def gerar_comprovante_agendamento_pdf(
     data_extenso: str = "",
     hora: str = "",
     data_hora: str = "",
+    info_importante: str = "",
     orientacoes: str = "",
     cor_primaria: str = "#EC4899",
     loja_id: int | None = None,
@@ -344,13 +403,13 @@ def gerar_comprovante_agendamento_pdf(
 
     buffer = BytesIO()
     # Margens maiores no topo/rodapé para respeitar cabeçalho e rodapé do timbrado.
-    top_margin = 3.4 * cm if com_timbrado else 16 * mm
-    bottom_margin = 2.6 * cm if com_timbrado else 16 * mm
+    top_margin = 3.3 * cm if com_timbrado else 14 * mm
+    bottom_margin = 2.5 * cm if com_timbrado else 14 * mm
     doc = SimpleDocTemplate(
         buffer,
         pagesize=A4,
-        leftMargin=18 * mm,
-        rightMargin=18 * mm,
+        leftMargin=17 * mm,
+        rightMargin=17 * mm,
         topMargin=top_margin,
         bottomMargin=bottom_margin,
         title="Comprovante de Agendamento",
@@ -360,104 +419,130 @@ def gerar_comprovante_agendamento_pdf(
         "titulo": ParagraphStyle(
             "TituloComp",
             parent=base["Heading1"],
-            fontSize=16,
-            leading=20,
+            fontSize=15,
+            leading=18,
             textColor=colors.HexColor("#111827"),
-            spaceBefore=4,
-            spaceAfter=2,
+            spaceBefore=2,
+            spaceAfter=1,
             alignment=TA_CENTER,
         ),
         "sub": ParagraphStyle(
             "SubComp",
             parent=base["Normal"],
-            fontSize=9,
-            leading=12,
+            fontSize=8.5,
+            leading=11,
             textColor=colors.HexColor("#6B7280"),
             alignment=TA_CENTER,
-            spaceAfter=6,
+            spaceAfter=3,
         ),
         "protocolo": ParagraphStyle(
             "ProtComp",
             parent=base["Normal"],
-            fontSize=11,
-            leading=14,
+            fontSize=10.5,
+            leading=13,
             textColor=colors.HexColor(cor),
             alignment=TA_CENTER,
             fontName="Helvetica-Bold",
-            spaceAfter=10,
+            spaceAfter=6,
         ),
         "label": ParagraphStyle(
             "LabelComp",
-            parent=base["Normal"],
-            fontSize=8,
-            leading=10,
-            textColor=colors.HexColor("#9CA3AF"),
-            fontName="Helvetica-Bold",
-            spaceAfter=1,
-        ),
-        "label_mini": ParagraphStyle(
-            "LabelMiniComp",
             parent=base["Normal"],
             fontSize=7.5,
             leading=9,
             textColor=colors.HexColor("#9CA3AF"),
             fontName="Helvetica-Bold",
-            spaceBefore=3,
+            spaceAfter=0,
+        ),
+        "label_mini": ParagraphStyle(
+            "LabelMiniComp",
+            parent=base["Normal"],
+            fontSize=7,
+            leading=8.5,
+            textColor=colors.HexColor("#9CA3AF"),
+            fontName="Helvetica-Bold",
+            spaceBefore=2,
             spaceAfter=0,
         ),
         "label_destaque": ParagraphStyle(
             "LabelDestComp",
             parent=base["Normal"],
-            fontSize=8,
-            leading=10,
+            fontSize=7.5,
+            leading=9,
             textColor=colors.HexColor("#6B7280"),
             fontName="Helvetica-Bold",
-            spaceAfter=2,
+            spaceAfter=1,
         ),
         "valor": ParagraphStyle(
             "ValorComp",
             parent=base["Normal"],
-            fontSize=11,
-            leading=14,
+            fontSize=10.5,
+            leading=13,
             textColor=colors.HexColor("#111827"),
             alignment=TA_LEFT,
+        ),
+        "extra": ParagraphStyle(
+            "ExtraComp",
+            parent=base["Normal"],
+            fontSize=9,
+            leading=11,
+            textColor=colors.HexColor("#6B7280"),
+            spaceBefore=1,
         ),
         "valor_local": ParagraphStyle(
             "ValorLocalComp",
             parent=base["Normal"],
-            fontSize=10,
-            leading=13,
+            fontSize=9.5,
+            leading=12,
             textColor=colors.HexColor("#374151"),
         ),
         "data_extenso": ParagraphStyle(
             "DataExtComp",
             parent=base["Normal"],
-            fontSize=12,
-            leading=15,
+            fontSize=11,
+            leading=14,
             textColor=colors.HexColor("#111827"),
             fontName="Helvetica-Bold",
-            spaceAfter=2,
+            spaceAfter=1,
         ),
         "hora": ParagraphStyle(
             "HoraComp",
             parent=base["Normal"],
-            fontSize=18,
-            leading=22,
+            fontSize=16,
+            leading=19,
             textColor=colors.HexColor(cor),
             fontName="Helvetica-Bold",
         ),
-        "corpo": ParagraphStyle(
-            "CorpoComp",
+        "info": ParagraphStyle(
+            "InfoComp",
             parent=base["Normal"],
             fontSize=9,
             leading=12,
-            textColor=colors.HexColor("#374151"),
+            textColor=colors.HexColor("#92400E"),
+        ),
+        "agradecimento_titulo": ParagraphStyle(
+            "AgradTitulo",
+            parent=base["Normal"],
+            fontSize=11,
+            leading=14,
+            textColor=colors.HexColor(cor),
+            alignment=TA_CENTER,
+            fontName="Helvetica-Bold",
+            spaceAfter=1,
+        ),
+        "agradecimento_sub": ParagraphStyle(
+            "AgradSub",
+            parent=base["Normal"],
+            fontSize=9,
+            leading=12,
+            textColor=colors.HexColor("#4B5563"),
+            alignment=TA_CENTER,
         ),
         "rodape": ParagraphStyle(
             "RodapeComp",
             parent=base["Normal"],
-            fontSize=8,
-            leading=10,
+            fontSize=7.5,
+            leading=9,
             textColor=colors.HexColor("#6B7280"),
             alignment=TA_CENTER,
         ),
@@ -465,17 +550,17 @@ def gerar_comprovante_agendamento_pdf(
 
     story = []
     if com_timbrado:
-        story.append(Spacer(1, 2 * mm))
+        story.append(Spacer(1, 1 * mm))
     else:
         logo_url = _texto(logo_url)
         if logo_url:
             try:
                 from .pdf_common import logo_image
 
-                img = logo_image(logo_url, max_w=4 * cm, max_h=2.2 * cm)
+                img = logo_image(logo_url, max_w=3.6 * cm, max_h=2 * cm)
                 if img:
                     story.append(img)
-                    story.append(Spacer(1, 3 * mm))
+                    story.append(Spacer(1, 2 * mm))
             except Exception:
                 logger.debug("Logo do comprovante não carregou", exc_info=True)
 
@@ -487,21 +572,21 @@ def gerar_comprovante_agendamento_pdf(
                     "ClinicaNome",
                     parent=styles["valor"],
                     alignment=TA_CENTER,
-                    fontSize=12,
-                    spaceAfter=4,
+                    fontSize=11,
+                    spaceAfter=3,
                 ),
             )
         )
 
     # Ícone de confirmação + título + protocolo em destaque.
-    icone_ok = _icone("ok", cor, lado=28)
+    icone_ok = _icone("ok", cor, lado=24)
     cab = Table([[icone_ok]], colWidths=[doc.width])
     cab.setStyle(
         TableStyle([
             ("ALIGN", (0, 0), (-1, -1), "CENTER"),
             ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
             ("TOPPADDING", (0, 0), (-1, -1), 0),
-            ("BOTTOMPADDING", (0, 0), (-1, -1), 2),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 1),
         ])
     )
     story.append(cab)
@@ -515,12 +600,12 @@ def gerar_comprovante_agendamento_pdf(
     if _texto(protocolo):
         story.append(Paragraph(f"Protocolo nº {_esc(str(protocolo))}", styles["protocolo"]))
 
-    # Fallback legado se data_extenso/hora não vierem.
     if not _texto(data_extenso) and _texto(data_hora):
         data_extenso = _texto(data_hora)
         hora = ""
 
-    cards = [
+    gap = Spacer(1, 3.5)
+    story.append(
         _card_campo(
             "Cliente",
             _texto(cliente_nome),
@@ -528,8 +613,10 @@ def gerar_comprovante_agendamento_pdf(
             styles,
             fill_hex=fill_card,
             stroke_hex=stroke_card,
-        ),
-        Spacer(1, 5),
+        )
+    )
+    story.append(gap)
+    story.append(
         _card_campo(
             "Procedimento",
             _texto(procedimento),
@@ -537,8 +624,10 @@ def gerar_comprovante_agendamento_pdf(
             styles,
             fill_hex=fill_card,
             stroke_hex=stroke_card,
-        ),
-        Spacer(1, 5),
+        )
+    )
+    story.append(gap)
+    story.append(
         _card_campo(
             "Profissional",
             _texto(profissional),
@@ -546,26 +635,19 @@ def gerar_comprovante_agendamento_pdf(
             styles,
             fill_hex=fill_card,
             stroke_hex=stroke_card,
-        ),
-        Spacer(1, 5),
-        _card_campo(
-            "Especialidade",
-            _texto(profissional_especialidade) or "—",
-            doc.width,
-            styles,
-            fill_hex=fill_card,
-            stroke_hex=stroke_card,
-        ),
-        Spacer(1, 7),
+            extra=_texto(profissional_especialidade),
+        )
+    )
+    story.append(Spacer(1, 5))
+    story.append(
         _card_data_hora(
             _texto(data_extenso),
             _texto(hora),
             doc.width,
             styles,
             cor,
-        ),
-    ]
-    story.extend(cards)
+        )
+    )
 
     local = _card_local(
         clinica_nome=_texto(clinica_nome),
@@ -579,11 +661,31 @@ def gerar_comprovante_agendamento_pdf(
         stroke_hex=stroke_card,
     )
     if local:
-        story.append(Spacer(1, 7))
+        story.append(Spacer(1, 5))
         story.append(local)
 
+    if _texto(info_importante):
+        story.append(Spacer(1, 5))
+        info_inner = _tabela_linhas(
+            [
+                Paragraph("INFORMAÇÕES IMPORTANTES", styles["label_destaque"]),
+                Paragraph(_esc(info_importante), styles["info"]),
+            ],
+            doc.width - 14,
+        )
+        story.append(
+            _CardArredondado(
+                info_inner,
+                doc.width,
+                fill_hex="#FFFBEB",
+                stroke_hex="#FCD34D",
+                radius=9,
+                padding=7,
+            )
+        )
+
     if _texto(orientacoes):
-        story.append(Spacer(1, 7))
+        story.append(Spacer(1, 5))
         story.append(
             _card_campo(
                 "Orientações da clínica",
@@ -595,7 +697,11 @@ def gerar_comprovante_agendamento_pdf(
             )
         )
 
-    story.append(Spacer(1, 10))
+    story.append(Spacer(1, 7))
+    story.append(Paragraph("Agradecemos pela sua preferência!", styles["agradecimento_titulo"]))
+    story.append(Paragraph("Estamos esperando por você.", styles["agradecimento_sub"]))
+
+    story.append(Spacer(1, 6))
     rodape = _CardArredondado(
         Paragraph(
             "Documento gerado pelo Agendamento Online. Guarde este comprovante.",
@@ -604,8 +710,8 @@ def gerar_comprovante_agendamento_pdf(
         doc.width,
         fill_hex=_mistura_branco(cor, 0.94),
         stroke_hex=_mistura_branco(cor, 0.72),
-        radius=8,
-        padding=8,
+        radius=7,
+        padding=6,
     )
     story.append(KeepTogether([rodape]))
 
@@ -625,14 +731,14 @@ def _endereco_clinica(loja, cfg) -> str:
         end = _texto(cfg.endereco_publico)
     if not end:
         end = _texto(getattr(loja, "recibo_endereco", ""))
-    if end:
-        return end
-    try:
-        from .recibo.loja_recibo import _formatar_endereco_loja
+    if not end:
+        try:
+            from .recibo.loja_recibo import _formatar_endereco_loja
 
-        return _formatar_endereco_loja(loja, incluir_cep=True)
-    except Exception:
-        return ""
+            end = _formatar_endereco_loja(loja, incluir_cep=True)
+        except Exception:
+            end = ""
+    return _formatar_endereco_exibicao(end)
 
 
 def dados_comprovante_de_appointment(loja, appointment, cfg) -> dict:
@@ -695,6 +801,7 @@ def dados_comprovante_de_appointment(loja, appointment, cfg) -> dict:
         "data_hora": (
             f"{dt.strftime('%d/%m/%Y')} às {dt.strftime('%H:%M')}" if dt else ""
         ),
+        "info_importante": _texto_prazo_alteracoes(cfg),
         # Campo dedicado de orientações ainda não existe; evita reutilizar textos de marketing.
         "orientacoes": "",
     }

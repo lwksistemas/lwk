@@ -32,6 +32,8 @@ export function normalizarDocItem(raw: Record<string, unknown>): Record<string, 
     source,
     professional_name: raw.professional_name ?? raw.profissional_nome ?? null,
     created_at: raw.created_at ?? raw.data ?? null,
+    consulta_numero: raw.consulta_numero ?? null,
+    origem: raw.origem ?? null,
   };
 }
 

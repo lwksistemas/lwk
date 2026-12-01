@@ -114,6 +114,20 @@ export function ProntuarioPacienteHeader({
                 </span>
               ) : null}
             </div>
+            {alertaAlergia ? (
+              <p
+                className={`mt-1 truncate text-[11px] font-medium ${
+                  alertaAlergia.tipo === "alerta"
+                    ? "text-amber-800 dark:text-amber-200"
+                    : "text-emerald-800 dark:text-emerald-200"
+                }`}
+                title={alertaAlergia.texto}
+              >
+                <AlertTriangle className="mr-1 inline h-3 w-3" aria-hidden />
+                {alertaAlergia.tipo === "alerta" ? "Alergia: " : "Alergias: "}
+                {alertaAlergia.texto}
+              </p>
+            ) : null}
           </div>
           <Link
             href={cadastroHref}

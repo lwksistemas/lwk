@@ -371,19 +371,10 @@ def _build_prescricao_memed_elements(prescricao, styles):
 
 
 def _titulo_prescricao_memed(prescricao) -> str:
-    """Detecta se é 'Pedido de Exame' (itens/resumo com TUSS ou marcados como exame)
-    ou 'Receituário' (padrão)."""
-    itens = prescricao.itens if isinstance(prescricao.itens, list) else []
-    for item in itens:
-        if not isinstance(item, dict):
-            continue
-        tipo = str(item.get("tipo") or item.get("receituario") or "").lower()
-        if "exame" in tipo or item.get("tuss") or item.get("TUSS"):
-            return "Pedido de Exame"
-    resumo = str(prescricao.resumo or "").lower()
-    if "tuss" in resumo:
-        return "Pedido de Exame"
-    return "Receituário"
+    """Detecta receita, pedido de exame ou atestado/declaração (sinais do payload Memed)."""
+    from clinica_beleza.memed_classificacao import titulo_prescricao_memed
+
+    return titulo_prescricao_memed(prescricao)
 
 
 def _formatar_cpf(cpf: str) -> str:

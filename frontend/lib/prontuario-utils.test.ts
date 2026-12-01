@@ -53,7 +53,7 @@ describe("getProntuarioDocsForTab", () => {
 
 describe("prontuarioTipoLabel", () => {
   it("traduz tipos conhecidos", () => {
-    expect(prontuarioTipoLabel("atestado")).toBe("Atestado");
+    expect(prontuarioTipoLabel("atestado")).toBe("Atestado / Declaração");
     expect(prontuarioTipoLabel("outro")).toBe("outro");
   });
 });

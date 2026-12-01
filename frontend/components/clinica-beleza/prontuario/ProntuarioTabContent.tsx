@@ -2,11 +2,11 @@ import { ClinicaBelezaPanel } from "@/components/clinica-beleza/ClinicaBelezaPag
 import type { ProntuarioData } from "@/lib/clinica-beleza-api";
 import type { Consulta } from "@/components/clinica-beleza/consultas/consultas-types";
 import { ProntuarioAnamneseSection } from "./ProntuarioAnamneseSection";
-import { ProntuarioDocumentoCard } from "./ProntuarioDocumentoCard";
+import { ProntuarioDocumentosSection } from "./ProntuarioDocumentosSection";
 import { ProntuarioEvolucaoSection } from "./ProntuarioEvolucaoSection";
 import { ProntuarioFotosSection } from "./ProntuarioFotosSection";
 import { ProntuarioResumoSection } from "./ProntuarioResumoSection";
-import { documentoCardKey, getProntuarioDocsForTab, isProntuarioDocTab } from "./prontuario-utils";
+import { getProntuarioDocsForTab, isProntuarioDocTab } from "./prontuario-utils";
 import type { ProntuarioTabId } from "./prontuario-types";
 
 interface ProntuarioTabContentProps {
@@ -82,19 +82,5 @@ export function ProntuarioTabContent({
   }
 
   const docs = getProntuarioDocsForTab(data, activeTab);
-  if (docs.length === 0) {
-    return (
-      <ClinicaBelezaPanel className="p-12 text-center text-gray-500 dark:text-gray-400 text-sm">
-        Nenhum registro encontrado nesta seção.
-      </ClinicaBelezaPanel>
-    );
-  }
-
-  return (
-    <div className="space-y-4">
-      {docs.map((doc) => (
-        <ProntuarioDocumentoCard key={documentoCardKey(doc)} doc={doc} />
-      ))}
-    </div>
-  );
+  return <ProntuarioDocumentosSection docs={docs} />;
 }

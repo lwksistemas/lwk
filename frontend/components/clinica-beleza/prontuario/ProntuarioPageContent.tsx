@@ -85,11 +85,26 @@ export function ProntuarioPageContent() {
   useEffect(() => {
     const sentinel = scrollSentinelRef.current;
     if (!sentinel || typeof IntersectionObserver === "undefined") return;
+
+    let scrollRoot: Element | null = sentinel.parentElement;
+    while (scrollRoot) {
+      const style = window.getComputedStyle(scrollRoot);
+      const overflowY = style.overflowY;
+      if (overflowY === "auto" || overflowY === "scroll" || overflowY === "overlay") {
+        break;
+      }
+      scrollRoot = scrollRoot.parentElement;
+    }
+
     const observer = new IntersectionObserver(
       ([entry]) => {
         setHeaderCompacto(!entry.isIntersecting);
       },
-      { root: null, threshold: 0, rootMargin: "-8px 0px 0px 0px" },
+      {
+        root: scrollRoot,
+        threshold: 0,
+        rootMargin: "-4px 0px 0px 0px",
+      },
     );
     observer.observe(sentinel);
     return () => observer.disconnect();
@@ -109,7 +124,7 @@ export function ProntuarioPageContent() {
 
       <div className="flex min-h-full flex-col bg-[var(--cb-page-bg,#f7f2f4)] dark:bg-gray-950">
         <div ref={scrollSentinelRef} className="h-px w-full shrink-0" aria-hidden />
-        <div className="sticky top-0 z-20 space-y-2 border-b border-gray-200/90 bg-white/95 px-4 py-2.5 shadow-sm backdrop-blur dark:border-neutral-800 dark:bg-neutral-950/95 md:px-6 sm:space-y-3 sm:py-3">
+        <div className="sticky top-0 z-30 space-y-2 border-b border-gray-200/90 bg-white/95 px-4 py-2.5 shadow-sm backdrop-blur supports-[backdrop-filter]:bg-white/90 dark:border-neutral-800 dark:bg-neutral-950/95 dark:supports-[backdrop-filter]:bg-neutral-950/90 md:px-6 sm:space-y-3 sm:py-3">
           {!headerCompacto ? (
             <button
               type="button"

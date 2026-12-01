@@ -107,6 +107,17 @@ class ProntuarioSectionSerializer(serializers.Serializer):
     evolucao = serializers.SerializerMethodField()
     anamnese = serializers.SerializerMethodField()
 
+    def _consulta_numero(self, consulta) -> str | None:
+        if consulta is None:
+            return None
+        display = getattr(consulta, "numero_display", None)
+        if display:
+            return str(display)
+        numero = getattr(consulta, "numero", None)
+        if numero is None:
+            return None
+        return str(numero).zfill(3)
+
     def _serialize_documento(self, doc):
         return {
             "id": doc.id,
@@ -115,21 +126,29 @@ class ProntuarioSectionSerializer(serializers.Serializer):
             "conteudo": doc.conteudo,
             "profissional_nome": doc.professional.nome if doc.professional else None,
             "consulta_id": doc.consulta_id,
+            "consulta_numero": self._consulta_numero(getattr(doc, "consulta", None)),
             "data": doc.created_at.isoformat() if doc.created_at else None,
             "tipo_fonte": "documento_clinico",
+            "origem": "Documento clínico",
         }
 
     def _serialize_prescricao(self, presc):
+        from ..memed_classificacao import classificar_secao_prescricao_memed, titulo_prescricao_memed
+
+        secao = classificar_secao_prescricao_memed(presc)
+        titulo = titulo_prescricao_memed(presc)
         return {
             "id": presc.id,
-            "tipo": "receituario",
-            "titulo": presc.resumo or "Prescrição Memed",
+            "tipo": secao,
+            "titulo": titulo,
             "conteudo": presc.resumo or "",
             "profissional_nome": presc.professional.nome if presc.professional else None,
             "consulta_id": presc.consulta_id,
+            "consulta_numero": self._consulta_numero(getattr(presc, "consulta", None)),
             "data": presc.created_at.isoformat() if presc.created_at else None,
             "tipo_fonte": "prescricao_memed",
             "pdf_url": presc.pdf_url,
+            "origem": "Memed",
         }
 
     def _conteudo_resultado_exame(self, resultado):
@@ -170,10 +189,12 @@ class ProntuarioSectionSerializer(serializers.Serializer):
             "conteudo": self._conteudo_resultado_exame(resultado),
             "profissional_nome": profissional,
             "consulta_id": resultado.consulta_id,
+            "consulta_numero": self._consulta_numero(consulta),
             "data": resultado.created_at.isoformat() if resultado.created_at else None,
             "tipo_fonte": "resultado_exame",
             "pdf_url": resultado.pdf_url or "",
             "nome_arquivo": arquivo,
+            "origem": "Análise de exame",
         }
 
     def _serialize_evolucao(self, evo):
@@ -224,12 +245,20 @@ class ProntuarioSectionSerializer(serializers.Serializer):
         for item in obj.get("pedido_exame", []):
             if isinstance(item, ResultadoExamePaciente):
                 result.append(self._serialize_resultado_exame(item))
+            elif isinstance(item, PrescricaoMemed):
+                result.append(self._serialize_prescricao(item))
             elif isinstance(item, DocumentoClinico):
                 result.append(self._serialize_documento(item))
         return result
 
     def get_atestado(self, obj):
-        return [self._serialize_documento(doc) for doc in obj.get("atestado", [])]
+        result = []
+        for item in obj.get("atestado", []):
+            if isinstance(item, PrescricaoMemed):
+                result.append(self._serialize_prescricao(item))
+            elif isinstance(item, DocumentoClinico):
+                result.append(self._serialize_documento(item))
+        return result
 
     def get_documento_personalizado(self, obj):
         return [self._serialize_documento(doc) for doc in obj.get("documento_personalizado", [])]

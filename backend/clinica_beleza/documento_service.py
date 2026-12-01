@@ -118,7 +118,21 @@ def listar_prontuario_paciente(patient_id: int, secao: str = None) -> dict:
 
     prontuario = {}
 
-    # --- Receituário (Requisito 3.5: agrega DocumentoClinico + PrescricaoMemed) ---
+    from .memed_classificacao import classificar_secao_prescricao_memed
+
+    # Prescrições Memed: classificadas por sinais do payload (exame/atestado/receita).
+    prescricoes_memed = list(
+        PrescricaoMemed.objects.filter(
+            Q(consulta__status__in=STATUS_PRONTUARIO) | Q(consulta__isnull=True),
+            patient_id=patient_id,
+        ).select_related("professional", "consulta").order_by("-created_at"),
+    )
+    memed_por_secao = {"receituario": [], "pedido_exame": [], "atestado": []}
+    for presc in prescricoes_memed:
+        destino = classificar_secao_prescricao_memed(presc)
+        memed_por_secao.setdefault(destino, memed_por_secao["receituario"]).append(presc)
+
+    # --- Receituário: DocumentoClinico + Memed classificada como receita ---
     if secao is None or secao == "receituario":
         docs_receituario = list(
             DocumentoClinico.objects.filter(
@@ -127,17 +141,9 @@ def listar_prontuario_paciente(patient_id: int, secao: str = None) -> dict:
                 consulta__status__in=STATUS_PRONTUARIO,
             ).select_related("professional", "consulta").order_by("-created_at"),
         )
-        # PrescricaoMemed: consulta pode ser nula (prescrições avulsas da Memed).
-        # Incluímos prescrições vinculadas a consultas válidas OU sem consulta vinculada.
-        prescricoes_memed = list(
-            PrescricaoMemed.objects.filter(
-                Q(consulta__status__in=STATUS_PRONTUARIO) | Q(consulta__isnull=True),
-                patient_id=patient_id,
-            ).select_related("professional", "consulta").order_by("-created_at"),
-        )
-        prontuario["receituario"] = docs_receituario + prescricoes_memed
+        prontuario["receituario"] = docs_receituario + memed_por_secao["receituario"]
 
-    # --- Pedido de Exame + análises de resultado importadas ---
+    # --- Pedido de Exame + análises + Memed de exames ---
     if secao is None or secao == "pedido_exame":
         docs_exame = list(
             DocumentoClinico.objects.filter(
@@ -154,22 +160,28 @@ def listar_prontuario_paciente(patient_id: int, secao: str = None) -> dict:
             .select_related("consulta", "consulta__professional")
             .order_by("-created_at"),
         )
-        misturados = docs_exame + resultados_exame
+        misturados = docs_exame + resultados_exame + memed_por_secao["pedido_exame"]
         misturados.sort(
             key=lambda item: getattr(item, "created_at", None) or now(),
             reverse=True,
         )
         prontuario["pedido_exame"] = misturados
 
-    # --- Atestado ---
+    # --- Atestado + declarações + Memed classificada como atestado ---
     if secao is None or secao == "atestado":
-        prontuario["atestado"] = list(
+        docs_atestado = list(
             DocumentoClinico.objects.filter(
                 patient_id=patient_id,
                 tipo="atestado",
                 consulta__status__in=STATUS_PRONTUARIO,
             ).select_related("professional", "consulta").order_by("-created_at"),
         )
+        misturados_atestado = docs_atestado + memed_por_secao["atestado"]
+        misturados_atestado.sort(
+            key=lambda item: getattr(item, "created_at", None) or now(),
+            reverse=True,
+        )
+        prontuario["atestado"] = misturados_atestado
 
     # --- Documento Personalizado (Atendimento) ---
     if secao is None or secao == "documento_personalizado":

@@ -150,9 +150,11 @@ export interface ProntuarioDocItem {
   conteudo: string;
   professional_name: string | null;
   consulta_id: number | null;
+  consulta_numero?: string | null;
   created_at: string | null;
   pdf_url?: string;
   nome_arquivo?: string;
+  origem?: string | null;
   source: 'documento_clinico' | 'memed' | 'resultado_exame';
 }
 

@@ -135,15 +135,17 @@ export function ConsultaFotosComparacaoModal({ fotos, onClose }: ConsultaFotosCo
               {legendaFoto(f, i)}
             </p>
             <div className="min-h-0 flex-1 overflow-auto bg-neutral-900">
-              <div
-                className="flex h-full min-h-[40vh] items-center justify-center p-2"
-                style={{ transform: `scale(${zoom})`, transformOrigin: "center center" }}
-              >
+              <div className="flex h-full min-h-[40vh] items-center justify-center p-2">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
                   src={f.url}
                   alt={`Comparação ${i + 1}`}
                   className="max-h-full max-w-full object-contain"
+                  style={{
+                    transform: `scale(${zoom})`,
+                    transformOrigin: "center center",
+                  }}
+                  draggable={false}
                 />
               </div>
             </div>

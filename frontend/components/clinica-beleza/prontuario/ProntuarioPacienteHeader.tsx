@@ -13,6 +13,7 @@ import { formatTelefone } from "@/lib/format-br";
 import {
   calcularIdadeAnos,
   formatarDataCurtaBr,
+  formatarDataHoraBr,
   tipoAlertaAlergia,
 } from "./prontuario-utils";
 
@@ -33,6 +34,7 @@ type Props = {
   loading?: boolean;
   totalAtendimentos: number;
   ultimoAtendimentoEm?: string | null;
+  proximoAtendimentoEm?: string | null;
   alergiasTexto?: string | null;
 };
 
@@ -64,6 +66,7 @@ export function ProntuarioPacienteHeader({
   loading = false,
   totalAtendimentos,
   ultimoAtendimentoEm,
+  proximoAtendimentoEm,
   alergiasTexto,
 }: Props) {
   const nome = paciente?.nome || "Paciente";
@@ -73,6 +76,7 @@ export function ProntuarioPacienteHeader({
   const idade = calcularIdadeAnos(nasc);
   const cadastro = formatarDataCurtaBr(paciente?.created_at);
   const ultimo = formatarDataCurtaBr(ultimoAtendimentoEm);
+  const proximo = formatarDataHoraBr(proximoAtendimentoEm);
   const alertaAlergia = tipoAlertaAlergia(alergiasTexto);
   const cadastroHref = paciente?.id
     ? `/loja/${slug}/clinica-beleza/pacientes/${paciente.id}`
@@ -109,7 +113,7 @@ export function ProntuarioPacienteHeader({
               ) : null}
             </div>
 
-            <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-5">
               <MetaItem
                 icon={Phone}
                 label="Telefone"
@@ -126,8 +130,13 @@ export function ProntuarioPacienteHeader({
                 value={ultimo || "Sem atendimentos"}
               />
               <MetaItem
+                icon={CalendarDays}
+                label="Próximo atendimento"
+                value={proximo || "Sem agendamento"}
+              />
+              <MetaItem
                 icon={ClipboardList}
-                label="Atendimentos"
+                label="Atendimentos realizados"
                 value={String(totalAtendimentos)}
               />
             </div>

@@ -6,6 +6,7 @@ import {
   extractAnamneseDisplayFields,
   extractEvolucaoDisplayFields,
   formatarDataCurtaBr,
+  formatarDataHoraBr,
   getProntuarioDocsForTab,
   isProntuarioDocTab,
   prontuarioTipoLabel,
@@ -127,6 +128,8 @@ describe("prontuario utils header", () => {
     const iso = nasc.toISOString().slice(0, 10);
     expect(calcularIdadeAnos(iso)).toBe(30);
     expect(formatarDataCurtaBr("2024-03-10")).toMatch(/10\/03\/2024/);
+    expect(formatarDataHoraBr("2024-03-10T14:30:00")).toMatch(/10\/03\/2024/);
+    expect(formatarDataHoraBr("2024-03-10T14:30:00")).toMatch(/14:30/);
   });
 
   it("não trata alergia vazia como ausência e diferencia negação", () => {

@@ -2,13 +2,18 @@ import { describe, expect, it } from "vitest";
 import type { Consulta } from "@/components/clinica-beleza/consultas/consultas-types";
 import {
   buildProntuarioConsultasResumo,
+  contarAtendimentosRealizados,
   consultaPodeExcluirNoProntuario,
   consultaPodeIniciarAtendimento,
   consultaProcedimentoLabel,
+  consultaTemMovimentacaoFinanceira,
+  dataRefProximoAtendimento,
+  dataRefUltimoAtendimento,
   isConsultaAtualParaIniciar,
   isConsultaFinalizadaProntuario,
   pickConsultasAtuais,
   pickConsultasFinalizadas,
+  ordenarConsultasPorDataDesc,
   ordenarConsultasProntuarioLista,
   prontuarioConsultaAtualAcoes,
 } from "@/components/clinica-beleza/prontuario/prontuario-consultas-utils";
@@ -152,5 +157,52 @@ describe("prontuario consultas", () => {
     });
     expect(consultaPodeExcluirNoProntuario(finalizada)).toBe(false);
     expect(consultaPodeIniciarAtendimento(finalizada)).toBe(false);
+
+    const comPagamento = consulta({
+      id: 16,
+      status: "RECEBER",
+      valor_pago: 120,
+      payment_status: "PAID",
+      payment_id: 99,
+    });
+    expect(consultaTemMovimentacaoFinanceira(comPagamento)).toBe(true);
+    expect(consultaPodeExcluirNoProntuario(comPagamento)).toBe(false);
+  });
+
+  it("separa último realizado, próximo agendamento e contagem", () => {
+    const agora = new Date("2026-11-15T12:00:00");
+    const rows = [
+      consulta({
+        id: 1,
+        status: "SCHEDULED",
+        appointment_date: "2026-12-01T10:00:00",
+      }),
+      consulta({
+        id: 2,
+        status: "COMPLETED",
+        data_fim: "2026-10-01T15:00:00",
+        appointment_date: "2026-10-01T14:00:00",
+      }),
+      consulta({
+        id: 3,
+        status: "COMPLETED",
+        data_fim: "2026-11-01T11:00:00",
+        retorno_gratuito: true,
+      }),
+      consulta({
+        id: 4,
+        status: "CANCELLED",
+        appointment_date: "2026-09-01T09:00:00",
+      }),
+      consulta({
+        id: 5,
+        status: "SCHEDULED",
+        appointment_date: "2026-11-20T09:30:00",
+      }),
+    ];
+    expect(dataRefUltimoAtendimento(rows)).toBe("2026-11-01T11:00:00");
+    expect(dataRefProximoAtendimento(rows, agora)).toBe("2026-11-20T09:30:00");
+    expect(contarAtendimentosRealizados(rows)).toBe(2);
+    expect(ordenarConsultasPorDataDesc(rows).map((c) => c.id)).toEqual([1, 5, 3, 2, 4]);
   });
 });

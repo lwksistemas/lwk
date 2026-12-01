@@ -8,7 +8,13 @@ import { useToast } from "@/components/ui/Toast";
 import type { Consulta } from "@/components/clinica-beleza/consultas/consultas-types";
 import { prepararInicioConsulta } from "@/components/clinica-beleza/consultas/iniciar-consulta-fluxo";
 import { buildConsultaDetailHref, buildConsultasBasePath } from "@/components/clinica-beleza/consultas-page/consultas-page-utils";
-import { buildProntuarioConsultasResumo } from "./prontuario-consultas-utils";
+import {
+  buildProntuarioConsultasResumo,
+  contarAtendimentosRealizados,
+  consultaPodeExcluirNoProntuario,
+  dataRefProximoAtendimento,
+  dataRefUltimoAtendimento,
+} from "./prontuario-consultas-utils";
 import { imprimirProntuarioPdf } from "./prontuario-document-print";
 import { isProntuarioLocalTab, resolvePatientDisplayName } from "./prontuario-utils";
 import type { ProntuarioPacienteHeaderData } from "./ProntuarioPacienteHeader";
@@ -231,6 +237,12 @@ export function useProntuarioPage() {
 
   const excluirConsulta = useCallback(
     async (consulta: Consulta) => {
+      if (!consultaPodeExcluirNoProntuario(consulta)) {
+        toast.error(
+          "Atendimento com movimentação financeira ou já finalizado não pode ser excluído. Utilize o cancelamento e o tratamento financeiro.",
+        );
+        return;
+      }
       if (!confirm("Excluir este atendimento? O agendamento vinculado será cancelado.")) return;
       setExcluindoId(consulta.id);
       try {
@@ -248,15 +260,9 @@ export function useProntuarioPage() {
 
   const resumoConsultas = buildProntuarioConsultasResumo(consultas);
   const { consultaParaFotosId } = resumoConsultas;
-  const ultimoAtendimentoEm = (() => {
-    const ordenadas = [...consultas].sort((a, b) => {
-      const ta = Date.parse(a.data_inicio || a.appointment_date || a.data_fim || "") || 0;
-      const tb = Date.parse(b.data_inicio || b.appointment_date || b.data_fim || "") || 0;
-      return tb - ta;
-    });
-    const ultima = ordenadas[0];
-    return ultima?.data_inicio || ultima?.appointment_date || ultima?.data_fim || null;
-  })();
+  const ultimoAtendimentoEm = dataRefUltimoAtendimento(consultas);
+  const proximoAtendimentoEm = dataRefProximoAtendimento(consultas);
+  const totalAtendimentos = contarAtendimentosRealizados(consultas);
 
   return {
     slug,
@@ -268,8 +274,9 @@ export function useProntuarioPage() {
     paciente,
     pacienteLoading,
     alergiasTexto,
-    totalAtendimentos: resumoConsultas.total,
+    totalAtendimentos,
     ultimoAtendimentoEm,
+    proximoAtendimentoEm,
     consultas,
     consultasLoading,
     consultaParaFotosId,

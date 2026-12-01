@@ -72,6 +72,29 @@ export function formatarDataCurtaBr(valor?: string | null): string {
   }
 }
 
+/** Data e horário curtos (pt-BR) para próximo atendimento. */
+export function formatarDataHoraBr(valor?: string | null): string {
+  const raw = (valor || "").trim();
+  if (!raw) return "";
+  try {
+    const d = new Date(raw.length <= 10 ? `${raw}T12:00:00` : raw);
+    if (Number.isNaN(d.getTime())) return "";
+    const data = d.toLocaleDateString("pt-BR", {
+      day: "2-digit",
+      month: "2-digit",
+      year: "numeric",
+    });
+    if (raw.length <= 10) return data;
+    const hora = d.toLocaleTimeString("pt-BR", {
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+    return `${data} ${hora}`;
+  } catch {
+    return "";
+  }
+}
+
 /**
  * Alertas de alergia no cabeçalho.
  * Vazio = não exibe (não interpreta como “sem alergia”).

@@ -145,7 +145,13 @@ export function computeConsultaFlags(selected: Consulta, historico: Consulta[]) 
   const emAtendimento =
     selected.status === "IN_PROGRESS" ||
     (selected.status === "RECEBER" && !!selected.data_inicio);
-  const { mostrarReceber, mostrarPago, mostrarParcial, mostrarRecibo, consultaFinalizada: _cFin } = consultaPagamentoUi(selected);
+  const { mostrarReceber, mostrarPago, mostrarParcial, mostrarRecibo, consultaFinalizada: _cFin } =
+    consultaPagamentoUi(selected);
+  const temMovimentacaoFinanceira =
+    Number(selected.valor_pago ?? 0) > 0.009 ||
+    selected.payment_status === "PAID" ||
+    selected.payment_status === "PARTIAL" ||
+    (selected.payment_method === "PRAZO" && Boolean(selected.payment_id));
   return {
     outraConsultaEmAndamento,
     podeIniciar:
@@ -155,7 +161,7 @@ export function computeConsultaFlags(selected: Consulta, historico: Consulta[]) 
     podeFinalizar:
       selected.status === "IN_PROGRESS" ||
       (selected.status === "RECEBER" && !!selected.data_inicio),
-    podeExcluir: !consultaConcluida,
+    podeExcluir: !consultaConcluida && !temMovimentacaoFinanceira,
     consultaAtiva: emAtendimento,
     consultaFinalizada: consultaConcluida,
     mostrarReceber,

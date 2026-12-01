@@ -14,11 +14,13 @@ from .lifecycle import (
     trocar_profissional_consulta,
 )
 from .messages import (
+    MSG_CONSULTA_COM_MOVIMENTACAO_FINANCEIRA,
     MSG_CONSULTA_CONCLUIDA_NAO_EXCLUI,
     MSG_PACIENTE_CONSULTA_EM_ANDAMENTO,
     MSG_PROFISSIONAL_LOCAL_EM_ANDAMENTO,
     MSG_PROFISSIONAL_OBRIGATORIO,
     consulta_esta_concluida,
+    consulta_tem_movimentacao_financeira,
     motivo_bloqueio_exclusao_consulta,
 )
 from .payment import (
@@ -44,6 +46,7 @@ from .valores import (
 )
 
 __all__ = [
+    "MSG_CONSULTA_COM_MOVIMENTACAO_FINANCEIRA",
     "MSG_CONSULTA_CONCLUIDA_NAO_EXCLUI",
     "MSG_PACIENTE_CONSULTA_EM_ANDAMENTO",
     "MSG_PROFISSIONAL_LOCAL_EM_ANDAMENTO",
@@ -61,6 +64,7 @@ __all__ = [
     "aplicar_valor_procedimentos_atendimento",
     "calcular_comissao_payment_atendimento",
     "consulta_esta_concluida",
+    "consulta_tem_movimentacao_financeira",
     "criar_consulta_avulsa",
     "estornar_recebimento_consulta",
     "finalizar_consulta",

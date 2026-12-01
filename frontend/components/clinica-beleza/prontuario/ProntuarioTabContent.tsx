@@ -22,6 +22,7 @@ interface ProntuarioTabContentProps {
   onIniciarConsulta: (consulta: Consulta) => void;
   onReceberConsulta: (consulta: Consulta) => void;
   onExcluirConsulta: (consulta: Consulta) => void;
+  mostrarFinanceiro?: boolean;
 }
 
 export function ProntuarioTabContent({
@@ -37,6 +38,7 @@ export function ProntuarioTabContent({
   onIniciarConsulta,
   onReceberConsulta,
   onExcluirConsulta,
+  mostrarFinanceiro = false,
 }: ProntuarioTabContentProps) {
   if (activeTab === "resumo") {
     return (
@@ -46,6 +48,7 @@ export function ProntuarioTabContent({
         iniciandoId={iniciandoId}
         excluindoId={excluindoId}
         recebendoId={recebendoId}
+        mostrarFinanceiro={mostrarFinanceiro}
         onAbrirConsulta={onAbrirConsulta}
         onIniciarConsulta={onIniciarConsulta}
         onReceberConsulta={onReceberConsulta}

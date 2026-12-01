@@ -28,6 +28,7 @@ export function ProntuarioPageContent() {
     alergiasTexto,
     totalAtendimentos,
     ultimoAtendimentoEm,
+    proximoAtendimentoEm,
     consultas,
     consultasLoading,
     consultaParaFotosId,
@@ -101,6 +102,7 @@ export function ProntuarioPageContent() {
             loading={pacienteLoading}
             totalAtendimentos={totalAtendimentos}
             ultimoAtendimentoEm={ultimoAtendimentoEm}
+            proximoAtendimentoEm={proximoAtendimentoEm}
             alergiasTexto={alergiasTexto}
           />
 
@@ -145,6 +147,7 @@ export function ProntuarioPageContent() {
               iniciandoId={iniciandoId}
               excluindoId={excluindoId}
               recebendoId={abrindoReceberId}
+              mostrarFinanceiro={isAdmin}
               onAbrirConsulta={abrirConsulta}
               onIniciarConsulta={(c) => void iniciarConsulta(c)}
               onReceberConsulta={(c) => void abrirReceber(c)}

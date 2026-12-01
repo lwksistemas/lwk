@@ -1,0 +1,92 @@
+import { describe, expect, it } from "vitest";
+import type { Consulta } from "@/components/clinica-beleza/consultas/consultas-types";
+import {
+  buildProntuarioResumoKpis,
+  filtrarConsultasResumo,
+} from "@/components/clinica-beleza/prontuario/prontuario-resumo-utils";
+
+const consulta = (partial: Partial<Consulta> & Pick<Consulta, "id" | "status">): Consulta =>
+  ({
+    patient: 1,
+    procedure: 1,
+    patient_name: "Ana",
+    professional_name: "Dra. Lia",
+    procedure_name: "Limpeza de pele",
+    valor_consulta: 0,
+    total_evolucoes: 0,
+    ...partial,
+  }) as Consulta;
+
+describe("prontuario resumo utils", () => {
+  it("monta KPIs clínicos e financeiros", () => {
+    const kpis = buildProntuarioResumoKpis([
+      consulta({
+        id: 1,
+        status: "COMPLETED",
+        data_fim: "2026-10-01T10:00:00",
+        valor_pago: 100,
+        valor_restante: 0,
+      }),
+      consulta({
+        id: 2,
+        status: "COMPLETED",
+        data_fim: "2026-11-01T10:00:00",
+        retorno_gratuito: true,
+        valor_pago: 0,
+        valor_restante: 0,
+      }),
+      consulta({ id: 3, status: "CANCELLED", valor_pago: 0, valor_restante: 50 }),
+      consulta({
+        id: 4,
+        status: "RECEBER",
+        appointment_date: "2026-12-01T10:00:00",
+        valor_pago: 40,
+        valor_restante: 60,
+      }),
+    ]);
+    expect(kpis.total).toBe(4);
+    expect(kpis.finalizados).toBe(2);
+    expect(kpis.retornos).toBe(1);
+    expect(kpis.cancelados).toBe(1);
+    expect(kpis.ultimoEm).toBe("2026-11-01T10:00:00");
+    expect(kpis.totalRecebido).toBe(140);
+    expect(kpis.aReceber).toBe(60);
+  });
+
+  it("filtra e ordena do mais recente ao mais antigo", () => {
+    const agora = new Date("2026-11-15T12:00:00");
+    const lista = filtrarConsultasResumo(
+      [
+        consulta({
+          id: 1,
+          status: "COMPLETED",
+          data_fim: "2026-10-01T10:00:00",
+          professional_name: "Dra. Lia",
+          procedure_name: "Botox",
+        }),
+        consulta({
+          id: 2,
+          status: "SCHEDULED",
+          appointment_date: "2026-11-20T10:00:00",
+          professional_name: "Dr. Rui",
+          procedure_name: "Peeling",
+        }),
+        consulta({
+          id: 3,
+          status: "CANCELLED",
+          appointment_date: "2026-11-10T10:00:00",
+          professional_name: "Dra. Lia",
+          procedure_name: "Botox",
+        }),
+      ],
+      {
+        periodo: "90",
+        profissional: "Dra. Lia",
+        procedimento: "Botox",
+        status: "",
+      },
+      agora,
+    );
+    expect(lista.map((c) => c.id)).toEqual([3, 1]);
+  });
+});

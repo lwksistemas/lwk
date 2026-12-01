@@ -5,6 +5,7 @@ import {
 
 const STATUS_ATUAL = new Set(["IN_PROGRESS", "RECEBER", "SCHEDULED"]);
 const STATUS_FINALIZADA = "COMPLETED";
+const STATUS_PROXIMO = new Set(["SCHEDULED", "RECEBER"]);
 
 const ORDEM_ATUAL: Record<string, number> = {
   IN_PROGRESS: 0,
@@ -24,6 +25,90 @@ function consultaSortTime(c: Consulta): number {
   const raw = c.data_inicio || c.appointment_date || c.data_fim || "";
   const t = Date.parse(raw);
   return Number.isNaN(t) ? 0 : t;
+}
+
+function consultaDataRef(c: Pick<Consulta, "data_inicio" | "appointment_date" | "data_fim">): string | null {
+  return c.data_fim || c.data_inicio || c.appointment_date || null;
+}
+
+function consultaAgendamentoRef(
+  c: Pick<Consulta, "appointment_date" | "data_inicio">,
+): string | null {
+  return c.appointment_date || c.data_inicio || null;
+}
+
+/** Atendimento efetivamente realizado (finalizado), incluindo retornos concluídos. */
+export function consultaFoiRealizada(
+  c: Pick<Consulta, "status" | "data_fim" | "appointment_status">,
+): boolean {
+  return consultaEstaConcluida(c) && c.status !== "CANCELLED";
+}
+
+/** Há recebimento, parcial/quitado ou lançamento a prazo — não pode excluir. */
+export function consultaTemMovimentacaoFinanceira(
+  c: Pick<Consulta, "valor_pago" | "payment_status" | "payment_method" | "payment_id">,
+): boolean {
+  if (Number(c.valor_pago ?? 0) > 0.009) return true;
+  if (c.payment_status === "PAID" || c.payment_status === "PARTIAL") return true;
+  if (c.payment_method === "PRAZO" && c.payment_id) return true;
+  return false;
+}
+
+/** Último atendimento realizado (mais recente entre os concluídos). */
+export function pickUltimoAtendimentoRealizado(consultas: Consulta[]): Consulta | null {
+  const realizados = consultas
+    .filter(consultaFoiRealizada)
+    .sort((a, b) => consultaSortTime(b) - consultaSortTime(a));
+  return realizados[0] ?? null;
+}
+
+/**
+ * Próximo agendamento válido (futuro), com data/hora.
+ * Ignora cancelados, concluídos e os que já iniciaram atendimento.
+ */
+export function pickProximoAtendimento(
+  consultas: Consulta[],
+  agora: Date = new Date(),
+): Consulta | null {
+  const agoraMs = agora.getTime();
+  const candidatos = consultas
+    .filter((c) => {
+      if (c.status === "CANCELLED" || consultaEstaConcluida(c)) return false;
+      if (!STATUS_PROXIMO.has(c.status)) return false;
+      if (c.data_inicio) return false;
+      const ref = consultaAgendamentoRef(c);
+      if (!ref) return false;
+      const t = Date.parse(ref);
+      return !Number.isNaN(t) && t >= agoraMs;
+    })
+    .sort((a, b) => {
+      const ta = Date.parse(consultaAgendamentoRef(a) || "") || 0;
+      const tb = Date.parse(consultaAgendamentoRef(b) || "") || 0;
+      return ta - tb;
+    });
+  return candidatos[0] ?? null;
+}
+
+export function contarAtendimentosRealizados(consultas: Consulta[]): number {
+  return consultas.filter(consultaFoiRealizada).length;
+}
+
+export function dataRefUltimoAtendimento(consultas: Consulta[]): string | null {
+  const ultimo = pickUltimoAtendimentoRealizado(consultas);
+  return ultimo ? consultaDataRef(ultimo) : null;
+}
+
+export function dataRefProximoAtendimento(
+  consultas: Consulta[],
+  agora?: Date,
+): string | null {
+  const proximo = pickProximoAtendimento(consultas, agora);
+  return proximo ? consultaAgendamentoRef(proximo) : null;
+}
+
+/** Histórico do resumo: mais recente → mais antigo, independente do status. */
+export function ordenarConsultasPorDataDesc(consultas: Consulta[]): Consulta[] {
+  return [...consultas].sort((a, b) => consultaSortTime(b) - consultaSortTime(a));
 }
 
 /** Consultas em andamento / aguardando início, mais relevantes primeiro. */
@@ -129,9 +214,20 @@ export function consultaQueBloqueiaInicio<T extends Pick<Consulta, "id" | "statu
 }
 
 export function consultaPodeExcluirNoProntuario(
-  c: Pick<Consulta, "status" | "data_fim" | "appointment_status">,
+  c: Pick<
+    Consulta,
+    | "status"
+    | "data_fim"
+    | "appointment_status"
+    | "valor_pago"
+    | "payment_status"
+    | "payment_method"
+    | "payment_id"
+  >,
 ): boolean {
-  return !consultaEstaConcluida(c) && c.status !== "CANCELLED";
+  if (consultaEstaConcluida(c) || c.status === "CANCELLED") return false;
+  if (consultaTemMovimentacaoFinanceira(c)) return false;
+  return true;
 }
 
 export interface ProntuarioConsultaAtualAcoes {

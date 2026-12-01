@@ -136,7 +136,22 @@ function iniciais(nome: string) {
 function dataExtenso(ymdStr: string) {
   if (!ymdStr) return "";
   const d = parseYmd(ymdStr);
-  return d.toLocaleDateString("pt-BR", { weekday: "long", day: "2-digit", month: "long", year: "numeric" });
+  const raw = d.toLocaleDateString("pt-BR", {
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+  });
+  // "sexta-feira, 11 de dezembro de 2026" → "Sexta-feira, 11 de dezembro de 2026"
+  // (evita capitalize CSS, que vira "Sexta-Feira")
+  if (!raw) return "";
+  return raw.charAt(0).toUpperCase() + raw.slice(1);
+}
+
+function rotuloPrazoAlteracoes(horas: number) {
+  const n = Math.max(0, Math.floor(horas));
+  const unidade = n === 1 ? "hora" : "horas";
+  return `Alterações permitidas até ${n} ${unidade} antes do atendimento.`;
 }
 
 /** Remove traços/artefatos e espaços vazios no início de textos exibidos. */
@@ -1158,7 +1173,11 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
       <main
         ref={mainRef}
         className={`relative z-[1] flex w-full min-h-0 flex-1 flex-col px-3 sm:px-5 lg:px-6 xl:px-8 ${
-          layoutViewport ? "justify-between pb-1" : "pb-8 pt-2 sm:pt-3"
+          layoutViewport
+            ? "justify-between pb-1"
+            : step === 7
+              ? "pb-3 pt-1 sm:pb-4 sm:pt-2"
+              : "pb-8 pt-2 sm:pt-3"
         }`}
         style={layoutViewport ? { paddingTop: espacoTopo || 4 } : undefined}
       >
@@ -1695,16 +1714,17 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
         ) : null}
 
         {step === 7 && resultado && (
-          <div className="mx-auto flex w-full max-w-5xl flex-1 flex-col justify-center gap-3 py-3 sm:gap-4 sm:py-4">
+          <div className="flex min-h-0 flex-1 flex-col">
+            <div className="mx-auto flex w-full max-w-5xl min-h-0 flex-1 flex-col justify-center gap-2 py-2 sm:gap-2.5 sm:py-2.5">
             <div className="overflow-hidden rounded-[1.5rem] border border-pink-100 bg-white/95 shadow-[0_14px_40px_-18px_rgba(190,24,93,0.22)]">
               <div
-                className="px-5 py-5 text-center sm:px-8 sm:py-6"
+                className="px-4 py-3 text-center sm:px-6 sm:py-3.5"
                 style={{
                   background: `linear-gradient(165deg, #fff 0%, color-mix(in srgb, var(--ao-primary) 10%, #fff) 55%, color-mix(in srgb, var(--ao-primary) 16%, #fff) 100%)`,
                 }}
               >
                 <div
-                  className="mx-auto flex h-14 w-14 items-center justify-center rounded-full text-white shadow-lg sm:h-16 sm:w-16"
+                  className="mx-auto flex h-10 w-10 items-center justify-center rounded-full text-white shadow-md sm:h-11 sm:w-11"
                   style={
                     resultado.status === "CANCELLED"
                       ? { backgroundColor: "#dc2626" }
@@ -1712,12 +1732,12 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
                   }
                 >
                   {resultado.status === "CANCELLED" ? (
-                    <XCircle className="h-7 w-7 sm:h-8 sm:w-8" strokeWidth={2.5} />
+                    <XCircle className="h-5 w-5 sm:h-6 sm:w-6" strokeWidth={2.5} />
                   ) : (
-                    <Check className="h-7 w-7 sm:h-8 sm:w-8" strokeWidth={3} />
+                    <Check className="h-5 w-5 sm:h-6 sm:w-6" strokeWidth={3} />
                   )}
                 </div>
-                <h1 className="mt-3 text-2xl font-bold tracking-tight text-gray-900 sm:text-3xl">
+                <h1 className="mt-2 text-xl font-bold tracking-tight text-gray-900 sm:text-2xl">
                   {resultado.status === "CANCELLED"
                     ? "Agendamento cancelado"
                     : resultado.pendente_aprovacao
@@ -1726,27 +1746,27 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
                 </h1>
                 {resultado.mensagem
                   && resultado.mensagem !== "Agendamento realizado com sucesso!" ? (
-                  <p className="mx-auto mt-1.5 max-w-2xl text-sm text-gray-600 sm:text-[15px]">
+                  <p className="mx-auto mt-1 max-w-2xl text-sm text-gray-600">
                     {resultado.mensagem}
                   </p>
                 ) : null}
                 <button
                   type="button"
                   onClick={() => void copiarProtocolo()}
-                  className="mx-auto mt-3 inline-flex items-center gap-2 rounded-full px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:opacity-95"
+                  className="mx-auto mt-2 inline-flex items-center gap-2 rounded-full px-3.5 py-1.5 text-sm font-semibold text-white shadow-sm transition hover:opacity-95"
                   style={primaryBg}
                   title="Copiar número do protocolo"
                 >
                   Protocolo nº {resultado.numero}
-                  <Copy className="h-4 w-4" />
+                  <Copy className="h-3.5 w-3.5" />
                 </button>
-                <p className="mt-1.5 text-xs text-gray-500">
+                <p className="mt-1 text-[11px] text-gray-500">
                   {protocoloCopiado ? "Protocolo copiado!" : "Toque para copiar o protocolo"}
                 </p>
               </div>
 
-              <div className="grid gap-3 border-t border-pink-50 p-4 sm:grid-cols-2 sm:gap-4 sm:p-6">
-                <div className="rounded-2xl border border-pink-100 bg-[#fffafb] p-3.5 sm:p-4">
+              <div className="grid gap-2 border-t border-pink-50 p-3 sm:grid-cols-2 sm:gap-3 sm:p-4">
+                <div className="rounded-2xl border border-pink-100 bg-[#fffafb] p-3 sm:p-3.5">
                   <Linha
                     icon={ClipboardList}
                     rotulo={
@@ -1758,7 +1778,7 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
                     valor={textoExibicao(resultado.procedure_nome || procedimento?.nome)}
                   />
                 </div>
-                <div className="rounded-2xl border border-pink-100 bg-[#fffafb] p-3.5 sm:p-4">
+                <div className="rounded-2xl border border-pink-100 bg-[#fffafb] p-3 sm:p-3.5">
                   <Linha
                     icon={Stethoscope}
                     rotulo="Profissional"
@@ -1767,16 +1787,16 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
                   />
                 </div>
                 <div
-                  className="rounded-2xl border-2 p-4 sm:col-span-2 sm:p-5"
+                  className="rounded-2xl border-2 p-3 sm:col-span-2 sm:p-3.5"
                   style={{
                     borderColor: "color-mix(in srgb, var(--ao-primary) 35%, white)",
                     background:
                       "linear-gradient(135deg, color-mix(in srgb, var(--ao-primary) 8%, white) 0%, #fff 100%)",
                   }}
                 >
-                  <div className="flex items-start gap-3">
+                  <div className="flex items-center gap-3">
                     <span
-                      className="mt-0.5 flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl text-white shadow-sm"
+                      className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl text-white shadow-sm"
                       style={primaryBg}
                     >
                       <CalendarCheck className="h-5 w-5" strokeWidth={2.25} />
@@ -1786,7 +1806,7 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
                         Data e horário
                       </p>
                       <p
-                        className="mt-1 text-lg font-bold capitalize leading-snug sm:text-xl"
+                        className="mt-0.5 text-base font-bold leading-snug sm:text-lg"
                         style={primaryText}
                       >
                         {textoExibicao(
@@ -1801,7 +1821,7 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
                   </div>
                 </div>
                 {textoExibicao(resultado.clinica_endereco || info.endereco) ? (
-                  <div className="rounded-2xl border border-pink-100 bg-[#fffafb] p-3.5 sm:col-span-2 sm:p-4">
+                  <div className="rounded-2xl border border-pink-100 bg-[#fffafb] p-3 sm:col-span-2 sm:p-3.5">
                     <Linha
                       icon={MapPin}
                       rotulo="Local"
@@ -1811,14 +1831,14 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
                 ) : null}
               </div>
 
-              <div className="flex flex-col gap-3 border-t border-pink-50 bg-[#fffafb]/80 px-4 py-4 sm:px-6 sm:py-5">
+              <div className="flex flex-col gap-2 border-t border-pink-50 bg-[#fffafb]/80 px-3 py-3 sm:px-5 sm:py-3.5">
                 {resultado.status !== "CANCELLED" ? (
                   <div className="grid gap-2 sm:grid-cols-2">
                     {resultado.pode_reagendar ? (
                       <button
                         type="button"
                         onClick={() => (modoReagendar ? setModoReagendar(false) : abrirReagendar())}
-                        className="inline-flex min-h-11 items-center justify-center gap-2 rounded-full border border-pink-200 bg-white px-4 text-sm font-semibold"
+                        className="inline-flex min-h-10 items-center justify-center gap-2 rounded-full border border-pink-200 bg-white px-4 text-sm font-semibold"
                         style={primaryText}
                       >
                         <CalendarClock className="h-4 w-4" />
@@ -1832,7 +1852,7 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
                         type="button"
                         onClick={() => void cancelarAgendamento()}
                         disabled={cancelando}
-                        className="inline-flex min-h-11 items-center justify-center gap-2 rounded-full border border-red-200 bg-white px-4 text-sm font-semibold text-red-600 disabled:opacity-60"
+                        className="inline-flex min-h-10 items-center justify-center gap-2 rounded-full border border-red-200 bg-white px-4 text-sm font-semibold text-red-600 disabled:opacity-60"
                       >
                         {cancelando ? <Loader2 className="h-4 w-4 animate-spin" /> : <XCircle className="h-4 w-4" />}
                         Cancelar agendamento
@@ -1843,7 +1863,7 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
                       type="button"
                       onClick={() => void baixarComprovantePdf()}
                       disabled={baixandoPdf}
-                      className="inline-flex min-h-11 items-center justify-center gap-2 rounded-full border border-pink-200 bg-white px-4 text-sm font-semibold disabled:opacity-60"
+                      className="inline-flex min-h-10 items-center justify-center gap-2 rounded-full border border-pink-200 bg-white px-4 text-sm font-semibold disabled:opacity-60"
                       style={primaryText}
                     >
                       {baixandoPdf ? <Loader2 className="h-4 w-4 animate-spin" /> : <FileDown className="h-4 w-4" />}
@@ -1854,7 +1874,7 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
                         href={compartilharWhatsAppHref}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="inline-flex min-h-11 items-center justify-center gap-2 rounded-full border border-dashed border-pink-200 bg-white px-4 text-sm font-semibold text-gray-700 transition hover:bg-pink-50"
+                        className="inline-flex min-h-10 items-center justify-center gap-2 rounded-full border border-dashed border-pink-200 bg-white px-4 text-sm font-semibold text-gray-700 transition hover:bg-pink-50"
                         aria-label="Compartilhar confirmação no WhatsApp"
                       >
                         <Share2 className="h-4 w-4" style={primaryText} />
@@ -1868,7 +1888,7 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
                   && (resultado.pode_cancelar || resultado.pode_reagendar)
                   && resultado.prazo_horas != null ? (
                   <p className="text-center text-[11px] text-gray-500">
-                    Alterações permitidas até {resultado.prazo_horas} hora(s) antes do horário marcado.
+                    {rotuloPrazoAlteracoes(Number(resultado.prazo_horas))}
                   </p>
                 ) : null}
                 {resultado.status !== "CANCELLED"
@@ -1907,7 +1927,7 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
                               <p className="text-[11px] font-semibold uppercase tracking-wide text-gray-400">
                                 Dia selecionado
                               </p>
-                              <p className="text-sm font-bold capitalize text-gray-900">
+                              <p className="text-sm font-bold text-gray-900">
                                 {dataExtenso(diaReagendar)}
                               </p>
                             </div>
@@ -1930,7 +1950,7 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
                             {diaReagendar && horaReagendar ? (
                               <div className="border-t border-pink-50 px-4 py-3">
                                 <p className="text-center text-sm text-gray-600">
-                                  <span className="font-semibold capitalize text-gray-900">
+                                  <span className="font-semibold text-gray-900">
                                     {dataExtenso(diaReagendar)}
                                   </span>
                                   {" · "}
@@ -1960,7 +1980,7 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
 
                 {erroAcao && !modoReagendar ? <Aviso>{erroAcao}</Aviso> : null}
 
-                <BotaoPrimario onClick={reiniciar} className="w-full">
+                <BotaoPrimario onClick={reiniciar} className="w-full !min-h-10">
                   Fazer novo agendamento
                 </BotaoPrimario>
                 {whatsappHref ? (
@@ -1968,7 +1988,7 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
                     href={whatsappHref}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-full border border-pink-200 bg-white px-6 text-sm font-semibold"
+                    className="inline-flex min-h-10 w-full items-center justify-center gap-2 rounded-full border border-pink-200 bg-white px-6 text-sm font-semibold"
                     style={primaryText}
                     aria-label="Falar com a clínica pelo WhatsApp"
                   >
@@ -1978,8 +1998,9 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
                 ) : null}
               </div>
             </div>
+            </div>
 
-            <BarraConfianca className="mt-0 w-full max-w-none" />
+            <BarraConfianca className="mt-2 w-full shrink-0" />
           </div>
         )}
       </main>

@@ -272,13 +272,20 @@ class PrescricaoMemedPdfView(APIView):
         if url_atual and not url_link_temporario_memed(url_atual) and arquivo_midia_disponivel(url_atual):
             return entregar(url_atual)
 
-        from ..memed_prescricao_service import arquivar_pdf_bytes_media
+        from ..memed_prescricao_service import (
+            arquivar_pdf_bytes_media,
+            nome_arquivo_pdf_prescricao_lwk,
+        )
         from ..prontuario_pdf import gerar_pdf_prescricao_memed
 
         try:
+            # Nunca arquivar o resumo LWK com o nome estável da Memed.
             buffer = gerar_pdf_prescricao_memed(presc)
             pdf_url = arquivar_pdf_bytes_media(
-                loja, buffer.getvalue(), patient=paciente, filename=filename,
+                loja,
+                buffer.getvalue(),
+                patient=paciente,
+                filename=nome_arquivo_pdf_prescricao_lwk(prescricao_id, presc.pk),
             )
         except Exception:
             import logging

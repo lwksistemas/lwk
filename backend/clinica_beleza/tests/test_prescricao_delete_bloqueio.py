@@ -126,7 +126,7 @@ class PrescricaoPdfSubstituiFallbackTest(SimpleTestCase):
         mock_gerar.return_value = BytesIO(b"%PDF" + b"x" * 200)
         nova = (
             "https://media.lwksistemas.com.br/files/37302743000126/"
-            "marcia-bataglia_id1825/pdf/prescricao_289104931.pdf"
+            "marcia-bataglia_id1825/pdf/prescricao_289104931_lwk.pdf"
         )
         mock_arquivar.return_value = nova
 
@@ -134,7 +134,13 @@ class PrescricaoPdfSubstituiFallbackTest(SimpleTestCase):
 
         self.assertEqual(resp.status_code, status.HTTP_200_OK)
         self.assertEqual(resp.data["pdf_url"], nova)
+        self.assertTrue(resp.data["pdf_url"].endswith("_lwk.pdf"))
         self.assertNotIn("/docs/", resp.data["pdf_url"])
+        mock_arquivar.assert_called_once()
+        self.assertEqual(
+            mock_arquivar.call_args.kwargs.get("filename"),
+            "prescricao_289104931_lwk.pdf",
+        )
         presc.save.assert_called_once()
 
 

@@ -22,18 +22,33 @@ _HOSTS_ARQUIVO = ("amazonaws.com", "cloudfront.net", "googleapis.com")
 
 
 def nome_arquivo_pdf_prescricao(prescricao_id: str, pk: int | None = None) -> str:
-    """Nome estável no servidor de mídia — abrir de novo sobrescreve, não duplica."""
+    """Nome estável do PDF original Memed no servidor de mídia."""
     ident = re.sub(r"[^A-Za-z0-9_-]", "", (prescricao_id or "").strip())[:64]
     if not ident:
         ident = str(pk or "prescricao")
     return f"prescricao_{ident}.pdf"
 
 
+def nome_arquivo_pdf_prescricao_lwk(prescricao_id: str, pk: int | None = None) -> str:
+    """Fallback LWK (timbrado local) — NÃO usa o nome estável da Memed.
+
+    Evita travar Visualizar/Baixar num resumo gerado pela LWK e impedir
+    a reconsulta do PDF original assinado quando a Memed disponibilizar.
+    """
+    base = nome_arquivo_pdf_prescricao(prescricao_id, pk)
+    if base.lower().endswith(".pdf"):
+        return f"{base[:-4]}_lwk.pdf"
+    return f"{base}_lwk.pdf"
+
+
 def pdf_midia_estavel(url: str, filename: str) -> bool:
-    """True se a URL já é o arquivo definitivo no Magalu (não precisa gravar de novo)."""
+    """True se a URL já é o arquivo definitivo Memed no Magalu (não o fallback LWK)."""
     from core.media_storage import parse_media_url
 
     if not filename or not is_media_url(url):
+        return False
+    # Fallback local nunca conta como original Memed.
+    if "_lwk.pdf" in (url or "").lower():
         return False
     parsed = parse_media_url(url)
     return bool(parsed and parsed[2] == filename)

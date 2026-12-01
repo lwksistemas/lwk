@@ -64,6 +64,20 @@ export function ProntuarioDocumentoCard({ doc }: ProntuarioDocumentoCardProps) {
     }
   };
 
+  /** Memed: resolve o original via API (não usa só o href em cache). */
+  const handleBaixarMemed = async () => {
+    if (opening) return;
+    setOpening(true);
+    try {
+      const { abrirPdfPrescricaoMemed } = await import("@/lib/memed-prescricao-pdf");
+      await abrirPdfPrescricaoMemed({ id: doc.id, pdf_url: doc.pdf_url }, "visualizar");
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Não foi possível baixar o PDF da Memed.");
+    } finally {
+      setOpening(false);
+    }
+  };
+
   return (
     <article className="rounded-2xl border border-gray-200/90 bg-white p-4 shadow-sm dark:border-neutral-800 dark:bg-neutral-900 sm:p-5">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
@@ -120,17 +134,30 @@ export function ProntuarioDocumentoCard({ doc }: ProntuarioDocumentoCardProps) {
             <Eye size={14} />
             {opening ? "Abrindo…" : "Visualizar"}
           </button>
-          {temPdf ? (
-            <a
-              href={doc.pdf_url}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-1.5 rounded-lg border border-gray-200 px-3 py-1.5 text-xs font-semibold text-gray-700 hover:bg-gray-50 dark:border-neutral-700 dark:text-gray-200 dark:hover:bg-neutral-800"
-              title="Baixar PDF"
-            >
-              <Download size={14} />
-              Baixar PDF
-            </a>
+          {temPdf || doc.source === "memed" ? (
+            doc.source === "memed" ? (
+              <button
+                type="button"
+                onClick={() => void handleBaixarMemed()}
+                disabled={opening}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-gray-200 px-3 py-1.5 text-xs font-semibold text-gray-700 hover:bg-gray-50 disabled:opacity-50 dark:border-neutral-700 dark:text-gray-200 dark:hover:bg-neutral-800"
+                title="Baixar PDF original da Memed"
+              >
+                <Download size={14} />
+                Baixar PDF
+              </button>
+            ) : (
+              <a
+                href={doc.pdf_url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-gray-200 px-3 py-1.5 text-xs font-semibold text-gray-700 hover:bg-gray-50 dark:border-neutral-700 dark:text-gray-200 dark:hover:bg-neutral-800"
+                title="Baixar PDF"
+              >
+                <Download size={14} />
+                Baixar PDF
+              </a>
+            )
           ) : null}
         </div>
       </div>

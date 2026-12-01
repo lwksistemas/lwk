@@ -105,9 +105,20 @@ export function InstallPWA() {
   useEffect(() => {
     if (typeof window === 'undefined') return;
 
-    // Registrar Service Worker apenas quando a geração do PWA estiver habilitada.
-    if (process.env.NEXT_PUBLIC_PWA_ENABLED === 'true' && 'serviceWorker' in navigator) {
-      navigator.serviceWorker.register('/sw.js').catch(() => {});
+    // PWA desabilitado: remove SW antigo que pode servir JS em cache (ex.: PDF HTML legado).
+    if ('serviceWorker' in navigator) {
+      if (process.env.NEXT_PUBLIC_PWA_ENABLED === 'true') {
+        navigator.serviceWorker.register('/sw.js').catch(() => {});
+      } else {
+        navigator.serviceWorker.getRegistrations().then((regs) => {
+          for (const reg of regs) void reg.unregister();
+        }).catch(() => {});
+        if (typeof caches !== 'undefined') {
+          caches.keys().then((keys) => {
+            for (const key of keys) void caches.delete(key);
+          }).catch(() => {});
+        }
+      }
     }
 
     let manifestUrl = "/manifest.json";

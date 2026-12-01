@@ -108,13 +108,17 @@ export function ConsultaFotosComparacaoModal({ fotos, onClose }: ConsultaFotosCo
   const handlePdf = () => {
     if (gerandoPdf) return;
     setGerandoPdf(true);
+    toast.info("Gerando PDF com papel timbrado…");
+    // Abre a aba no clique (anti bloqueio de pop-up); o conteúdo final é o PDF da API.
     const janela = abrirJanelaPdf();
     if (janela) {
       try {
         janela.document.write(
           `<!doctype html><html><head><meta charset="utf-8"><title>Relatório de comparação fotográfica</title></head>
-           <body style="font-family:system-ui;padding:24px;color:#333">
-             <p>Gerando relatório com papel timbrado da clínica…</p>
+           <body style="font-family:system-ui;padding:24px;color:#333;background:#fff">
+             <p><strong>Relatório de comparação fotográfica</strong></p>
+             <p>Gerando arquivo PDF com o papel timbrado da clínica…</p>
+             <p style="font-size:12px;color:#666">Se esta mensagem permanecer, atualize a página (Ctrl+Shift+R) e tente de novo.</p>
            </body></html>`,
         );
         janela.document.close();
@@ -126,6 +130,7 @@ export function ConsultaFotosComparacaoModal({ fotos, onClose }: ConsultaFotosCo
     const baseCronologica = ordenarFotosCronologicas(fotos);
     void gerarPdfComparacao(baseCronologica, invertido, janela)
       .catch((e) => {
+        fecharJanelaPdf(janela);
         toast.error(
           e instanceof Error ? e.message : "Não foi possível gerar o PDF da comparação.",
         );

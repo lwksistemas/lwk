@@ -162,7 +162,7 @@ def _quadro_foto(foto, index: int, total: int, invertido: bool, col_w, styles):
                 ("RIGHTPADDING", (0, 0), (-1, -1), 2),
                 ("TOPPADDING", (0, 0), (-1, -1), 2),
                 ("BOTTOMPADDING", (0, 0), (-1, -1), 2),
-                ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#F7F7F7")),
+                ("BACKGROUND", (0, 0), (-1, -1), colors.white),
             ]
         )
     )

@@ -26,6 +26,7 @@ from .elements import (
     _build_atendimento_elements,
     _build_atendimento_fotos_elements,
     _build_atendimento_memed_refs_elements,
+    _build_atendimento_resumo_chunks,
     _build_consulta_meta_elements,
     _build_documento_elements,
     _build_evolucao_elements,
@@ -129,30 +130,86 @@ def make_numbered_canvas(
     return _Canvas
 
 
+def _flowables_documento_prontuario(item, styles) -> list:
+    """Flowables de um documento/prescrição/resultado (sem KeepTogether)."""
+    if isinstance(item, PrescricaoMemed):
+        return _build_prescricao_memed_elements(item, styles)
+    if isinstance(item, ResultadoExamePaciente):
+        return _build_resultado_exame_elements(item, styles)
+    if isinstance(item, DocumentoClinico):
+        return list(_build_documento_elements(item, styles)) + [Spacer(1, 4 * mm)]
+    raise TypeError(f"tipo não suportado: {type(item).__name__}")
+
+
 def _append_documento_prontuario(elements: list, item, styles) -> None:
-    """Inclui um item do prontuário no PDF; em falha, registra aviso (não omite em silêncio)."""
+    """Inclui um item mantendo título+corpo+assinatura juntos quando couber."""
     try:
-        if isinstance(item, PrescricaoMemed):
-            elements.extend(_build_prescricao_memed_elements(item, styles))
-        elif isinstance(item, ResultadoExamePaciente):
-            elements.extend(_build_resultado_exame_elements(item, styles))
-        elif isinstance(item, DocumentoClinico):
-            elements.extend(_build_documento_elements(item, styles))
-            elements.append(Spacer(1, 4 * mm))
-        else:
-            raise TypeError(f"tipo não suportado: {type(item).__name__}")
+        elements.append(KeepTogether(_flowables_documento_prontuario(item, styles)))
     except Exception as exc:
         logger.exception("Falha ao incluir item no PDF do prontuário: %s", type(item).__name__)
         item_id = getattr(item, "id", None)
         rotulo = f"#{item_id}" if item_id is not None else type(item).__name__
         elements.append(
-            Paragraph(
-                f"<b>Documento {xml_escape(str(rotulo))} não pôde ser incluído na exportação:</b> "
-                f"{xml_escape(str(exc))}",
-                styles["DocBody"],
+            KeepTogether(
+                [
+                    Paragraph(
+                        f"<b>Documento {xml_escape(str(rotulo))} não pôde ser incluído na exportação:</b> "
+                        f"{xml_escape(str(exc))}",
+                        styles["DocBody"],
+                    ),
+                    Spacer(1, 4 * mm),
+                ]
             )
         )
+
+
+def _append_secao_com_blocos(
+    elements: list,
+    titulo: str,
+    blocos: list[list],
+    styles,
+    *,
+    vazio: str,
+) -> None:
+    """Título da seção cola no primeiro bloco — evita título isolado no fim da página."""
+    titulo_p = Paragraph(titulo, styles["SectionTitle"])
+    if not blocos:
+        elements.append(KeepTogether([titulo_p, Paragraph(vazio, styles["DocBody"])]))
         elements.append(Spacer(1, 4 * mm))
+        return
+    primeiro, *resto = blocos
+    elements.append(KeepTogether([titulo_p, *primeiro]))
+    for bloco in resto:
+        if not bloco:
+            continue
+        elements.append(KeepTogether(bloco))
+    elements.append(Spacer(1, 4 * mm))
+
+
+def _consultas_realizadas_para_prontuario(patient_id: int) -> list:
+    """Mesma regra da aba Atendimento: concluídas (status/data_fim/agenda)."""
+    from django.db.models import Q
+
+    from clinica_beleza.models import Consulta
+
+    return list(
+        Consulta.objects.filter(patient_id=patient_id)
+        .exclude(status="CANCELLED")
+        .filter(
+            Q(status="COMPLETED")
+            | Q(data_fim__isnull=False)
+            | Q(appointment__status="COMPLETED")
+        )
+        .select_related(
+            "patient",
+            "professional",
+            "procedure",
+            "protocol",
+            "appointment",
+        )
+        .prefetch_related("appointment__appointment_procedures__procedure")
+        .order_by("-data_inicio", "-id")
+    )
 
 _ROTULOS_ARQUIVO_SECAO = {
     "evolucao": "Evolucao",
@@ -560,12 +617,13 @@ def gerar_pdf_secao(patient_id: int, secao: str) -> BytesIO:
 
 def gerar_pdf_prontuario_completo(patient_id: int) -> BytesIO:
     """Gera PDF com prontuário completo (todas as seções).
-    Retorna BytesIO pronto para resposta HTTP.
+
+    Integra o histórico de atendimentos (consultas realizadas) com as mesmas
+    fontes/vínculos dos PDFs individuais. Não embute PDF Memed assinado.
     """
     buffer = BytesIO()
     styles = _get_styles()
 
-    # Obter paciente para resolver loja_id
     patient = Patient.objects.filter(id=patient_id).first()
     if not patient:
         raise ValueError(f"Paciente {patient_id} não encontrado.")
@@ -583,63 +641,92 @@ def gerar_pdf_prontuario_completo(patient_id: int) -> BytesIO:
     )
 
     elements = []
-
-    # Cabeçalho da clínica
     elements.extend(_build_header_elements(loja_id, styles))
-
-    # Título do prontuário
-    elements.append(Paragraph(
-        f"Prontuário Completo — {patient.nome}",
-        styles["SectionTitle"],
-    ))
+    elements.append(
+        Paragraph(
+            f"Prontuário Completo — {patient.nome}",
+            styles["SectionTitle"],
+        )
+    )
     elements.append(Spacer(1, 2 * mm))
     elements.extend(_build_identificacao_paciente(patient, styles))
     elements.append(Spacer(1, 2 * mm))
 
-    # Obter todos os dados
     prontuario = listar_prontuario_paciente(patient_id)
 
-    secoes_ordem = [
-        ("anamnese", "Anamnese"),
-        ("receituario", "Receituário"),
-        ("pedido_exame", "Exames e resultados"),
-        ("atestado", "Atestados"),
-        ("documento_personalizado", "Atendimento"),
-        ("evolucao", "Evolução"),
-    ]
+    # 1) Anamnese — sem título duplicado
+    anamnese = prontuario.get("anamnese")
+    if anamnese:
+        _append_secao_com_blocos(
+            elements,
+            "Anamnese",
+            [_build_anamnese_elements(anamnese, styles, include_title=False)],
+            styles,
+            vazio="Nenhuma anamnese registrada.",
+        )
+    else:
+        _append_secao_com_blocos(
+            elements, "Anamnese", [], styles, vazio="Nenhuma anamnese registrada.",
+        )
 
-    for secao_key, secao_titulo in secoes_ordem:
-        dados = prontuario.get(secao_key)
+    # 2) Histórico de atendimentos (consultas realizadas)
+    consultas = _consultas_realizadas_para_prontuario(patient_id)
+    blocos_atend: list[list] = []
+    for consulta in consultas:
+        chunks = _build_atendimento_resumo_chunks(consulta, styles)
+        if not chunks:
+            continue
+        # Primeiro chunk do atendimento cola no título da seção só no 1º atendimento.
+        blocos_atend.extend(chunks)
+    _append_secao_com_blocos(
+        elements,
+        "Atendimentos",
+        blocos_atend,
+        styles,
+        vazio="Nenhum atendimento realizado neste prontuário.",
+    )
 
-        # Título da seção
-        elements.append(Paragraph(secao_titulo, styles["SectionTitle"]))
+    # 3) Evoluções clínicas
+    evolucoes = prontuario.get("evolucao") or []
+    _append_secao_com_blocos(
+        elements,
+        "Evolução",
+        [_build_evolucao_elements(ev, styles) for ev in evolucoes],
+        styles,
+        vazio="Nenhuma evolução registrada.",
+    )
 
-        if secao_key == "anamnese":
-            if dados:
-                elements.extend(_build_anamnese_elements(dados, styles))
-            else:
-                elements.append(Paragraph("Nenhuma anamnese registrada.", styles["DocBody"]))
-
-        elif secao_key == "evolucao":
-            if dados:
-                for evolucao in dados:
-                    elements.append(KeepTogether(_build_evolucao_elements(evolucao, styles)))
-            else:
-                elements.append(Paragraph("Nenhuma evolução registrada.", styles["DocBody"]))
-
-        elif secao_key in ("receituario", "pedido_exame", "atestado", "documento_personalizado"):
-            if dados:
-                for item in dados:
-                    _append_documento_prontuario(elements, item, styles)
-            else:
-                elements.append(Paragraph("Nenhum documento registrado nesta seção.", styles["DocBody"]))
-        elif dados:
-            for item in dados:
-                _append_documento_prontuario(elements, item, styles)
-        else:
-            elements.append(Paragraph("Nenhum documento registrado nesta seção.", styles["DocBody"]))
-
-        elements.append(Spacer(1, 6 * mm))
+    # 4–6) Documentos por tipo (Memed = resumo textual; original permanece na Memed)
+    for secao_key, secao_titulo, vazio in (
+        ("receituario", "Receituário", "Nenhum receituário registrado nesta seção."),
+        ("pedido_exame", "Exames e resultados", "Nenhum exame ou resultado nesta seção."),
+        ("atestado", "Atestados", "Nenhum atestado ou declaração nesta seção."),
+        (
+            "documento_personalizado",
+            "Outros documentos clínicos",
+            "Nenhum outro documento clínico nesta seção.",
+        ),
+    ):
+        itens = prontuario.get(secao_key) or []
+        blocos_docs: list[list] = []
+        for item in itens:
+            try:
+                blocos_docs.append(_flowables_documento_prontuario(item, styles))
+            except Exception as exc:
+                logger.exception("Falha ao montar item do prontuário completo")
+                item_id = getattr(item, "id", None)
+                blocos_docs.append(
+                    [
+                        Paragraph(
+                            f"<b>Documento #{item_id}</b> não pôde ser incluído: "
+                            f"{xml_escape(str(exc))}",
+                            styles["DocBody"],
+                        )
+                    ]
+                )
+        _append_secao_com_blocos(
+            elements, secao_titulo, blocos_docs, styles, vazio=vazio,
+        )
 
     doc.build(
         elements,

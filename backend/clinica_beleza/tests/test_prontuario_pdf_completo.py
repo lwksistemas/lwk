@@ -31,6 +31,10 @@ class GerarPdfProntuarioCompletoTests(SimpleTestCase):
         with self.assertRaises(ValueError):
             gerar_pdf_prontuario_completo(1825)
 
+    @patch(
+        "clinica_beleza.prontuario_pdf.generators._consultas_realizadas_para_prontuario",
+        return_value=[],
+    )
     @patch("clinica_beleza.prontuario_pdf.generators._finalize_pdf_bytes", side_effect=lambda _loja, buf: buf)
     @patch("clinica_beleza.prontuario_pdf.generators._build_header_elements", return_value=[])
     @patch("clinica_beleza.prontuario_pdf.generators.get_top_margin", return_value=20)
@@ -46,6 +50,10 @@ class GerarPdfProntuarioCompletoTests(SimpleTestCase):
         self.assertTrue(pdf.startswith(b"%PDF-"))
         mock_listar.assert_called_once_with(1825)
 
+    @patch(
+        "clinica_beleza.prontuario_pdf.generators._consultas_realizadas_para_prontuario",
+        return_value=[],
+    )
     @patch("clinica_beleza.prontuario_pdf.generators._finalize_pdf_bytes", side_effect=lambda _loja, buf: buf)
     @patch("clinica_beleza.prontuario_pdf.generators._build_header_elements", return_value=[])
     @patch("clinica_beleza.prontuario_pdf.generators.get_top_margin", return_value=20)
@@ -63,6 +71,45 @@ class GerarPdfProntuarioCompletoTests(SimpleTestCase):
 
         buf = gerar_pdf_prontuario_completo(5)
         self.assertTrue(buf.getvalue().startswith(b"%PDF-"))
+
+    @patch(
+        "clinica_beleza.prontuario_pdf.generators._consultas_realizadas_para_prontuario",
+        return_value=[],
+    )
+    @patch("clinica_beleza.prontuario_pdf.generators._finalize_pdf_bytes", side_effect=lambda _loja, buf: buf)
+    @patch("clinica_beleza.prontuario_pdf.generators._build_header_elements", return_value=[])
+    @patch("clinica_beleza.prontuario_pdf.generators.get_top_margin", return_value=20)
+    @patch("clinica_beleza.prontuario_pdf.generators.listar_prontuario_paciente")
+    @patch("clinica_beleza.prontuario_pdf.generators.Patient")
+    def test_completo_anamnese_sem_titulo_duplicado(self, mock_patient, mock_listar, *_mocks):
+        from io import BytesIO
+
+        from pypdf import PdfReader
+
+        anamnese = MagicMock()
+        anamnese.queixa_principal = ""
+        anamnese.historico_medico = ""
+        anamnese.medicamentos_uso = ""
+        anamnese.alergias = ""
+        anamnese.condicoes_clinicas = ""
+        anamnese.tipo_pele = ""
+        anamnese.pressao_arterial = ""
+        anamnese.observacoes = ""
+        anamnese.peso = 70
+        anamnese.altura = 1.70
+        anamnese.updated_at = None
+
+        mock_patient.objects.filter.return_value.first.return_value = _patient_mock()
+        mock_listar.return_value = {"anamnese": anamnese}
+
+        buf = gerar_pdf_prontuario_completo(7)
+        reader = PdfReader(BytesIO(buf.getvalue()))
+        texto = "\n".join((page.extract_text() or "") for page in reader.pages)
+        # Um título de seção; não "Anamnese\nAnamnese".
+        self.assertEqual(texto.count("Anamnese"), 1)
+        self.assertIn("Atendimentos", texto)
+        self.assertIn("Evolução", texto)
+        self.assertIn("Outros documentos clínicos", texto)
 
     @patch("clinica_beleza.prontuario_pdf.generators.Patient")
     def test_secao_paciente_inexistente_nao_quebra_import(self, mock_patient):

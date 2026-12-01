@@ -269,10 +269,15 @@ def _procedimentos_evolucao(evolucao) -> list[str]:
     return nomes
 
 
-def _build_anamnese_elements(anamnese, styles):
-    """Constrói elementos para a anamnese do paciente."""
+def _build_anamnese_elements(anamnese, styles, *, include_title: bool = True):
+    """Constrói elementos para a anamnese do paciente.
+
+    include_title=False evita duplicar o título quando a seção já tem SectionTitle
+    (prontuário completo).
+    """
     elements = []
-    elements.append(Paragraph("Anamnese", styles["DocTitle"]))
+    if include_title:
+        elements.append(Paragraph("Anamnese", styles["DocTitle"]))
 
     campos = [
         ("Queixa Principal", anamnese.queixa_principal),
@@ -408,6 +413,143 @@ def _build_atendimento_elements(consulta, styles):
         else:
             elements.append(Paragraph(texto, styles["DocBody"]))
     return elements
+
+
+def _build_atendimento_resumo_chunks(consulta, styles) -> list[list]:
+    """Chunks de um atendimento para o prontuário completo (KeepTogether por bloco).
+
+    Não embute PDF Memed assinado nem repete o texto completo das evoluções
+    (ficam na seção Evolução). Inclui notas, produtos de estoque, fotos e
+    referências Memed — mesmos vínculos por consulta_id do PDF individual.
+    """
+    from reportlab.platypus import KeepTogether
+
+    from clinica_beleza.models import (
+        ConsultaProdutoUtilizado,
+        PacienteFotoAcompanhamento,
+        PrescricaoMemed,
+    )
+
+    chunks: list[list] = []
+    cabeca: list = []
+
+    numero = _numero_atendimento(consulta)
+    titulo = f"Atendimento #{xml_escape(numero)}" if numero else "Atendimento"
+    cabeca.append(Paragraph(titulo, styles["DocTitle"]))
+
+    if getattr(consulta, "data_inicio", None):
+        cabeca.append(
+            Paragraph(
+                f"<b>Data:</b> {_format_datetime_br(consulta.data_inicio)}",
+                styles["DocBody"],
+            )
+        )
+    prof = getattr(consulta, "professional", None)
+    if prof:
+        rotulo = _rotulo_profissional(prof)
+        if rotulo:
+            cabeca.append(Paragraph(f"<b>Profissional:</b> {rotulo}", styles["DocBody"]))
+    procedimentos = _procedimentos_consulta(consulta)
+    if procedimentos:
+        rotulo = "Procedimentos" if len(procedimentos) > 1 else "Procedimento"
+        cabeca.append(
+            Paragraph(
+                f"<b>{rotulo}:</b> {xml_escape(', '.join(procedimentos))}",
+                styles["DocBody"],
+            )
+        )
+    status = getattr(consulta, "status", None)
+    if status:
+        try:
+            status_label = consulta.get_status_display()
+        except Exception:
+            status_label = str(status)
+        if status_label:
+            cabeca.append(
+                Paragraph(
+                    f"<b>Situação:</b> {xml_escape(str(status_label))}",
+                    styles["DocBody"],
+                )
+            )
+
+    notas = (consulta.observacoes_gerais or consulta.protocolo_notas or "").strip()
+    if notas:
+        cabeca.append(Paragraph("<b>Anotações:</b>", styles["DocBody"]))
+        for frag_type, texto in _formatar_conteudo_rich_text(notas):
+            if frag_type == "spacer":
+                cabeca.append(Spacer(1, 1 * mm))
+            elif frag_type == "bullet":
+                cabeca.append(Paragraph(f"• {texto}", styles["DocBody"]))
+            else:
+                cabeca.append(Paragraph(texto, styles["DocBody"]))
+
+    produtos = list(
+        ConsultaProdutoUtilizado.objects.filter(consulta_id=consulta.pk)
+        .select_related("produto")
+        .order_by("created_at")
+    )
+    if produtos:
+        linhas = []
+        for p in produtos:
+            nome = (
+                getattr(getattr(p, "produto", None), "nome", None)
+                or getattr(p, "produto_nome", None)
+                or "Produto"
+            )
+            qtd = getattr(p, "quantidade", None)
+            lote = (getattr(p, "lote", None) or "").strip()
+            parte = xml_escape(str(nome).strip())
+            if qtd is not None:
+                parte = f"{parte} ({xml_escape(str(qtd))})"
+            if lote:
+                parte = f"{parte} — lote {xml_escape(lote)}"
+            linhas.append(parte)
+        cabeca.append(
+            Paragraph(
+                f"<b>Produtos (estoque):</b> {', '.join(linhas)}",
+                styles["DocBody"],
+            )
+        )
+
+    prescricoes = list(
+        PrescricaoMemed.objects.filter(consulta_id=consulta.pk).order_by("created_at")
+    )
+    if prescricoes:
+        refs = []
+        for presc in prescricoes:
+            titulo_item = _titulo_prescricao_memed(presc)
+            data_str = _format_datetime_br(getattr(presc, "created_at", None))
+            refs.append(
+                f"{xml_escape(titulo_item)}"
+                + (f" ({xml_escape(data_str)})" if data_str else "")
+            )
+        cabeca.append(
+            Paragraph(
+                "<b>Documentos Memed (referência):</b> "
+                + "; ".join(refs)
+                + ". Originais assinados permanecem em Visualizar/Baixar.",
+                styles["DocMeta"],
+            )
+        )
+
+    cabeca.append(_linha_separadora())
+    cabeca.append(Spacer(1, 2 * mm))
+    chunks.append(cabeca)
+
+    fotos = list(
+        PacienteFotoAcompanhamento.objects.filter(consulta_id=consulta.pk).order_by(
+            "-created_at", "-id"
+        )
+    )
+    if fotos:
+        # Fotografias já vêm em flowables com título colado à 1ª linha.
+        for el in _build_atendimento_fotos_elements(fotos, styles):
+            if isinstance(el, KeepTogether):
+                chunks.append(list(el._content))
+            else:
+                chunks.append([el])
+
+    return chunks
 
 
 def _build_atendimento_memed_refs_elements(prescricoes, styles):

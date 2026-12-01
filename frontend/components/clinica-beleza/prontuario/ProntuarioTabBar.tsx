@@ -1,6 +1,6 @@
 "use client";
 
-import { ClipboardList, Printer, Wallet } from "lucide-react";
+import { ClipboardList, Printer } from "lucide-react";
 import { isProntuarioLocalTab } from "./prontuario-utils";
 import { PRONTUARIO_TABS, type ProntuarioTabId } from "./prontuario-types";
 
@@ -11,9 +11,8 @@ interface ProntuarioTabBarProps {
   onPrintCompleto: () => void;
   printando?: "secao" | "completo" | null;
   onAbrirProtocolo: () => void;
-  showPrazoButton?: boolean;
-  prazoAberto?: boolean;
-  onTogglePrazo?: () => void;
+  /** Exibe a aba Financeiro (só quem pode ver financeiro). */
+  showFinanceiroTab?: boolean;
 }
 
 const btnBase =
@@ -28,11 +27,12 @@ export function ProntuarioTabBar({
   onPrintCompleto,
   printando = null,
   onAbrirProtocolo,
-  showPrazoButton = false,
-  prazoAberto = false,
-  onTogglePrazo,
+  showFinanceiroTab = false,
 }: ProntuarioTabBarProps) {
-  const secaoAtiva = PRONTUARIO_TABS.find((t) => t.id === activeTab);
+  const tabs = showFinanceiroTab
+    ? PRONTUARIO_TABS
+    : PRONTUARIO_TABS.filter((t) => t.id !== "financeiro");
+  const secaoAtiva = tabs.find((t) => t.id === activeTab) || PRONTUARIO_TABS.find((t) => t.id === activeTab);
   const rotuloSecao = secaoAtiva?.label || "seção";
   const labelBaixarSecao =
     printando === "secao" ? "Gerando…" : `Baixar ${rotuloSecao}`;
@@ -46,7 +46,7 @@ export function ProntuarioTabBar({
         aria-label="Seções do prontuário"
         className="flex flex-wrap items-center gap-2"
       >
-        {PRONTUARIO_TABS.map(({ id, label, icon: Icon }) => {
+        {tabs.map(({ id, label, icon: Icon }) => {
           const ativo = activeTab === id;
           return (
             <button
@@ -84,22 +84,6 @@ export function ProntuarioTabBar({
           >
             <Printer size={16} className="shrink-0" />
             <span>{labelBaixarSecao}</span>
-          </button>
-        ) : null}
-
-        {showPrazoButton ? (
-          <button
-            type="button"
-            onClick={onTogglePrazo}
-            aria-pressed={prazoAberto}
-            className={`${btnBase} ${
-              prazoAberto ? "text-white shadow-sm" : btnMuted
-            }`}
-            style={prazoAberto ? { backgroundColor: "var(--cb-primary, #8B3D52)" } : undefined}
-            title="Financeiro da cliente: prazo e procedimentos anteriores"
-          >
-            <Wallet size={16} className="shrink-0" />
-            <span>Financeiro</span>
           </button>
         ) : null}
 

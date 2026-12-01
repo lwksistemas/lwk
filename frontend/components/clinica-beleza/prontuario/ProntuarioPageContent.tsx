@@ -8,7 +8,6 @@ import { ModalReceberConsulta } from "@/components/clinica-beleza/consultas/Moda
 import { ClinicaBelezaStandardPageHeader } from "@/components/clinica-beleza/ClinicaBelezaPageHeaderContext";
 import { ClinicaBelezaAPI } from "@/lib/clinica-beleza-api";
 import { isProntuarioLocalTab } from "./prontuario-utils";
-import { FinanceiroPacienteCard } from "./FinanceiroPacienteCard";
 import { ProntuarioPacienteHeader } from "./ProntuarioPacienteHeader";
 import { ProntuarioTabBar } from "./ProntuarioTabBar";
 import { ProntuarioTabContent } from "./ProntuarioTabContent";
@@ -56,7 +55,6 @@ export function ProntuarioPageContent() {
 
   const [isAdmin, setIsAdmin] = useState(false);
   const [podeVerFinanceiro, setPodeVerFinanceiro] = useState(false);
-  const [prazoAberto, setPrazoAberto] = useState(false);
   const [protocoloAberto, setProtocoloAberto] = useState(false);
   const [headerCompacto, setHeaderCompacto] = useState(false);
   const scrollSentinelRef = useRef<HTMLDivElement | null>(null);
@@ -82,6 +80,14 @@ export function ProntuarioPageContent() {
       ativo = false;
     };
   }, []);
+
+  useEffect(() => {
+    if (!podeVerFinanceiro && activeTab === "financeiro") {
+      handleTabChange("resumo");
+    }
+    // handleTabChange muda a cada render; só reage a permissão/aba.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [podeVerFinanceiro, activeTab]);
 
   useEffect(() => {
     const sentinel = scrollSentinelRef.current;
@@ -129,7 +135,6 @@ export function ProntuarioPageContent() {
   }, [headerCompacto, activeTab]);
 
   const showDocsLoading = loading && !isProntuarioLocalTab(activeTab);
-  const mostrarPrazoButton = isAdmin && activeTab === "resumo";
 
   return (
     <>
@@ -176,9 +181,7 @@ export function ProntuarioPageContent() {
             onPrintCompleto={() => void handlePrintCompleto()}
             printando={printando}
             onAbrirProtocolo={() => setProtocoloAberto(true)}
-            showPrazoButton={mostrarPrazoButton}
-            prazoAberto={prazoAberto}
-            onTogglePrazo={() => setPrazoAberto((v) => !v)}
+            showFinanceiroTab={podeVerFinanceiro}
           />
         </div>
 
@@ -187,13 +190,6 @@ export function ProntuarioPageContent() {
             <ProtocoloPersonalizadoModal
               patientId={patientId}
               onClose={() => setProtocoloAberto(false)}
-            />
-          )}
-          {mostrarPrazoButton && (
-            <FinanceiroPacienteCard
-              patientId={patientId}
-              open={prazoAberto}
-              onClose={() => setPrazoAberto(false)}
             />
           )}
           {showDocsLoading ? (
@@ -208,6 +204,8 @@ export function ProntuarioPageContent() {
               consultasLoading={consultasLoading}
               consultaParaFotosId={consultaParaFotosId}
               pacienteNome={patientName}
+              patientId={patientId}
+              isAdmin={isAdmin}
               iniciandoId={iniciandoId}
               excluindoId={excluindoId}
               recebendoId={abrindoReceberId}
@@ -225,7 +223,7 @@ export function ProntuarioPageContent() {
         <ModalReceberConsulta
           open
           consulta={receberConsulta}
-          origem="consulta"
+          origem={activeTab === "financeiro" ? "prontuario" : "consulta"}
           onClose={fecharReceber}
           onSuccess={(c) => void aposRecebimento(c)}
         />

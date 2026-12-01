@@ -7,6 +7,8 @@ from rest_framework import status
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from .dashboard_service import data_hoje_clinica
+from .financeiro_service import montar_resumo_financeiro_paciente
 from .models import Patient, PrazoPagamentoClinica, ProcedimentoAnterior, ProcedimentoAnteriorRecebimento
 from .permissions import CLINICA_ADMIN, CLINICA_FINANCEIRO
 from .prazo_service import validar_regra_prazo
@@ -142,6 +144,20 @@ class PrazoPagamentoClinicaDetailView(GetObjectMixin, APIView):
             return err
         obj.delete()
         return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class PatientFinanceiroResumoView(GetObjectMixin, APIView):
+    """GET /clinica-beleza/patients/<pk>/financeiro-resumo/ — KPIs e pacotes do paciente."""
+
+    permission_classes = CLINICA_FINANCEIRO
+    model_class = Patient
+    not_found_message = "Paciente não encontrado"
+
+    def get(self, request, pk):
+        patient, err = self.object_or_404(pk)
+        if err:
+            return err
+        return Response(montar_resumo_financeiro_paciente(patient.id, hoje=data_hoje_clinica()))
 
 
 class ProcedimentoAnteriorListView(GetObjectMixin, APIView):

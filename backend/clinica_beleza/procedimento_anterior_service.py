@@ -210,6 +210,7 @@ def entra_na_lista_do_financeiro(
     item=None,
     inicio=None,
     fim=None,
+    patient_id=None,
 ) -> bool:
     """Saldo em aberto continua na lista para receber, mesmo com filtro de um dia."""
     if professional_id not in (None, ""):
@@ -218,6 +219,13 @@ def entra_na_lista_do_financeiro(
         return False
     if str(tipo or "").strip().casefold() == "produto":
         return False
+    if patient_id not in (None, ""):
+        try:
+            pid = int(patient_id)
+        except (TypeError, ValueError):
+            pid = None
+        if pid and int(linha.get("patient_id") or 0) != pid:
+            return False
     forma_nome = str(forma or "").strip().upper()
     if forma_nome and str(linha.get("payment_method") or "").upper() != forma_nome:
         return False
@@ -265,6 +273,7 @@ def linhas_financeiras_anteriores(
     item=None,
     inicio=None,
     fim=None,
+    patient_id=None,
     hoje: date | None = None,
 ) -> list[dict]:
     """Procedimentos anteriores com saldo, no formato da lista de receitas."""
@@ -282,6 +291,11 @@ def linhas_financeiras_anteriores(
         .prefetch_related("recebimentos")
         .order_by("data_vencimento", "-id")
     )
+    if patient_id not in (None, ""):
+        try:
+            itens = itens.filter(patient_id=int(patient_id))
+        except (TypeError, ValueError):
+            pass
     for item in itens:
         linha = linha_financeiro_anterior(item, list(item.recebimentos.all()), hoje)
         if entra_na_lista_do_financeiro(
@@ -296,6 +310,7 @@ def linhas_financeiras_anteriores(
             item=item,
             inicio=inicio,
             fim=fim,
+            patient_id=patient_id,
         ):
             linha.pop("datas_recebimento", None)
             linhas.append(linha)
@@ -311,3 +326,25 @@ def somar_saldo_procedimentos_anteriores() -> float:
     for item in itens:
         total += saldo_anterior(item.valor, item.valor_pago, [r.valor for r in item.recebimentos.all()])
     return float(total)
+
+
+def somar_recebido_e_saldo_anteriores_paciente(patient_id) -> tuple[float, float]:
+    """Retorna (recebido, saldo em aberto) dos procedimentos anteriores do paciente."""
+    from .models import ProcedimentoAnterior
+
+    try:
+        pid = int(patient_id)
+    except (TypeError, ValueError):
+        return 0.0, 0.0
+    recebido = Decimal("0.00")
+    aberto = Decimal("0.00")
+    itens = (
+        ProcedimentoAnterior.objects.filter(patient_id=pid)
+        .prefetch_related("recebimentos")
+    )
+    for item in itens:
+        valores = [r.valor for r in item.recebimentos.all()]
+        saldo = saldo_anterior(item.valor, item.valor_pago, valores)
+        aberto += saldo
+        recebido += (_dinheiro(item.valor, "valor") - saldo)
+    return float(recebido.quantize(CENTAVOS)), float(aberto.quantize(CENTAVOS))

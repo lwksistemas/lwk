@@ -21,6 +21,8 @@ interface FinanceiroPacienteCardProps {
   patientId: number;
   open: boolean;
   onClose: () => void;
+  /** Dentro da aba Financeiro: sem botão Fechar e título de configuração. */
+  embedded?: boolean;
 }
 
 const fieldClass =
@@ -74,7 +76,7 @@ function regraAtual(politica: PrazoPagamentoPolitica | null): string {
   return "Sem prazo.";
 }
 
-export function FinanceiroPacienteCard({ patientId, open, onClose }: FinanceiroPacienteCardProps) {
+export function FinanceiroPacienteCard({ patientId, open, onClose, embedded = false }: FinanceiroPacienteCardProps) {
   const toast = useToast();
   const [carregando, setCarregando] = useState(true);
   const [politica, setPolitica] = useState<PrazoPagamentoPolitica | null>(null);
@@ -279,19 +281,25 @@ export function FinanceiroPacienteCard({ patientId, open, onClose }: FinanceiroP
         <div>
           <div className="flex items-center gap-2">
             <Wallet size={18} style={{ color: "var(--cb-primary, #8B3D52)" }} />
-            <h3 className="text-sm font-semibold text-gray-900 dark:text-gray-100">Financeiro</h3>
+            <h3 className="text-sm font-semibold text-gray-900 dark:text-gray-100">
+              {embedded ? "Configuração" : "Financeiro"}
+            </h3>
           </div>
           <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
-            Duas opções: o prazo da venda a prazo e o procedimento feito antes do sistema.
+            {embedded
+              ? "Prazo de venda a prazo e procedimentos feitos antes do sistema."
+              : "Duas opções: o prazo da venda a prazo e o procedimento feito antes do sistema."}
           </p>
         </div>
-        <button
-          type="button"
-          onClick={onClose}
-          className="text-sm text-gray-500 hover:text-gray-800 dark:hover:text-gray-200"
-        >
-          Fechar
-        </button>
+        {!embedded ? (
+          <button
+            type="button"
+            onClick={onClose}
+            className="text-sm text-gray-500 hover:text-gray-800 dark:hover:text-gray-200"
+          >
+            Fechar
+          </button>
+        ) : null}
       </div>
 
       {carregando ? (

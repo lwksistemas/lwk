@@ -13,7 +13,7 @@ export interface FinanceiroResumo {
 
 export interface FinanceiroPayment {
   id: number;
-  origem?: "procedimento_anterior";
+  origem?: "procedimento_anterior" | "venda_balcao" | "atendimento";
   patient_id?: number | null;
   appointment: number | null;
   amount: string;

@@ -34,6 +34,7 @@ from .views import (
     LojaInfoView,
     MeView,
     PatientDetailView,
+    PatientFinanceiroResumoView,
     PatientListView,
     PatientPrazoPagamentoView,
     PrazoPagamentoClinicaDetailView,
@@ -293,6 +294,11 @@ urlpatterns = [
     path("patients/", PatientListView.as_view(), name="patients-list"),
     path("patients/<int:pk>/", PatientDetailView.as_view(), name="patients-detail"),
     path("patients/<int:pk>/prazo-pagamento/", PatientPrazoPagamentoView.as_view(), name="patient-prazo-pagamento"),
+    path(
+        "patients/<int:pk>/financeiro-resumo/",
+        PatientFinanceiroResumoView.as_view(),
+        name="patient-financeiro-resumo",
+    ),
     path("prazos-pagamento/", PrazoPagamentoClinicaListView.as_view(), name="prazos-pagamento"),
     path("prazos-pagamento/<int:pk>/", PrazoPagamentoClinicaDetailView.as_view(), name="prazos-pagamento-detail"),
     path(

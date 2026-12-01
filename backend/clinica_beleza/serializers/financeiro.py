@@ -133,6 +133,8 @@ class PaymentSerializer(serializers.ModelSerializer):
     retorno_gratuito = serializers.SerializerMethodField()
     consulta_id = serializers.SerializerMethodField()
     paciente_tem_prazo = serializers.SerializerMethodField()
+    patient_id = serializers.SerializerMethodField()
+    origem = serializers.SerializerMethodField()
 
     def get_paciente_nome(self, obj):
         patient = getattr(getattr(obj, "appointment", None), "patient", None)
@@ -144,6 +146,22 @@ class PaymentSerializer(serializers.ModelSerializer):
         from clinica_beleza.venda_produto_service import nome_exibicao_venda
 
         return nome_exibicao_venda(venda)
+
+    def get_patient_id(self, obj):
+        patient = getattr(getattr(obj, "appointment", None), "patient", None)
+        if patient is not None:
+            return getattr(patient, "id", None)
+        venda = getattr(obj, "venda_balcao", None)
+        if venda is None:
+            return None
+        return getattr(venda, "paciente_id", None)
+
+    def get_origem(self, obj):
+        if getattr(obj, "venda_balcao", None) is not None or (
+            getattr(obj, "appointment_id", None) is None and getattr(obj, "valor_produtos", 0)
+        ):
+            return "venda_balcao"
+        return "atendimento"
 
     def get_profissional_nome(self, obj):
         professional = getattr(getattr(obj, "appointment", None), "professional", None)

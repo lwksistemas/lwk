@@ -8,9 +8,10 @@ import {
   FlaskConical,
   FolderOpen,
   Pill,
+  Wallet,
 } from "lucide-react";
 
-/** Mapeamento de tab para seção da API (resumo, fotos e atendimento são só front). */
+/** Mapeamento de tab para seção da API (resumo, fotos, atendimento e financeiro são só front). */
 export type ProntuarioTabId =
   | "resumo"
   | "fotos"
@@ -18,12 +19,13 @@ export type ProntuarioTabId =
   | "pedido_exame"
   | "atestado"
   | "atendimento"
+  | "financeiro"
   | "anamnese"
   | "evolucao";
 
 export type ProntuarioDocTabId = Exclude<
   ProntuarioTabId,
-  "resumo" | "fotos" | "atendimento" | "anamnese" | "evolucao"
+  "resumo" | "fotos" | "atendimento" | "financeiro" | "anamnese" | "evolucao"
 >;
 
 export interface ProntuarioTabDef {
@@ -39,6 +41,7 @@ export const PRONTUARIO_TABS: ProntuarioTabDef[] = [
   { id: "pedido_exame", label: "Exames", icon: FlaskConical }, // pedidos + análises de resultado
   { id: "atestado", label: "Atestados", icon: FileCheck },
   { id: "atendimento", label: "Atendimento", icon: FolderOpen },
+  { id: "financeiro", label: "Financeiro", icon: Wallet },
   { id: "anamnese", label: "Anamnese", icon: FileText },
   { id: "evolucao", label: "Evolução", icon: Activity },
 ];

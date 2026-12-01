@@ -103,6 +103,15 @@ export const dominioProprioApi = {
 export const financeiroApi = {
   resumo: (params?: { mes?: number; ano?: number }) => cbGet("/financeiro/resumo/", params),
   payments: {
+    list: (params?: {
+      patient?: number;
+      status?: string;
+      page?: number;
+      page_size?: number;
+      cliente?: string;
+      inicio?: string;
+      fim?: string;
+    }) => cbGetList("/payments/", params),
     parcelas: {
       list: (paymentId: number) => cbGet(`/payments/${paymentId}/parcelas/`),
       add: (paymentId: number, data: { valor: number; payment_method: string; payment_date: string; observacoes?: string; desconto?: number }) =>

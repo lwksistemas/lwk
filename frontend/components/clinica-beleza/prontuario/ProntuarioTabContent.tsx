@@ -5,6 +5,7 @@ import { ProntuarioAnamneseSection } from "./ProntuarioAnamneseSection";
 import { ProntuarioAtendimentoSection } from "./ProntuarioAtendimentoSection";
 import { ProntuarioDocumentosSection } from "./ProntuarioDocumentosSection";
 import { ProntuarioEvolucaoSection } from "./ProntuarioEvolucaoSection";
+import { ProntuarioFinanceiroSection } from "./ProntuarioFinanceiroSection";
 import { ProntuarioFotosSection } from "./ProntuarioFotosSection";
 import { ProntuarioResumoSection } from "./ProntuarioResumoSection";
 import { getProntuarioDocsForTab, isProntuarioDocTab } from "./prontuario-utils";
@@ -17,6 +18,8 @@ interface ProntuarioTabContentProps {
   consultasLoading: boolean;
   consultaParaFotosId: number | null;
   pacienteNome?: string;
+  patientId?: number;
+  isAdmin?: boolean;
   iniciandoId: number | null;
   excluindoId: number | null;
   recebendoId: number | null;
@@ -34,6 +37,8 @@ export function ProntuarioTabContent({
   consultasLoading,
   consultaParaFotosId,
   pacienteNome = "",
+  patientId,
+  isAdmin = false,
   iniciandoId,
   excluindoId,
   recebendoId,
@@ -70,6 +75,16 @@ export function ProntuarioTabContent({
         consultas={consultas}
         loading={consultasLoading}
         pacienteNome={pacienteNome}
+        onAbrirConsulta={onAbrirConsulta}
+      />
+    );
+  }
+
+  if (activeTab === "financeiro" && patientId && mostrarFinanceiro) {
+    return (
+      <ProntuarioFinanceiroSection
+        patientId={patientId}
+        isAdmin={isAdmin}
         onAbrirConsulta={onAbrirConsulta}
       />
     );

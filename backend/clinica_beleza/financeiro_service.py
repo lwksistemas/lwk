@@ -299,7 +299,7 @@ def operadores_do_caixa() -> list[str]:
     return sorted(nomes, key=str.casefold)
 
 
-def _filtrar_receitas(qs, *, operador=None, forma=None, cliente=None, tipo=None, item=None):
+def _filtrar_receitas(qs, *, operador=None, forma=None, cliente=None, tipo=None, item=None, patient_id=None):
     """Recorta a lista para achar o que ainda falta baixar."""
     operador_nome = _texto_filtro(operador)
     if operador_nome:
@@ -318,6 +318,15 @@ def _filtrar_receitas(qs, *, operador=None, forma=None, cliente=None, tipo=None,
             | Q(venda_balcao__nome_cliente__icontains=cliente_nome)
             | Q(venda_balcao__paciente__nome__icontains=cliente_nome),
         )
+    if patient_id not in (None, ""):
+        try:
+            pid = int(patient_id)
+        except (TypeError, ValueError):
+            pid = None
+        if pid:
+            qs = qs.filter(
+                Q(appointment__patient_id=pid) | Q(venda_balcao__paciente_id=pid),
+            )
     tipo_nome = _texto_filtro(tipo).casefold()
     if tipo_nome == "produto":
         qs = qs.filter(Q(venda_balcao__isnull=False) | Q(valor_produtos__gt=0))
@@ -332,9 +341,29 @@ def _filtrar_receitas(qs, *, operador=None, forma=None, cliente=None, tipo=None,
             | Q(venda_balcao__itens__produto__nome__icontains=item_nome)
             | Q(appointment__consulta__produtos_estoque__produto__nome__icontains=item_nome),
         )
-    if operador_nome or forma_nome or cliente_nome or tipo_nome in ("produto", "procedimento") or item_nome:
+    if (
+        operador_nome
+        or forma_nome
+        or cliente_nome
+        or patient_id not in (None, "")
+        or tipo_nome in ("produto", "procedimento")
+        or item_nome
+    ):
         qs = qs.distinct()
     return qs
+
+
+def queryset_payments_do_paciente(patient_id):
+    """Payments do paciente: atendimento ou venda de balcão vinculada."""
+    try:
+        pid = int(patient_id)
+    except (TypeError, ValueError):
+        return payments_visiveis_financeiro(Payment.objects.none())
+    return payments_visiveis_financeiro(
+        Payment.objects.filter(
+            Q(appointment__patient_id=pid) | Q(venda_balcao__paciente_id=pid),
+        ),
+    )
 
 
 def queryset_payments_listagem(
@@ -349,6 +378,7 @@ def queryset_payments_listagem(
     item=None,
     inicio=None,
     fim=None,
+    patient_id=None,
 ):
     qs = payments_visiveis_financeiro(
         Payment.objects.select_related(
@@ -358,6 +388,7 @@ def queryset_payments_listagem(
             # consulta usada para exibir "Isento" (retorno gratuito) sem N+1.
             "appointment__consulta",
             "venda_balcao",
+            "venda_balcao__paciente",
         ).prefetch_related(
             "appointment__appointment_procedures__procedure",
             "parcelas",
@@ -386,7 +417,118 @@ def queryset_payments_listagem(
         cliente=cliente,
         tipo=tipo,
         item=item,
+        patient_id=patient_id,
     )
+
+
+def _somar_recebido_payments(qs) -> float:
+    """Soma o valor já pago (parcelas PAID ou amount) dos lançamentos não cancelados."""
+    base = qs.exclude(status="CANCELLED")
+    pago_sub = (
+        PaymentParcela.objects.filter(payment_id=OuterRef("pk"), status="PAID")
+        .values("payment_id")
+        .annotate(s=Sum("valor"))
+        .values("s")[:1]
+    )
+    agregado = (
+        base.annotate(
+            _pago_parc=Subquery(pago_sub, output_field=_DEC),
+        )
+        .annotate(
+            _pago=Case(
+                When(_pago_parc__isnull=False, then=F("_pago_parc")),
+                When(
+                    status__in=("PARTIAL", "PAID", "DRAFT"),
+                    then=Coalesce(F("amount"), Value(0), output_field=_DEC),
+                ),
+                default=Value(0),
+                output_field=_DEC,
+            ),
+        )
+        .aggregate(t=Sum("_pago"))
+    )
+    return float(agregado["t"] or 0)
+
+
+def montar_resumo_financeiro_paciente(patient_id, *, hoje: date | None = None) -> dict:
+    """Totais do paciente para a aba Financeiro do prontuário (só leitura)."""
+    from .procedimento_anterior_service import somar_recebido_e_saldo_anteriores_paciente
+
+    hoje = hoje or data_hoje_clinica()
+    qs = queryset_payments_do_paciente(patient_id)
+    total_recebido = _somar_recebido_payments(qs)
+    em_aberto = somar_contas_a_receber(qs)
+    vencido = somar_inadimplencia(qs, hoje=hoje)
+    ant_recebido, ant_aberto = somar_recebido_e_saldo_anteriores_paciente(patient_id)
+    total_recebido += ant_recebido
+    em_aberto_total = em_aberto + ant_aberto
+    pgto = pagamento_vencido_do_paciente(patient_id, hoje=hoje)
+    return {
+        "total_recebido": round(total_recebido, 2),
+        "em_aberto": round(em_aberto_total, 2),
+        "vencido": round(vencido, 2),
+        "procedimentos_anteriores_aberto": round(ant_aberto, 2),
+        "inadimplente": pgto is not None,
+        "inadimplencia_mensagem": mensagem_bloqueio_inadimplencia(patient_id, hoje=hoje),
+        "contratos": listar_contratos_financeiros_paciente(patient_id),
+    }
+
+
+def listar_contratos_financeiros_paciente(patient_id) -> list[dict]:
+    """Pacotes/protocolos do paciente com recebido e saldo derivados das sessões."""
+    from .models import ProtocoloContrato
+
+    try:
+        pid = int(patient_id)
+    except (TypeError, ValueError):
+        return []
+    contratos = (
+        ProtocoloContrato.objects.filter(patient_id=pid)
+        .select_related("protocol")
+        .prefetch_related("agendamentos")
+        .order_by("-created_at")
+    )
+    resultado = []
+    for contrato in contratos:
+        vivos = [
+            item for item in contrato.agendamentos.all()
+            if item.status not in ("CANCELLED", "NO_SHOW")
+        ]
+        appt_ids = [item.id for item in vivos]
+        payments = list(
+            payments_visiveis_financeiro(
+                Payment.objects.filter(appointment_id__in=appt_ids),
+            ).prefetch_related("parcelas"),
+        ) if appt_ids else []
+        recebido = Decimal("0.00")
+        saldo = Decimal("0.00")
+        for payment in payments:
+            try:
+                recebido += Decimal(str(payment.valor_pago_parcelas or 0))
+            except Exception:
+                recebido += Decimal(str(payment.amount or 0))
+            try:
+                saldo += Decimal(str(payment.saldo_devedor or 0))
+            except Exception:
+                pass
+        nome = (contrato.nome or "").strip()
+        if not nome and contrato.protocol_id:
+            nome = getattr(contrato.protocol, "nome", "") or "Protocolo"
+        if not nome:
+            nome = "Protocolo personalizado"
+        resultado.append({
+            "id": contrato.id,
+            "nome": nome,
+            "personalizado": contrato.protocol_id is None,
+            "forma_cobranca": contrato.forma_cobranca or "",
+            "sessoes": contrato.sessoes,
+            "sessoes_agenda": len(vivos),
+            "valor_total": str(contrato.valor_total),
+            "valor_recebido": str(recebido.quantize(Decimal("0.01"))),
+            "saldo": str(max(Decimal("0.00"), saldo).quantize(Decimal("0.01"))),
+            "data_inicio": contrato.data_inicio.isoformat() if contrato.data_inicio else None,
+        })
+    return resultado
 
 
 def decimal_ou_none(raw):

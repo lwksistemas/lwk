@@ -205,3 +205,71 @@ class SaldoProcedimentoAnteriorTest(SimpleTestCase):
         )
         self.assertEqual(data_pago, date(2024, 8, 2))
         self.assertIsNone(vencimento)
+
+
+class FiltroPatientFinanceiroTest(SimpleTestCase):
+    def test_filtro_patient_id_na_linha_anterior(self):
+        from clinica_beleza.procedimento_anterior_service import (
+            entra_na_lista_do_financeiro,
+            linha_financeiro_anterior,
+        )
+
+        item = ListaFinanceiroProcedimentoAnteriorTest()._item()
+        linha = linha_financeiro_anterior(item, [], date(2026, 11, 4))
+        self.assertTrue(entra_na_lista_do_financeiro(linha, patient_id=2262))
+        self.assertFalse(entra_na_lista_do_financeiro(linha, patient_id=99))
+        self.assertTrue(entra_na_lista_do_financeiro(linha, patient_id="2262"))
+
+    def test_filtrar_receitas_exige_patient_int(self):
+        from unittest.mock import MagicMock
+
+        from clinica_beleza.financeiro_service import _filtrar_receitas
+
+        qs = MagicMock()
+        qs.filter.return_value = qs
+        qs.distinct.return_value = qs
+        _filtrar_receitas(qs, patient_id="12")
+        qs.filter.assert_called()
+        args, kwargs = qs.filter.call_args
+        # Q object with appointment or venda_balcao
+        self.assertTrue(args or kwargs)
+
+
+class ResumoFinanceiroPacienteContratoTest(SimpleTestCase):
+    def test_listar_contratos_sem_agendamento(self):
+        from types import SimpleNamespace
+        from unittest.mock import MagicMock, patch
+
+        from clinica_beleza.financeiro_service import listar_contratos_financeiros_paciente
+
+        contrato = SimpleNamespace(
+            id=7,
+            nome="Harmonização",
+            protocol_id=None,
+            protocol=None,
+            forma_cobranca="POR_CONSULTA",
+            sessoes=4,
+            valor_total=Decimal("2000.00"),
+            data_inicio=None,
+            agendamentos=SimpleNamespace(all=lambda: []),
+        )
+        qs = MagicMock()
+        qs.filter.return_value = qs
+        qs.select_related.return_value = qs
+        qs.prefetch_related.return_value = qs
+        qs.order_by.return_value = [contrato]
+        proto = MagicMock()
+        proto.objects = qs
+        with patch("clinica_beleza.models.ProtocoloContrato", proto):
+            resultado = listar_contratos_financeiros_paciente(5)
+        self.assertEqual(len(resultado), 1)
+        self.assertEqual(resultado[0]["nome"], "Harmonização")
+        self.assertTrue(resultado[0]["personalizado"])
+        self.assertEqual(resultado[0]["valor_total"], "2000.00")
+        self.assertEqual(resultado[0]["valor_recebido"], "0.00")
+        self.assertEqual(resultado[0]["saldo"], "0.00")
+
+    def test_patient_id_invalido_retorna_lista_vazia(self):
+        from clinica_beleza.financeiro_service import listar_contratos_financeiros_paciente
+
+        self.assertEqual(listar_contratos_financeiros_paciente("x"), [])

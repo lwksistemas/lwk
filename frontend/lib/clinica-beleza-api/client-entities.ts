@@ -96,6 +96,31 @@ export const patientsApi = {
       data: { valor: string; data: string; payment_method: string },
     ) => cbPost<ProcedimentoAnteriorItem>(`/patients/${patientId}/procedimentos-anteriores/${id}/receber/`, data),
   },
+  financeiroResumo: (id: number) =>
+    cbGet<PacienteFinanceiroResumo>(`/patients/${id}/financeiro-resumo/`),
+};
+
+export type PacienteFinanceiroContrato = {
+  id: number;
+  nome: string;
+  personalizado: boolean;
+  forma_cobranca: string;
+  sessoes: number;
+  sessoes_agenda: number;
+  valor_total: string;
+  valor_recebido: string;
+  saldo: string;
+  data_inicio: string | null;
+};
+
+export type PacienteFinanceiroResumo = {
+  total_recebido: number;
+  em_aberto: number;
+  vencido: number;
+  procedimentos_anteriores_aberto: number;
+  inadimplente: boolean;
+  inadimplencia_mensagem: string | null;
+  contratos: PacienteFinanceiroContrato[];
 };
 
 type ProfessionalRow = ProfissionalApiRow & { id: number; tempo_consulta_minutos?: number | null };

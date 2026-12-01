@@ -49,6 +49,7 @@ from .views_me import MeView  # noqa: F401
 
 # Pacientes
 from .views_financeiro_paciente import (  # noqa: F401
+    PatientFinanceiroResumoView,
     PrazoPagamentoClinicaDetailView,
     PrazoPagamentoClinicaListView,
     ProcedimentoAnteriorDetailView,

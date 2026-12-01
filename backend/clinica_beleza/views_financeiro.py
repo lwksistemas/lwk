@@ -57,6 +57,7 @@ def _incluir_procedimentos_anteriores(resposta, request):
         item=request.query_params.get("item"),
         inicio=request.query_params.get("inicio"),
         fim=request.query_params.get("fim"),
+        patient_id=request.query_params.get("patient"),
         hoje=data_hoje_clinica(),
     )
     if not linhas:
@@ -90,6 +91,7 @@ class PaymentListView(APIView):
             item=request.query_params.get("item"),
             inicio=request.query_params.get("inicio"),
             fim=request.query_params.get("fim"),
+            patient_id=request.query_params.get("patient"),
         )
         resposta = paginate_queryset(queryset, request, PaymentSerializer)
         return _incluir_procedimentos_anteriores(resposta, request)

@@ -6,7 +6,7 @@ from django.utils import timezone
 from reportlab.lib import colors
 from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.units import mm
-from reportlab.platypus import Paragraph, Spacer
+from reportlab.platypus import Flowable, Paragraph, Spacer
 
 from .header import _linha_separadora
 
@@ -66,27 +66,72 @@ def _formatar_conteudo_rich_text(conteudo: str) -> list:
     return fragmentos
 
 
+def _blocos_sugestao_exame(sugestao: str) -> list[str]:
+    """Parte sugestão em blocos por indicador (mantém sintomas/recomendações juntos)."""
+    linhas = (sugestao or "").splitlines()
+    if not linhas:
+        return []
+    blocos: list[list[str]] = []
+    atual: list[str] = []
+    for linha in linhas:
+        stripped = linha.strip()
+        # Novo indicador: "- Nome (status): valor" ou linha que inicia seção de alerta.
+        novo = bool(re.match(r"^[-•]\s+\S+", stripped)) and (
+            "sintomas possíveis" in stripped.casefold()
+            or "recomenda" in stripped.casefold()
+            or ":" in stripped
+            or "(" in stripped
+        )
+        # Evita quebrar subtítulos "Sintomas possíveis:" / "Recomendações:" sozinhos.
+        if novo and not stripped.casefold().startswith("sintomas") and not stripped.casefold().startswith("recomenda"):
+            if atual:
+                blocos.append(atual)
+            atual = [linha]
+        else:
+            atual.append(linha)
+    if atual:
+        blocos.append(atual)
+    return ["\n".join(b).strip() for b in blocos if "\n".join(b).strip()]
+
+
 def _build_resultado_exame_elements(resultado, styles):
     """Resumo da análise de exame no PDF do prontuário (seção Exames)."""
+    from reportlab.platypus import KeepTogether
+
     elements = []
     arquivo = xml_escape((getattr(resultado, "nome_arquivo", None) or "").strip())
     titulo = "Análise de resultado de exame"
     if arquivo:
         titulo = f"{titulo} — {arquivo}"
-    elements.append(Paragraph(titulo, styles["DocTitle"]))
+    cabeca = [Paragraph(titulo, styles["DocTitle"])]
 
     quando = _format_datetime_br(getattr(resultado, "created_at", None))
     if quando:
-        elements.append(Paragraph(f"<b>Importado em:</b> {quando}", styles["DocMeta"]))
-        elements.append(Spacer(1, 2 * mm))
+        cabeca.append(Paragraph(f"<b>Importado em:</b> {quando}", styles["DocMeta"]))
+        cabeca.append(Spacer(1, 1 * mm))
 
     sugestao = (getattr(resultado, "sugestao_texto", None) or "").strip()
     if sugestao:
-        texto = xml_escape(sugestao).replace("\n", "<br/>")
-        elements.append(Paragraph(texto, styles["DocBody"]))
+        blocos = _blocos_sugestao_exame(sugestao)
+        if not blocos:
+            blocos = [sugestao]
+        # Prefácio (antes do 1º indicador) cola no título.
+        primeiro = blocos[0]
+        if not re.match(r"^[-•]\s+", primeiro.strip()):
+            texto = xml_escape(primeiro).replace("\n", "<br/>")
+            cabeca.append(Paragraph(texto, styles["DocBody"]))
+            elements.append(KeepTogether(cabeca))
+            resto = blocos[1:]
+        else:
+            elements.append(KeepTogether(cabeca))
+            resto = blocos
+        for bloco in resto:
+            texto = xml_escape(bloco).replace("\n", "<br/>")
+            elements.append(KeepTogether([Paragraph(texto, styles["DocBody"])]))
     else:
         marcadores = list(getattr(resultado, "marcadores", None) or [])
         if marcadores:
+            elements.append(KeepTogether(cabeca))
             for item in marcadores[:40]:
                 if not isinstance(item, dict):
                     continue
@@ -97,13 +142,28 @@ def _build_resultado_exame_elements(resultado, styles):
                 linha = f"• {nome}: {valor} {unidade}".strip()
                 if status:
                     linha = f"{linha} ({status})"
-                elements.append(Paragraph(linha, styles["DocBody"]))
+                sintomas = (item.get("sintomas") or item.get("sintomas_possiveis") or "").strip()
+                recomenda = (item.get("recomendacoes") or item.get("recomendações") or "").strip()
+                partes = [linha]
+                if sintomas:
+                    partes.append(f"Sintomas possíveis: {xml_escape(str(sintomas))}")
+                if recomenda:
+                    partes.append(f"Recomendações: {xml_escape(str(recomenda))}")
+                elements.append(
+                    KeepTogether([Paragraph("<br/>".join(partes), styles["DocBody"])])
+                )
         else:
-            elements.append(Paragraph("Laudo importado — abra a análise completa na consulta.", styles["DocBody"]))
+            cabeca.append(
+                Paragraph(
+                    "Laudo importado — abra a análise completa na consulta.",
+                    styles["DocBody"],
+                )
+            )
+            elements.append(KeepTogether(cabeca))
 
-    elements.append(Spacer(1, 6 * mm))
+    elements.append(Spacer(1, 3 * mm))
     elements.append(_linha_separadora())
-    elements.append(Spacer(1, 2 * mm))
+    elements.append(Spacer(1, 1 * mm))
     return elements
 
 
@@ -428,6 +488,7 @@ def _build_atendimento_resumo_chunks(consulta, styles) -> list[list]:
         ConsultaProdutoUtilizado,
         PacienteFotoAcompanhamento,
         PrescricaoMemed,
+        ResultadoExamePaciente,
     )
 
     chunks: list[list] = []
@@ -511,29 +572,40 @@ def _build_atendimento_resumo_chunks(consulta, styles) -> list[list]:
             )
         )
 
+    refs: list[str] = []
     prescricoes = list(
         PrescricaoMemed.objects.filter(consulta_id=consulta.pk).order_by("created_at")
     )
-    if prescricoes:
-        refs = []
-        for presc in prescricoes:
-            titulo_item = _titulo_prescricao_memed(presc)
-            data_str = _format_datetime_br(getattr(presc, "created_at", None))
-            refs.append(
-                f"{xml_escape(titulo_item)}"
-                + (f" ({xml_escape(data_str)})" if data_str else "")
-            )
+    for presc in prescricoes:
+        titulo_item = _titulo_prescricao_memed(presc)
+        data_str = _format_datetime_br(getattr(presc, "created_at", None))
+        refs.append(
+            f"{xml_escape(titulo_item)}"
+            + (f" ({xml_escape(data_str)})" if data_str else "")
+        )
+    resultados = list(
+        ResultadoExamePaciente.objects.filter(consulta_id=consulta.pk).order_by("created_at")
+    )
+    for res in resultados:
+        arq = (getattr(res, "nome_arquivo", None) or "Resultado de exame").strip()
+        data_str = _format_datetime_br(getattr(res, "created_at", None))
+        refs.append(
+            f"Análise de resultado — {xml_escape(arq)}"
+            + (f" ({xml_escape(data_str)})" if data_str else "")
+        )
+    if refs:
         cabeca.append(
             Paragraph(
-                "<b>Documentos Memed (referência):</b> "
+                "<b>Exames e documentos Memed (referência):</b> "
                 + "; ".join(refs)
-                + ". Originais assinados permanecem em Visualizar/Baixar.",
+                + ". Documentos originais disponíveis em Visualizar/Baixar, "
+                "com a situação de assinatura preservada.",
                 styles["DocMeta"],
             )
         )
 
     cabeca.append(_linha_separadora())
-    cabeca.append(Spacer(1, 2 * mm))
+    cabeca.append(Spacer(1, 1 * mm))
     chunks.append(cabeca)
 
     fotos = list(
@@ -542,8 +614,13 @@ def _build_atendimento_resumo_chunks(consulta, styles) -> list[list]:
         )
     )
     if fotos:
-        # Fotografias já vêm em flowables com título colado à 1ª linha.
-        for el in _build_atendimento_fotos_elements(fotos, styles):
+        rotulo = f"Atendimento #{numero}" if numero else "Atendimento"
+        for el in _build_atendimento_fotos_elements(
+            fotos,
+            styles,
+            titulo=f"{rotulo} — Fotografias",
+            titulo_continuacao=f"{rotulo} — Fotografias (continuação)",
+        ):
             if isinstance(el, KeepTogether):
                 chunks.append(list(el._content))
             else:
@@ -573,7 +650,7 @@ def _build_atendimento_memed_refs_elements(prescricoes, styles):
     elements = [
         titulo,
         Paragraph(
-            "Os PDFs originais assinados pela Memed permanecem nos botões Visualizar/Baixar do prontuário.",
+            "Documentos originais disponíveis em Visualizar/Baixar, com a situação de assinatura preservada.",
             styles["DocMeta"],
         ),
         Spacer(1, 1 * mm),
@@ -687,20 +764,52 @@ def _tabela_linha_fotos(row, col_w, n_cols):
     return table
 
 
-def _build_atendimento_fotos_elements(fotos, styles):
-    """Fotografias do atendimento em até 3 colunas (somente PDF individual).
+class _TituloSeTopoPagina(Flowable):
+    """Desenha o título só quando a linha inicia no topo da frame (página seguinte)."""
 
-    Título fica junto à primeira linha (KeepTogether). Quadros de altura fixa
-    evitam LayoutError; linhas seguintes paginam naturalmente.
+    def __init__(self, texto: str, style):
+        super().__init__()
+        self._para = Paragraph(xml_escape(texto), style)
+        self._show = False
+        self._w = 0
+        self._h = 0
+
+    def wrap(self, availWidth, availHeight):
+        frame = getattr(self, "_frame", None)
+        frame_h = float(getattr(frame, "_height", 0) or 0)
+        # Quase toda a altura disponível ⇒ estamos no topo da página/frame.
+        self._show = bool(frame_h) and availHeight >= (frame_h * 0.90)
+        if not self._show:
+            return 0, 0
+        self._w, self._h = self._para.wrap(availWidth, availHeight)
+        return self._w, self._h + 1 * mm
+
+    def draw(self):
+        if self._show:
+            self._para.drawOn(self.canv, 0, 1 * mm)
+
+
+def _build_atendimento_fotos_elements(
+    fotos,
+    styles,
+    *,
+    titulo: str = "Fotografias",
+    titulo_continuacao: str | None = None,
+):
+    """Fotografias em até 3 colunas.
+
+    Título cola na 1ª linha. Nas páginas seguintes, exibe
+    \"Atendimento #N — Fotografias (continuação)\" só no topo da página.
     """
     from reportlab.platypus import KeepTogether
 
-    titulo = Paragraph("Fotografias", styles["DocTitle"])
+    titulo_p = Paragraph(xml_escape(titulo), styles["DocTitle"])
+    cont_txt = (titulo_continuacao or "").strip() or None
     if not fotos:
         return [
             KeepTogether(
                 [
-                    titulo,
+                    titulo_p,
                     Paragraph(
                         "Nenhuma fotografia vinculada a este atendimento.",
                         styles["DocBody"],
@@ -717,23 +826,26 @@ def _build_atendimento_fotos_elements(fotos, styles):
     row: list = []
     primeira_linha = True
 
+    def _flush(current_row: list) -> None:
+        nonlocal primeira_linha
+        table = _tabela_linha_fotos(current_row, col_w, n_cols)
+        if primeira_linha:
+            elements.append(KeepTogether([titulo_p, Spacer(1, 1 * mm), table]))
+            primeira_linha = False
+        elif cont_txt:
+            elements.append(_TituloSeTopoPagina(cont_txt, styles["DocTitle"]))
+            elements.append(table)
+        else:
+            elements.append(table)
+
     for idx, foto in enumerate(fotos, start=1):
         row.append(_celula_foto_atendimento(foto, idx, col_w, max_h, styles))
         if len(row) == n_cols:
-            table = _tabela_linha_fotos(row, col_w, n_cols)
-            if primeira_linha:
-                elements.append(KeepTogether([titulo, Spacer(1, 1 * mm), table]))
-                primeira_linha = False
-            else:
-                elements.append(table)
+            _flush(row)
             row = []
 
     if row:
-        table = _tabela_linha_fotos(row, col_w, n_cols)
-        if primeira_linha:
-            elements.append(KeepTogether([titulo, Spacer(1, 1 * mm), table]))
-        else:
-            elements.append(table)
+        _flush(row)
 
     return elements
 

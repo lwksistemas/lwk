@@ -120,6 +120,26 @@ class AtendimentoPdfSnapshotTests(TestCase):
             "Comparacao_Fotos_LUIZ_HENRIQUE_FELIX.pdf",
         )
 
+    def test_sugestao_exame_mantem_indicador_junto(self):
+        from clinica_beleza.prontuario_pdf.elements import _blocos_sugestao_exame
+
+        texto = (
+            "Prefácio geral\n"
+            "- CHCM (acima): 34.9 g/dL\n"
+            "Sintomas possíveis: artefato\n"
+            "Recomendações: repetir\n"
+            "- HDL (abaixo): 34.0 mg/dL\n"
+            "Sintomas possíveis: risco\n"
+            "Recomendações: exercício\n"
+        )
+        blocos = _blocos_sugestao_exame(texto)
+        self.assertGreaterEqual(len(blocos), 3)
+        self.assertIn("Prefácio", blocos[0])
+        self.assertIn("CHCM", blocos[1])
+        self.assertIn("Sintomas possíveis", blocos[1])
+        self.assertIn("Recomendações", blocos[1])
+        self.assertIn("HDL", blocos[2])
+
     def test_continuacao_abaixo_do_timbrado(self):
         """Identificação nas páginas seguintes usa o top_margin (abaixo do logo)."""
         from reportlab.lib.pagesizes import A4

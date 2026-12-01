@@ -144,7 +144,13 @@ def _flowables_documento_prontuario(item, styles) -> list:
 def _append_documento_prontuario(elements: list, item, styles) -> None:
     """Inclui um item mantendo título+corpo+assinatura juntos quando couber."""
     try:
-        elements.append(KeepTogether(_flowables_documento_prontuario(item, styles)))
+        fluxo = _flowables_documento_prontuario(item, styles)
+        # Análises longas já vêm em KeepTogether por indicador — não reembrulhar tudo.
+        if isinstance(item, ResultadoExamePaciente):
+            for el in fluxo:
+                elements.append(el)
+        else:
+            elements.append(KeepTogether(fluxo))
     except Exception as exc:
         logger.exception("Falha ao incluir item no PDF do prontuário: %s", type(item).__name__)
         item_id = getattr(item, "id", None)
@@ -170,20 +176,47 @@ def _append_secao_com_blocos(
     styles,
     *,
     vazio: str,
+    omitir_se_vazia: bool = False,
+    espaco_apos: float | None = None,
 ) -> None:
     """Título da seção cola no primeiro bloco — evita título isolado no fim da página."""
     titulo_p = Paragraph(titulo, styles["SectionTitle"])
+    gap = 2 * mm if espaco_apos is None else espaco_apos
     if not blocos:
+        if omitir_se_vazia:
+            return
         elements.append(KeepTogether([titulo_p, Paragraph(vazio, styles["DocBody"])]))
-        elements.append(Spacer(1, 4 * mm))
+        if gap:
+            elements.append(Spacer(1, gap))
         return
-    primeiro, *resto = blocos
-    elements.append(KeepTogether([titulo_p, *primeiro]))
-    for bloco in resto:
+    def _emitir_bloco(bloco: list, *, com_titulo: bool = False) -> None:
         if not bloco:
-            continue
-        elements.append(KeepTogether(bloco))
-    elements.append(Spacer(1, 4 * mm))
+            return
+        # Análises de exame / fotos já trazem KeepTogether internos.
+        if any(isinstance(x, KeepTogether) for x in bloco):
+            if com_titulo:
+                # Cola só o título ao primeiro KeepTogether interno.
+                primeiro_kt = next(x for x in bloco if isinstance(x, KeepTogether))
+                idx = bloco.index(primeiro_kt)
+                prefixo = bloco[:idx]
+                elements.append(KeepTogether([titulo_p, *prefixo, *list(primeiro_kt._content)]))
+                for el in bloco[idx + 1:]:
+                    elements.append(el)
+            else:
+                for el in bloco:
+                    elements.append(el)
+            return
+        if com_titulo:
+            elements.append(KeepTogether([titulo_p, *bloco]))
+        else:
+            elements.append(KeepTogether(bloco))
+
+    primeiro, *resto = blocos
+    _emitir_bloco(primeiro, com_titulo=True)
+    for bloco in resto:
+        _emitir_bloco(bloco, com_titulo=False)
+    if gap:
+        elements.append(Spacer(1, gap))
 
 
 def _consultas_realizadas_para_prontuario(patient_id: int) -> list:
@@ -582,7 +615,8 @@ def gerar_pdf_secao(patient_id: int, secao: str) -> BytesIO:
 
     if secao == "anamnese":
         if dados:
-            elements.extend(_build_anamnese_elements(dados, styles))
+            # Título da seção já foi impresso acima — evita "Anamnese" duplicado.
+            elements.extend(_build_anamnese_elements(dados, styles, include_title=False))
         else:
             elements.append(Paragraph("Nenhuma anamnese registrada.", styles["DocBody"]))
     elif secao == "evolucao":
@@ -697,16 +731,18 @@ def gerar_pdf_prontuario_completo(patient_id: int) -> BytesIO:
     )
 
     # 4–6) Documentos por tipo (Memed = resumo textual; original permanece na Memed)
-    for secao_key, secao_titulo, vazio in (
-        ("receituario", "Receituário", "Nenhum receituário registrado nesta seção."),
-        ("pedido_exame", "Exames e resultados", "Nenhum exame ou resultado nesta seção."),
-        ("atestado", "Atestados", "Nenhum atestado ou declaração nesta seção."),
+    secoes_docs = (
+        ("receituario", "Receituário", "Nenhum receituário registrado nesta seção.", False),
+        ("pedido_exame", "Exames e resultados", "Nenhum exame ou resultado nesta seção.", False),
+        ("atestado", "Atestados", "Nenhum atestado ou declaração nesta seção.", False),
         (
             "documento_personalizado",
             "Outros documentos clínicos",
             "Nenhum outro documento clínico nesta seção.",
+            True,  # omitir seção vazia evita página final sem conteúdo clínico
         ),
-    ):
+    )
+    for secao_key, secao_titulo, vazio, omitir_vazia in secoes_docs:
         itens = prontuario.get(secao_key) or []
         blocos_docs: list[list] = []
         for item in itens:
@@ -725,8 +761,18 @@ def gerar_pdf_prontuario_completo(patient_id: int) -> BytesIO:
                     ]
                 )
         _append_secao_com_blocos(
-            elements, secao_titulo, blocos_docs, styles, vazio=vazio,
+            elements,
+            secao_titulo,
+            blocos_docs,
+            styles,
+            vazio=vazio,
+            omitir_se_vazia=omitir_vazia,
+            espaco_apos=2 * mm,
         )
+
+    # Remove spacer final residual (evita página em branco no fim).
+    while elements and isinstance(elements[-1], Spacer):
+        elements.pop()
 
     doc.build(
         elements,

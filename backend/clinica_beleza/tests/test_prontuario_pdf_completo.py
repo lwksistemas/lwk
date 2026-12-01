@@ -109,7 +109,8 @@ class GerarPdfProntuarioCompletoTests(SimpleTestCase):
         self.assertEqual(texto.count("Anamnese"), 1)
         self.assertIn("Atendimentos", texto)
         self.assertIn("Evolução", texto)
-        self.assertIn("Outros documentos clínicos", texto)
+        # Seção vazia de "Outros documentos" é omitida (evita página final em branco).
+        self.assertNotIn("Outros documentos clínicos", texto)
 
     @patch("clinica_beleza.prontuario_pdf.generators.Patient")
     def test_secao_paciente_inexistente_nao_quebra_import(self, mock_patient):

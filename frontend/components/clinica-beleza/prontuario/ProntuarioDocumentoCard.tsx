@@ -7,7 +7,11 @@ import type { ProntuarioDocItem } from "@/lib/clinica-beleza-api";
 import { abrirJanelaPdf } from "@/lib/consulta-print";
 import { printProntuarioDocument } from "./prontuario-document-print";
 import { formatProntuarioDate, prontuarioTipoLabel } from "./prontuario-utils";
-import { origemDocumento, resumoDocumento } from "./prontuario-documentos-utils";
+import {
+  deveExibirBadgeTipo,
+  origemDocumento,
+  resumoDocumento,
+} from "./prontuario-documentos-utils";
 
 interface ProntuarioDocumentoCardProps {
   doc: ProntuarioDocItem;
@@ -18,11 +22,14 @@ export function ProntuarioDocumentoCard({ doc }: ProntuarioDocumentoCardProps) {
   const [opening, setOpening] = useState(false);
   const [expandido, setExpandido] = useState(false);
 
-  const titulo = doc.titulo || prontuarioTipoLabel(doc.tipo);
+  const tipoLabel = prontuarioTipoLabel(doc.tipo);
+  const titulo = doc.titulo || tipoLabel;
   const resumo = resumoDocumento(doc.conteudo);
   const conteudoLongo = (doc.conteudo || "").trim().length > (resumo.length || 0);
   const origem = origemDocumento(doc);
   const temPdf = Boolean(doc.pdf_url);
+  const mostrarTipo = deveExibirBadgeTipo(titulo, tipoLabel);
+  const ehAnaliseIa = doc.source === "resultado_exame";
 
   const handleVisualizar = async () => {
     if (opening) return;
@@ -44,19 +51,34 @@ export function ProntuarioDocumentoCard({ doc }: ProntuarioDocumentoCardProps) {
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
             <h3 className="text-sm font-semibold text-gray-900 dark:text-gray-100">{titulo}</h3>
-            <span className="rounded-full bg-gray-100 px-2 py-0.5 text-[11px] font-semibold text-gray-700 dark:bg-neutral-800 dark:text-gray-200">
-              {prontuarioTipoLabel(doc.tipo)}
-            </span>
+            {mostrarTipo ? (
+              <span className="rounded-full bg-gray-100 px-2 py-0.5 text-[11px] font-semibold text-gray-700 dark:bg-neutral-800 dark:text-gray-200">
+                {tipoLabel}
+              </span>
+            ) : null}
             <span
-              className="rounded-full px-2 py-0.5 text-[11px] font-semibold"
-              style={{
-                backgroundColor: "color-mix(in srgb, var(--cb-primary, #8B3D52) 12%, transparent)",
-                color: "var(--cb-primary, #8B3D52)",
-              }}
+              className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${
+                ehAnaliseIa
+                  ? "bg-violet-100 text-violet-800 dark:bg-violet-900/40 dark:text-violet-200"
+                  : ""
+              }`}
+              style={
+                ehAnaliseIa
+                  ? undefined
+                  : {
+                      backgroundColor: "color-mix(in srgb, var(--cb-primary, #8B3D52) 12%, transparent)",
+                      color: "var(--cb-primary, #8B3D52)",
+                    }
+              }
             >
               {origem}
             </span>
           </div>
+          {ehAnaliseIa ? (
+            <p className="mt-1 text-[11px] text-violet-700 dark:text-violet-300">
+              Análise automatizada de apoio — não substitui o laudo ou o resultado original do laboratório.
+            </p>
+          ) : null}
           <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
             {doc.created_at ? formatProntuarioDate(doc.created_at) : "—"}
             {doc.professional_name ? ` · ${doc.professional_name}` : ""}

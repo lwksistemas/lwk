@@ -48,6 +48,10 @@ export const ANAMNESE_DISPLAY_FIELDS = [
   { key: "historico_medico", label: "Histórico Médico" },
   { key: "medicamentos_uso", label: "Medicamentos em Uso" },
   { key: "alergias", label: "Alergias" },
+  { key: "condicoes_clinicas", label: "Condições clínicas / contraindicações" },
   { key: "tipo_pele", label: "Tipo de Pele" },
+  { key: "pressao_arterial", label: "Pressão arterial" },
+  { key: "peso", label: "Peso" },
+  { key: "altura", label: "Altura" },
   { key: "observacoes", label: "Observações" },
 ] as const;

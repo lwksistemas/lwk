@@ -37,6 +37,25 @@ export function normalizarDocItem(raw: Record<string, unknown>): Record<string, 
   };
 }
 
+function normalizarEvolucaoItem(raw: Record<string, unknown>): Record<string, unknown> {
+  return {
+    ...raw,
+    professional_name: raw.professional_name ?? raw.profissional_nome ?? null,
+    created_at: raw.created_at ?? raw.data ?? null,
+    consulta_numero: raw.consulta_numero ?? null,
+  };
+}
+
+function normalizarAnamneseItem(
+  raw: Record<string, unknown> | null | undefined,
+): Record<string, unknown> | null {
+  if (!raw) return null;
+  return {
+    ...raw,
+    created_at: raw.created_at ?? raw.data ?? null,
+  };
+}
+
 function normalizarProntuario(data: ProntuarioData): ProntuarioData {
   const secoesDoc: Array<keyof ProntuarioData> = [
     "receituario",
@@ -53,6 +72,14 @@ function normalizarProntuario(data: ProntuarioData): ProntuarioData {
       );
     }
   }
+  if (Array.isArray(data.evolucao)) {
+    out.evolucao = data.evolucao.map((item) =>
+      normalizarEvolucaoItem(item as unknown as Record<string, unknown>),
+    );
+  }
+  out.anamnese = normalizarAnamneseItem(
+    data.anamnese as unknown as Record<string, unknown> | null | undefined,
+  );
   return out as unknown as ProntuarioData;
 }
 

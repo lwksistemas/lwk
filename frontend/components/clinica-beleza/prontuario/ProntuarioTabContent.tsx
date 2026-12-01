@@ -74,7 +74,12 @@ export function ProntuarioTabContent({
   }
 
   if (activeTab === "evolucao") {
-    return <ProntuarioEvolucaoSection evolucoes={data.evolucao} />;
+    return (
+      <ProntuarioEvolucaoSection
+        evolucoes={data.evolucao}
+        onAbrirConsulta={onAbrirConsulta}
+      />
+    );
   }
 
   if (!isProntuarioDocTab(activeTab)) {

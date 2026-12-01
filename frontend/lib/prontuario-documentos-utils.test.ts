@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { ProntuarioDocItem } from "@/lib/clinica-beleza-api";
 import {
+  deveExibirBadgeTipo,
   filtrarDocumentosProntuario,
   resumoDocumento,
 } from "@/components/clinica-beleza/prontuario/prontuario-documentos-utils";
@@ -21,6 +22,12 @@ describe("prontuario documentos utils", () => {
   it("resume conteúdo longo", () => {
     const texto = "a".repeat(200);
     expect(resumoDocumento(texto, 50).endsWith("…")).toBe(true);
+  });
+
+  it("oculta badge de tipo quando já está no título", () => {
+    expect(deveExibirBadgeTipo("Receituário", "Receituário")).toBe(false);
+    expect(deveExibirBadgeTipo("Pedido de Exame", "Pedido de Exame")).toBe(false);
+    expect(deveExibirBadgeTipo("Prescrição Memed", "Receituário")).toBe(true);
   });
 
   it("filtra por profissional e tipo", () => {

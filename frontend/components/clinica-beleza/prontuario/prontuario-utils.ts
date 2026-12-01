@@ -117,10 +117,11 @@ export function tipoAlertaAlergia(
 
 export function extractAnamneseDisplayFields(anamnese: ProntuarioAnamneseItem | null | undefined) {
   if (!anamnese) return [];
-  return ANAMNESE_DISPLAY_FIELDS.map(({ key, label }) => ({
-    label,
-    value: anamnese[key],
-  })).filter((f) => f.value);
+  return ANAMNESE_DISPLAY_FIELDS.map(({ key, label }) => {
+    const raw = anamnese[key as keyof ProntuarioAnamneseItem];
+    const value = raw == null ? "" : String(raw).trim();
+    return { label, value };
+  }).filter((f) => f.value);
 }
 
 export function extractEvolucaoDisplayFields(evo: ProntuarioEvolucaoItem) {

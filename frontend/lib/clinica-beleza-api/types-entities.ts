@@ -164,8 +164,10 @@ export interface ProntuarioEvolucaoItem {
   procedimento_realizado: string;
   produtos_utilizados: string;
   orientacoes: string;
+  satisfacao?: number | null;
   professional_name: string | null;
   consulta_id: number | null;
+  consulta_numero?: string | null;
   created_at: string | null;
 }
 
@@ -175,8 +177,14 @@ export interface ProntuarioAnamneseItem {
   historico_medico: string;
   medicamentos_uso: string;
   alergias: string;
+  condicoes_clinicas?: string;
   tipo_pele: string;
+  pressao_arterial?: string;
+  peso?: string | null;
+  altura?: string | null;
   observacoes: string;
+  tipo_ficha?: string | null;
+  situacao_preenchimento?: string | null;
   created_at: string | null;
   updated_at: string | null;
 }

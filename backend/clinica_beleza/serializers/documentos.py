@@ -194,19 +194,22 @@ class ProntuarioSectionSerializer(serializers.Serializer):
             "tipo_fonte": "resultado_exame",
             "pdf_url": resultado.pdf_url or "",
             "nome_arquivo": arquivo,
-            "origem": "Análise de exame",
+            "origem": "Análise automatizada",
         }
 
     def _serialize_evolucao(self, evo):
+        consulta = getattr(evo, "consulta", None)
         return {
             "id": evo.id,
             "descricao": evo.descricao,
             "procedimento_realizado": evo.procedimento_realizado,
             "produtos_utilizados": evo.produtos_utilizados,
             "orientacoes": evo.orientacoes,
+            "satisfacao": getattr(evo, "satisfacao", None),
             "conteudo": evo.descricao or "",
             "profissional_nome": evo.professional.nome if evo.professional else None,
             "consulta_id": evo.consulta_id,
+            "consulta_numero": self._consulta_numero(consulta),
             "data": evo.created_at.isoformat() if evo.created_at else None,
             "tipo_fonte": "evolucao",
         }
@@ -214,19 +217,36 @@ class ProntuarioSectionSerializer(serializers.Serializer):
     def _serialize_anamnese(self, anamnese):
         if anamnese is None:
             return None
+        campos = [
+            anamnese.queixa_principal,
+            anamnese.historico_medico,
+            anamnese.medicamentos_uso,
+            anamnese.alergias,
+            anamnese.condicoes_clinicas,
+            anamnese.tipo_pele,
+            anamnese.pressao_arterial,
+            anamnese.observacoes,
+        ]
+        preenchido = any(str(c or "").strip() for c in campos)
         return {
             "id": anamnese.id,
             "queixa_principal": anamnese.queixa_principal,
             "historico_medico": anamnese.historico_medico,
             "medicamentos_uso": anamnese.medicamentos_uso,
             "alergias": anamnese.alergias,
+            "condicoes_clinicas": anamnese.condicoes_clinicas,
             "tipo_pele": anamnese.tipo_pele,
+            "pressao_arterial": anamnese.pressao_arterial,
+            "peso": str(anamnese.peso) if anamnese.peso is not None else None,
+            "altura": str(anamnese.altura) if anamnese.altura is not None else None,
             "observacoes": anamnese.observacoes,
             "conteudo": anamnese.queixa_principal or "",
             "profissional_nome": None,
             "consulta_id": None,
             "data": anamnese.created_at.isoformat() if anamnese.created_at else None,
             "tipo_fonte": "anamnese",
+            "tipo_ficha": "Ficha clínica",
+            "situacao_preenchimento": "Preenchida" if preenchido else "Em branco",
             "updated_at": anamnese.updated_at.isoformat() if anamnese.updated_at else None,
         }
 

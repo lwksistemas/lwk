@@ -136,6 +136,15 @@ export function useProntuarioPage() {
       setLoading(true);
       void loadProntuario(tabId);
     }
+    // Volta ao topo do conteúdo ao trocar de aba (scroll do main da clínica).
+    if (typeof document !== "undefined") {
+      const main = document.querySelector("main");
+      if (main instanceof HTMLElement) {
+        main.scrollTo({ top: 0, behavior: "smooth" });
+      } else {
+        window.scrollTo({ top: 0, behavior: "smooth" });
+      }
+    }
   };
 
   const voltarHub = () => {

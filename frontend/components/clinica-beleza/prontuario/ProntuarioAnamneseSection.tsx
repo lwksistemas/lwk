@@ -1,50 +1,127 @@
+"use client";
+
+import { useState } from "react";
+import { AlertTriangle, Eye } from "lucide-react";
 import { ClinicaBelezaPanel } from "@/components/clinica-beleza/ClinicaBelezaPageContent";
 import type { ProntuarioAnamneseItem } from "@/lib/clinica-beleza-api";
-import { extractAnamneseDisplayFields, formatProntuarioDate } from "./prontuario-utils";
+import {
+  extractAnamneseDisplayFields,
+  formatProntuarioDate,
+  tipoAlertaAlergia,
+} from "./prontuario-utils";
 
 interface ProntuarioAnamneseSectionProps {
   anamnese: ProntuarioAnamneseItem | null | undefined;
 }
 
+/**
+ * Prontuário = consulta do histórico. Há uma ficha de anamnese por paciente
+ * (modelo OneToOne); preservamos o registro atual sem inventar versões.
+ */
 export function ProntuarioAnamneseSection({ anamnese }: ProntuarioAnamneseSectionProps) {
+  const [completo, setCompleto] = useState(false);
+
   if (!anamnese) {
     return (
-      <ClinicaBelezaPanel className="p-12 text-center text-gray-500 dark:text-gray-400 text-sm">
+      <ClinicaBelezaPanel className="p-12 text-center text-sm text-gray-500 dark:text-gray-400">
         Nenhuma anamnese registrada para este paciente.
       </ClinicaBelezaPanel>
     );
   }
 
   const fields = extractAnamneseDisplayFields(anamnese);
+  const alertaAlergia = tipoAlertaAlergia(anamnese.alergias);
+  const condicoes = String(anamnese.condicoes_clinicas || "").trim();
+  const dataRef = anamnese.updated_at || anamnese.created_at;
 
   if (fields.length === 0) {
     return (
-      <ClinicaBelezaPanel className="p-12 text-center text-gray-500 dark:text-gray-400 text-sm">
+      <ClinicaBelezaPanel className="p-12 text-center text-sm text-gray-500 dark:text-gray-400">
         Anamnese sem dados preenchidos.
       </ClinicaBelezaPanel>
     );
   }
 
+  const camposResumo = fields.slice(0, 4);
+  const camposExibidos = completo ? fields : camposResumo;
+
   return (
-    <ClinicaBelezaPanel className="p-5">
-      <div className="flex items-center justify-between mb-4">
-        <h3 className="text-sm font-semibold text-gray-900 dark:text-gray-100">Anamnese</h3>
-        {anamnese.updated_at && (
-          <span className="text-xs text-gray-500 dark:text-gray-400">
-            Atualizado em {formatProntuarioDate(anamnese.updated_at)}
-          </span>
-        )}
-      </div>
-      <div className="space-y-4">
-        {fields.map(({ label, value }) => (
-          <div key={label}>
-            <p className="text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wide mb-1">
-              {label}
+    <div className="space-y-4">
+      <p className="text-xs text-gray-500 dark:text-gray-400">
+        Histórico clínico em consulta. O preenchimento e a edição ocorrem no fluxo do atendimento.
+      </p>
+
+      <article className="rounded-2xl border border-gray-200/90 bg-white p-4 shadow-sm dark:border-neutral-800 dark:bg-neutral-900 sm:p-5">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <h3 className="text-sm font-semibold text-gray-900 dark:text-gray-50">
+                {anamnese.tipo_ficha || "Ficha clínica"}
+              </h3>
+              <span className="rounded-full bg-gray-100 px-2 py-0.5 text-[11px] font-semibold text-gray-700 dark:bg-neutral-800 dark:text-gray-200">
+                {anamnese.situacao_preenchimento || "Preenchida"}
+              </span>
+            </div>
+            <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
+              {dataRef ? formatProntuarioDate(dataRef) : "—"}
+              {anamnese.updated_at ? " · Atualizada" : " · Registrada"}
             </p>
-            <p className="text-sm text-gray-700 dark:text-gray-300 whitespace-pre-wrap">{value}</p>
           </div>
-        ))}
-      </div>
-    </ClinicaBelezaPanel>
+          <button
+            type="button"
+            onClick={() => setCompleto((v) => !v)}
+            className="inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold text-white"
+            style={{ backgroundColor: "var(--cb-primary, #8B3D52)" }}
+          >
+            <Eye size={14} />
+            {completo ? "Recolher" : "Visualizar ficha completa"}
+          </button>
+        </div>
+
+        {(alertaAlergia || condicoes) && (
+          <div className="mt-4 space-y-2">
+            {alertaAlergia ? (
+              <div
+                className={`flex items-start gap-2 rounded-xl border px-3 py-2 text-sm ${
+                  alertaAlergia.tipo === "alerta"
+                    ? "border-amber-200 bg-amber-50 text-amber-950 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-100"
+                    : "border-emerald-200 bg-emerald-50 text-emerald-900 dark:border-emerald-900/50 dark:bg-emerald-950/30 dark:text-emerald-100"
+                }`}
+              >
+                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+                <div>
+                  <p className="text-[11px] font-semibold uppercase tracking-wide opacity-80">
+                    {alertaAlergia.tipo === "alerta" ? "Alergia registrada" : "Alergias"}
+                  </p>
+                  <p className="font-medium">{alertaAlergia.texto}</p>
+                </div>
+              </div>
+            ) : null}
+            {condicoes ? (
+              <div className="flex items-start gap-2 rounded-xl border border-orange-200 bg-orange-50 px-3 py-2 text-sm text-orange-950 dark:border-orange-900/50 dark:bg-orange-950/30 dark:text-orange-100">
+                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+                <div>
+                  <p className="text-[11px] font-semibold uppercase tracking-wide opacity-80">
+                    Condições clínicas / contraindicações
+                  </p>
+                  <p className="font-medium whitespace-pre-wrap">{condicoes}</p>
+                </div>
+              </div>
+            ) : null}
+          </div>
+        )}
+
+        <div className="mt-4 space-y-4">
+          {camposExibidos.map(({ label, value }) => (
+            <div key={label}>
+              <p className="mb-1 text-xs font-medium uppercase tracking-wide text-gray-500 dark:text-gray-400">
+                {label}
+              </p>
+              <p className="text-sm whitespace-pre-wrap text-gray-700 dark:text-gray-300">{value}</p>
+            </div>
+          ))}
+        </div>
+      </article>
+    </div>
   );
 }

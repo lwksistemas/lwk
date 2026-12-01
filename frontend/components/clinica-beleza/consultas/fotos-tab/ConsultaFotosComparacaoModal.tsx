@@ -1,8 +1,13 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { Printer, X, ZoomIn, ZoomOut } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { ArrowLeftRight, Printer, RotateCcw, X, ZoomIn, ZoomOut } from "lucide-react";
 import type { PacienteFotoItem } from "@/lib/clinica-beleza-api";
+import {
+  intervaloDiasResumo,
+  legendaComparacaoFoto,
+  ordenarFotosCronologicas,
+} from "./consulta-fotos-comparacao-utils";
 
 interface ConsultaFotosComparacaoModalProps {
   fotos: PacienteFotoItem[];
@@ -12,45 +17,40 @@ interface ConsultaFotosComparacaoModalProps {
 const MAX_COMPARAR = 3;
 const MIN_COMPARAR = 2;
 const ZOOM_MIN = 1;
-const ZOOM_MAX = 3;
+const ZOOM_MAX = 4;
 const ZOOM_STEP = 0.25;
 
-function legendaFoto(f: PacienteFotoItem, indice: number): string {
-  const partes = [
-    `Foto ${indice + 1}`,
-    f.consulta_data || null,
-    f.professional_name || null,
-    f.procedure_name || null,
-  ].filter(Boolean);
-  return partes.join(" · ");
-}
-
-function imprimirComparacao(fotos: PacienteFotoItem[]) {
+function imprimirComparacao(fotos: PacienteFotoItem[], invertido: boolean) {
   const win = window.open("", "_blank", "noopener,noreferrer,width=1100,height=800");
   if (!win) return;
+  const intervalo = intervaloDiasResumo(fotos);
   const cards = fotos
     .map((f, i) => {
-      const caption = legendaFoto(f, i)
+      const caption = legendaComparacaoFoto(f, i, fotos.length, invertido)
         .replace(/</g, "&lt;")
         .replace(/>/g, "&gt;");
       const src = String(f.url || "").replace(/"/g, "&quot;");
       return `<figure style="margin:0;break-inside:avoid">
-        <img src="${src}" alt="Comparação ${i + 1}" style="width:100%;height:auto;object-fit:contain;max-height:70vh;background:#111" />
+        <img src="${src}" alt="${caption}" style="width:100%;height:auto;object-fit:contain;max-height:70vh;background:#111" />
         <figcaption style="font:12px/1.4 system-ui,sans-serif;padding:8px 4px;color:#222">${caption}</figcaption>
       </figure>`;
     })
     .join("");
   const cols = fotos.length >= 3 ? "1fr 1fr 1fr" : fotos.length === 2 ? "1fr 1fr" : "1fr";
+  const ordem = invertido
+    ? "Ordem invertida (mais recente à esquerda)"
+    : "Ordem cronológica (mais antiga à esquerda)";
   win.document.write(`<!doctype html><html><head><title>Comparação fotográfica</title>
     <style>
       @page { margin: 12mm; }
       body { margin: 0; font-family: system-ui, sans-serif; color: #111; }
-      h1 { font-size: 16px; margin: 0 0 12px; }
+      h1 { font-size: 16px; margin: 0 0 8px; }
+      .meta { font-size:12px;color:#555;margin:0 0 16px; }
       .grid { display: grid; grid-template-columns: ${cols}; gap: 12px; }
       @media print { button { display: none !important; } }
     </style></head><body>
     <h1>Comparação fotográfica — ${fotos.length} fotos</h1>
-    <p style="font-size:12px;color:#555;margin:0 0 16px">Análise visual de apoio. Não altera as fotografias originais.</p>
+    <p class="meta">${ordem}${intervalo ? ` · ${intervalo}` : ""}. Análise visual de apoio. Não altera as fotografias originais.</p>
     <div class="grid">${cards}</div>
     <script>window.onload=function(){window.focus();window.print();}</script>
     </body></html>`);
@@ -58,27 +58,53 @@ function imprimirComparacao(fotos: PacienteFotoItem[]) {
 }
 
 export function ConsultaFotosComparacaoModal({ fotos, onClose }: ConsultaFotosComparacaoModalProps) {
-  const [zoom, setZoom] = useState(1);
+  const [invertido, setInvertido] = useState(false);
+  const [zoomSync, setZoomSync] = useState(true);
+  const [zoomGlobal, setZoomGlobal] = useState(1);
+  const [zoomPorFoto, setZoomPorFoto] = useState<Record<number, number>>({});
+
+  const ordenadas = useMemo(() => {
+    const base = ordenarFotosCronologicas(fotos);
+    return invertido ? [...base].reverse() : base;
+  }, [fotos, invertido]);
+
+  const intervalo = useMemo(() => intervaloDiasResumo(ordenarFotosCronologicas(fotos)), [fotos]);
+
   const colsComparacao =
-    fotos.length >= MAX_COMPARAR
+    ordenadas.length >= MAX_COMPARAR
       ? "md:grid-cols-3"
-      : fotos.length === MIN_COMPARAR
+      : ordenadas.length === MIN_COMPARAR
         ? "md:grid-cols-2"
         : "md:grid-cols-1";
+
+  const zoomDe = (id: number) => (zoomSync ? zoomGlobal : zoomPorFoto[id] ?? 1);
+
+  const ajustarZoom = (delta: number, id?: number) => {
+    const nextOf = (atual: number) =>
+      Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, +(atual + delta).toFixed(2)));
+    if (zoomSync || id == null) {
+      setZoomGlobal((z) => nextOf(z));
+      return;
+    }
+    setZoomPorFoto((prev) => ({ ...prev, [id]: nextOf(prev[id] ?? 1) }));
+  };
+
+  const restaurarZoom = () => {
+    setZoomGlobal(1);
+    setZoomPorFoto({});
+  };
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") onClose();
-      if (e.key === "+" || e.key === "=") {
-        setZoom((z) => Math.min(ZOOM_MAX, +(z + ZOOM_STEP).toFixed(2)));
-      }
-      if (e.key === "-") {
-        setZoom((z) => Math.max(ZOOM_MIN, +(z - ZOOM_STEP).toFixed(2)));
-      }
+      if (e.key === "+" || e.key === "=") ajustarZoom(ZOOM_STEP);
+      if (e.key === "-") ajustarZoom(-ZOOM_STEP);
+      if (e.key === "0") restaurarZoom();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [onClose, zoomSync, zoomGlobal, zoomPorFoto]);
 
   return (
     <div
@@ -87,70 +113,123 @@ export function ConsultaFotosComparacaoModal({ fotos, onClose }: ConsultaFotosCo
       aria-modal
       aria-label="Comparação de fotografias"
     >
-      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 bg-black/80 px-4 py-3 text-white">
-        <span className="text-sm font-medium">
-          Comparação de {fotos.length} foto{fotos.length !== 1 ? "s" : ""} — tela cheia
-        </span>
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => setZoom((z) => Math.max(ZOOM_MIN, +(z - ZOOM_STEP).toFixed(2)))}
-            className="inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-xs hover:bg-white/10"
-            title="Reduzir ampliação sincronizada"
-          >
-            <ZoomOut size={16} />
-          </button>
-          <span className="min-w-[3rem] text-center text-xs tabular-nums">{Math.round(zoom * 100)}%</span>
-          <button
-            type="button"
-            onClick={() => setZoom((z) => Math.min(ZOOM_MAX, +(z + ZOOM_STEP).toFixed(2)))}
-            className="inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-xs hover:bg-white/10"
-            title="Aumentar ampliação sincronizada"
-          >
-            <ZoomIn size={16} />
-          </button>
-          <button
-            type="button"
-            onClick={() => imprimirComparacao(fotos)}
-            className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium hover:bg-white/10"
-            title="Gerar PDF / imprimir comparação"
-          >
-            <Printer size={16} />
-            PDF
-          </button>
-          <button
-            type="button"
-            onClick={onClose}
-            className="rounded-lg p-2 hover:bg-white/10"
-            title="Fechar"
-          >
-            <X size={22} />
-          </button>
+      <div className="flex shrink-0 flex-col gap-2 bg-black/80 px-4 py-3 text-white">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="min-w-0">
+            <p className="text-sm font-medium">
+              Comparação de {ordenadas.length} foto{ordenadas.length !== 1 ? "s" : ""} — tela cheia
+            </p>
+            <p className="text-xs text-white/70">
+              {invertido ? "Ordem invertida (recente → antiga)" : "Ordem cronológica (antiga → recente)"}
+              {intervalo ? ` · ${intervalo}` : ""}
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setInvertido((v) => !v)}
+              className="inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-xs hover:bg-white/10"
+              title="Inverter posição das fotografias"
+            >
+              <ArrowLeftRight size={16} />
+              Inverter
+            </button>
+            <button
+              type="button"
+              onClick={() => setZoomSync((v) => !v)}
+              className={`rounded-lg px-2 py-1.5 text-xs hover:bg-white/10 ${zoomSync ? "bg-white/15" : ""}`}
+              title="Alternar zoom sincronizado / individual"
+            >
+              Zoom {zoomSync ? "sincronizado" : "individual"}
+            </button>
+            <button
+              type="button"
+              onClick={() => ajustarZoom(-ZOOM_STEP)}
+              className="rounded-lg p-1.5 hover:bg-white/10"
+              title="Reduzir ampliação"
+            >
+              <ZoomOut size={16} />
+            </button>
+            <span className="min-w-[3rem] text-center text-xs tabular-nums">
+              {Math.round((zoomSync ? zoomGlobal : 1) * 100)}%
+            </span>
+            <button
+              type="button"
+              onClick={() => ajustarZoom(ZOOM_STEP)}
+              className="rounded-lg p-1.5 hover:bg-white/10"
+              title="Aumentar ampliação"
+            >
+              <ZoomIn size={16} />
+            </button>
+            <button
+              type="button"
+              onClick={restaurarZoom}
+              className="inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-xs hover:bg-white/10"
+              title="Restaurar ampliação original"
+            >
+              <RotateCcw size={14} />
+              100%
+            </button>
+            <button
+              type="button"
+              onClick={() => imprimirComparacao(ordenadas, invertido)}
+              className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium hover:bg-white/10"
+              title="Gerar PDF / imprimir comparação"
+            >
+              <Printer size={16} />
+              PDF
+            </button>
+            <button type="button" onClick={onClose} className="rounded-lg p-2 hover:bg-white/10" title="Fechar">
+              <X size={22} />
+            </button>
+          </div>
         </div>
       </div>
+
       <div className={`min-h-0 flex-1 grid grid-cols-1 gap-0 ${colsComparacao}`}>
-        {fotos.map((f, i) => (
-          <div key={f.id} className="relative flex min-h-0 flex-col">
-            <p className="shrink-0 bg-black/60 px-3 py-1 text-center text-xs text-white/80">
-              {legendaFoto(f, i)}
-            </p>
-            <div className="min-h-0 flex-1 overflow-auto bg-neutral-900">
-              <div className="flex h-full min-h-[40vh] items-center justify-center p-2">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img
-                  src={f.url}
-                  alt={`Comparação ${i + 1}`}
-                  className="max-h-full max-w-full object-contain"
-                  style={{
-                    transform: `scale(${zoom})`,
-                    transformOrigin: "center center",
-                  }}
-                  draggable={false}
-                />
+        {ordenadas.map((f, i) => {
+          const zoom = zoomDe(f.id);
+          return (
+            <div key={f.id} className="relative flex min-h-0 flex-col border-r border-white/10 last:border-r-0">
+              <div className="shrink-0 bg-black/60 px-3 py-1.5 text-center text-xs text-white/85">
+                <p className="font-semibold">{legendaComparacaoFoto(f, i, ordenadas.length, invertido)}</p>
+                {!zoomSync ? (
+                  <div className="mt-1 flex items-center justify-center gap-1">
+                    <button
+                      type="button"
+                      className="rounded p-1 hover:bg-white/10"
+                      onClick={() => ajustarZoom(-ZOOM_STEP, f.id)}
+                      title="Zoom individual −"
+                    >
+                      <ZoomOut size={12} />
+                    </button>
+                    <span className="tabular-nums">{Math.round(zoom * 100)}%</span>
+                    <button
+                      type="button"
+                      className="rounded p-1 hover:bg-white/10"
+                      onClick={() => ajustarZoom(ZOOM_STEP, f.id)}
+                      title="Zoom individual +"
+                    >
+                      <ZoomIn size={12} />
+                    </button>
+                  </div>
+                ) : null}
+              </div>
+              <div className="min-h-0 flex-1 overflow-auto bg-neutral-900">
+                <div className="flex h-full min-h-[40vh] items-center justify-center p-2">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={f.url}
+                    alt={legendaComparacaoFoto(f, i, ordenadas.length, invertido)}
+                    className="max-h-full max-w-full object-contain"
+                    style={{ transform: `scale(${zoom})`, transformOrigin: "center center" }}
+                    draggable={false}
+                  />
+                </div>
               </div>
             </div>
-          </div>
-        ))}
+          );
+        })}
       </div>
     </div>
   );

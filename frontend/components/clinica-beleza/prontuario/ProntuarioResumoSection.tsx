@@ -369,17 +369,27 @@ export function ProntuarioResumoSection({
 
       <section className="overflow-hidden rounded-2xl border border-gray-200/90 bg-white shadow-sm dark:border-neutral-800 dark:bg-neutral-900">
         <div className="max-h-[min(70vh,40rem)] overflow-auto">
-          <table className="w-full text-sm">
-            <thead className="sticky top-0 z-10 border-b border-gray-200 bg-gray-50 shadow-sm dark:border-neutral-700 dark:bg-neutral-800">
+          <table className="w-full border-separate border-spacing-0 text-sm">
+            <thead className="sticky top-0 z-20 border-b border-gray-200 shadow-sm dark:border-neutral-700">
               <tr>
-                <th className="px-4 py-3 text-left font-semibold">Nº</th>
-                <th className="px-4 py-3 text-left font-semibold">Data</th>
-                <th className="hidden px-4 py-3 text-left font-semibold sm:table-cell">Profissional</th>
-                <th className="px-4 py-3 text-left font-semibold">Procedimento</th>
-                <th className="hidden px-4 py-3 text-right font-semibold md:table-cell">Valor</th>
-                <th className="px-4 py-3 text-left font-semibold">Pagamento</th>
-                <th className="px-4 py-3 text-left font-semibold">Status</th>
-                <th className="px-4 py-3" />
+                <th className="bg-gray-50 px-4 py-3 text-left font-semibold dark:bg-neutral-800">Nº</th>
+                <th className="bg-gray-50 px-4 py-3 text-left font-semibold dark:bg-neutral-800">Data</th>
+                <th className="hidden bg-gray-50 px-4 py-3 text-left font-semibold dark:bg-neutral-800 sm:table-cell">
+                  Profissional
+                </th>
+                <th className="bg-gray-50 px-4 py-3 text-left font-semibold dark:bg-neutral-800">
+                  Procedimento
+                </th>
+                <th className="hidden bg-gray-50 px-4 py-3 text-right font-semibold dark:bg-neutral-800 md:table-cell">
+                  Valor
+                </th>
+                <th className="bg-gray-50 px-4 py-3 text-left font-semibold dark:bg-neutral-800">
+                  Pagamento
+                </th>
+                <th className="bg-gray-50 px-4 py-3 text-left font-semibold dark:bg-neutral-800">
+                  Status
+                </th>
+                <th className="bg-gray-50 px-4 py-3 dark:bg-neutral-800" />
               </tr>
             </thead>
             <tbody>

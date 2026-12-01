@@ -72,8 +72,20 @@ export function resumoDocumento(conteudo: string, max = 180): string {
 }
 
 export function origemDocumento(doc: ProntuarioDocItem): string {
+  if (doc.source === "resultado_exame") return "Análise automatizada";
   if (doc.origem) return doc.origem;
   if (doc.source === "memed") return "Memed";
-  if (doc.source === "resultado_exame") return "Análise de exame";
   return "Documento clínico";
+}
+
+/** Evita badge de tipo quando o título já contém o mesmo rótulo. */
+export function deveExibirBadgeTipo(titulo: string, tipoLabel: string): boolean {
+  const t = (titulo || "").trim().toLowerCase();
+  const label = (tipoLabel || "").trim().toLowerCase();
+  if (!t || !label) return Boolean(label);
+  if (t === label) return false;
+  // "Atestado / Declaração" vs título "Atestado"
+  const partes = label.split("/").map((p) => p.trim()).filter(Boolean);
+  if (partes.some((p) => t === p || t.includes(p))) return false;
+  return true;
 }

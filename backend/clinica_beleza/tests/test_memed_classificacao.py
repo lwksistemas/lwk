@@ -10,10 +10,15 @@ from clinica_beleza.memed_classificacao import (
 
 
 class MemedClassificacaoTests(TestCase):
-    def test_receituario_padrao(self):
+    def test_receituario_medicamento(self):
         presc = SimpleNamespace(itens=[{"tipo": "medicamento", "nome": "Dipirona"}], resumo="Dipirona")
         self.assertEqual(classificar_secao_prescricao_memed(presc), "receituario")
         self.assertEqual(titulo_prescricao_memed(presc), "Receituário")
+
+    def test_sem_classificacao_confiavel_nao_forca_receituario_no_titulo(self):
+        presc = SimpleNamespace(itens=[{"nome": "Item sem tipo"}], resumo="Item sem tipo")
+        self.assertEqual(classificar_secao_prescricao_memed(presc), "receituario")
+        self.assertEqual(titulo_prescricao_memed(presc), "Prescrição Memed")
 
     def test_pedido_exame_por_tipo(self):
         presc = SimpleNamespace(itens=[{"tipo": "exame", "nome": "Hemograma"}], resumo="Hemograma")

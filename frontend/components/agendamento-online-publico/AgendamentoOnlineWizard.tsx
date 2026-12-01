@@ -18,6 +18,7 @@ import {
   CalendarCheck,
   CalendarClock,
   CalendarDays,
+  CalendarX2,
   Check,
   CheckCircle2,
   ChevronRight,
@@ -69,6 +70,14 @@ import { Calendario, parseYmd } from "./Calendario";
 import { HorariosPorPeriodo } from "./HorariosPorPeriodo";
 import { NovidadesCarousel } from "./NovidadesCarousel";
 import { NOVIDADE_BANNER_ASPECT } from "./novidade-banner";
+import { AoDialogo, AoDialogoAtencao, AoDialogoResumo } from "./AoDialogo";
+
+type DialogoAo =
+  | { tipo: "cancelar" }
+  | { tipo: "reagendar" }
+  | { tipo: "prazo" }
+  | { tipo: "promocao" }
+  | { tipo: "erro"; mensagem: string };
 
 type Step = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7;
 
@@ -277,6 +286,9 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
   const [reagendando, setReagendando] = useState(false);
   const [modoReagendar, setModoReagendar] = useState(false);
   const [erroAcao, setErroAcao] = useState("");
+  const [dialogo, setDialogo] = useState<DialogoAo | null>(null);
+  const [feedbackAcao, setFeedbackAcao] = useState<"cancelado" | "reagendado" | null>(null);
+  const promocaoPendenteRef = useRef<Novidade | undefined>(undefined);
   const [diasReagendar, setDiasReagendar] = useState<string[] | null>(null);
   const [slotsReagendar, setSlotsReagendar] = useState<{ dia: string; itens: string[] } | null>(null);
   const [diaReagendar, setDiaReagendar] = useState("");
@@ -721,6 +733,7 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
         date_ymd: dia,
         time: hora,
       });
+      setFeedbackAcao(null);
       setResultado(r);
       confirmacaoTokenRef.current = r.confirmacao_token || "";
       if (r.confirmacao_token) {
@@ -855,29 +868,41 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
   );
 
   const abrirReagendar = () => {
+    if (!resultado) return;
+    if (!resultado.pode_reagendar) {
+      setDialogo({ tipo: "prazo" });
+      return;
+    }
     setModoReagendar(true);
     setErroAcao("");
     void carregarDiasReagendar();
   };
 
-  const cancelarAgendamento = async () => {
-    const token = confirmacaoTokenRef.current || resultado?.confirmacao_token || "";
-    if (!token || !resultado?.pode_cancelar) return;
-    if (
-      !window.confirm(
-        "Tem certeza que deseja cancelar este agendamento? Esta ação não pode ser desfeita por aqui.",
-      )
-    ) {
+  const solicitarCancelamento = () => {
+    if (!resultado || resultado.status === "CANCELLED" || cancelando) return;
+    if (!resultado.pode_cancelar) {
+      setDialogo({ tipo: "prazo" });
       return;
     }
+    setDialogo({ tipo: "cancelar" });
+  };
+
+  const executarCancelamento = async () => {
+    const token = confirmacaoTokenRef.current || resultado?.confirmacao_token || "";
+    if (!token || !resultado?.pode_cancelar || cancelando) return;
     setCancelando(true);
     setErroAcao("");
     try {
       const r = await api.cancelar(slug, token);
       setModoReagendar(false);
+      setDialogo(null);
+      setFeedbackAcao("cancelado");
       aplicarResultadoComprovante(r);
     } catch (err) {
-      setErroAcao(mensagemErroAgendamentoOnline(err, "Não foi possível cancelar."));
+      setDialogo({
+        tipo: "erro",
+        mensagem: mensagemErroAgendamentoOnline(err, "Não foi possível cancelar. Seu agendamento permanece ativo."),
+      });
     } finally {
       setCancelando(false);
     }
@@ -905,17 +930,34 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
     }
   };
 
-  const confirmarReagendamento = async () => {
+  const solicitarConfirmacaoReagendamento = () => {
+    if (!resultado?.pode_reagendar || !diaReagendar || !horaReagendar || reagendando) return;
+    setDialogo({ tipo: "reagendar" });
+  };
+
+  const executarReagendamento = async () => {
     const token = confirmacaoTokenRef.current || resultado?.confirmacao_token || "";
-    if (!token || !diaReagendar || !horaReagendar) return;
+    if (!token || !diaReagendar || !horaReagendar || reagendando) return;
     setReagendando(true);
     setErroAcao("");
     try {
       const r = await api.reagendar(slug, token, { date_ymd: diaReagendar, time: horaReagendar });
       setModoReagendar(false);
+      setDialogo(null);
+      setFeedbackAcao("reagendado");
+      setDiaReagendar("");
+      setHoraReagendar("");
+      setDiasReagendar(null);
+      setSlotsReagendar(null);
       aplicarResultadoComprovante(r);
     } catch (err) {
-      setErroAcao(mensagemErroAgendamentoOnline(err, "Não foi possível reagendar."));
+      setDialogo({
+        tipo: "erro",
+        mensagem: mensagemErroAgendamentoOnline(
+          err,
+          "Não foi possível reagendar. Seu horário original foi mantido.",
+        ),
+      });
     } finally {
       setReagendando(false);
     }
@@ -944,6 +986,9 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
     setResultado(null);
     setErroEnvio("");
     setErroAcao("");
+    setDialogo(null);
+    setFeedbackAcao(null);
+    promocaoPendenteRef.current = undefined;
     setModoReagendar(false);
     setDiasReagendar(null);
     setSlotsReagendar(null);
@@ -1066,7 +1111,7 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
 
   const iniciar = () => irPara(temCategorias ? 1 : 2);
 
-  const aplicarPromocaoNovidade = async (item?: Novidade) => {
+  const aplicarPromocaoNovidade = (item?: Novidade) => {
     if (!item || item.botao_url) {
       iniciar();
       return;
@@ -1077,15 +1122,23 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
       iniciar();
       return;
     }
-
     const mudaria =
       (destinoProcId && procedimento?.id !== destinoProcId) ||
       (!destinoProcId && destinoCat && (categoria?.slug || "") !== destinoCat);
     if (step > 0 && mudaria) {
-      const ok = window.confirm(
-        "Você já iniciou um agendamento. Deseja trocar pelo procedimento/categoria desta promoção?",
-      );
-      if (!ok) return;
+      promocaoPendenteRef.current = item;
+      setDialogo({ tipo: "promocao" });
+      return;
+    }
+    void executarPromocaoNovidade(item);
+  };
+
+  const executarPromocaoNovidade = async (item: Novidade) => {
+    const destinoProcId = item.procedure_id || null;
+    const destinoCat = (item.categoria_slug || "").trim();
+    if (!destinoProcId && !destinoCat) {
+      iniciar();
+      return;
     }
 
     setErroPasso("");
@@ -1727,25 +1780,32 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
                   className="mx-auto flex h-10 w-10 items-center justify-center rounded-full text-white shadow-md sm:h-11 sm:w-11"
                   style={
                     resultado.status === "CANCELLED"
-                      ? { backgroundColor: "#dc2626" }
+                      ? { backgroundColor: "#059669" }
                       : primaryBg
                   }
                 >
                   {resultado.status === "CANCELLED" ? (
-                    <XCircle className="h-5 w-5 sm:h-6 sm:w-6" strokeWidth={2.5} />
+                    <CheckCircle2 className="h-5 w-5 sm:h-6 sm:w-6" strokeWidth={2.5} />
                   ) : (
                     <Check className="h-5 w-5 sm:h-6 sm:w-6" strokeWidth={3} />
                   )}
                 </div>
                 <h1 className="mt-2 text-xl font-bold tracking-tight text-gray-900 sm:text-2xl">
                   {resultado.status === "CANCELLED"
-                    ? "Agendamento cancelado"
-                    : resultado.pendente_aprovacao
-                      ? "Solicitação enviada!"
-                      : "Agendamento confirmado!"}
+                    ? "Agendamento cancelado!"
+                    : feedbackAcao === "reagendado"
+                      ? "Agendamento reagendado com sucesso!"
+                      : resultado.pendente_aprovacao
+                        ? "Solicitação enviada!"
+                        : "Agendamento confirmado!"}
                 </h1>
-                {resultado.mensagem
-                  && resultado.mensagem !== "Agendamento realizado com sucesso!" ? (
+                {resultado.status === "CANCELLED" ? (
+                  <p className="mx-auto mt-1 max-w-2xl text-sm text-gray-600">
+                    Seu agendamento foi cancelado com sucesso.
+                  </p>
+                ) : resultado.mensagem
+                  && resultado.mensagem !== "Agendamento realizado com sucesso!"
+                  && resultado.mensagem !== "Agendamento reagendado com sucesso." ? (
                   <p className="mx-auto mt-1 max-w-2xl text-sm text-gray-600">
                     {resultado.mensagem}
                   </p>
@@ -1829,35 +1889,36 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
                     />
                   </div>
                 ) : null}
+                {resultado.status === "CANCELLED" ? (
+                  <div className="rounded-2xl border border-emerald-100 bg-emerald-50/70 p-3 sm:col-span-2 sm:p-3.5">
+                    <p className="text-center text-sm text-emerald-800">
+                      Esperamos receber você em uma próxima oportunidade.
+                    </p>
+                  </div>
+                ) : null}
               </div>
 
               <div className="flex flex-col gap-2 border-t border-pink-50 bg-[#fffafb]/80 px-3 py-3 sm:px-5 sm:py-3.5">
                 {resultado.status !== "CANCELLED" ? (
                   <div className="grid gap-2 sm:grid-cols-2">
-                    {resultado.pode_reagendar ? (
-                      <button
-                        type="button"
-                        onClick={() => (modoReagendar ? setModoReagendar(false) : abrirReagendar())}
-                        className="inline-flex min-h-10 items-center justify-center gap-2 rounded-full border border-pink-200 bg-white px-4 text-sm font-semibold"
-                        style={primaryText}
-                      >
-                        <CalendarClock className="h-4 w-4" />
-                        {modoReagendar ? "Fechar reagendamento" : "Reagendar"}
-                      </button>
-                    ) : (
-                      <span className="hidden sm:block" aria-hidden />
-                    )}
-                    {resultado.pode_cancelar ? (
-                      <button
-                        type="button"
-                        onClick={() => void cancelarAgendamento()}
-                        disabled={cancelando}
-                        className="inline-flex min-h-10 items-center justify-center gap-2 rounded-full border border-red-200 bg-white px-4 text-sm font-semibold text-red-600 disabled:opacity-60"
-                      >
-                        {cancelando ? <Loader2 className="h-4 w-4 animate-spin" /> : <XCircle className="h-4 w-4" />}
-                        Cancelar agendamento
-                      </button>
-                    ) : null}
+                    <button
+                      type="button"
+                      onClick={() => (modoReagendar ? setModoReagendar(false) : abrirReagendar())}
+                      className="inline-flex min-h-10 items-center justify-center gap-2 rounded-full border border-pink-200 bg-white px-4 text-sm font-semibold"
+                      style={primaryText}
+                    >
+                      <CalendarClock className="h-4 w-4" />
+                      {modoReagendar ? "Fechar reagendamento" : "Reagendar"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={solicitarCancelamento}
+                      disabled={cancelando}
+                      className="inline-flex min-h-10 items-center justify-center gap-2 rounded-full border border-red-200 bg-white px-4 text-sm font-semibold text-red-600 disabled:opacity-60"
+                    >
+                      {cancelando ? <Loader2 className="h-4 w-4 animate-spin" /> : <XCircle className="h-4 w-4" />}
+                      Cancelar agendamento
+                    </button>
 
                     <button
                       type="button"
@@ -1893,11 +1954,15 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
                 ) : null}
                 {resultado.status !== "CANCELLED"
                   && !resultado.pode_cancelar
-                  && !resultado.pode_reagendar
-                  && resultado.motivo_bloqueio_acao ? (
-                  <p className="rounded-2xl bg-amber-50 px-3 py-2 text-center text-xs text-amber-800">
-                    {resultado.motivo_bloqueio_acao}
-                  </p>
+                  && !resultado.pode_reagendar ? (
+                  <button
+                    type="button"
+                    onClick={() => setDialogo({ tipo: "prazo" })}
+                    className="rounded-2xl bg-amber-50 px-3 py-2 text-center text-xs font-medium text-amber-800 transition hover:bg-amber-100"
+                  >
+                    {resultado.motivo_bloqueio_acao
+                      || "O prazo para alterações online foi encerrado. Toque para ver opções."}
+                  </button>
                 ) : null}
 
                 {modoReagendar && resultado.pode_reagendar ? (
@@ -1967,9 +2032,9 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
                           </p>
                         )}
                         <BotaoPrimario
-                          disabled={!diaReagendar || !horaReagendar}
+                          disabled={!diaReagendar || !horaReagendar || reagendando}
                           loading={reagendando}
-                          onClick={() => void confirmarReagendamento()}
+                          onClick={solicitarConfirmacaoReagendamento}
                         >
                           Confirmar novo horário
                         </BotaoPrimario>
@@ -1983,6 +2048,17 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
                 <BotaoPrimario onClick={reiniciar} className="w-full !min-h-10">
                   Fazer novo agendamento
                 </BotaoPrimario>
+                {resultado.status === "CANCELLED" ? (
+                  <button
+                    type="button"
+                    onClick={reiniciar}
+                    className="inline-flex min-h-10 w-full items-center justify-center gap-2 rounded-full border border-pink-200 bg-white px-6 text-sm font-semibold"
+                    style={primaryText}
+                  >
+                    <Home className="h-4 w-4" />
+                    Voltar para o início
+                  </button>
+                ) : null}
                 {whatsappHref ? (
                   <a
                     href={whatsappHref}
@@ -2005,6 +2081,206 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
         )}
       </main>
 
+      {dialogo?.tipo === "cancelar" && resultado ? (
+        <AoDialogo
+          aberto
+          variante="danger"
+          icone={CalendarX2}
+          titulo="Cancelar agendamento?"
+          mensagem="Tem certeza de que deseja cancelar seu atendimento?"
+          bloqueado={cancelando}
+          onFechar={() => {
+            if (!cancelando) setDialogo(null);
+          }}
+          acoes={[
+            {
+              label: "Confirmar cancelamento",
+              variante: "danger",
+              loading: cancelando,
+              onClick: () => void executarCancelamento(),
+            },
+            {
+              label: "Manter meu agendamento",
+              variante: "secondary",
+              disabled: cancelando,
+              autoFocus: true,
+              onClick: () => setDialogo(null),
+            },
+          ]}
+        >
+          <AoDialogoResumo
+            itens={[
+              { rotulo: "Protocolo", valor: `nº ${resultado.numero}` },
+              {
+                rotulo: "Procedimento",
+                valor: textoExibicao(resultado.procedure_nome || procedimento?.nome) || "—",
+              },
+              {
+                rotulo: "Profissional",
+                valor: textoExibicao(resultado.professional_nome || profissional?.nome) || "—",
+              },
+              {
+                rotulo: "Data e horário",
+                valor:
+                  textoExibicao(
+                    dia && hora
+                      ? `${dataExtenso(dia)} às ${hora}`
+                      : resultado.date_ymd && resultado.time
+                        ? `${dataExtenso(resultado.date_ymd)} às ${resultado.time}`
+                        : "",
+                  ) || "—",
+              },
+            ]}
+          />
+          <AoDialogoAtencao>
+            Após o cancelamento, seu horário será liberado e esta ação não poderá ser desfeita.
+          </AoDialogoAtencao>
+        </AoDialogo>
+      ) : null}
+
+      {dialogo?.tipo === "reagendar" && resultado ? (
+        <AoDialogo
+          aberto
+          variante="confirm"
+          icone={CalendarClock}
+          titulo="Confirmar reagendamento?"
+          mensagem="Seu horário atual será liberado e substituído pelo novo."
+          bloqueado={reagendando}
+          onFechar={() => {
+            if (!reagendando) setDialogo(null);
+          }}
+          acoes={[
+            {
+              label: "Confirmar novo horário",
+              variante: "primary",
+              loading: reagendando,
+              onClick: () => void executarReagendamento(),
+            },
+            {
+              label: "Voltar",
+              variante: "secondary",
+              disabled: reagendando,
+              onClick: () => setDialogo(null),
+            },
+          ]}
+        >
+          <AoDialogoResumo
+            itens={[
+              { rotulo: "Protocolo", valor: `nº ${resultado.numero}` },
+              {
+                rotulo: "Procedimento",
+                valor: textoExibicao(resultado.procedure_nome || procedimento?.nome) || "—",
+              },
+              {
+                rotulo: "Profissional",
+                valor: textoExibicao(resultado.professional_nome || profissional?.nome) || "—",
+              },
+              {
+                rotulo: "Nova data e horário",
+                valor:
+                  diaReagendar && horaReagendar
+                    ? `${dataExtenso(diaReagendar)} às ${horaReagendar}`
+                    : "—",
+              },
+            ]}
+          />
+        </AoDialogo>
+      ) : null}
+
+      {dialogo?.tipo === "prazo" ? (
+        <AoDialogo
+          aberto
+          variante="warning"
+          titulo="Prazo para alterações encerrado"
+          mensagem={
+            resultado?.motivo_bloqueio_acao
+            || "O prazo permitido para cancelar ou reagendar seu atendimento online foi encerrado. Entre em contato com a clínica para obter ajuda."
+          }
+          onFechar={() => setDialogo(null)}
+          acoes={[
+            ...(whatsappHref
+              ? [{
+                  label: "Falar com a clínica pelo WhatsApp",
+                  variante: "whatsapp" as const,
+                  href: whatsappHref,
+                  onClick: () => setDialogo(null),
+                }]
+              : []),
+            {
+              label: "Fechar",
+              variante: "secondary",
+              autoFocus: true,
+              onClick: () => setDialogo(null),
+            },
+          ]}
+        >
+          {resultado?.prazo_horas != null ? (
+            <AoDialogoAtencao>
+              {rotuloPrazoAlteracoes(Number(resultado.prazo_horas))}
+            </AoDialogoAtencao>
+          ) : null}
+        </AoDialogo>
+      ) : null}
+
+      {dialogo?.tipo === "promocao" ? (
+        <AoDialogo
+          aberto
+          variante="confirm"
+          titulo="Trocar procedimento?"
+          mensagem="Você já iniciou um agendamento. Deseja trocar pelo procedimento ou categoria desta promoção?"
+          onFechar={() => {
+            promocaoPendenteRef.current = undefined;
+            setDialogo(null);
+          }}
+          acoes={[
+            {
+              label: "Sim, trocar",
+              variante: "primary",
+              onClick: () => {
+                const item = promocaoPendenteRef.current;
+                promocaoPendenteRef.current = undefined;
+                setDialogo(null);
+                if (item) void executarPromocaoNovidade(item);
+              },
+            },
+            {
+              label: "Manter o atual",
+              variante: "secondary",
+              autoFocus: true,
+              onClick: () => {
+                promocaoPendenteRef.current = undefined;
+                setDialogo(null);
+              },
+            },
+          ]}
+        />
+      ) : null}
+
+      {dialogo?.tipo === "erro" ? (
+        <AoDialogo
+          aberto
+          variante="error"
+          titulo="Não foi possível concluir"
+          mensagem={dialogo.mensagem}
+          onFechar={() => setDialogo(null)}
+          acoes={[
+            {
+              label: "Entendi",
+              variante: "secondary",
+              autoFocus: true,
+              onClick: () => setDialogo(null),
+            },
+            ...(whatsappHref
+              ? [{
+                  label: "Falar com a clínica",
+                  variante: "whatsapp" as const,
+                  href: whatsappHref,
+                  onClick: () => setDialogo(null),
+                }]
+              : []),
+          ]}
+        />
+      ) : null}
     </div>
   );
 }

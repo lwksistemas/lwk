@@ -1,6 +1,5 @@
 """PDFs da clínica. A gravação no servidor de mídia fica em core.media_pdf."""
 import logging
-import re
 
 from core.media_pdf import (
     PASTA_PDF_LOJA,
@@ -38,15 +37,9 @@ def _salvar_termo_no_servidor_midia(adapter, termo_proc, loja_id: int) -> str | 
             logger.warning("_salvar_termo_no_servidor_midia: paciente não encontrado")
             return None
 
-        proc_nome = ""
-        procedure = getattr(termo_proc, "procedure", None)
-        if procedure:
-            proc_nome = re.sub(r"[^a-z0-9]+", "-", procedure.nome.lower()).strip("-")[:30]
+        from clinica_beleza.termo_consentimento_pdf import nome_arquivo_pdf_termo
 
-        from django.utils import timezone
-        data = timezone.now().strftime("%Y%m%d")
-        filename = f"termo_{proc_nome}_{data}.pdf" if proc_nome else f"termo_consentimento_{data}.pdf"
-
+        filename = nome_arquivo_pdf_termo(termo_proc)
         return salvar_pdf_paciente(loja_id, patient, pdf_bytes, filename)
     except Exception as e:
         logger.warning("Erro ao salvar termo no servidor de mídia: %s", e)

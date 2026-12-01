@@ -12,6 +12,7 @@ from ..documento_service import listar_prontuario_paciente
 from ..models import (
     ConsultaEvolucao,
     ConsultaProdutoUtilizado,
+    ConsultaTermoProcedimento,
     DocumentoClinico,
     PacienteFotoAcompanhamento,
     Patient,
@@ -508,6 +509,26 @@ def gerar_pdf_consulta_secao(consulta, secao: str) -> BytesIO:
                 elements.append(KeepTogether(_build_documento_elements(documento, styles)))
         else:
             vazios.append("documentos clínicos")
+
+        # Termos só deste atendimento (consulta_id) — referência, sem embutir PDF assinado.
+        termos = list(
+            ConsultaTermoProcedimento.objects
+            .filter(consulta_id=consulta.pk)
+            .select_related("procedure", "procedure__termo_template", "consulta")
+            .prefetch_related("assinaturas")
+            .order_by("procedure__nome"),
+        )
+        if termos:
+            _append_secao_com_blocos(
+                elements,
+                "Termos de consentimento",
+                [_build_termo_consentimento_resumo_elements(t, styles) for t in termos],
+                styles,
+                vazio="Nenhum termo de consentimento vinculado a este atendimento.",
+                espaco_apos=1 * mm,
+            )
+        else:
+            vazios.append("termos de consentimento")
 
         if vazios:
             # Parágrafo curto + KeepTogether: evita página só com a última palavra.

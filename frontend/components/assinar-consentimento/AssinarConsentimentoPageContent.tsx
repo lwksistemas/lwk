@@ -46,8 +46,8 @@ function AssinarConsentimentoSucesso({ proximoStatus }: { proximoStatus: string 
         </button>
         <div className="p-3 bg-green-50 dark:bg-green-950/40 rounded-lg border border-green-200 dark:border-green-800">
           <p className="text-xs text-green-700 dark:text-green-300 text-center">
-            Este documento possui validade jurídica e contém as assinaturas digitais de ambas as partes,
-            com registro de data, hora e endereço IP.
+            Sua assinatura eletrônica foi registrada com data, horário e endereço IP.
+            A conclusão bilateral depende da assinatura da outra parte, quando exigida.
           </p>
         </div>
       </div>
@@ -282,7 +282,7 @@ function AssinarConsentimentoForm({
                 />
                 <span>
                   Declaro que li integralmente o conteúdo do PDF e estou ciente do termo de consentimento
-                  antes de assinar digitalmente.
+                  antes de assinar eletronicamente.
                 </span>
               </label>
             )}
@@ -344,12 +344,13 @@ function AssinarConsentimentoForm({
             )}
           </button>
           <p className="mt-4 text-center text-xs text-gray-500 dark:text-slate-400">
-            Ao assinar, você concorda que esta assinatura tem validade legal equivalente à assinatura manuscrita.
+            A assinatura eletrônica registra aceite por clique, com data, horário e endereço IP nos
+            registros de auditoria. Este aviso não declara automaticamente validade jurídica.
           </p>
           <div className="mt-4 p-3 bg-gray-50 dark:bg-slate-900 rounded-lg border border-gray-200 dark:border-slate-600">
             <p className="text-xs text-gray-600 dark:text-slate-300 text-center">
-              Este documento possui validade jurídica e contém as assinaturas digitais de ambas as partes,
-              com registro de data, hora e endereço IP. A logo da clínica aparece como marca d&apos;água nas assinaturas.
+              O documento exibe a situação real de cada parte (pendente ou assinada).
+              A logo da clínica pode aparecer como marca d&apos;água nas assinaturas.
             </p>
           </div>
         </div>

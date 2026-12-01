@@ -254,8 +254,16 @@ class ConsultaAssinaturaPdfPublicaView(View):
 
         _payload, adapter, _assinatura, termo_proc = ctx
         preencher_termo_se_vazio(termo_proc)
-        pdf = adapter.gerar_pdf(termo_proc, incluir_assinaturas=False)
-        nome_proc = termo_proc.procedure.nome.replace(" ", "_")[:40]
+        # Leitura pré-assinatura: situação real; auditoria só das partes já assinadas.
+        pdf = adapter.gerar_pdf(termo_proc, incluir_assinaturas=True)
+        from clinica_beleza.termo_consentimento_pdf import (
+            content_disposition_termo,
+            nome_arquivo_pdf_termo,
+        )
+        nome_arquivo = nome_arquivo_pdf_termo(termo_proc)
         response = HttpResponse(pdf.getvalue(), content_type="application/pdf")
-        response["Content-Disposition"] = f'attachment; filename="termo_{nome_proc}.pdf"'
+        response["Content-Disposition"] = content_disposition_termo(
+            nome_arquivo, disposition="attachment",
+        )
+        response["Access-Control-Expose-Headers"] = "Content-Disposition"
         return response

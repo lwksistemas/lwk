@@ -69,20 +69,32 @@ export function ProntuarioAtendimentoDetalhe({
   const [resultados, setResultados] = useState<
     Array<{ id: number; nome_arquivo: string; pdf_url: string; created_at: string | null }>
   >([]);
+  const [termos, setTermos] = useState<
+    Array<{
+      id: number;
+      procedure_id: number;
+      procedure_nome: string;
+      termo_nome?: string;
+      status: string;
+      status_display: string;
+    }>
+  >([]);
   const [zoomFoto, setZoomFoto] = useState<PacienteFotoItem | null>(null);
+  const [termoBaixandoId, setTermoBaixandoId] = useState<number | null>(null);
 
   useEffect(() => {
     let cancelled = false;
     const load = async () => {
       setLoading(true);
       try {
-        const [ev, prod, fot, presc, docs, resEx] = await Promise.all([
+        const [ev, prod, fot, presc, docs, resEx, termosRes] = await Promise.all([
           ClinicaBelezaAPI.consultas.evolucoes.list(consulta.id).catch(() => []),
           ClinicaBelezaAPI.consultas.produtos.list(consulta.id).catch(() => []),
           ClinicaBelezaAPI.consultas.fotos.list(consulta.id).catch(() => ({ fotos: [] })),
           ClinicaBelezaAPI.memed.listarPrescricoesConsulta(consulta.id).catch(() => []),
           ClinicaBelezaAPI.documentos.list(consulta.id).catch(() => []),
           ClinicaBelezaAPI.consultas.resultadosExame.list(consulta.id).catch(() => ({ resultados: [] })),
+          ClinicaBelezaAPI.consultas.termoConsentimento.get(consulta.id).catch(() => null),
         ]);
         if (cancelled) return;
         // Ordem cronológica (igual ao PDF).
@@ -104,6 +116,7 @@ export function ProntuarioAtendimentoDetalhe({
           ? resEx.resultados.filter((r) => r.consulta_id === consulta.id)
           : [];
         setResultados(resultadosConsulta);
+        setTermos(Array.isArray(termosRes?.termos_procedimentos) ? termosRes.termos_procedimentos : []);
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -129,6 +142,23 @@ export function ProntuarioAtendimentoDetalhe({
       toast.error(e instanceof Error ? e.message : "Não foi possível gerar o PDF do atendimento.");
     } finally {
       setPdfLoading(false);
+    }
+  };
+
+  const baixarTermoPdf = async (procedureId: number) => {
+    if (termoBaixandoId != null) return;
+    setTermoBaixandoId(procedureId);
+    try {
+      const { blob, filename } = await ClinicaBelezaAPI.consultas.termoConsentimento.downloadPdf(
+        consulta.id,
+        procedureId,
+      );
+      const { downloadBlobFile } = await import("@/lib/download-blob");
+      downloadBlobFile(blob, filename);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Não foi possível baixar o termo.");
+    } finally {
+      setTermoBaixandoId(null);
     }
   };
 
@@ -400,6 +430,46 @@ export function ProntuarioAtendimentoDetalhe({
                           }}
                         >
                           Visualizar
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </Bloco>
+
+              <Bloco titulo="Termos de consentimento">
+                {termos.length === 0 ? (
+                  <Vazio texto="Nenhum termo de consentimento vinculado a este atendimento." />
+                ) : (
+                  <ul className="space-y-2 text-sm">
+                    {termos.map((t) => (
+                      <li
+                        key={t.id}
+                        className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-gray-100 px-3 py-2 dark:border-neutral-800"
+                      >
+                        <div className="min-w-0">
+                          <p className="truncate text-gray-800 dark:text-gray-100">
+                            {(t.termo_nome || t.procedure_nome || "Termo").trim()}
+                          </p>
+                          <p className="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
+                            Procedimento: {(t.procedure_nome || "—").trim()}
+                            {" · "}
+                            Situação: {(t.status_display || t.status || "—").trim()}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          disabled={termoBaixandoId === t.procedure_id}
+                          className="inline-flex shrink-0 items-center gap-1 text-xs font-semibold disabled:opacity-50"
+                          style={{ color: "var(--cb-primary, #8B3D52)" }}
+                          onClick={() => void baixarTermoPdf(t.procedure_id)}
+                        >
+                          {termoBaixandoId === t.procedure_id ? (
+                            <Loader2 size={12} className="animate-spin" />
+                          ) : (
+                            <Download size={12} />
+                          )}
+                          Documento original
                         </button>
                       </li>
                     ))}

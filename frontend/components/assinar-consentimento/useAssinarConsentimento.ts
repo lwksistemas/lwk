@@ -10,6 +10,33 @@ import {
   respostasInterativoValidas,
 } from "./assinar-consentimento-utils";
 
+function slugNomeArquivo(texto: string): string {
+  return (texto || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-zA-Z0-9]+/g, "_")
+    .replace(/^_+|_+$/g, "")
+    .toUpperCase()
+    .slice(0, 50);
+}
+
+function nomePdfDoContentDisposition(header: string | null, fallback = "Termo.pdf"): string {
+  if (!header) return fallback;
+  const star = header.match(/filename\*=(?:UTF-8''|utf-8'')([^;]+)/i);
+  if (star?.[1]) {
+    try {
+      const decoded = decodeURIComponent(star[1].trim().replace(/^"+|"+$/g, ""));
+      if (decoded.toLowerCase().endsWith(".pdf")) return decoded;
+    } catch {
+      const raw = star[1].trim().replace(/^"+|"+$/g, "");
+      if (raw.toLowerCase().endsWith(".pdf")) return raw;
+    }
+  }
+  const plain = header.match(/filename="([^"]+)"/i) || header.match(/filename=([^;]+)/i);
+  const nome = plain?.[1]?.trim() || "";
+  return nome.toLowerCase().endsWith(".pdf") ? nome : fallback;
+}
+
 export function useAssinarConsentimento(tokenRaw: string) {
   const token = decodeAssinaturaToken(tokenRaw);
   const tokenApiSegment = encodeURIComponent(token);
@@ -24,6 +51,7 @@ export function useAssinarConsentimento(tokenRaw: string) {
   const [proximoStatus, setProximoStatus] = useState("");
   const [baixandoPdf, setBaixandoPdf] = useState(false);
   const [pdfBlobUrl, setPdfBlobUrl] = useState<string | null>(null);
+  const [pdfFilename, setPdfFilename] = useState("Termo.pdf");
   const [pdfInlineLoading, setPdfInlineLoading] = useState(false);
   const [pdfInlineError, setPdfInlineError] = useState(false);
   const [pdfInteracaoFeita, setPdfInteracaoFeita] = useState(false);
@@ -100,6 +128,12 @@ export function useAssinarConsentimento(tokenRaw: string) {
         }
         const blob = await res.blob();
         if (cancelled) return;
+        const fallback = (() => {
+          const proc = slugNomeArquivo(termo.procedimentos_nomes || termo.titulo || "procedimento") || "PROCEDIMENTO";
+          const pac = slugNomeArquivo(termo.paciente_nome || "paciente") || "PACIENTE";
+          return `Termo_${proc}_${pac}.pdf`;
+        })();
+        setPdfFilename(nomePdfDoContentDisposition(res.headers.get("content-disposition"), fallback));
         const blobUrl = URL.createObjectURL(blob);
         if (cancelled) {
           URL.revokeObjectURL(blobUrl);
@@ -155,11 +189,14 @@ export function useAssinarConsentimento(tokenRaw: string) {
     }
   }, [podeAssinar, respostasInterativo, termo, urls.termo]);
 
-  const fetchPdfBlob = useCallback(async (): Promise<Blob | null> => {
+  const fetchPdf = useCallback(async (): Promise<{ blob: Blob; filename: string } | null> => {
     const url = getPrimaryApiBaseUrl();
     const res = await fetch(`${url}${urls.pdf}`);
     if (!res.ok) return null;
-    return res.blob();
+    const blob = await res.blob();
+    const filename = nomePdfDoContentDisposition(res.headers.get("content-disposition"));
+    setPdfFilename(filename);
+    return { blob, filename };
   }, [urls.pdf]);
 
   const visualizarPdf = useCallback(async () => {
@@ -170,12 +207,12 @@ export function useAssinarConsentimento(tokenRaw: string) {
     }
     setBaixandoPdf(true);
     try {
-      const blob = await fetchPdfBlob();
-      if (!blob) {
+      const got = await fetchPdf();
+      if (!got) {
         setErro("Erro ao carregar PDF.");
         return;
       }
-      const blobUrl = window.URL.createObjectURL(blob);
+      const blobUrl = window.URL.createObjectURL(got.blob);
       window.open(blobUrl, "_blank", "noopener,noreferrer");
       setPdfInteracaoFeita(true);
       setTimeout(() => window.URL.revokeObjectURL(blobUrl), 60_000);
@@ -184,42 +221,33 @@ export function useAssinarConsentimento(tokenRaw: string) {
     } finally {
       setBaixandoPdf(false);
     }
-  }, [fetchPdfBlob, pdfBlobUrl]);
+  }, [fetchPdf, pdfBlobUrl]);
 
   const baixarPdf = useCallback(async () => {
     setBaixandoPdf(true);
     setErro("");
     try {
+      const { downloadBlobFile } = await import("@/lib/download-blob");
       if (pdfBlobUrl) {
-        const a = document.createElement("a");
-        a.href = pdfBlobUrl;
-        a.download = "termo_consentimento.pdf";
-        document.body.appendChild(a);
-        a.click();
-        document.body.removeChild(a);
+        const res = await fetch(pdfBlobUrl);
+        const blob = await res.blob();
+        downloadBlobFile(blob, pdfFilename);
         setPdfInteracaoFeita(true);
         return;
       }
-      const blob = await fetchPdfBlob();
-      if (!blob) {
+      const got = await fetchPdf();
+      if (!got) {
         setErro("Erro ao baixar PDF.");
         return;
       }
-      const blobUrl = window.URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = blobUrl;
-      a.download = "termo_consentimento.pdf";
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      window.URL.revokeObjectURL(blobUrl);
+      downloadBlobFile(got.blob, got.filename);
       setPdfInteracaoFeita(true);
     } catch {
       setErro("Erro ao baixar PDF.");
     } finally {
       setBaixandoPdf(false);
     }
-  }, [fetchPdfBlob, pdfBlobUrl]);
+  }, [fetchPdf, pdfBlobUrl, pdfFilename]);
 
   return {
     loading,

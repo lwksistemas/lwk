@@ -59,12 +59,93 @@ def _watermark_bytes(logo_url: str, intensidade: int = round(WM_OPACIDADE * 100)
     return watermark_logo_bytes(logo_url, opacidade=intensidade / 100)
 
 
-def _build_secao_assinaturas(elements, termo_proc, compact_style, incluir_assinaturas: bool):
-    """Assinaturas Paciente | Profissional — mesmo layout do CRM Vendas."""
+METODO_ASSINATURA_ELETRONICA = (
+    "Assinatura eletrônica (aceite por clique com registro de auditoria)"
+)
+
+
+def _assinaturas_efetivas_do_termo(termo_proc):
+    """Última assinatura efetiva de cada parte (paciente / profissional)."""
     from .models import ConsultaAssinaturaTermo
 
+    ass_paciente = None
+    ass_profissional = None
+    qs = (
+        ConsultaAssinaturaTermo.objects.filter(
+            termo_procedimento=termo_proc,
+            assinado=True,
+        ).order_by("assinado_em", "id")
+    )
+    for ass in qs:
+        if ass.tipo == "paciente":
+            ass_paciente = ass
+        elif ass.tipo == "profissional":
+            ass_profissional = ass
+    return ass_paciente, ass_profissional
+
+
+def _cpf_paciente_termo(paciente) -> str:
+    bruto = (getattr(paciente, "cpf", "") or "").strip() if paciente else ""
+    if not bruto:
+        return ""
+    try:
+        from core.cpf_utils import normalizar_cpf_cnpj
+
+        return normalizar_cpf_cnpj(bruto) or bruto
+    except Exception:
+        return bruto
+
+
+def _linhas_assinatura_parte(
+    *,
+    rotulo: str,
+    nome: str,
+    identificacao: str,
+    email: str,
+    assinatura,
+    incluir_detalhes: bool,
+) -> list[str]:
+    """Monta as linhas da coluna de uma parte com a situação real da assinatura."""
+    linhas = [f"{rotulo}: {_pdf_text(nome)}"]
+    if identificacao:
+        linhas.append(f"<font size='8'>{_pdf_text(identificacao)}</font>")
+    if email:
+        linhas.append(f"<font size='8'>Email: {_pdf_text(email)}</font>")
+    if assinatura and incluir_detalhes:
+        quando = _ts_local(assinatura.assinado_em)
+        linhas.append(f"<font size='8'>Situação: assinada</font>")
+        linhas.append(f"<font size='8'>Data e horário: {_pdf_text(quando)}</font>")
+        ip = str(getattr(assinatura, "ip_address", "") or "").strip()
+        if ip and ip != "0.0.0.0":
+            linhas.append(f"<font size='8'>IP: {_pdf_text(ip)}</font>")
+        linhas.append(f"<font size='8'>Método: {_pdf_text(METODO_ASSINATURA_ELETRONICA)}</font>")
+    elif assinatura and not incluir_detalhes:
+        # Mantém compatibilidade do parâmetro: situação real sem detalhes de auditoria.
+        linhas.append("<font size='8'>Situação: assinada</font>")
+    else:
+        linhas.append("<font size='8'>Situação: assinatura pendente</font>")
+    return linhas
+
+
+def _texto_rodape_assinaturas(ass_paciente, ass_profissional) -> str:
+    """Rodapé factual — sem declarar validade jurídica automaticamente."""
+    if ass_paciente and ass_profissional:
+        return (
+            "Ambas as partes registraram assinatura eletrônica neste documento, "
+            "com data, horário e endereço IP nos registros de auditoria."
+        )
+    if ass_paciente or ass_profissional:
+        return (
+            "Assinaturas incompletas — há parte(s) com assinatura pendente. "
+            "Este PDF não declara conclusão bilateral do consentimento."
+        )
+    return "Nenhuma assinatura eletrônica registrada até o momento."
+
+
+def _build_secao_assinaturas(elements, termo_proc, compact_style, incluir_assinaturas: bool):
+    """Assinaturas Paciente | Profissional — situação real de cada parte."""
     consulta = termo_proc.consulta
-    elements.append(Spacer(1, 0.3 * cm))
+    elements.append(Spacer(1, 0.25 * cm))
     section = ParagraphStyle(
         "SecAssin", parent=compact_style, fontSize=10, spaceBefore=2, spaceAfter=4,
     )
@@ -75,51 +156,40 @@ def _build_secao_assinaturas(elements, termo_proc, compact_style, incluir_assina
     paciente_email = (getattr(paciente, "email", "") or "").strip() if paciente else ""
     prof_email = (getattr(prof, "email", "") or "").strip() if prof else ""
 
-    ass_paciente = None
-    ass_profissional = None
-    if incluir_assinaturas:
-        filtro = {"termo_procedimento": termo_proc, "assinado": True}
-        for ass in ConsultaAssinaturaTermo.objects.filter(**filtro).order_by("assinado_em"):
-            if ass.tipo == "paciente":
-                ass_paciente = ass
-            elif ass.tipo == "profissional":
-                ass_profissional = ass
+    # Sempre lê o banco: o PDF deve refletir pendências reais (ex.: só paciente assinou).
+    ass_paciente, ass_profissional = _assinaturas_efetivas_do_termo(termo_proc)
 
     from .termo_identificacao import capitalizar_exibicao, linhas_profissional_termo
 
     paciente_nome = capitalizar_exibicao((getattr(paciente, "nome", "") or "").strip()) or "—"
     prof_nome = capitalizar_exibicao((getattr(prof, "nome", "") or "").strip()) or "—"
 
-    paciente_info = [f"Paciente: {_pdf_text(paciente_nome)}"]
-    if paciente_email:
-        paciente_info.append(f"<font size='8'>Email: {_pdf_text(paciente_email)}</font>")
-    if ass_paciente:
-        paciente_info.append(
-            f"<font size='8'>Assinado em: {_pdf_text(_ts_local(ass_paciente.assinado_em))}</font>"
-        )
-        paciente_info.append(f"<font size='8'>IP: {_pdf_text(str(ass_paciente.ip_address or ''))}</font>")
-        paciente_info.append("<font size='8'>Assinado digitalmente</font>")
+    cpf = _cpf_paciente_termo(paciente)
+    id_paciente = f"CPF: {cpf}" if cpf else ""
 
-    prof_info = [f"Profissional: {_pdf_text(prof_nome)}"]
-    conselho = ""
+    conselho_partes: list[str] = []
     if prof is not None:
-        conselho = " ".join(
-            valor
-            for rotulo, valor in linhas_profissional_termo(prof)
-            if rotulo in ("Conselho", "Registro") and valor and valor != "—"
-        )
-    if conselho:
-        prof_info.append(f"<font size='8'>{_pdf_text(conselho)}</font>")
-    if prof_email:
-        prof_info.append(f"<font size='8'>Email: {_pdf_text(prof_email)}</font>")
-    if ass_profissional:
-        prof_info.append(
-            f"<font size='8'>Assinado em: {_pdf_text(_ts_local(ass_profissional.assinado_em))}</font>"
-        )
-        prof_info.append(
-            f"<font size='8'>IP: {_pdf_text(str(ass_profissional.ip_address or ''))}</font>"
-        )
-        prof_info.append("<font size='8'>Assinado digitalmente</font>")
+        for rotulo, valor in linhas_profissional_termo(prof):
+            if rotulo in ("Conselho", "Registro") and valor and valor != "—":
+                conselho_partes.append(f"{rotulo}: {valor}")
+    id_prof = " · ".join(conselho_partes)
+
+    paciente_info = _linhas_assinatura_parte(
+        rotulo="Paciente",
+        nome=paciente_nome,
+        identificacao=id_paciente,
+        email=paciente_email,
+        assinatura=ass_paciente,
+        incluir_detalhes=bool(incluir_assinaturas),
+    )
+    prof_info = _linhas_assinatura_parte(
+        rotulo="Profissional",
+        nome=prof_nome,
+        identificacao=id_prof,
+        email=prof_email,
+        assinatura=ass_profissional,
+        incluir_detalhes=bool(incluir_assinaturas),
+    )
 
     assinatura_data = []
     max_rows = max(len(paciente_info), len(prof_info))
@@ -144,17 +214,13 @@ def _build_secao_assinaturas(elements, termo_proc, compact_style, incluir_assina
         ("BOX", (1, 0), (1, -1), 0.5, colors.HexColor("#e5e7eb")),
     ]))
     elements.append(t)
-    elements.append(Spacer(1, 0.1 * cm))
+    elements.append(Spacer(1, 0.12 * cm))
 
-    validade = ParagraphStyle(
-        "Validade", parent=compact_style, fontSize=7,
+    rodape = ParagraphStyle(
+        "RodapeAssin", parent=compact_style, fontSize=7,
         textColor=colors.HexColor("#666666"), alignment=TA_CENTER, spaceBefore=2,
     )
-    elements.append(Paragraph(
-        "Este documento possui validade jurídica e contém as assinaturas digitais de ambas as partes, "
-        "com registro de data, hora e endereço IP.",
-        validade,
-    ))
+    elements.append(Paragraph(_pdf_text(_texto_rodape_assinaturas(ass_paciente, ass_profissional)), rodape))
 
     return ass_paciente, ass_profissional
 
@@ -225,12 +291,18 @@ def _build_tabela_dados_termo(consulta, procedure, loja, col1, col2) -> Table:
     def celula(texto: str, style) -> Paragraph:
         return Paragraph(escape(texto or "—"), style)
 
+    from clinica_beleza.prontuario_pdf.elements import _numero_atendimento
+
+    cpf = _cpf_paciente_termo(paciente) or "—"
+    numero = _numero_atendimento(consulta)
     linhas = linhas_clinica_termo(loja)
     linhas.extend([
         ("Paciente", capitalizar_exibicao(paciente.nome) if paciente and paciente.nome else "—"),
-        ("CPF", getattr(paciente, "cpf", "") or "—"),
+        ("CPF", cpf),
         ("Procedimento", capitalizar_exibicao(procedure.nome) if procedure and procedure.nome else "—"),
     ])
+    if numero:
+        linhas.append(("Atendimento", f"#{numero}"))
     linhas.extend(linhas_profissional_termo(prof))
     linhas.append(("Data", data_str))
     dados = [[celula(rotulo_linha, rotulo), celula(valor_linha, valor)] for rotulo_linha, valor_linha in linhas]
@@ -240,12 +312,46 @@ def _build_tabela_dados_termo(consulta, procedure, loja, col1, col2) -> Table:
         ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#fafafa")),
         ("GRID", (0, 0), (-1, -1), 0.5, colors.HexColor("#e5e7eb")),
         ("VALIGN", (0, 0), (-1, -1), "TOP"),
-        ("TOPPADDING", (0, 0), (-1, -1), 6),
-        ("BOTTOMPADDING", (0, 0), (-1, -1), 6),
+        ("TOPPADDING", (0, 0), (-1, -1), 5),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
         ("LEFTPADDING", (0, 0), (-1, -1), 8),
         ("RIGHTPADDING", (0, 0), (-1, -1), 8),
     ]))
     return t
+
+
+def nome_arquivo_pdf_termo(termo_proc) -> str:
+    """Termo_560_BOTOX_FULL_FACE_NOME_DO_PACIENTE.pdf — sem UUID."""
+    from django.utils.text import slugify
+
+    from clinica_beleza.prontuario_pdf.elements import _numero_atendimento
+    from clinica_beleza.prontuario_pdf.generators import slug_nome_arquivo_paciente
+
+    consulta = getattr(termo_proc, "consulta", None)
+    procedure = getattr(termo_proc, "procedure", None)
+    paciente = getattr(consulta, "patient", None) if consulta else None
+    numero = _numero_atendimento(consulta) if consulta else ""
+    if not numero:
+        numero = str(getattr(consulta, "id", "") or "0")
+    proc = (
+        (slugify(getattr(procedure, "nome", "") or "procedimento") or "procedimento")
+        .replace("-", "_")
+        .upper()[:50]
+        .strip("_")
+        or "PROCEDIMENTO"
+    )
+    nome = slug_nome_arquivo_paciente(getattr(paciente, "nome", "") or "")
+    return f"Termo_{numero}_{proc}_{nome}.pdf"
+
+
+def content_disposition_termo(filename: str, *, disposition: str = "attachment") -> str:
+    """filename ASCII + filename* UTF-8 para Chrome/Edge/PWA usarem o mesmo nome."""
+    from urllib.parse import quote
+
+    safe = (filename or "Termo.pdf").replace('"', "").replace("\n", "").replace("\r", "")
+    ascii_name = safe.encode("ascii", "ignore").decode("ascii") or "Termo.pdf"
+    disp = disposition if disposition in ("attachment", "inline") else "attachment"
+    return f'{disp}; filename="{ascii_name}"; filename*=UTF-8\'\'{quote(safe)}'
 
 
 def _build_cabecalho_logo_termo(elements: list, loja, styles, nome_clinica: str) -> str:
@@ -365,11 +471,13 @@ def gerar_pdf_termo_consentimento(termo_proc, incluir_assinaturas: bool = False)
     from .termos_consentimento_service import pdf_usa_timbrado
     usa_timbrado = pdf_usa_timbrado(consulta.loja_id)
     buf = BytesIO()
-    # Timbrado Harmonis (e equivalentes) ocupa ~5 cm no topo e barra+logo na base.
+    # Timbrado ocupa ~5 cm no topo; rodapé numerado precisa de margem inferior.
+    top_m = 5.5 * cm if usa_timbrado else 1.5 * cm
+    bottom_m = 2.5 * cm if usa_timbrado else 2.0 * cm
     doc = SimpleDocTemplate(
         buf, pagesize=A4,
-        topMargin=5.5 * cm if usa_timbrado else 1.5 * cm,
-        bottomMargin=2.5 * cm if usa_timbrado else 1.5 * cm,
+        topMargin=top_m,
+        bottomMargin=bottom_m,
         leftMargin=2 * cm, rightMargin=2 * cm,
     )
     elements = []
@@ -377,6 +485,8 @@ def gerar_pdf_termo_consentimento(termo_proc, incluir_assinaturas: bool = False)
     col1, col2 = 5.5 * cm, 11 * cm
     title_style, section_style, body_style, compact = _criar_styles_termo(styles)
     from superadmin.models import Loja
+    from clinica_beleza.prontuario_pdf.elements import _numero_atendimento
+    from clinica_beleza.prontuario_pdf.generators import make_numbered_canvas
     from .termo_identificacao import capitalizar_exibicao
 
     loja = Loja.objects.using("default").filter(id=consulta.loja_id).first()
@@ -385,20 +495,21 @@ def gerar_pdf_termo_consentimento(termo_proc, incluir_assinaturas: bool = False)
     if not usa_timbrado:
         _build_cabecalho_logo_termo(elements, loja, styles, nome_clinica)
     elements.append(Paragraph("Termo de Consentimento Esclarecido", title_style))
-    elements.append(Spacer(1, 0.4 * cm))
+    elements.append(Spacer(1, 0.3 * cm))
     elements.append(_build_tabela_dados_termo(consulta, procedure, loja, col1, col2))
 
-    elements.append(Spacer(1, 0.5 * cm))
+    elements.append(Spacer(1, 0.35 * cm))
     elements.append(Paragraph("Conteúdo do Termo", section_style))
     _build_conteudo_texto_termo(elements, termo_proc, consulta, procedure, body_style)
 
-    elements.append(Spacer(1, 0.4 * cm))
+    elements.append(Spacer(1, 0.3 * cm))
     elements.append(Paragraph(
-        "Ao assinar digitalmente, declaro ter lido e compreendido o termo acima, "
+        "Ao assinar eletronicamente, declaro ter lido e compreendido o termo acima, "
         "estando ciente dos riscos, benefícios e alternativas deste procedimento.",
         ParagraphStyle("Aceite", parent=body_style, fontSize=9, textColor=colors.HexColor("#555")),
     ))
 
+    # Detalhes de auditoria quando solicitado; situação (pendente/assinada) sempre real.
     ass_p, ass_pr = _build_secao_assinaturas(elements, termo_proc, compact, incluir_assinaturas)
     if (ass_p or ass_pr) and logo_url:
         from .termos_consentimento_service import logo_assinatura_do_termo
@@ -408,7 +519,17 @@ def gerar_pdf_termo_consentimento(termo_proc, incluir_assinaturas: bool = False)
         if wm_bytes:
             _insert_watermark(elements, wm_bytes, tamanho)
 
-    doc.build(elements)
+    paciente = getattr(consulta, "patient", None)
+    patient_label = capitalizar_exibicao(getattr(paciente, "nome", "") or "") if paciente else ""
+    atendimento_label = _numero_atendimento(consulta)
+    doc.build(
+        elements,
+        canvasmaker=make_numbered_canvas(
+            patient_label=patient_label,
+            atendimento_label=atendimento_label,
+            top_margin=top_m,
+        ),
+    )
     buf.seek(0)
     if usa_timbrado:
         from .models import MemedTimbrado

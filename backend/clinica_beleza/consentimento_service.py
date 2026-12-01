@@ -371,7 +371,7 @@ def garantir_termos_procedimento(consulta) -> list[ConsultaTermoProcedimento]:
     sincronizar_status_consulta(consulta)
     return list(
         ConsultaTermoProcedimento.objects.filter(consulta=consulta)
-        .select_related("procedure")
+        .select_related("procedure", "procedure__termo_template")
         .order_by("procedure__nome"),
     )
 
@@ -384,6 +384,14 @@ STATUS_TERMO_DISPLAY = {
 }
 
 
+def _nome_termo_do_procedimento(procedure) -> str:
+    template = getattr(procedure, "termo_template", None) if procedure else None
+    nome = (getattr(template, "nome", None) or "").strip() if template else ""
+    if nome:
+        return nome
+    return (getattr(procedure, "nome", None) or "").strip() or "Termo de consentimento"
+
+
 def serializar_termos_procedimento(consulta) -> list[dict]:
     """Lista termos por procedimento para a API."""
     termos = garantir_termos_procedimento(consulta)
@@ -392,6 +400,7 @@ def serializar_termos_procedimento(consulta) -> list[dict]:
             "id": t.id,
             "procedure_id": t.procedure_id,
             "procedure_nome": t.procedure.nome,
+            "termo_nome": _nome_termo_do_procedimento(t.procedure),
             "status": t.status_assinatura_termo,
             "status_display": STATUS_TERMO_DISPLAY.get(
                 t.status_assinatura_termo, t.status_assinatura_termo,

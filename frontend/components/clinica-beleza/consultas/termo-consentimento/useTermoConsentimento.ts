@@ -107,15 +107,15 @@ export function useTermoConsentimento({
     }
   };
 
-  const baixarPdf = async (procedureId: number, nome: string) => {
+  const baixarPdf = async (procedureId: number, _nome: string) => {
     setLoading(true);
     try {
-      const blob = await ClinicaBelezaAPI.consultas.termoConsentimento.downloadPdf(consultaId, procedureId);
-      const link = document.createElement("a");
-      link.href = window.URL.createObjectURL(blob);
-      link.download = `termo_${nome.replace(/\s+/g, "_")}_${consultaId}.pdf`;
-      link.click();
-      window.URL.revokeObjectURL(link.href);
+      const { blob, filename } = await ClinicaBelezaAPI.consultas.termoConsentimento.downloadPdf(
+        consultaId,
+        procedureId,
+      );
+      const { downloadBlobFile } = await import("@/lib/download-blob");
+      downloadBlobFile(blob, filename);
     } catch (e: unknown) {
       toast.error(extrairErroTermo(e, "Erro ao baixar PDF."));
     } finally {

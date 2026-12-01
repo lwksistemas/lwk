@@ -323,23 +323,26 @@ class ConsultaDownloadTermoPdfView(GetObjectMixin, APIView):
 
         adapter = ConsultaTermoAssinaturaAdapter()
         preencher_termo_se_vazio(termo_proc)
-        incluir = termo_proc.status_assinatura_termo == "concluido"
-        pdf = adapter.gerar_pdf(termo_proc, incluir_assinaturas=incluir)
-        nome_proc = termo_proc.procedure.nome.replace(" ", "_")[:40]
-        from django.utils import timezone as dj_tz
-        stamp = dj_tz.localtime().strftime("%H%M%S")
+        # Sempre com situação real; detalhes de auditoria quando houver assinatura.
+        pdf = adapter.gerar_pdf(termo_proc, incluir_assinaturas=True)
+        from clinica_beleza.termo_consentimento_pdf import (
+            content_disposition_termo,
+            nome_arquivo_pdf_termo,
+        )
+        nome_arquivo = nome_arquivo_pdf_termo(termo_proc)
         from clinica_beleza.media_docs_service import arquivar_pdf_gerado
         arquivar_pdf_gerado(
             consulta.loja_id,
             consulta.patient,
             pdf.getvalue(),
-            f"termo_{nome_proc}_{pk}.pdf",
+            nome_arquivo,
         )
         response = HttpResponse(pdf.getvalue(), content_type="application/pdf")
         response["Cache-Control"] = "no-store"
-        response["Content-Disposition"] = (
-            f'attachment; filename="termo_{nome_proc}_{pk}_{stamp}.pdf"'
+        response["Content-Disposition"] = content_disposition_termo(
+            nome_arquivo, disposition="attachment",
         )
+        response["Access-Control-Expose-Headers"] = "Content-Disposition"
         return response
 
 
@@ -402,8 +405,12 @@ class TermoConsentimentoPdfPublicView(APIView):
         if not pdf_bytes:
             return Response({"error": "PDF expirado ou inválido."}, status=status.HTTP_404_NOT_FOUND)
 
+        from clinica_beleza.termo_consentimento_pdf import content_disposition_termo
+
         response = HttpResponse(pdf_bytes, content_type="application/pdf")
-        response["Content-Disposition"] = (
-            f'inline; filename="termo_{consulta_id}_{procedure_id}.pdf"'
+        response["Content-Disposition"] = content_disposition_termo(
+            f"Termo_{consulta_id}_{procedure_id}.pdf",
+            disposition="inline",
         )
+        response["Access-Control-Expose-Headers"] = "Content-Disposition"
         return response

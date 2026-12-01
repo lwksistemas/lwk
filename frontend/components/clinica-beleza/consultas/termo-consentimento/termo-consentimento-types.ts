@@ -2,6 +2,7 @@ export type TermoProcedimento = {
   id: number;
   procedure_id: number;
   procedure_nome: string;
+  termo_nome?: string;
   status: string;
   status_display: string;
   tem_conteudo: boolean;

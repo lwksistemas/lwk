@@ -60,7 +60,7 @@ export function ModalLogoAssinaturaTermo({ onClose }: { onClose: () => void }) {
       >
         <div className="border-b border-gray-200 dark:border-neutral-700 px-5 py-4">
           <h2 id="logo-assinatura-termo-titulo" className="text-base font-semibold text-gray-900 dark:text-white">
-            Logo na assinatura digital
+            Logo na assinatura eletrônica
           </h2>
           <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
             A logo fica atrás dos dados do paciente e do profissional, dentro do quadro da assinatura.
@@ -98,7 +98,7 @@ export function ModalLogoAssinaturaTermo({ onClose }: { onClose: () => void }) {
                 <div className="relative">
                   <p className="font-semibold">{lado}</p>
                   <p>Nome</p>
-                  <p>Assinado digitalmente</p>
+                  <p>Assinatura eletrônica</p>
                 </div>
               </div>
             ))}

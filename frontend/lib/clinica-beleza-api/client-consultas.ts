@@ -284,6 +284,7 @@ export const consultasApi = {
           id: number;
           procedure_id: number;
           procedure_nome: string;
+          termo_nome?: string;
           status: string;
           status_display: string;
           tem_conteudo: boolean;
@@ -314,7 +315,25 @@ export const consultasApi = {
         `/consultas/${consultaId}/termo-consentimento/pdf/?procedure_id=${procedureId}`,
       );
       if (!res.ok) throw new Error("Erro ao baixar PDF do termo.");
-      return res.blob();
+      const blob = await res.blob();
+      const cd = res.headers.get("content-disposition") || "";
+      const star = cd.match(/filename\*=(?:UTF-8''|utf-8'')([^;]+)/i);
+      let nome = "";
+      if (star?.[1]) {
+        try {
+          nome = decodeURIComponent(star[1].trim().replace(/^"+|"+$/g, ""));
+        } catch {
+          nome = star[1].trim().replace(/^"+|"+$/g, "");
+        }
+      }
+      if (!nome) {
+        const plain = cd.match(/filename="([^"]+)"/i) || cd.match(/filename=([^;]+)/i);
+        nome = plain?.[1]?.trim() || "";
+      }
+      if (!nome.toLowerCase().endsWith(".pdf")) {
+        nome = `Termo_${consultaId}_${procedureId}.pdf`;
+      }
+      return { blob, filename: nome };
     },
   },
 };

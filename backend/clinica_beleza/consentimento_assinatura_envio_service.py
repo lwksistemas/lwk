@@ -243,7 +243,9 @@ def enviar_termo_assinado_whatsapp(
             f"{consulta.id}/{termo_proc.procedure_id}/{token}/"
         )
 
-        nome_arquivo = f"termo_{consulta.id}_{termo_proc.procedure_id}.pdf"
+        from clinica_beleza.termo_consentimento_pdf import nome_arquivo_pdf_termo
+
+        nome_arquivo = nome_arquivo_pdf_termo(termo_proc)
         ok_doc, err_doc = send_whatsapp_document(
             telefone=telefone,
             document_url=pdf_url,

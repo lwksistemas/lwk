@@ -4,7 +4,7 @@ from unittest.mock import MagicMock, patch
 
 from django.test import SimpleTestCase
 from reportlab.lib.styles import getSampleStyleSheet
-from reportlab.platypus import Paragraph
+from reportlab.platypus import KeepTogether, Paragraph
 
 from clinica_beleza.termo_consentimento_pdf import (
     _build_conteudo_texto_termo,
@@ -63,9 +63,16 @@ class TermoPdfEscapeTest(SimpleTestCase):
             _build_conteudo_texto_termo(elements, termo, consulta, procedure, body_style)
 
         textos = []
-        for el in elements:
+
+        def _coletar(el):
             if isinstance(el, Paragraph):
                 textos.append(el.text)
+            elif isinstance(el, KeepTogether):
+                for filho in getattr(el, "_content", None) or []:
+                    _coletar(filho)
+
+        for el in elements:
+            _coletar(el)
         junto = "\n".join(textos)
         self.assertNotIn("<img", junto)
         self.assertNotIn("<b>aberto</b>", junto)

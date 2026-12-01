@@ -10,8 +10,16 @@ from reportlab.lib import colors
 from reportlab.lib.enums import TA_CENTER
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
-from reportlab.lib.units import cm
-from reportlab.platypus import Image, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+from reportlab.lib.units import cm, mm
+from reportlab.platypus import (
+    Image,
+    KeepTogether,
+    Paragraph,
+    SimpleDocTemplate,
+    Spacer,
+    Table,
+    TableStyle,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -142,21 +150,14 @@ def _texto_rodape_assinaturas(ass_paciente, ass_profissional) -> str:
     return "Nenhuma assinatura eletrônica registrada até o momento."
 
 
-def _build_secao_assinaturas(elements, termo_proc, compact_style, incluir_assinaturas: bool):
-    """Assinaturas Paciente | Profissional — situação real de cada parte."""
+def _montar_quadro_assinaturas(termo_proc, compact_style, incluir_assinaturas: bool):
+    """Retorna (ass_paciente, ass_profissional, tabela) com situação real de cada parte."""
     consulta = termo_proc.consulta
-    elements.append(Spacer(1, 0.25 * cm))
-    section = ParagraphStyle(
-        "SecAssin", parent=compact_style, fontSize=10, spaceBefore=2, spaceAfter=4,
-    )
-    elements.append(Paragraph("<b>Assinaturas</b>", section))
-
     paciente = consulta.patient
     prof = consulta.professional
     paciente_email = (getattr(paciente, "email", "") or "").strip() if paciente else ""
     prof_email = (getattr(prof, "email", "") or "").strip() if prof else ""
 
-    # Sempre lê o banco: o PDF deve refletir pendências reais (ex.: só paciente assinou).
     ass_paciente, ass_profissional = _assinaturas_efetivas_do_termo(termo_proc)
 
     from .termo_identificacao import capitalizar_exibicao, linhas_profissional_termo
@@ -198,6 +199,8 @@ def _build_secao_assinaturas(elements, termo_proc, compact_style, incluir_assina
         pr_text = Paragraph(prof_info[i], compact_style) if i < len(prof_info) else ""
         assinatura_data.append([p_text, pr_text])
 
+    # Padding inferior reserva espaço da marca d'água sem empurrar o bloco para a página seguinte.
+    pad_base = 28 if (ass_paciente or ass_profissional) else 10
     t = Table(assinatura_data, colWidths=[8 * cm, 8 * cm])
     t.setStyle(TableStyle([
         ("ALIGN", (0, 0), (-1, -1), "LEFT"),
@@ -205,70 +208,93 @@ def _build_secao_assinaturas(elements, termo_proc, compact_style, incluir_assina
         ("FONTNAME", (0, 0), (0, 0), "Helvetica-Bold"),
         ("FONTNAME", (1, 0), (1, 0), "Helvetica-Bold"),
         ("FONTSIZE", (0, 0), (-1, -1), 9),
-        ("LEFTPADDING", (0, 0), (-1, -1), 8),
-        ("RIGHTPADDING", (0, 0), (-1, -1), 8),
-        ("TOPPADDING", (0, 0), (-1, 0), 6),
-        ("BOTTOMPADDING", (0, 0), (-1, -1), 3),
-        ("BOTTOMPADDING", (0, -1), (-1, -1), 44),
+        ("LEFTPADDING", (0, 0), (-1, -1), 6),
+        ("RIGHTPADDING", (0, 0), (-1, -1), 6),
+        ("TOPPADDING", (0, 0), (-1, 0), 4),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 2),
+        ("BOTTOMPADDING", (0, -1), (-1, -1), pad_base),
         ("BOX", (0, 0), (0, -1), 0.5, colors.HexColor("#e5e7eb")),
         ("BOX", (1, 0), (1, -1), 0.5, colors.HexColor("#e5e7eb")),
     ]))
-    elements.append(t)
-    elements.append(Spacer(1, 0.12 * cm))
+    return ass_paciente, ass_profissional, t
 
+
+def _watermark_flowable(wm_bytes: bytes, tamanho: int = 100):
+    from clinica_beleza.pdf_common.watermark import MarcaDaguaColunas
+
+    fator = max(30, min(100, int(tamanho))) / 100
+    return MarcaDaguaColunas(
+        wm_bytes,
+        max_w=WM_MAX_W_CM * cm * fator,
+        max_h=WM_MAX_H_CM * cm * fator,
+        y_factor=WM_Y_FACTOR,
+        descer=WM_DESCER_CM * cm,
+    )
+
+
+def _build_bloco_assinaturas_keep(
+    termo_proc,
+    compact_style,
+    body_style,
+    incluir_assinaturas: bool,
+    *,
+    wm_bytes: bytes | None = None,
+    wm_tamanho: int = 100,
+) -> tuple:
+    """Aceite + assinaturas em KeepTogether — não divide o quadro entre páginas."""
+    ass_paciente, ass_profissional, tabela = _montar_quadro_assinaturas(
+        termo_proc, compact_style, incluir_assinaturas,
+    )
+    section = ParagraphStyle(
+        "SecAssin", parent=compact_style, fontSize=10, spaceBefore=0, spaceAfter=3,
+    )
     rodape = ParagraphStyle(
         "RodapeAssin", parent=compact_style, fontSize=7,
         textColor=colors.HexColor("#666666"), alignment=TA_CENTER, spaceBefore=2,
     )
-    elements.append(Paragraph(_pdf_text(_texto_rodape_assinaturas(ass_paciente, ass_profissional)), rodape))
-
-    return ass_paciente, ass_profissional
-
-
-def _insert_watermark(elements, wm_bytes: bytes, tamanho: int = 100):
-    """Marca d'água atrás das duas colunas de assinatura (flowable compartilhado)."""
-    if not wm_bytes:
-        return
-
-    from clinica_beleza.pdf_common.watermark import MarcaDaguaColunas
-
-    fator = max(30, min(100, int(tamanho))) / 100
-    insert_idx = None
-    for i in range(len(elements) - 1, -1, -1):
-        if isinstance(elements[i], Table):
-            insert_idx = i
-            break
-    if insert_idx is not None:
-        elements.insert(insert_idx, MarcaDaguaColunas(
-            wm_bytes,
-            max_w=WM_MAX_W_CM * cm * fator,
-            max_h=WM_MAX_H_CM * cm * fator,
-            y_factor=WM_Y_FACTOR,
-            descer=WM_DESCER_CM * cm,
-        ))
+    aceite = Paragraph(
+        "Ao assinar eletronicamente, declaro ter lido e compreendido o termo acima, "
+        "estando ciente dos riscos, benefícios e alternativas deste procedimento.",
+        ParagraphStyle("Aceite", parent=body_style, fontSize=9, leading=11,
+                       textColor=colors.HexColor("#555"), spaceAfter=4),
+    )
+    bloco: list = [
+        Spacer(1, 0.15 * cm),
+        aceite,
+        Spacer(1, 0.1 * cm),
+        Paragraph("<b>Assinaturas</b>", section),
+    ]
+    if wm_bytes and (ass_paciente or ass_profissional):
+        bloco.append(_watermark_flowable(wm_bytes, wm_tamanho))
+    bloco.append(tabela)
+    bloco.append(Spacer(1, 0.08 * cm))
+    bloco.append(
+        Paragraph(_pdf_text(_texto_rodape_assinaturas(ass_paciente, ass_profissional)), rodape),
+    )
+    return ass_paciente, ass_profissional, KeepTogether(bloco)
 
 
 def _criar_styles_termo(styles) -> tuple:
     """Retorna (title_style, section_style, body_style, compact) para o termo."""
     title_style = ParagraphStyle(
-        "Title", parent=styles["Heading1"], fontSize=18,
-        textColor=COR_PRIMARIA, alignment=TA_CENTER, spaceAfter=8,
+        "Title", parent=styles["Heading1"], fontSize=14,
+        textColor=COR_PRIMARIA, alignment=TA_CENTER, spaceAfter=4, leading=17,
     )
     section_style = ParagraphStyle(
-        "Section", parent=styles["Heading2"], fontSize=12,
-        textColor=COR_PRIMARIA, spaceBefore=10, spaceAfter=6,
+        "Section", parent=styles["Heading2"], fontSize=11,
+        textColor=COR_PRIMARIA, spaceBefore=4, spaceAfter=3, leading=13,
     )
     body_style = ParagraphStyle(
-        "Body", parent=styles["Normal"], fontSize=10, leading=14, spaceAfter=4,
+        "Body", parent=styles["Normal"], fontSize=10, leading=12, spaceAfter=2,
     )
     compact = ParagraphStyle(
-        "Compact", parent=styles["Normal"], fontSize=9, spaceBefore=0, spaceAfter=1, leading=11,
+        "Compact", parent=styles["Normal"], fontSize=8, spaceBefore=0, spaceAfter=0, leading=10,
     )
     return title_style, section_style, body_style, compact
 
 
 def _build_tabela_dados_termo(consulta, procedure, loja, col1, col2) -> Table:
-    """Monta e retorna a tabela de dados do paciente/procedimento."""
+    """Monta e retorna a tabela de dados do paciente/procedimento (compacta)."""
     from django.utils import timezone as dj_tz
     paciente = consulta.patient
     prof = consulta.professional
@@ -282,10 +308,10 @@ def _build_tabela_dados_termo(consulta, procedure, loja, col1, col2) -> Table:
     )
 
     rotulo = ParagraphStyle(
-        "RotuloTermo", fontName="Helvetica-Bold", fontSize=10, leading=13,
+        "RotuloTermo", fontName="Helvetica-Bold", fontSize=8, leading=10,
     )
     valor = ParagraphStyle(
-        "ValorTermo", fontName="Helvetica", fontSize=10, leading=13,
+        "ValorTermo", fontName="Helvetica", fontSize=8, leading=10,
     )
 
     def celula(texto: str, style) -> Paragraph:
@@ -293,14 +319,18 @@ def _build_tabela_dados_termo(consulta, procedure, loja, col1, col2) -> Table:
 
     from clinica_beleza.prontuario_pdf.elements import _numero_atendimento
 
-    cpf = _cpf_paciente_termo(paciente) or "—"
+    cpf = _cpf_paciente_termo(paciente)
     numero = _numero_atendimento(consulta)
-    linhas = linhas_clinica_termo(loja)
-    linhas.extend([
+    linhas = list(linhas_clinica_termo(loja))
+    linhas.append(
         ("Paciente", capitalizar_exibicao(paciente.nome) if paciente and paciente.nome else "—"),
-        ("CPF", cpf),
+    )
+    # Sem CPF cadastrado: omite a linha (não exibe "—" nem inventa).
+    if cpf:
+        linhas.append(("CPF", cpf))
+    linhas.append(
         ("Procedimento", capitalizar_exibicao(procedure.nome) if procedure and procedure.nome else "—"),
-    ])
+    )
     if numero:
         linhas.append(("Atendimento", f"#{numero}"))
     linhas.extend(linhas_profissional_termo(prof))
@@ -308,14 +338,14 @@ def _build_tabela_dados_termo(consulta, procedure, loja, col1, col2) -> Table:
     dados = [[celula(rotulo_linha, rotulo), celula(valor_linha, valor)] for rotulo_linha, valor_linha in linhas]
     t = Table(dados, colWidths=[col1, col2])
     t.setStyle(TableStyle([
-        ("FONTSIZE", (0, 0), (-1, -1), 10),
+        ("FONTSIZE", (0, 0), (-1, -1), 8),
         ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#fafafa")),
-        ("GRID", (0, 0), (-1, -1), 0.5, colors.HexColor("#e5e7eb")),
+        ("GRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#e5e7eb")),
         ("VALIGN", (0, 0), (-1, -1), "TOP"),
-        ("TOPPADDING", (0, 0), (-1, -1), 5),
-        ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
-        ("LEFTPADDING", (0, 0), (-1, -1), 8),
-        ("RIGHTPADDING", (0, 0), (-1, -1), 8),
+        ("TOPPADDING", (0, 0), (-1, -1), 2),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 2),
+        ("LEFTPADDING", (0, 0), (-1, -1), 5),
+        ("RIGHTPADDING", (0, 0), (-1, -1), 5),
     ]))
     return t
 
@@ -375,14 +405,14 @@ def _build_cabecalho_logo_termo(elements: list, loja, styles, nome_clinica: str)
                 logo = Image(img_buf, width=w, height=h)
                 logo.hAlign = "CENTER"
                 elements.append(logo)
-                elements.append(Spacer(1, 0.3 * cm))
+                elements.append(Spacer(1, 0.12 * cm))
         except Exception as e:
             logger.warning("Logo termo consentimento: %s", e)
     elements.append(Paragraph(_pdf_text(nome_clinica), ParagraphStyle(
-        "Clinica", parent=styles["Normal"], fontSize=11,
-        textColor=colors.grey, alignment=TA_CENTER,
+        "Clinica", parent=styles["Normal"], fontSize=9,
+        textColor=colors.grey, alignment=TA_CENTER, spaceAfter=2,
     )))
-    elements.append(Spacer(1, 0.2 * cm))
+    elements.append(Spacer(1, 0.08 * cm))
     return logo_url
 
 
@@ -406,7 +436,7 @@ def _build_conteudo_texto_termo(elements: list, termo_proc, consulta, procedure,
         for line in conteudo.split("\n"):
             stripped = line.strip()
             if not stripped:
-                elements.append(Spacer(1, 0.12 * cm))
+                elements.append(Spacer(1, 0.06 * cm))
             else:
                 elements.append(Paragraph(_pdf_text(stripped), body_style))
         return
@@ -420,35 +450,43 @@ def _build_conteudo_texto_termo(elements: list, termo_proc, consulta, procedure,
             getattr(termo_proc, "respostas_interativo", None), dict,
         ) else {}
         compact = ParagraphStyle(
-            "Resp", parent=body_style, fontSize=9, textColor=colors.HexColor("#333"),
+            "Resp", parent=body_style, fontSize=9, leading=11,
+            textColor=colors.HexColor("#333"), spaceAfter=1,
         )
         for secao in normalizar_secoes(tpl.secoes):
+            # Título + resposta curta juntos evitam fragmento órfão no topo da página.
+            pedacos: list = []
             cab = renderizar_texto_termo(secao["titulo"], consulta, procedure)
             if secao["codigo"]:
                 cab = f"{secao['codigo']}. {cab}"
-            elements.append(Paragraph(f"<b>{_pdf_text(cab)}</b>", body_style))
+            pedacos.append(Paragraph(f"<b>{_pdf_text(cab)}</b>", body_style))
             texto_secao = renderizar_texto_termo(secao["texto"], consulta, procedure)
             if texto_secao:
-                elements.append(Paragraph(_pdf_multiline(texto_secao), body_style))
+                pedacos.append(Paragraph(_pdf_multiline(texto_secao), body_style))
             resp = respostas.get(secao["id"]) or {}
             sim = (resp.get("sim_nao") or "").upper()
             if sim:
-                elements.append(Paragraph(f"Resposta: <b>{_pdf_text(sim)}</b>", compact))
+                pedacos.append(Paragraph(f"Resposta: <b>{_pdf_text(sim)}</b>", compact))
             duvida = (resp.get("duvidas") or "").strip()[:DUVIDAS_MAX_LEN]
             if duvida:
-                elements.append(Paragraph(f"Dúvidas: {_pdf_text(duvida)}", compact))
+                pedacos.append(Paragraph(f"Dúvidas: {_pdf_text(duvida)}", compact))
             if secao["tipo"] == "gravidez":
                 dum = (resp.get("dum") or "").strip()[:DUM_MAX_LEN]
                 if resp.get("nao_me_recordo"):
-                    elements.append(Paragraph("Data da última menstruação: não me recordo", compact))
+                    pedacos.append(Paragraph("Data da última menstruação: não me recordo", compact))
                 elif dum:
-                    elements.append(
+                    pedacos.append(
                         Paragraph(f"Data da última menstruação: {_pdf_text(dum)}", compact),
                     )
             cons = (resp.get("consinto") or "").upper()
             if cons:
-                elements.append(Paragraph(f"Manifestação: <b>{_pdf_text(cons)}</b>", compact))
-            elements.append(Spacer(1, 0.12 * cm))
+                pedacos.append(Paragraph(f"Manifestação: <b>{_pdf_text(cons)}</b>", compact))
+            # Seções longas não entram em KeepTogether (quebrariam com página em branco).
+            if len(pedacos) <= 4 and sum(len(getattr(p, "text", "") or "") for p in pedacos) < 900:
+                elements.append(KeepTogether(pedacos))
+            else:
+                elements.extend(pedacos)
+            elements.append(Spacer(1, 0.06 * cm))
         return
 
     conteudo = limpar_conteudo_termo_exibicao(
@@ -459,7 +497,7 @@ def _build_conteudo_texto_termo(elements: list, termo_proc, consulta, procedure,
     for line in conteudo.split("\n"):
         stripped = line.strip()
         if not stripped:
-            elements.append(Spacer(1, 0.12 * cm))
+            elements.append(Spacer(1, 0.06 * cm))
         else:
             elements.append(Paragraph(_pdf_text(stripped), body_style))
 
@@ -468,21 +506,24 @@ def gerar_pdf_termo_consentimento(termo_proc, incluir_assinaturas: bool = False)
     """PDF de um único procedimento — conteúdo e assinaturas isolados."""
     consulta = termo_proc.consulta
     procedure = termo_proc.procedure
+    from clinica_beleza.prontuario_pdf.header import get_top_margin
     from .termos_consentimento_service import pdf_usa_timbrado
     usa_timbrado = pdf_usa_timbrado(consulta.loja_id)
     buf = BytesIO()
-    # Timbrado ocupa ~5 cm no topo; rodapé numerado precisa de margem inferior.
-    top_m = 5.5 * cm if usa_timbrado else 1.5 * cm
-    bottom_m = 2.5 * cm if usa_timbrado else 2.0 * cm
+    # Mesma reserva do prontuário (3.2 cm) — evita faixa em branco excessiva sob o timbrado.
+    top_m = get_top_margin(consulta.loja_id) if usa_timbrado else 1.4 * cm
+    # Rodapé numerado acima da faixa inferior do timbrado.
+    bottom_m = 3.0 * cm if usa_timbrado else 1.8 * cm
+    footer_base = 12 * mm if usa_timbrado else 6 * mm
     doc = SimpleDocTemplate(
         buf, pagesize=A4,
         topMargin=top_m,
         bottomMargin=bottom_m,
-        leftMargin=2 * cm, rightMargin=2 * cm,
+        leftMargin=1.8 * cm, rightMargin=1.8 * cm,
     )
     elements = []
     styles = getSampleStyleSheet()
-    col1, col2 = 5.5 * cm, 11 * cm
+    col1, col2 = 4.2 * cm, 12.2 * cm
     title_style, section_style, body_style, compact = _criar_styles_termo(styles)
     from superadmin.models import Loja
     from clinica_beleza.prontuario_pdf.elements import _numero_atendimento
@@ -495,29 +536,31 @@ def gerar_pdf_termo_consentimento(termo_proc, incluir_assinaturas: bool = False)
     if not usa_timbrado:
         _build_cabecalho_logo_termo(elements, loja, styles, nome_clinica)
     elements.append(Paragraph("Termo de Consentimento Esclarecido", title_style))
-    elements.append(Spacer(1, 0.3 * cm))
+    elements.append(Spacer(1, 0.12 * cm))
     elements.append(_build_tabela_dados_termo(consulta, procedure, loja, col1, col2))
 
-    elements.append(Spacer(1, 0.35 * cm))
+    elements.append(Spacer(1, 0.15 * cm))
     elements.append(Paragraph("Conteúdo do Termo", section_style))
     _build_conteudo_texto_termo(elements, termo_proc, consulta, procedure, body_style)
 
-    elements.append(Spacer(1, 0.3 * cm))
-    elements.append(Paragraph(
-        "Ao assinar eletronicamente, declaro ter lido e compreendido o termo acima, "
-        "estando ciente dos riscos, benefícios e alternativas deste procedimento.",
-        ParagraphStyle("Aceite", parent=body_style, fontSize=9, textColor=colors.HexColor("#555")),
-    ))
-
-    # Detalhes de auditoria quando solicitado; situação (pendente/assinada) sempre real.
-    ass_p, ass_pr = _build_secao_assinaturas(elements, termo_proc, compact, incluir_assinaturas)
-    if (ass_p or ass_pr) and logo_url:
+    wm_bytes = None
+    wm_tamanho = 100
+    ass_preview_p, ass_preview_pr = _assinaturas_efetivas_do_termo(termo_proc)
+    if (ass_preview_p or ass_preview_pr) and logo_url:
         from .termos_consentimento_service import logo_assinatura_do_termo
 
-        tamanho, intensidade = logo_assinatura_do_termo(consulta.loja_id)
+        wm_tamanho, intensidade = logo_assinatura_do_termo(consulta.loja_id)
         wm_bytes = _watermark_bytes(logo_url, intensidade)
-        if wm_bytes:
-            _insert_watermark(elements, wm_bytes, tamanho)
+
+    _, _, bloco_assin = _build_bloco_assinaturas_keep(
+        termo_proc,
+        compact,
+        body_style,
+        incluir_assinaturas,
+        wm_bytes=wm_bytes,
+        wm_tamanho=wm_tamanho,
+    )
+    elements.append(bloco_assin)
 
     paciente = getattr(consulta, "patient", None)
     patient_label = capitalizar_exibicao(getattr(paciente, "nome", "") or "") if paciente else ""
@@ -528,6 +571,7 @@ def gerar_pdf_termo_consentimento(termo_proc, incluir_assinaturas: bool = False)
             patient_label=patient_label,
             atendimento_label=atendimento_label,
             top_margin=top_m,
+            footer_base_y=footer_base,
         ),
     )
     buf.seek(0)

@@ -154,10 +154,47 @@ def _dados_loja(loja_id: int) -> dict:
     }
 
 
+def sanitizar_cpf_vazio_no_texto_termo(texto: str) -> str:
+    """Remove cláusulas de CPF vazio só na exibição — não inventa CPF nem grava no banco.
+
+    Ex.: "portador(a) do CPF ," → remove o trecho, preservando o restante do parágrafo.
+    """
+    import re
+
+    out = texto or ""
+    if not out.strip():
+        return out
+    # Só quando o placeholder ficou vazio: "portador(a) do CPF ," (não remove CPF preenchido).
+    out = re.sub(
+        r",?\s*portador(?:\(a\)|a|es)?\s+do\s+CPF\s*,",
+        ",",
+        out,
+        flags=re.IGNORECASE,
+    )
+    out = re.sub(r"\bCPF\s*,", ",", out, flags=re.IGNORECASE)
+    out = re.sub(r",\s*,+", ",", out)
+    out = re.sub(r"\s+,", ",", out)
+    out = re.sub(r"[ \t]{2,}", " ", out)
+    return out.strip()
+
+
+def _formatar_cpf_ctx(cpf: str) -> str:
+    bruto = (cpf or "").strip()
+    if not bruto:
+        return ""
+    try:
+        from core.cpf_utils import normalizar_cpf_cnpj
+
+        return normalizar_cpf_cnpj(bruto) or bruto
+    except Exception:
+        return bruto
+
+
 def _renderizar_bloco_termo(template: str, ctx: dict) -> str:
     texto = template or ""
     for chave, valor in ctx.items():
         texto = texto.replace(f"{{{chave}}}", str(valor or ""))
+    texto = sanitizar_cpf_vazio_no_texto_termo(texto)
     return normalizar_caixa_termo(texto)
 
 
@@ -180,12 +217,12 @@ def _ctx_base_termo(consulta) -> dict:
         data_str = timezone.localtime(consulta.data_inicio).strftime("%d/%m/%Y")
     return {
         "paciente_nome": capitalizar_exibicao(paciente.nome if paciente else ""),
-        "paciente_cpf": getattr(paciente, "cpf", "") or "",
+        "paciente_cpf": _formatar_cpf_ctx(getattr(paciente, "cpf", "") or ""),
         "paciente_email": getattr(paciente, "email", "") or "",
         "paciente_telefone": getattr(paciente, "telefone", "") or "",
         "profissional_nome": capitalizar_exibicao(prof.nome if prof else ""),
         "profissional_conselho": prof.formatar_conselho() if prof else "",
-        "profissional_cpf": getattr(prof, "cpf", "") or "",
+        "profissional_cpf": _formatar_cpf_ctx(getattr(prof, "cpf", "") or ""),
         "clinica_nome": capitalizar_exibicao(loja["nome"]),
         "clinica_cnpj": loja["cnpj"],
         "clinica_endereco": capitalizar_exibicao(loja["endereco"]),
@@ -281,7 +318,7 @@ def texto_termo_assinado(termo_proc) -> str:
 
 
 def limpar_conteudo_termo_exibicao(conteudo: str) -> str:
-    """Remove cabeçalho legado com metadados duplicados (já exibidos no PDF/tela)."""
+    """Remove cabeçalho legado e cláusulas de CPF vazio só na exibição (não grava)."""
     texto = (conteudo or "").strip()
     if not texto:
         return ""
@@ -291,7 +328,8 @@ def limpar_conteudo_termo_exibicao(conteudo: str) -> str:
             _, resto = texto.split(sep, 1)
             resto = resto.strip()
             if resto:
-                return normalizar_caixa_termo(resto)
+                texto = resto
+    texto = sanitizar_cpf_vazio_no_texto_termo(texto)
     return normalizar_caixa_termo(texto)
 
 

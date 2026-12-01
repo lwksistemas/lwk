@@ -50,6 +50,8 @@ class _NumberedCanvas(canvas.Canvas):
     atendimento_label: str = ""
     # Distância do topo da página até o início da área útil (igual ao topMargin do doc).
     top_margin: float = MARGIN
+    # Base Y da linha "Página X de Y" — subir com timbrado para ficar acima da faixa inferior.
+    footer_base_y: float = 6 * mm
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -96,21 +98,22 @@ class _NumberedCanvas(canvas.Canvas):
         self._draw_continuacao()
         page = self._pageNumber
         impresso = timezone.localtime(timezone.now()).strftime("%d/%m/%Y %H:%M")
+        base = float(getattr(self, "footer_base_y", None) or (6 * mm))
         self.setFont("Helvetica", 7)
         self.setFillGray(0.35)
         self.drawCentredString(
             A4[0] / 2,
-            14 * mm,
+            base + 8 * mm,
             f"Cópia impressa em {impresso}.",
         )
         self.drawCentredString(
             A4[0] / 2,
-            10 * mm,
+            base + 4 * mm,
             "Documento confidencial — uso exclusivo da clínica e do paciente.",
         )
         self.drawCentredString(
             A4[0] / 2,
-            6 * mm,
+            base,
             f"Página {page} de {total}",
         )
 
@@ -119,6 +122,7 @@ def make_numbered_canvas(
     patient_label: str = "",
     atendimento_label: str = "",
     top_margin: float | None = None,
+    footer_base_y: float | None = None,
 ):
     """Factory para SimpleDocTemplate (canvasmaker) com identificação do paciente."""
 
@@ -128,6 +132,9 @@ def make_numbered_canvas(
             self.patient_label = (patient_label or "").strip()
             self.atendimento_label = (atendimento_label or "").strip()
             self.top_margin = float(top_margin) if top_margin is not None else float(MARGIN)
+            self.footer_base_y = (
+                float(footer_base_y) if footer_base_y is not None else float(6 * mm)
+            )
 
     return _Canvas
 

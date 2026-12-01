@@ -200,7 +200,7 @@ export function ProntuarioAtendimentoSection({
                         <p className="text-sm font-semibold text-gray-900 dark:text-gray-100">
                           Atendimento #{numeroAtendimentoLabel(c)}
                         </p>
-                        <ConsultaStatusBadge status={c.status} />
+                        <ConsultaStatusBadge consulta={c} />
                       </div>
                       <p className="text-xs text-gray-500 dark:text-gray-400">
                         {dataRef ? formatProntuarioDate(dataRef) : "—"}

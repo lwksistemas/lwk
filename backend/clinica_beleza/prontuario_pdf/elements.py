@@ -94,16 +94,23 @@ def _blocos_sugestao_exame(sugestao: str) -> list[str]:
     return ["\n".join(b).strip() for b in blocos if "\n".join(b).strip()]
 
 
+AVISO_ANALISE_AUTOMATIZADA_EXAME = (
+    "Análise automatizada de apoio — não substitui o laudo ou o resultado original "
+    "do laboratório, nem a avaliação do profissional."
+)
+
+
 def _build_resultado_exame_elements(resultado, styles):
     """Resumo da análise de exame no PDF do prontuário (seção Exames)."""
     from reportlab.platypus import KeepTogether
 
     elements = []
     arquivo = xml_escape((getattr(resultado, "nome_arquivo", None) or "").strip())
-    titulo = "Análise de resultado de exame"
+    titulo = "Análise automatizada de exame"
     if arquivo:
         titulo = f"{titulo} — {arquivo}"
     cabeca = [Paragraph(titulo, styles["DocTitle"])]
+    cabeca.append(Paragraph(xml_escape(AVISO_ANALISE_AUTOMATIZADA_EXAME), styles["DocMeta"]))
 
     quando = _format_datetime_br(getattr(resultado, "created_at", None))
     if quando:
@@ -155,7 +162,8 @@ def _build_resultado_exame_elements(resultado, styles):
         else:
             cabeca.append(
                 Paragraph(
-                    "Laudo importado — abra a análise completa na consulta.",
+                    "Arquivo importado — abra a análise completa na consulta. "
+                    "Esta análise automatizada não é o laudo laboratorial original.",
                     styles["DocBody"],
                 )
             )
@@ -293,6 +301,28 @@ def _build_evolucao_elements(evolucao, styles, *, compact: bool = False):
     return elements
 
 
+def _assinatura_termo_por_tipo(termo, tipo: str) -> tuple[str, str]:
+    """Retorna (situação, data/hora) só com base em registros reais de assinatura."""
+    situacao = "Não assinada"
+    data_hora = ""
+    try:
+        assinaturas = list(termo.assinaturas.filter(tipo=tipo).order_by("id"))
+    except Exception:
+        return situacao, data_hora
+    if not assinaturas:
+        return situacao, data_hora
+    # Preferir a última efetivamente assinada; senão, a última pendente.
+    firmadas = [a for a in assinaturas if getattr(a, "assinado", False)]
+    alvo = firmadas[-1] if firmadas else assinaturas[-1]
+    if getattr(alvo, "assinado", False):
+        situacao = "Assinada"
+        if getattr(alvo, "assinado_em", None):
+            data_hora = _format_datetime_br(alvo.assinado_em)
+    else:
+        situacao = "Pendente"
+    return situacao, data_hora
+
+
 def _build_termo_consentimento_resumo_elements(termo, styles) -> list:
     """Referência textual ao termo — não embute PDF assinado nem altera registros."""
     from clinica_beleza.consentimento_service import STATUS_TERMO_DISPLAY
@@ -303,7 +333,7 @@ def _build_termo_consentimento_resumo_elements(termo, styles) -> list:
     numero = _numero_atendimento(consulta)
     proc_nome = xml_escape((getattr(procedure, "nome", None) or "Procedimento").strip())
     status = (getattr(termo, "status_assinatura_termo", None) or "rascunho").strip()
-    status_label = STATUS_TERMO_DISPLAY.get(status, status)
+    status_geral = STATUS_TERMO_DISPLAY.get(status, status)
 
     titulo = "Termo de consentimento"
     if numero:
@@ -311,7 +341,6 @@ def _build_termo_consentimento_resumo_elements(termo, styles) -> list:
     elements.append(Paragraph(titulo, styles["DocTitle"]))
     elements.append(Paragraph(f"<b>Procedimento:</b> {proc_nome}", styles["DocBody"]))
 
-    # Nome do termo: template do procedimento, se houver.
     template = getattr(procedure, "termo_template", None) if procedure else None
     nome_termo = (
         (getattr(template, "nome", None) or "").strip()
@@ -323,24 +352,39 @@ def _build_termo_consentimento_resumo_elements(termo, styles) -> list:
     )
     elements.append(
         Paragraph(
-            f"<b>Situação do envio/assinatura:</b> {xml_escape(str(status_label))}",
+            f"<b>Situação geral do termo:</b> {xml_escape(str(status_geral))}",
             styles["DocBody"],
         )
     )
 
-    # Data da assinatura (paciente), quando existir — só leitura.
-    data_assinatura = ""
-    try:
-        assinaturas = list(
-            termo.assinaturas.filter(assinado=True, tipo="paciente").order_by("assinado_em")
+    sit_pac, data_pac = _assinatura_termo_por_tipo(termo, "paciente")
+    elements.append(
+        Paragraph(
+            f"<b>Situação da assinatura do paciente:</b> {xml_escape(sit_pac)}",
+            styles["DocBody"],
         )
-        if assinaturas and getattr(assinaturas[-1], "assinado_em", None):
-            data_assinatura = _format_datetime_br(assinaturas[-1].assinado_em)
-    except Exception:
-        data_assinatura = ""
-    if data_assinatura:
+    )
+    if data_pac:
         elements.append(
-            Paragraph(f"<b>Data da assinatura:</b> {xml_escape(data_assinatura)}", styles["DocBody"])
+            Paragraph(
+                f"<b>Data e horário da assinatura do paciente:</b> {xml_escape(data_pac)}",
+                styles["DocBody"],
+            )
+        )
+
+    sit_prof, data_prof = _assinatura_termo_por_tipo(termo, "profissional")
+    elements.append(
+        Paragraph(
+            f"<b>Situação da assinatura do profissional:</b> {xml_escape(sit_prof)}",
+            styles["DocBody"],
+        )
+    )
+    if data_prof:
+        elements.append(
+            Paragraph(
+                f"<b>Data e horário da assinatura do profissional:</b> {xml_escape(data_prof)}",
+                styles["DocBody"],
+            )
         )
 
     elements.append(

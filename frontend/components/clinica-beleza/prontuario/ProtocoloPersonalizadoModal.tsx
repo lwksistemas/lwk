@@ -375,7 +375,7 @@ export function ProtocoloPersonalizadoModal({ patientId, onClose }: ProtocoloPer
               Protocolo personalizado
             </h3>
             <p className="text-sm text-gray-500 mt-0.5">
-              Monte o tratamento e o desconto desta cliente. Qualquer profissional pode atender.
+              Configure o tratamento personalizado do paciente. Qualquer profissional pode atender.
             </p>
           </div>
           <button type="button" onClick={onClose} className="p-1.5 rounded-lg text-gray-500" aria-label="Fechar">
@@ -389,7 +389,7 @@ export function ProtocoloPersonalizadoModal({ patientId, onClose }: ProtocoloPer
           ) : (
             <>
               <div className="space-y-2">
-                <p className="text-sm font-medium text-gray-900 dark:text-white">Protocolos desta cliente</p>
+                <p className="text-sm font-medium text-gray-900 dark:text-white">Protocolos do paciente</p>
                 {salvos.length === 0 ? (
                   <p className="text-sm text-gray-500">Nenhum protocolo personalizado ainda.</p>
                 ) : (
@@ -452,11 +452,11 @@ export function ProtocoloPersonalizadoModal({ patientId, onClose }: ProtocoloPer
                   </label>
                 </div>
                 <p className="text-xs text-gray-500">
-                  Este é o protocolo desta cliente. Ele é diferente do protocolo global da clínica.
+                  Protocolo exclusivo deste paciente. Ele é diferente do protocolo global da clínica.
                 </p>
               </div>
               <div className="space-y-4 border-t border-gray-200 dark:border-neutral-700 pt-4">
-                <p className={SECAO}>Pacote comercial</p>
+                <p className={SECAO}>Condições comerciais</p>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <label className="text-sm min-w-0">Sessões *
                     <input value={sessoes} onChange={(e) => setSessoes(e.target.value)} className={`${CAMPO} mt-1`} inputMode="numeric" />
@@ -478,9 +478,9 @@ export function ProtocoloPersonalizadoModal({ patientId, onClose }: ProtocoloPer
               </div>
               </div>
               <div className="space-y-4 min-w-0 border-t border-gray-200 dark:border-neutral-700 pt-4">
-                <p className={SECAO}>Procedimentos da promoção</p>
+                <p className={SECAO}>Procedimentos do protocolo</p>
                 <p className="text-xs text-gray-500">
-                  Inclua os procedimentos já cadastrados. O valor cobrado é a soma deles, com o desconto abaixo. O preço segue o convênio desta cliente.
+                  Inclua os procedimentos já cadastrados. O valor cobrado é a soma deles, com o desconto abaixo. O preço segue o convênio do paciente.
                 </p>
               <div className="grid grid-cols-1 sm:grid-cols-[minmax(0,11rem)_minmax(0,1fr)_auto] gap-2 min-w-0">
                 <select

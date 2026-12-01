@@ -133,22 +133,32 @@ class ProntuarioSectionSerializer(serializers.Serializer):
         }
 
     def _serialize_prescricao(self, presc):
+        from ..documento_texto import sanitizar_declaracao_comparecimento_exibicao
         from ..memed_classificacao import classificar_secao_prescricao_memed, titulo_prescricao_memed
 
         secao = classificar_secao_prescricao_memed(presc)
         titulo = titulo_prescricao_memed(presc)
+        # Resumo só para consulta na UI — não altera PrescricaoMemed nem o PDF Memed.
+        bruto = presc.resumo or ""
+        if secao == "atestado" or "declara" in titulo.casefold() or "comparecimento" in titulo.casefold():
+            paciente = getattr(presc, "patient", None)
+            bruto = sanitizar_declaracao_comparecimento_exibicao(
+                bruto,
+                cpf_paciente=getattr(paciente, "cpf", "") or "",
+                professional=getattr(presc, "professional", None),
+            )
         return {
             "id": presc.id,
             "tipo": secao,
             "titulo": titulo,
-            "conteudo": presc.resumo or "",
+            "conteudo": bruto,
             "profissional_nome": presc.professional.nome if presc.professional else None,
             "consulta_id": presc.consulta_id,
             "consulta_numero": self._consulta_numero(getattr(presc, "consulta", None)),
             "data": presc.created_at.isoformat() if presc.created_at else None,
             "tipo_fonte": "prescricao_memed",
             "pdf_url": presc.pdf_url,
-            "origem": "Memed",
+            "origem": "Memed (resumo de consulta)",
         }
 
     def _conteudo_resultado_exame(self, resultado):
@@ -179,7 +189,7 @@ class ProntuarioSectionSerializer(serializers.Serializer):
         if consulta is not None and getattr(consulta, "professional", None):
             profissional = consulta.professional.nome
         arquivo = (resultado.nome_arquivo or "").strip()
-        titulo = "Análise de resultado de exame"
+        titulo = "Análise automatizada de exame"
         if arquivo:
             titulo = f"{titulo} — {arquivo}"
         return {
@@ -194,7 +204,7 @@ class ProntuarioSectionSerializer(serializers.Serializer):
             "tipo_fonte": "resultado_exame",
             "pdf_url": resultado.pdf_url or "",
             "nome_arquivo": arquivo,
-            "origem": "Análise automatizada",
+            "origem": "Análise automatizada de apoio",
         }
 
     def _procedimentos_evolucao(self, evo) -> list[str]:

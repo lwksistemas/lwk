@@ -93,6 +93,50 @@ def consulta_exige_termo_listagem(consulta) -> bool:
     return procedimento_exige_termo(getattr(consulta, "procedure", None))
 
 
+def listar_termos_obrigatorios_pendentes(consulta) -> list[dict]:
+    """Termos ativos ainda não concluídos (bloqueiam finalização).
+
+    Não altera registros históricos — só lê status atual.
+    """
+    if not consulta_exige_termo_consentimento(consulta):
+        return []
+    termos = garantir_termos_procedimento(consulta)
+    pendentes: list[dict] = []
+    for termo in termos:
+        status = (getattr(termo, "status_assinatura_termo", None) or "rascunho").strip()
+        if status == "concluido":
+            continue
+        proc = getattr(termo, "procedure", None)
+        nome = (getattr(proc, "nome", None) or "Procedimento").strip()
+        pendentes.append(
+            {
+                "id": termo.id,
+                "procedure_id": getattr(termo, "procedure_id", None),
+                "procedure_nome": nome,
+                "status": status,
+                "status_display": STATUS_TERMO_DISPLAY.get(status, status),
+            }
+        )
+    return pendentes
+
+
+def mensagem_bloqueio_termos_pendentes(pendentes: list[dict]) -> str:
+    """Mensagem clara para API/UI quando a finalização é bloqueada."""
+    if not pendentes:
+        return ""
+    nomes = [p.get("procedure_nome") or "Procedimento" for p in pendentes]
+    lista = "; ".join(f"{n} ({p.get('status_display') or p.get('status')})" for n, p in zip(nomes, pendentes))
+    if len(pendentes) == 1:
+        return (
+            "Não é possível finalizar: há termo de consentimento obrigatório pendente "
+            f"({lista}). Abra a área de Termos de consentimento, envie e conclua as assinaturas."
+        )
+    return (
+        "Não é possível finalizar: há termos de consentimento obrigatórios pendentes "
+        f"({lista}). Abra a área de Termos de consentimento, envie e conclua as assinaturas."
+    )
+
+
 def _dados_loja(loja_id: int) -> dict:
     from superadmin.models import Loja
 

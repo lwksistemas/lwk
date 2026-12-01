@@ -169,7 +169,7 @@ def listar_prontuario_paciente(patient_id: int, secao: str = None) -> dict:
         PrescricaoMemed.objects.filter(
             Q(consulta__status__in=STATUS_PRONTUARIO) | Q(consulta__isnull=True),
             patient_id=patient_id,
-        ).select_related("professional", "consulta").order_by("-created_at"),
+        ).select_related("professional", "consulta", "patient").order_by("-created_at"),
     )
     memed_por_secao = {"receituario": [], "pedido_exame": [], "atestado": []}
     for presc in prescricoes_memed:

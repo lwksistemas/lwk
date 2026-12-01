@@ -13,6 +13,7 @@ from reportlab.lib.units import mm
 from reportlab.platypus import Paragraph, Spacer, Table, TableStyle
 
 from .prontuario_pdf.elements import (
+    AVISO_ANALISE_AUTOMATIZADA_EXAME,
     _build_consulta_meta_elements,
     _build_rodape_impressao,
     _format_datetime_br,
@@ -21,7 +22,8 @@ from .prontuario_pdf.generators import _build_pdf
 from .prontuario_pdf.styles import _get_styles
 from .resultado_exame_service import montar_comparacao_resultado
 
-_AVISO_PADRAO = (
+_AVISO_PADRAO = AVISO_ANALISE_AUTOMATIZADA_EXAME
+_AVISO_FAIXA = (
     "A sugestão usa a faixa do laudo ou o catálogo interno conforme sexo e idade "
     "do cadastro — não substitui a avaliação profissional."
 )
@@ -82,28 +84,31 @@ def gerar_pdf_resultado_exame(consulta, resultado) -> BytesIO:
     """Gera PDF A4 da análise (tabela + aviso), com logo/timbrado da clínica."""
     styles = _get_styles()
     loja_id = consulta.loja_id
-    elements = _build_consulta_meta_elements(consulta, "Análise de resultado de exame", styles)
+    elements = _build_consulta_meta_elements(consulta, "Análise automatizada de exame", styles)
 
-    nome_arquivo = xml_escape((getattr(resultado, "nome_arquivo", None) or "laudo.pdf")[:120])
+    nome_arquivo = xml_escape((getattr(resultado, "nome_arquivo", None) or "resultado.pdf")[:120])
     quando = _format_datetime_br(getattr(resultado, "created_at", None))
     elements.append(Paragraph(f"<b>Arquivo:</b> {nome_arquivo}", styles["DocBody"]))
     if quando:
         elements.append(Paragraph(f"<b>Importado em:</b> {quando}", styles["DocBody"]))
     elements.append(Spacer(1, 3 * mm))
 
+    elements.append(Paragraph(xml_escape(_AVISO_PADRAO), styles["DocMeta"]))
+    elements.append(Spacer(1, 2 * mm))
+
     aviso = (getattr(resultado, "aviso_cadastro", None) or "").strip()
     if aviso:
         elements.append(Paragraph(xml_escape(aviso), styles["DocBody"]))
         elements.append(Spacer(1, 2 * mm))
 
-    elements.append(Paragraph(xml_escape(_AVISO_PADRAO), styles["DocBody"]))
+    elements.append(Paragraph(xml_escape(_AVISO_FAIXA), styles["DocBody"]))
     elements.append(Spacer(1, 4 * mm))
 
     marcadores = list(getattr(resultado, "marcadores", None) or [])
     if not marcadores:
         elements.append(
             Paragraph(
-                "Nenhum biomarcador reconhecido automaticamente. Avalie o laudo original.",
+                "Nenhum biomarcador reconhecido automaticamente. Consulte o resultado original do laboratório.",
                 styles["DocBody"],
             )
         )

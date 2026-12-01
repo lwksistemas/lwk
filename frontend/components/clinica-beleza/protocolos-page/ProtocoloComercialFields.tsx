@@ -15,7 +15,7 @@ interface ProtocoloComercialFieldsProps {
 export function ProtocoloComercialFields({ form, onChange }: ProtocoloComercialFieldsProps) {
   return (
     <div className="space-y-4">
-      <p className={FORM_SECTION_TITLE_CLASS}>Pacote comercial</p>
+      <p className={FORM_SECTION_TITLE_CLASS}>Condições comerciais</p>
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <div>
           <label className={FORM_LABEL_CLASS}>Sessões *</label>

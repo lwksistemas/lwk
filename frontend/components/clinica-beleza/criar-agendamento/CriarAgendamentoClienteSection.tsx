@@ -86,7 +86,7 @@ export function CriarAgendamentoClienteSection({
 
       {protocoloCliente ? (
         <div className="rounded-xl border border-gray-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 p-3.5 shadow-sm">
-          <p className="text-xs font-medium text-gray-500 dark:text-gray-400">Protocolo desta cliente</p>
+          <p className="text-xs font-medium text-gray-500 dark:text-gray-400">Protocolo do paciente</p>
           <p className="mt-0.5 text-sm font-semibold text-gray-900 dark:text-gray-100">{protocoloCliente.nome}</p>
           <dl className="mt-3 grid grid-cols-2 gap-3 text-sm">
             <div>

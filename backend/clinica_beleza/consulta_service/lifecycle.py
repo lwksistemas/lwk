@@ -317,6 +317,15 @@ def finalizar_consulta(
                 f"remova/ajuste os produtos registrados:\n{linhas}",
             )
 
+    from ..consentimento_service import (
+        listar_termos_obrigatorios_pendentes,
+        mensagem_bloqueio_termos_pendentes,
+    )
+
+    pendentes_termo = listar_termos_obrigatorios_pendentes(consulta)
+    if pendentes_termo:
+        raise ValueError(mensagem_bloqueio_termos_pendentes(pendentes_termo))
+
     ts = now()
     inicio = data_inicio_forcada or consulta.data_inicio or ts
     fim = data_fim_forcada or ts

@@ -79,7 +79,7 @@ export function ProtocoloProcedimentosFields({ form, procedures, onChange }: Pro
 
   return (
     <div className="space-y-4">
-      <p className={FORM_SECTION_TITLE_CLASS}>Procedimentos da promoção</p>
+      <p className={FORM_SECTION_TITLE_CLASS}>Procedimentos do protocolo</p>
       <p className="text-xs text-gray-500">
         Inclua os procedimentos já cadastrados, como Botox e Tirzepatida. O valor cobrado é a soma deles, com o desconto abaixo. Na agenda, o mesmo desconto incide sobre o preço do convênio da cliente.
       </p>

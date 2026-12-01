@@ -336,12 +336,12 @@ def _build_consulta_meta_elements(consulta, titulo: str, styles):
 def _build_atendimento_elements(consulta, styles):
     """Notas do atendimento da consulta."""
     elements = []
+    elements.append(Paragraph("Notas do atendimento", styles["DocTitle"]))
     conteudo = (consulta.observacoes_gerais or consulta.protocolo_notas or "").strip()
     if not conteudo:
         elements.append(Paragraph("Nenhuma anotação registrada.", styles["DocBody"]))
         return elements
 
-    elements.append(Paragraph("Notas do atendimento", styles["DocTitle"]))
     for frag_type, texto in _formatar_conteudo_rich_text(conteudo):
         if frag_type == "spacer":
             elements.append(Spacer(1, 2 * mm))
@@ -349,6 +349,62 @@ def _build_atendimento_elements(consulta, styles):
             elements.append(Paragraph(f"• {texto}", styles["DocBody"]))
         else:
             elements.append(Paragraph(texto, styles["DocBody"]))
+    return elements
+
+
+def _build_atendimento_memed_refs_elements(prescricoes, styles):
+    """Referências textuais às prescrições Memed (não embute o PDF assinado)."""
+    elements = []
+    elements.append(Paragraph("Documentos Memed (referência)", styles["DocTitle"]))
+    if not prescricoes:
+        elements.append(
+            Paragraph(
+                "Nenhuma receita, pedido de exame ou atestado Memed vinculado a este atendimento.",
+                styles["DocBody"],
+            )
+        )
+        return elements
+
+    elements.append(
+        Paragraph(
+            "Os PDFs originais assinados pela Memed permanecem nos botões Visualizar/Baixar do prontuário.",
+            styles["DocMeta"],
+        )
+    )
+    elements.append(Spacer(1, 2 * mm))
+    for presc in prescricoes:
+        titulo = _titulo_prescricao_memed(presc)
+        data_str = _format_datetime_br(getattr(presc, "created_at", None))
+        resumo = (getattr(presc, "resumo", "") or "").strip().replace("\n", " ")
+        if len(resumo) > 160:
+            resumo = f"{resumo[:157]}…"
+        linha = f"<b>{xml_escape(titulo)}</b>"
+        if data_str:
+            linha = f"{linha} — {xml_escape(data_str)}"
+        elements.append(Paragraph(linha, styles["DocBody"]))
+        if resumo:
+            elements.append(Paragraph(xml_escape(resumo), styles["DocMeta"]))
+    elements.append(Spacer(1, 3 * mm))
+    return elements
+
+
+def _build_atendimento_fotos_ref_elements(fotos_count: int, styles):
+    """Contagem de fotos do atendimento (sem embutir imagens)."""
+    elements = []
+    elements.append(Paragraph("Fotografias", styles["DocTitle"]))
+    if fotos_count <= 0:
+        elements.append(
+            Paragraph("Nenhuma fotografia vinculada a este atendimento.", styles["DocBody"])
+        )
+    else:
+        elements.append(
+            Paragraph(
+                f"{fotos_count} fotografia{'s' if fotos_count != 1 else ''} "
+                "vinculada(s) a este atendimento (galeria no prontuário).",
+                styles["DocBody"],
+            )
+        )
+    elements.append(Spacer(1, 3 * mm))
     return elements
 
 

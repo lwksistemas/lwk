@@ -111,6 +111,25 @@ export function ordenarConsultasPorDataDesc(consultas: Consulta[]): Consulta[] {
   return [...consultas].sort((a, b) => consultaSortTime(b) - consultaSortTime(a));
 }
 
+/** Aba Atendimento: realizados, mais recente → mais antigo. */
+export function listarAtendimentosProntuario(consultas: Consulta[]): Consulta[] {
+  return ordenarConsultasPorDataDesc(consultas.filter(consultaFoiRealizada));
+}
+
+export function procedimentosConsultaLabel(c: Consulta): string {
+  const lista = (c.procedures_list || [])
+    .map((p) => (p.nome || "").trim())
+    .filter(Boolean);
+  if (lista.length > 0) return lista.join(", ");
+  return (c.procedure_name || "").trim() || "—";
+}
+
+export function numeroAtendimentoLabel(c: Consulta): string {
+  const n = (c.numero || "").trim();
+  if (n) return n;
+  return String(c.id);
+}
+
 /** Consultas em andamento / aguardando início, mais relevantes primeiro. */
 export function pickConsultasAtuais(consultas: Consulta[]): Consulta[] {
   return consultas

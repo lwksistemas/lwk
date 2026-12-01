@@ -13,6 +13,7 @@ import {
   isConsultaFinalizadaProntuario,
   pickConsultasAtuais,
   pickConsultasFinalizadas,
+  listarAtendimentosProntuario,
   ordenarConsultasPorDataDesc,
   ordenarConsultasProntuarioLista,
   prontuarioConsultaAtualAcoes,
@@ -53,6 +54,16 @@ describe("prontuario consultas", () => {
       consulta({ id: 3, status: "CANCELLED" }),
     ]);
     expect(finalizadas.map((c) => c.id)).toEqual([2, 1]);
+  });
+
+  it("aba Atendimento lista só realizados, mais recente primeiro", () => {
+    const lista = listarAtendimentosProntuario([
+      consulta({ id: 1, status: "COMPLETED", data_fim: "2026-01-01T10:00:00" }),
+      consulta({ id: 2, status: "IN_PROGRESS", data_inicio: "2026-08-28T09:00:00" }),
+      consulta({ id: 3, status: "COMPLETED", data_fim: "2026-08-01T10:00:00" }),
+      consulta({ id: 4, status: "CANCELLED", data_fim: "2026-07-01T10:00:00" }),
+    ]);
+    expect(lista.map((c) => c.id)).toEqual([3, 1]);
   });
 
   it("monta resumo e escolhe consulta para fotos", () => {

@@ -8,7 +8,7 @@ import { ANAMNESE_DISPLAY_FIELDS } from "./prontuario-types";
 import type { ProntuarioDocTabId, ProntuarioTabId } from "./prontuario-types";
 
 export function isProntuarioLocalTab(tab: ProntuarioTabId): boolean {
-  return tab === "resumo" || tab === "fotos";
+  return tab === "resumo" || tab === "fotos" || tab === "atendimento";
 }
 
 export function isProntuarioDocTab(tab: ProntuarioTabId): tab is ProntuarioDocTabId {

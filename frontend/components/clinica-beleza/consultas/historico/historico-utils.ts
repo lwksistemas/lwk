@@ -12,9 +12,62 @@ export function parseListaDocumentos(data: unknown): DocumentoClinicoItem[] {
   return [];
 }
 
+export type MemedSecaoProntuario = "receituario" | "pedido_exame" | "atestado";
+
+/** Espelha `classificar_secao_prescricao_memed` do backend (sinais do payload). */
+export function classificarSecaoPrescricaoMemed(
+  p: Pick<PrescricaoMemedItem, "itens" | "resumo">,
+): MemedSecaoProntuario {
+  const itens = Array.isArray(p.itens) ? p.itens : [];
+  const resumo = String(p.resumo || "").toLowerCase();
+  let temExame = false;
+  let temAtestado = false;
+
+  for (const item of itens) {
+    const tipo = String(item?.tipo || "").trim().toLowerCase();
+    const receituario = String(item?.receituario || "").trim().toLowerCase();
+    const bruto = item as Record<string, unknown>;
+    if (tipo === "exame" || receituario === "exame" || bruto.tuss || bruto.TUSS) {
+      temExame = true;
+    }
+    if (
+      tipo === "atestado" ||
+      tipo === "declaracao" ||
+      tipo === "declaração" ||
+      ["atestado", "declara", "comparecimento"].some((k) => `${tipo} ${receituario}`.includes(k))
+    ) {
+      temAtestado = true;
+    }
+  }
+
+  if (resumo.includes("pedido de exame") || resumo.includes("tuss")) temExame = true;
+  if (
+    ["atestado", "declaração de comparecimento", "declaracao de comparecimento", "comparecimento"].some(
+      (k) => resumo.includes(k),
+    )
+  ) {
+    temAtestado = true;
+  }
+
+  if (temExame && !temAtestado) return "pedido_exame";
+  if (temAtestado) return "atestado";
+  return "receituario";
+}
+
+export function tituloPrescricaoMemed(
+  p: Pick<PrescricaoMemedItem, "itens" | "resumo">,
+): string {
+  const secao = classificarSecaoPrescricaoMemed(p);
+  if (secao === "pedido_exame") return "Pedido de Exame";
+  if (secao === "atestado") return "Atestado / Declaração";
+  return "Receituário";
+}
+
 export function labelPrescricaoMemed(p: PrescricaoMemedItem): string {
-  const ehExame = p.itens?.some((it) => it.tipo === "exame");
-  return ehExame ? "Exames (Memed)" : "Receituário (Memed)";
+  const secao = classificarSecaoPrescricaoMemed(p);
+  if (secao === "pedido_exame") return "Exames (Memed)";
+  if (secao === "atestado") return "Atestado (Memed)";
+  return "Receituário (Memed)";
 }
 
 export function agruparPrescricoesPorConsulta(

@@ -13,6 +13,7 @@ from ..models import (
     ConsultaEvolucao,
     ConsultaProdutoUtilizado,
     DocumentoClinico,
+    PacienteFotoAcompanhamento,
     Patient,
     PatientAnamnese,
     PrescricaoMemed,
@@ -23,6 +24,8 @@ from .constants import MARGIN
 from .elements import (
     _build_anamnese_elements,
     _build_atendimento_elements,
+    _build_atendimento_fotos_ref_elements,
+    _build_atendimento_memed_refs_elements,
     _build_consulta_meta_elements,
     _build_documento_elements,
     _build_evolucao_elements,
@@ -193,7 +196,80 @@ def gerar_pdf_consulta_secao(consulta, secao: str) -> BytesIO:
     elements = _build_consulta_meta_elements(consulta, titulo, styles)
 
     if secao == "atendimento":
+        # Snapshot clínico só desta consulta (sem embutir PDF Memed assinado).
         elements.extend(_build_atendimento_elements(consulta, styles))
+        elements.append(Spacer(1, 4 * mm))
+
+        evolucoes = list(
+            ConsultaEvolucao.objects
+            .filter(consulta=consulta)
+            .select_related("professional", "consulta")
+            .order_by("created_at"),
+        )
+        if evolucoes:
+            for ev in evolucoes:
+                elements.extend(_build_evolucao_elements(ev, styles))
+        else:
+            elements.append(Paragraph("Evolução clínica", styles["DocTitle"]))
+            elements.append(
+                Paragraph("Nenhuma evolução registrada nesta consulta.", styles["DocBody"])
+            )
+            elements.append(Spacer(1, 3 * mm))
+
+        produtos = list(
+            ConsultaProdutoUtilizado.objects
+            .filter(consulta=consulta)
+            .select_related("produto")
+            .order_by("created_at"),
+        )
+        elements.extend(_build_produtos_consulta_elements(produtos, styles))
+        elements.append(Spacer(1, 3 * mm))
+
+        fotos_count = PacienteFotoAcompanhamento.objects.filter(consulta=consulta).count()
+        elements.extend(_build_atendimento_fotos_ref_elements(fotos_count, styles))
+
+        prescricoes = list(
+            PrescricaoMemed.objects
+            .filter(consulta=consulta)
+            .order_by("created_at"),
+        )
+        elements.extend(_build_atendimento_memed_refs_elements(prescricoes, styles))
+
+        resultados = list(
+            ResultadoExamePaciente.objects
+            .filter(consulta=consulta)
+            .order_by("created_at"),
+        )
+        if resultados:
+            for resultado in resultados:
+                elements.extend(_build_resultado_exame_elements(resultado, styles))
+        else:
+            elements.append(Paragraph("Resultados de exames", styles["DocTitle"]))
+            elements.append(
+                Paragraph(
+                    "Nenhum resultado de exame vinculado a este atendimento.",
+                    styles["DocBody"],
+                )
+            )
+            elements.append(Spacer(1, 3 * mm))
+
+        documentos = list(
+            DocumentoClinico.objects
+            .filter(consulta=consulta)
+            .select_related("professional")
+            .order_by("created_at"),
+        )
+        if documentos:
+            for documento in documentos:
+                elements.extend(_build_documento_elements(documento, styles))
+        else:
+            elements.append(Paragraph("Documentos clínicos", styles["DocTitle"]))
+            elements.append(
+                Paragraph(
+                    "Nenhum documento clínico vinculado a este atendimento.",
+                    styles["DocBody"],
+                )
+            )
     elif secao == "produtos":
         produtos = list(
             ConsultaProdutoUtilizado.objects

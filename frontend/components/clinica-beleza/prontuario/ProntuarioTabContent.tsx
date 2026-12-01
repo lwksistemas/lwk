@@ -2,6 +2,7 @@ import { ClinicaBelezaPanel } from "@/components/clinica-beleza/ClinicaBelezaPag
 import type { ProntuarioData } from "@/lib/clinica-beleza-api";
 import type { Consulta } from "@/components/clinica-beleza/consultas/consultas-types";
 import { ProntuarioAnamneseSection } from "./ProntuarioAnamneseSection";
+import { ProntuarioAtendimentoSection } from "./ProntuarioAtendimentoSection";
 import { ProntuarioDocumentosSection } from "./ProntuarioDocumentosSection";
 import { ProntuarioEvolucaoSection } from "./ProntuarioEvolucaoSection";
 import { ProntuarioFotosSection } from "./ProntuarioFotosSection";
@@ -15,6 +16,7 @@ interface ProntuarioTabContentProps {
   consultas: Consulta[];
   consultasLoading: boolean;
   consultaParaFotosId: number | null;
+  pacienteNome?: string;
   iniciandoId: number | null;
   excluindoId: number | null;
   recebendoId: number | null;
@@ -31,6 +33,7 @@ export function ProntuarioTabContent({
   consultas,
   consultasLoading,
   consultaParaFotosId,
+  pacienteNome = "",
   iniciandoId,
   excluindoId,
   recebendoId,
@@ -59,6 +62,17 @@ export function ProntuarioTabContent({
 
   if (activeTab === "fotos") {
     return <ProntuarioFotosSection consultaId={consultaParaFotosId} />;
+  }
+
+  if (activeTab === "atendimento") {
+    return (
+      <ProntuarioAtendimentoSection
+        consultas={consultas}
+        loading={consultasLoading}
+        pacienteNome={pacienteNome}
+        onAbrirConsulta={onAbrirConsulta}
+      />
+    );
   }
 
   if (!data) {

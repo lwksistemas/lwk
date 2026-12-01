@@ -207,6 +207,7 @@ export function ProntuarioPageContent() {
               consultas={consultas}
               consultasLoading={consultasLoading}
               consultaParaFotosId={consultaParaFotosId}
+              pacienteNome={patientName}
               iniciandoId={iniciandoId}
               excluindoId={excluindoId}
               recebendoId={abrindoReceberId}

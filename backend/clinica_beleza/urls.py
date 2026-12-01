@@ -174,6 +174,7 @@ from .views_agendamento_online import (
     AgendamentoOnlineProcedimentoDetailView,
     AgendamentoOnlineProcedimentosView,
     AgendamentoOnlinePublicoCancelarView,
+    AgendamentoOnlinePublicoComprovantePdfView,
     AgendamentoOnlinePublicoConfirmacaoView,
     AgendamentoOnlinePublicoPacienteLookupView,
     AgendamentoOnlineProfissionaisView,
@@ -524,6 +525,11 @@ urlpatterns = [
         "agendamento-online/publico/<slug:slug>/confirmacao/<path:token>/reagendar/",
         AgendamentoOnlinePublicoReagendarView.as_view(),
         name="agendamento-online-publico-reagendar",
+    ),
+    path(
+        "agendamento-online/publico/<slug:slug>/confirmacao/<path:token>/comprovante.pdf/",
+        AgendamentoOnlinePublicoComprovantePdfView.as_view(),
+        name="agendamento-online-publico-comprovante-pdf",
     ),
     path(
         "agendamento-online/publico/<slug:slug>/confirmacao/<path:token>/",

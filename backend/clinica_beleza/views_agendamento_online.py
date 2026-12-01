@@ -6,6 +6,7 @@ from datetime import datetime
 
 from django.utils.dateparse import parse_date, parse_datetime
 from django.utils.timezone import get_current_timezone, is_naive, make_aware
+from django.http import HttpResponse
 from rest_framework import status
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
@@ -515,7 +516,8 @@ def _serializar_comprovante(loja, appointment, cfg, token: str, *, mensagem: str
             "Solicitação de agendamento enviada com sucesso! Aguarde a confirmação da clínica."
         )
     else:
-        msg = mensagem or "Agendamento realizado com sucesso!"
+        # Título da tela já diz "Agendamento confirmado!" — evita mensagem repetida.
+        msg = mensagem or ""
 
     token_out = gerar_token_confirmacao(
         loja.id,
@@ -529,6 +531,7 @@ def _serializar_comprovante(loja, appointment, cfg, token: str, *, mensagem: str
     elif not appointment.procedure_id:
         procedure_nome = "Avaliação"
 
+    patient = getattr(appointment, "patient", None)
     acoes = acoes_cliente_online(appointment, cfg)
     return {
         "id": appointment.id,
@@ -544,10 +547,16 @@ def _serializar_comprovante(loja, appointment, cfg, token: str, *, mensagem: str
         "professional_especialidade": getattr(appointment.professional, "especialidade", "") or "",
         "procedure_id": appointment.procedure_id,
         "procedure_nome": procedure_nome,
+        "patient_nome": getattr(patient, "nome", "") if patient else "",
         "origem": appointment.origem,
         "confirmacao_token": token_out,
         "confirmacao_url": url_comprovante_agendamento_online(loja, token_out),
         "clinica_nome": (cfg.nome_publico if cfg and cfg.nome_publico else None) or loja.nome,
+        "clinica_endereco": (cfg.endereco_publico if cfg else "") or getattr(loja, "recibo_endereco", "") or "",
+        "clinica_telefone": (cfg.telefone_publico if cfg else "")
+        or getattr(loja, "telefone_contato", "")
+        or "",
+        "clinica_email": getattr(loja, "email_contato", "") or "",
         **acoes,
     }
 
@@ -750,6 +759,38 @@ class AgendamentoOnlinePublicoConfirmacaoView(APIView):
             return erro
         cfg = config_publica_ativa(loja.id)
         return Response(_serializar_comprovante(loja, appointment, cfg, token))
+
+
+class AgendamentoOnlinePublicoComprovantePdfView(APIView):
+    """GET .../confirmacao/<token>/comprovante.pdf/ — PDF via token seguro (não por protocolo)."""
+
+    permission_classes = [AllowAny]
+    authentication_classes = []
+
+    def get(self, request, slug, token):
+        loja = _loja_from_slug(slug)
+        if not loja or not _ativar_tenant(loja):
+            return Response({"error": "Indisponível."}, status=404)
+        appointment, erro = _resolver_appointment_por_token(loja, token)
+        if erro:
+            return erro
+        cfg = config_publica_ativa(loja.id)
+        from .agendamento_online_comprovante_pdf import (
+            dados_comprovante_de_appointment,
+            gerar_comprovante_agendamento_pdf,
+        )
+
+        dados = dados_comprovante_de_appointment(loja, appointment, cfg)
+        try:
+            pdf = gerar_comprovante_agendamento_pdf(**dados)
+        except Exception:
+            logger.exception("Falha ao gerar PDF do comprovante online")
+            return Response({"error": "Não foi possível gerar o comprovante em PDF."}, status=500)
+        nome_arq = f"comprovante-agendamento-{appointment.id}.pdf"
+        resp = HttpResponse(pdf, content_type="application/pdf")
+        resp["Content-Disposition"] = f'attachment; filename="{nome_arq}"'
+        resp["Cache-Control"] = "no-store"
+        return resp
 
 
 class AgendamentoOnlinePublicoCancelarView(APIView):

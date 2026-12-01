@@ -176,10 +176,14 @@ export type PublicoCriarResultado = {
   professional_especialidade?: string;
   procedure_id?: number | null;
   procedure_nome: string;
+  patient_nome?: string;
   confirmacao_token?: string;
   /** Link curto para consultar o comprovante (WhatsApp / compartilhar). */
   confirmacao_url?: string;
   clinica_nome?: string;
+  clinica_endereco?: string;
+  clinica_telefone?: string;
+  clinica_email?: string;
   pode_cancelar?: boolean;
   pode_reagendar?: boolean;
   prazo_horas?: number;
@@ -350,6 +354,18 @@ export const agendamentoOnlinePublicoApi = {
       {
         timeout: 20000,
         headers: { "Content-Type": "application/json" },
+      },
+    );
+    return data;
+  },
+  comprovantePdfUrl: (slug: string, token: string) =>
+    `${publicBase(slug)}/confirmacao/${encodeURIComponent(token)}/comprovante.pdf/`,
+  baixarComprovantePdf: async (slug: string, token: string) => {
+    const { data } = await axios.get<Blob>(
+      `${publicBase(slug)}/confirmacao/${encodeURIComponent(token)}/comprovante.pdf/`,
+      {
+        timeout: 30000,
+        responseType: "blob",
       },
     );
     return data;

@@ -24,6 +24,7 @@ import {
   Clock,
   ClipboardList,
   Copy,
+  FileDown,
   Home,
   Info,
   Loader2,
@@ -222,6 +223,7 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
   const [confirmacaoErro, setConfirmacaoErro] = useState("");
   const [step, setStep] = useState<Step>(0);
   const [protocoloCopiado, setProtocoloCopiado] = useState(false);
+  const [baixandoPdf, setBaixandoPdf] = useState(false);
   const confirmacaoTokenRef = useRef("");
 
   // Dados carregados
@@ -846,7 +848,13 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
   const cancelarAgendamento = async () => {
     const token = confirmacaoTokenRef.current || resultado?.confirmacao_token || "";
     if (!token || !resultado?.pode_cancelar) return;
-    if (!window.confirm("Tem certeza que deseja cancelar este agendamento?")) return;
+    if (
+      !window.confirm(
+        "Tem certeza que deseja cancelar este agendamento? Esta ação não pode ser desfeita por aqui.",
+      )
+    ) {
+      return;
+    }
     setCancelando(true);
     setErroAcao("");
     try {
@@ -857,6 +865,28 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
       setErroAcao(mensagemErroAgendamentoOnline(err, "Não foi possível cancelar."));
     } finally {
       setCancelando(false);
+    }
+  };
+
+  const baixarComprovantePdf = async () => {
+    const token = confirmacaoTokenRef.current || resultado?.confirmacao_token || "";
+    if (!token || !resultado || resultado.status === "CANCELLED") return;
+    setBaixandoPdf(true);
+    setErroAcao("");
+    try {
+      const blob = await api.baixarComprovantePdf(slug, token);
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `comprovante-agendamento-${resultado.numero}.pdf`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      setErroAcao(mensagemErroAgendamentoOnline(err, "Não foi possível baixar o comprovante em PDF."));
+    } finally {
+      setBaixandoPdf(false);
     }
   };
 
@@ -894,6 +924,7 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
     ultimaConsultaRef.current = "";
     confirmacaoTokenRef.current = "";
     setProtocoloCopiado(false);
+    setBaixandoPdf(false);
     setObservacoes("");
     setResultado(null);
     setErroEnvio("");
@@ -1664,24 +1695,14 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
         ) : null}
 
         {step === 7 && resultado && (
-          <div className="flex flex-1 flex-col justify-center py-4 sm:py-6">
-            <div className="mx-auto w-full max-w-3xl overflow-hidden rounded-[1.5rem] border border-pink-100 bg-white/95 shadow-[0_14px_40px_-18px_rgba(190,24,93,0.22)]">
+          <div className="mx-auto flex w-full max-w-5xl flex-1 flex-col justify-center gap-3 py-3 sm:gap-4 sm:py-4">
+            <div className="overflow-hidden rounded-[1.5rem] border border-pink-100 bg-white/95 shadow-[0_14px_40px_-18px_rgba(190,24,93,0.22)]">
               <div
-                className="px-5 py-6 text-center sm:px-8 sm:py-7"
+                className="px-5 py-5 text-center sm:px-8 sm:py-6"
                 style={{
                   background: `linear-gradient(165deg, #fff 0%, color-mix(in srgb, var(--ao-primary) 10%, #fff) 55%, color-mix(in srgb, var(--ao-primary) 16%, #fff) 100%)`,
                 }}
               >
-                <div className="mb-3 flex flex-col items-center">
-                  <LogoClinica info={info} height={48} className="mx-auto object-center" />
-                  {!info.logo_url ? (
-                    <p className="mt-1 text-sm font-semibold tracking-tight text-gray-800 sm:text-base">
-                      {resultado.clinica_nome || info.nome || "Clínica"}
-                    </p>
-                  ) : (
-                    <span className="sr-only">{resultado.clinica_nome || info.nome || "Clínica"}</span>
-                  )}
-                </div>
                 <div
                   className="mx-auto flex h-14 w-14 items-center justify-center rounded-full text-white shadow-lg sm:h-16 sm:w-16"
                   style={
@@ -1703,7 +1724,12 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
                       ? "Solicitação enviada!"
                       : "Agendamento confirmado!"}
                 </h1>
-                <p className="mx-auto mt-1.5 max-w-xl text-sm text-gray-600 sm:text-[15px]">{resultado.mensagem}</p>
+                {resultado.mensagem
+                  && resultado.mensagem !== "Agendamento realizado com sucesso!" ? (
+                  <p className="mx-auto mt-1.5 max-w-2xl text-sm text-gray-600 sm:text-[15px]">
+                    {resultado.mensagem}
+                  </p>
+                ) : null}
                 <button
                   type="button"
                   onClick={() => void copiarProtocolo()}
@@ -1740,54 +1766,110 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
                     extra={textoExibicao(resultado.professional_especialidade || profissional?.especialidade) || undefined}
                   />
                 </div>
-                <div className="rounded-2xl border border-pink-100 bg-[#fffafb] p-3.5 sm:col-span-2 sm:p-4">
-                  <Linha
-                    icon={CalendarCheck}
-                    rotulo="Data e horário"
-                    valor={textoExibicao(dia && hora ? `${dataExtenso(dia)} às ${hora}` : "")}
-                    capitalize
-                  />
+                <div
+                  className="rounded-2xl border-2 p-4 sm:col-span-2 sm:p-5"
+                  style={{
+                    borderColor: "color-mix(in srgb, var(--ao-primary) 35%, white)",
+                    background:
+                      "linear-gradient(135deg, color-mix(in srgb, var(--ao-primary) 8%, white) 0%, #fff 100%)",
+                  }}
+                >
+                  <div className="flex items-start gap-3">
+                    <span
+                      className="mt-0.5 flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl text-white shadow-sm"
+                      style={primaryBg}
+                    >
+                      <CalendarCheck className="h-5 w-5" strokeWidth={2.25} />
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <p className="text-[11px] font-semibold uppercase tracking-wide text-gray-500">
+                        Data e horário
+                      </p>
+                      <p
+                        className="mt-1 text-lg font-bold capitalize leading-snug sm:text-xl"
+                        style={primaryText}
+                      >
+                        {textoExibicao(
+                          dia && hora
+                            ? `${dataExtenso(dia)} às ${hora}`
+                            : resultado.date_ymd && resultado.time
+                              ? `${dataExtenso(resultado.date_ymd)} às ${resultado.time}`
+                              : "",
+                        ) || "—"}
+                      </p>
+                    </div>
+                  </div>
                 </div>
-                {textoExibicao(info.endereco) ? (
+                {textoExibicao(resultado.clinica_endereco || info.endereco) ? (
                   <div className="rounded-2xl border border-pink-100 bg-[#fffafb] p-3.5 sm:col-span-2 sm:p-4">
-                    <Linha icon={MapPin} rotulo="Local" valor={textoExibicao(info.endereco)} />
+                    <Linha
+                      icon={MapPin}
+                      rotulo="Local"
+                      valor={textoExibicao(resultado.clinica_endereco || info.endereco)}
+                    />
                   </div>
                 ) : null}
               </div>
 
               <div className="flex flex-col gap-3 border-t border-pink-50 bg-[#fffafb]/80 px-4 py-4 sm:px-6 sm:py-5">
-                {resultado.status !== "CANCELLED" && (resultado.pode_cancelar || resultado.pode_reagendar) ? (
-                  <div className="space-y-3">
-                    <div className="flex flex-col gap-2 sm:flex-row">
-                      {resultado.pode_reagendar ? (
-                        <button
-                          type="button"
-                          onClick={() => (modoReagendar ? setModoReagendar(false) : abrirReagendar())}
-                          className="inline-flex min-h-11 flex-1 items-center justify-center gap-2 rounded-full border border-pink-200 bg-white px-4 text-sm font-semibold"
-                          style={primaryText}
-                        >
-                          <CalendarClock className="h-4 w-4" />
-                          {modoReagendar ? "Fechar reagendamento" : "Reagendar"}
-                        </button>
-                      ) : null}
-                      {resultado.pode_cancelar ? (
-                        <button
-                          type="button"
-                          onClick={() => void cancelarAgendamento()}
-                          disabled={cancelando}
-                          className="inline-flex min-h-11 flex-1 items-center justify-center gap-2 rounded-full border border-red-200 bg-white px-4 text-sm font-semibold text-red-600 disabled:opacity-60"
-                        >
-                          {cancelando ? <Loader2 className="h-4 w-4 animate-spin" /> : <XCircle className="h-4 w-4" />}
-                          Cancelar agendamento
-                        </button>
-                      ) : null}
-                    </div>
-                    {resultado.prazo_horas ? (
-                      <p className="text-center text-[11px] text-gray-500">
-                        Alterações permitidas até {resultado.prazo_horas} hora(s) antes do horário marcado.
-                      </p>
+                {resultado.status !== "CANCELLED" ? (
+                  <div className="grid gap-2 sm:grid-cols-2">
+                    {resultado.pode_reagendar ? (
+                      <button
+                        type="button"
+                        onClick={() => (modoReagendar ? setModoReagendar(false) : abrirReagendar())}
+                        className="inline-flex min-h-11 items-center justify-center gap-2 rounded-full border border-pink-200 bg-white px-4 text-sm font-semibold"
+                        style={primaryText}
+                      >
+                        <CalendarClock className="h-4 w-4" />
+                        {modoReagendar ? "Fechar reagendamento" : "Reagendar"}
+                      </button>
+                    ) : (
+                      <span className="hidden sm:block" aria-hidden />
+                    )}
+                    {resultado.pode_cancelar ? (
+                      <button
+                        type="button"
+                        onClick={() => void cancelarAgendamento()}
+                        disabled={cancelando}
+                        className="inline-flex min-h-11 items-center justify-center gap-2 rounded-full border border-red-200 bg-white px-4 text-sm font-semibold text-red-600 disabled:opacity-60"
+                      >
+                        {cancelando ? <Loader2 className="h-4 w-4 animate-spin" /> : <XCircle className="h-4 w-4" />}
+                        Cancelar agendamento
+                      </button>
+                    ) : null}
+
+                    <button
+                      type="button"
+                      onClick={() => void baixarComprovantePdf()}
+                      disabled={baixandoPdf}
+                      className="inline-flex min-h-11 items-center justify-center gap-2 rounded-full border border-pink-200 bg-white px-4 text-sm font-semibold disabled:opacity-60"
+                      style={primaryText}
+                    >
+                      {baixandoPdf ? <Loader2 className="h-4 w-4 animate-spin" /> : <FileDown className="h-4 w-4" />}
+                      Baixar comprovante em PDF
+                    </button>
+                    {compartilharWhatsAppHref ? (
+                      <a
+                        href={compartilharWhatsAppHref}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex min-h-11 items-center justify-center gap-2 rounded-full border border-dashed border-pink-200 bg-white px-4 text-sm font-semibold text-gray-700 transition hover:bg-pink-50"
+                        aria-label="Compartilhar confirmação no WhatsApp"
+                      >
+                        <Share2 className="h-4 w-4" style={primaryText} />
+                        Compartilhar no WhatsApp
+                      </a>
                     ) : null}
                   </div>
+                ) : null}
+
+                {resultado.status !== "CANCELLED"
+                  && (resultado.pode_cancelar || resultado.pode_reagendar)
+                  && resultado.prazo_horas != null ? (
+                  <p className="text-center text-[11px] text-gray-500">
+                    Alterações permitidas até {resultado.prazo_horas} hora(s) antes do horário marcado.
+                  </p>
                 ) : null}
                 {resultado.status !== "CANCELLED"
                   && !resultado.pode_cancelar
@@ -1878,68 +1960,26 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
 
                 {erroAcao && !modoReagendar ? <Aviso>{erroAcao}</Aviso> : null}
 
-                <div className="flex flex-col gap-3 sm:flex-row">
-                  <BotaoPrimario onClick={reiniciar} className="sm:flex-1">
-                    Fazer novo agendamento
-                  </BotaoPrimario>
-                  {whatsappHref ? (
-                    <a
-                      href={whatsappHref}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex min-h-12 flex-col items-center justify-center gap-0.5 rounded-full border border-pink-200 bg-white px-6 text-sm font-semibold sm:flex-1"
-                      style={primaryText}
-                      aria-label="Abrir conversa no WhatsApp com a clínica"
-                    >
-                      <span className="inline-flex items-center gap-2">
-                        <IconeWhatsApp className="h-5 w-5" /> WhatsApp
-                      </span>
-                      <span className="text-[11px] font-medium text-gray-500">Conversar com a clínica</span>
-                    </a>
-                  ) : null}
-                </div>
-                {compartilharWhatsAppHref && resultado.status !== "CANCELLED" ? (
+                <BotaoPrimario onClick={reiniciar} className="w-full">
+                  Fazer novo agendamento
+                </BotaoPrimario>
+                {whatsappHref ? (
                   <a
-                    href={compartilharWhatsAppHref}
+                    href={whatsappHref}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="inline-flex min-h-11 flex-col items-center justify-center gap-0.5 rounded-full border border-dashed border-pink-200 bg-white px-5 text-sm font-semibold text-gray-700 transition hover:bg-pink-50"
-                    aria-label="Compartilhar os dados do agendamento no WhatsApp"
+                    className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-full border border-pink-200 bg-white px-6 text-sm font-semibold"
+                    style={primaryText}
+                    aria-label="Falar com a clínica pelo WhatsApp"
                   >
-                    <span className="inline-flex items-center gap-2">
-                      <Share2 className="h-4 w-4" style={primaryText} />
-                      Compartilhar confirmação no WhatsApp
-                    </span>
-                    <span className="text-[11px] font-medium text-gray-500">
-                      Envia procedimento, profissional, data e protocolo
-                    </span>
+                    <IconeWhatsApp className="h-5 w-5" />
+                    Falar com a clínica pelo WhatsApp
                   </a>
                 ) : null}
               </div>
             </div>
 
-            <ul
-              className="mx-auto mt-4 grid w-full max-w-3xl gap-0 overflow-hidden rounded-xl sm:grid-cols-3"
-              style={{ backgroundColor: "color-mix(in srgb, var(--ao-primary) 10%, white)" }}
-            >
-              {BENEFICIOS.map((b) => {
-                const Icon = b.icon;
-                return (
-                  <li
-                    key={b.texto}
-                    className="flex items-center justify-center gap-2 border-black/5 px-3 py-2.5 text-xs font-medium text-gray-600 sm:border-r sm:last:border-r-0 sm:text-[13px]"
-                  >
-                    <span
-                      className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-white/90 shadow-sm"
-                      style={primaryText}
-                    >
-                      <Icon className="h-4 w-4" strokeWidth={2.25} />
-                    </span>
-                    {b.texto}
-                  </li>
-                );
-              })}
-            </ul>
+            <BarraConfianca className="mt-0 w-full max-w-none" />
           </div>
         )}
       </main>

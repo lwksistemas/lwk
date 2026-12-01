@@ -148,7 +148,8 @@ export function BannerEnquadramento({ imagemUrl, primary, onAplicado }: Props) {
           <p className="text-sm font-semibold text-gray-900">Enquadramento do banner</p>
           <p className="text-xs text-[#8a6e74]">
             Proporção do quadro público: {NOVIDADE_BANNER_LABEL}. Arraste para posicionar e use o zoom.
-            Opcional — você pode salvar sem aplicar o recorte.
+            Recomendado antes de salvar — a página pública exibe a arte em tela cheia no quadro
+            (sem faixas e sem fundo desfocado).
           </p>
         </div>
         <div className="flex items-center gap-1">

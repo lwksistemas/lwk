@@ -389,7 +389,7 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
     const PAD_TOP = 4;
     const PAD_BOTTOM = 4;
     const GAP_CONFIANCA = 8; // mt-2 da barra de confiança no layout viewport
-    const GAP_COLS = 16;
+    const GAP_COLS = 20; // lg:gap-5 — mantém cada quadro em ~1,28:1
 
     const viewportH = () => {
       // Standalone PWA: 100dvh às vezes fica ~70px menor que a janela real.
@@ -418,11 +418,10 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
       })();
       const availW = Math.max(320, window.innerWidth - mainPadX * 2);
 
-      // Área dos quadros = altura real − cabeçalho − barra inferior − paddings.
-      // Banner 1280×1000 permanece em object-contain (sem esticar/cortar).
+      // Área dos quadros = altura útil; largura ideal ≈ 1,28:1 por coluna.
+      // Banner: object-fit cover (preenche sem faixas / sem fundo desfocado).
       let h = Math.floor(vh - headerH - PAD_TOP - PAD_BOTTOM - trustH - GAP_CONFIANCA);
 
-      // Refinamento: se o main já tem altura definida pelo flex, usar o espaço interno.
       const main = mainRef.current;
       if (main && main.clientHeight > 80) {
         const fromMain = Math.floor(main.clientHeight - trustH - GAP_CONFIANCA - PAD_BOTTOM);
@@ -1638,6 +1637,18 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
                 </div>
               </div>
             ) : null}
+          </div>
+        ) : null}
+
+        {mostrarNovidades && !desktop ? (
+          <div className="mx-auto mt-3 w-full max-w-4xl lg:hidden">
+            <NovidadesCarousel
+              itens={novidades}
+              intervaloSegundos={novidadesIntervalo}
+              primary={primaria}
+              onAgendar={(item) => void aplicarPromocaoNovidade(item)}
+              className="w-full"
+            />
           </div>
         ) : null}
 

@@ -19,9 +19,9 @@ type Props = {
 };
 
 /**
- * Banner completo: arte sempre íntegra (contain) sobre fundo da própria imagem
- * ampliado/desfocado — preenche o quadro sem cortar textos/preços e sem faixas vazias.
- * Artes na proporção 1,28:1 (1280×1000) ocupam o quadro quase sem margem.
+ * Banner completo: preenche 100% do quadro com object-fit: cover (sem fundo desfocado).
+ * Artes em 1280×1000 (1,28:1) alinham com o quadro; se a janela alterar a proporção,
+ * o recorte é centralizado para preservar textos/valores/botões da campanha.
  */
 function BannerCompletoSlide({
   item,
@@ -34,35 +34,17 @@ function BannerCompletoSlide({
     <button
       type="button"
       onClick={onClick}
-      className="absolute inset-0 block overflow-hidden bg-[#1a1a1a] p-0"
+      className="absolute inset-0 block overflow-hidden bg-[#111] p-0"
       aria-label={item.titulo || "Ver propaganda e agendar"}
     >
       {item.imagem_url ? (
-        <>
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
-            src={item.imagem_url}
-            alt=""
-            aria-hidden
-            draggable={false}
-            className="pointer-events-none absolute inset-0 h-full w-full scale-110 object-cover"
-            style={{ filter: "blur(28px) saturate(1.05)", opacity: 0.85 }}
-          />
-          <span className="pointer-events-none absolute inset-0 bg-black/15" aria-hidden />
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
-            src={item.imagem_url}
-            alt={item.titulo || "Novidade"}
-            draggable={false}
-            className="relative z-[1] h-full w-full object-contain object-center"
-            style={{
-              opacity: 1,
-              filter: "none",
-              mixBlendMode: "normal",
-              display: "block",
-            }}
-          />
-        </>
+        // eslint-disable-next-line @next/next/no-img-element
+        <img
+          src={item.imagem_url}
+          alt={item.titulo || "Novidade"}
+          draggable={false}
+          className="absolute inset-0 h-full w-full object-cover object-center"
+        />
       ) : (
         <span className="flex h-full items-center justify-center bg-[#f7f2f4] text-sm text-gray-400">
           Sem imagem

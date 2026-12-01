@@ -331,11 +331,11 @@ export default function ClinicaBelezaNovidadesPage() {
                 </label>
               </div>
               <p className="mt-3 text-xs text-[#8a6e74]">
-                Formato padrão do quadro público: <strong>{NOVIDADE_BANNER_LABEL}</strong>.
-                PNG/JPG até 5 MB. No modo Banner, a arte já deve trazer textos e preços.
-                Sempre use o <strong>enquadramento + pré-visualização</strong> antes de salvar: a arte
-                completa permanece visível na página pública; o fundo do quadro é preenchido com a
-                própria imagem (sem faixas vazias e sem cortar logomarcas, preços ou botões).
+                Dimensão recomendada: <strong>{NOVIDADE_BANNER_LABEL}</strong> (PNG/JPG até 5 MB).
+                No modo Banner, a arte já deve trazer textos, preços e botões. Use o{" "}
+                <strong>enquadramento + pré-visualização</strong> antes de salvar. A página pública
+                preenche o quadro com a imagem (<code className="text-[11px]">object-fit: cover</code>
+                ), sem faixas e sem fundo desfocado — mantenha textos importantes afastados das bordas.
               </p>
             </section>
 
@@ -396,6 +396,17 @@ export default function ClinicaBelezaNovidadesPage() {
                           {n.modo_exibicao === "banner" ? "Banner completo" : "Propaganda personalizada"}
                           {" · "}
                           {n.ativo ? "Ativa" : "Inativa"}
+                          {(() => {
+                            if (n.procedure_id) {
+                              const nome = procs.find((p) => p.id === n.procedure_id)?.nome;
+                              return ` · ${nome || `Procedimento #${n.procedure_id}`}`;
+                            }
+                            if (n.categoria_slug) {
+                              const nome = cats.find((c) => c.slug === n.categoria_slug)?.nome;
+                              return ` · ${nome || n.categoria_slug}`;
+                            }
+                            return "";
+                          })()}
                           {n.data_inicio || n.data_fim
                             ? ` · ${n.data_inicio || "…"} → ${n.data_fim || "…"}`
                             : ""}
@@ -488,7 +499,7 @@ export default function ClinicaBelezaNovidadesPage() {
                   </select>
                   <p className="mt-1 text-xs text-[#8a6e74]">
                     {modo === "banner"
-                      ? "Exibe somente a imagem (sem textos/botões do sistema). Proporção recomendada: 1280×1000 ou 1600×1250 (≈1,28:1) para preencher o quadro."
+                      ? `Exibe somente a imagem (sem textos/botões do sistema). Tamanho ideal: ${NOVIDADE_BANNER_LABEL}. A mesma arte vale para navegador e PWA.`
                       : "Foto sem textos promocionais. Título, descrição, preços, benefícios e botão vêm dos campos abaixo."}
                   </p>
                 </label>
@@ -520,12 +531,16 @@ export default function ClinicaBelezaNovidadesPage() {
                     label={modo === "banner" ? "Banner completo" : "Foto da modelo (sem textos)"}
                     description={
                       modo === "banner"
-                        ? `Importe a arte e ajuste o enquadramento na proporção ${NOVIDADE_BANNER_LABEL} para preencher o quadro público.`
+                        ? `Antes de importar: prepare a arte em ${NOVIDADE_BANNER_LABEL}. Depois ajuste o enquadramento e use Pré-visualizar.`
                         : "Foto sem textos promocionais. O sistema sobrepõe título, preços e botão. Ajuste o enquadramento na proporção do quadro."
                     }
                     folder="fotos"
+                    maxSize={5}
                     value={form.imagem_url || ""}
-                    onChange={(url) => setForm({ ...form, imagem_url: url })}
+                    onChange={(url) => {
+                      setForm({ ...form, imagem_url: url });
+                      if (url) setPreviewAberto(true);
+                    }}
                   />
                   {form.imagem_url ? (
                     <BannerEnquadramento
@@ -537,13 +552,17 @@ export default function ClinicaBelezaNovidadesPage() {
                 </div>
 
                 <label className="block text-sm sm:col-span-2">
-                  <span className="mb-1 block font-medium">Ação ao clicar (URL opcional)</span>
+                  <span className="mb-1 block font-medium">Link externo ao clicar (opcional)</span>
                   <input
                     value={form.botao_url || ""}
                     onChange={(e) => setForm({ ...form, botao_url: e.target.value })}
                     className="w-full rounded-xl border border-[#e8d9dc] px-3 py-2"
-                    placeholder="Vazio = inicia o agendamento na página"
+                    placeholder="Vazio = usa o procedimento/categoria vinculados ou inicia o agendamento"
                   />
+                  <span className="mt-1 block text-xs text-[#8a6e74]">
+                    Se preenchido, abre a URL em nova aba. Se vazio, o clique inicia o agendamento
+                    (com procedimento/categoria vinculados, quando houver).
+                  </span>
                 </label>
 
                 {modo === "info" ? (
@@ -670,7 +689,10 @@ export default function ClinicaBelezaNovidadesPage() {
                     ))}
                   </select>
                   <span className="mt-1 block text-xs text-[#8a6e74]">
-                    Se ambos forem preenchidos, o procedimento tem prioridade no “Agende agora”.
+                    Com procedimento vinculado, o clique no banner inicia o agendamento já na escolha
+                    do profissional. Só categoria: vai para a lista de procedimentos. Sem vínculo:
+                    fluxo normal. Se o cliente já estiver agendando, pedimos confirmação. Procedimento
+                    tem prioridade se ambos estiverem preenchidos.
                   </span>
                 </label>
                 <label className="flex items-center gap-2 text-sm sm:col-span-2">

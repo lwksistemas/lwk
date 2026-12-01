@@ -1,4 +1,7 @@
-"""Comprovante de Agendamento (PDF) — não é comprovante de pagamento."""
+"""Comprovante de Agendamento (PDF) — não é comprovante de pagamento.
+
+Usa o papel timbrado da clínica (MemedTimbrado), no mesmo padrão dos demais PDFs.
+"""
 from __future__ import annotations
 
 import logging
@@ -7,7 +10,7 @@ from io import BytesIO
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
-from reportlab.lib.units import mm
+from reportlab.lib.units import cm, mm
 from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
 logger = logging.getLogger(__name__)
@@ -15,6 +18,32 @@ logger = logging.getLogger(__name__)
 
 def _texto(valor) -> str:
     return (str(valor or "")).strip()
+
+
+def _obter_timbrado_bytes(loja_id: int | None) -> bytes | None:
+    """PDF de papel timbrado cadastrado na clínica (se houver)."""
+    if not loja_id:
+        return None
+    try:
+        from tenants.middleware import get_current_loja_id, get_current_tenant_db, set_current_loja_id
+
+        from .models import MemedTimbrado
+
+        anterior = get_current_loja_id()
+        try:
+            set_current_loja_id(loja_id)
+            qs = MemedTimbrado.objects.filter(loja_id=loja_id)
+            tenant_db = get_current_tenant_db()
+            if tenant_db and tenant_db != "default":
+                qs = qs.using(tenant_db)
+            timbrado = qs.first()
+        finally:
+            set_current_loja_id(anterior)
+        if timbrado and timbrado.pdf:
+            return bytes(timbrado.pdf)
+    except Exception as e:
+        logger.debug("Timbrado indisponível para loja %s: %s", loja_id, e)
+    return None
 
 
 def gerar_comprovante_agendamento_pdf(
@@ -30,23 +59,29 @@ def gerar_comprovante_agendamento_pdf(
     profissional_especialidade: str = "",
     data_hora: str = "",
     orientacoes: str = "",
+    loja_id: int | None = None,
+    logo_url: str = "",
 ) -> bytes:
-    """Gera PDF A4 identificado como Comprovante de Agendamento."""
+    """Gera PDF A4 de Comprovante de Agendamento, com papel timbrado quando cadastrado."""
+    timbrado_bytes = _obter_timbrado_bytes(loja_id)
+    com_timbrado = bool(timbrado_bytes)
+
     buffer = BytesIO()
+    top_margin = 3.2 * cm if com_timbrado else 16 * mm
     doc = SimpleDocTemplate(
         buffer,
         pagesize=A4,
         leftMargin=18 * mm,
         rightMargin=18 * mm,
-        topMargin=16 * mm,
-        bottomMargin=16 * mm,
+        topMargin=top_margin,
+        bottomMargin=18 * mm,
         title="Comprovante de Agendamento",
     )
     styles = getSampleStyleSheet()
     titulo = ParagraphStyle(
         "TituloComp",
         parent=styles["Heading1"],
-        fontSize=18,
+        fontSize=16,
         textColor=colors.HexColor("#111827"),
         spaceAfter=4,
         alignment=1,
@@ -57,7 +92,7 @@ def gerar_comprovante_agendamento_pdf(
         fontSize=10,
         textColor=colors.HexColor("#6b7280"),
         alignment=1,
-        spaceAfter=12,
+        spaceAfter=10,
     )
     label = ParagraphStyle(
         "LabelComp",
@@ -83,6 +118,22 @@ def gerar_comprovante_agendamento_pdf(
     )
 
     story = []
+    if com_timbrado:
+        # Espaço para o cabeçalho do papel timbrado (fundo mesclado depois).
+        story.append(Spacer(1, 4 * mm))
+    else:
+        logo_url = _texto(logo_url)
+        if logo_url:
+            try:
+                from .pdf_common import logo_image
+
+                img = logo_image(logo_url, max_w=4 * cm, max_h=2.2 * cm)
+                if img:
+                    story.append(img)
+                    story.append(Spacer(1, 3 * mm))
+            except Exception:
+                logger.debug("Logo do comprovante não carregou", exc_info=True)
+
     story.append(Paragraph("Comprovante de Agendamento", titulo))
     story.append(
         Paragraph(
@@ -91,17 +142,26 @@ def gerar_comprovante_agendamento_pdf(
         )
     )
 
-    clinica = _texto(clinica_nome) or "Clínica"
-    story.append(Paragraph(clinica, ParagraphStyle("ClinicaNome", parent=valor, alignment=1, fontSize=13)))
-    contatos = []
-    if _texto(clinica_endereco):
-        contatos.append(_texto(clinica_endereco))
-    if _texto(clinica_telefone):
-        contatos.append(f"Tel.: {_texto(clinica_telefone)}")
-    if _texto(clinica_email):
-        contatos.append(_texto(clinica_email))
-    if contatos:
-        story.append(Paragraph("<br/>".join(contatos), ParagraphStyle("ClinicaContato", parent=sub, spaceAfter=16)))
+    # Com timbrado, identificação da clínica já está no papel; evita duplicar.
+    if not com_timbrado:
+        clinica = _texto(clinica_nome) or "Clínica"
+        story.append(
+            Paragraph(clinica, ParagraphStyle("ClinicaNome", parent=valor, alignment=1, fontSize=13))
+        )
+        contatos = []
+        if _texto(clinica_endereco):
+            contatos.append(_texto(clinica_endereco))
+        if _texto(clinica_telefone):
+            contatos.append(f"Tel.: {_texto(clinica_telefone)}")
+        if _texto(clinica_email):
+            contatos.append(_texto(clinica_email))
+        if contatos:
+            story.append(
+                Paragraph(
+                    "<br/>".join(contatos),
+                    ParagraphStyle("ClinicaContato", parent=sub, spaceAfter=14),
+                )
+            )
 
     prof = _texto(profissional)
     esp = _texto(profissional_especialidade)
@@ -124,7 +184,7 @@ def gerar_comprovante_agendamento_pdf(
         story.append(Paragraph("Orientações da clínica", label))
         story.append(Paragraph(_texto(orientacoes).replace("\n", "<br/>"), corpo))
 
-    story.append(Spacer(1, 18))
+    story.append(Spacer(1, 14))
     rodape = Table(
         [[
             Paragraph(
@@ -147,7 +207,13 @@ def gerar_comprovante_agendamento_pdf(
     story.append(rodape)
 
     doc.build(story)
-    return buffer.getvalue()
+    pdf_bytes = buffer.getvalue()
+
+    if com_timbrado and timbrado_bytes:
+        from .pdf_common import finalize_pdf_com_timbrado
+
+        return finalize_pdf_com_timbrado(BytesIO(pdf_bytes), "timbrado", timbrado_bytes).getvalue()
+    return pdf_bytes
 
 
 def dados_comprovante_de_appointment(loja, appointment, cfg) -> dict:
@@ -162,7 +228,15 @@ def dados_comprovante_de_appointment(loja, appointment, cfg) -> dict:
         procedure_nome = "Avaliação"
 
     patient = getattr(appointment, "patient", None)
+    logo_url = ""
+    if cfg and getattr(cfg, "logo_url", None):
+        logo_url = (cfg.logo_url or "").strip()
+    if not logo_url:
+        logo_url = (getattr(loja, "logo", "") or getattr(loja, "login_logo", "") or "").strip()
+
     return {
+        "loja_id": getattr(loja, "id", None) or getattr(loja, "pk", None),
+        "logo_url": logo_url,
         "clinica_nome": (cfg.nome_publico if cfg and cfg.nome_publico else None) or loja.nome,
         "clinica_endereco": (cfg.endereco_publico if cfg else "") or getattr(loja, "recibo_endereco", "") or "",
         "clinica_telefone": (cfg.telefone_publico if cfg else "")

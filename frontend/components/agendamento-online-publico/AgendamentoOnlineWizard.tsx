@@ -272,6 +272,8 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
   const [quadroH, setQuadroH] = useState<number | null>(null);
   const [quadroMaxW, setQuadroMaxW] = useState<number | null>(null);
   const [espacoTopo, setEspacoTopo] = useState(0);
+  /** Altura real da janela (px) — evita faixa branca no PWA quando 100dvh subestima. */
+  const [viewportPx, setViewportPx] = useState<number | null>(null);
 
   const topoRef = useRef<HTMLDivElement>(null);
   const headerRef = useRef<HTMLElement>(null);
@@ -380,18 +382,34 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
       setQuadroH(null);
       setQuadroMaxW(null);
       setEspacoTopo(0);
+      setViewportPx(null);
       return;
     }
 
-    const MARGEM_INFERIOR = 8;
-    const PAD_TOP_MIN = 4;
-    const GAP_CONFIANCA = 8;
+    const PAD_TOP = 4;
+    const PAD_BOTTOM = 4;
+    const GAP_CONFIANCA = 8; // mt-2 da barra de confiança no layout viewport
     const GAP_COLS = 16;
 
+    const viewportH = () => {
+      // Standalone PWA: 100dvh às vezes fica ~70px menor que a janela real.
+      // Preferir o maior valor estável entre innerHeight, visualViewport e clientHeight.
+      const vv = window.visualViewport?.height ?? 0;
+      const ih = window.innerHeight || 0;
+      const ch = document.documentElement?.clientHeight ?? 0;
+      return Math.max(260, Math.round(Math.max(vv, ih, ch)));
+    };
+
     const medir = () => {
-      const vh = window.innerHeight;
-      const headerH = headerRef.current?.offsetHeight ?? 72;
-      const trustH = confiancaRef.current?.offsetHeight ?? 44;
+      const vh = viewportH();
+      setViewportPx(vh);
+
+      const headerH = headerRef.current?.getBoundingClientRect().height
+        ?? headerRef.current?.offsetHeight
+        ?? 72;
+      const trustH = confiancaRef.current?.getBoundingClientRect().height
+        ?? confiancaRef.current?.offsetHeight
+        ?? 44;
       const mainPadX = (() => {
         const w = window.innerWidth;
         if (w >= 1280) return 32;
@@ -399,30 +417,48 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
         return 20;
       })();
       const availW = Math.max(320, window.innerWidth - mainPadX * 2);
-      const colW = (availW - GAP_COLS) / 2;
-      const hPorLargura = colW / NOVIDADE_BANNER_ASPECT;
-      const availMain = vh - headerH - PAD_TOP_MIN - MARGEM_INFERIOR;
-      const hPorAltura = availMain - trustH - GAP_CONFIANCA;
-      const h = Math.max(260, Math.min(hPorLargura, hPorAltura));
-      const maxW = Math.min(availW, h * NOVIDADE_BANNER_ASPECT * 2 + GAP_COLS);
-      // Usa a altura disponível: pouco padding no topo, sem empurrar os quadros para baixo.
-      setQuadroH(Math.round(h));
-      setQuadroMaxW(Math.round(maxW));
-      setEspacoTopo(PAD_TOP_MIN);
+
+      // Área dos quadros = altura real − cabeçalho − barra inferior − paddings.
+      // Banner 1280×1000 permanece em object-contain (sem esticar/cortar).
+      let h = Math.floor(vh - headerH - PAD_TOP - PAD_BOTTOM - trustH - GAP_CONFIANCA);
+
+      // Refinamento: se o main já tem altura definida pelo flex, usar o espaço interno.
+      const main = mainRef.current;
+      if (main && main.clientHeight > 80) {
+        const fromMain = Math.floor(main.clientHeight - trustH - GAP_CONFIANCA - PAD_BOTTOM);
+        if (fromMain > 200) h = fromMain;
+      }
+
+      h = Math.max(260, h);
+      const idealW = h * NOVIDADE_BANNER_ASPECT * 2 + GAP_COLS;
+      const maxW = Math.min(availW, Math.round(idealW));
+      setQuadroH(h);
+      setQuadroMaxW(maxW);
+      setEspacoTopo(PAD_TOP);
     };
 
     medir();
-    // Remedir após layout da faixa de confiança
     const t = window.setTimeout(medir, 50);
+    const t2 = window.setTimeout(medir, 300);
+    const t3 = window.setTimeout(medir, 600);
     const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(medir) : null;
     if (headerRef.current) ro?.observe(headerRef.current);
     if (confiancaRef.current) ro?.observe(confiancaRef.current);
     if (mainRef.current) ro?.observe(mainRef.current);
     window.addEventListener("resize", medir);
+    window.visualViewport?.addEventListener("resize", medir);
+    window.visualViewport?.addEventListener("scroll", medir);
+    const mqStandalone = window.matchMedia("(display-mode: standalone)");
+    mqStandalone.addEventListener("change", medir);
     return () => {
       window.clearTimeout(t);
+      window.clearTimeout(t2);
+      window.clearTimeout(t3);
       ro?.disconnect();
       window.removeEventListener("resize", medir);
+      window.visualViewport?.removeEventListener("resize", medir);
+      window.visualViewport?.removeEventListener("scroll", medir);
+      mqStandalone.removeEventListener("change", medir);
     };
   }, [desktop, mostrarNovidadesLayout, step]);
 
@@ -1059,9 +1095,18 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
   return (
     <div
       className={`relative flex flex-col overflow-x-hidden bg-[radial-gradient(120%_80%_at_10%_-10%,#fce7f3_0%,#fff5f8_35%,#ffffff_70%)] text-gray-900 ${
-        layoutViewport ? "h-[100dvh] overflow-y-hidden" : "min-h-[100dvh]"
+        layoutViewport ? "overflow-y-hidden" : "min-h-dvh"
       }`}
-      style={rootStyle}
+      style={{
+        ...rootStyle,
+        ...(layoutViewport
+          ? {
+              height: viewportPx ? `${viewportPx}px` : "100dvh",
+              maxHeight: viewportPx ? `${viewportPx}px` : "100dvh",
+              minHeight: viewportPx ? `${viewportPx}px` : "100dvh",
+            }
+          : undefined),
+      }}
     >
       <FundoOndas />
       <div ref={topoRef} />
@@ -1080,7 +1125,7 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
       <main
         ref={mainRef}
         className={`relative z-[1] flex w-full min-h-0 flex-1 flex-col px-3 sm:px-5 lg:px-6 xl:px-8 ${
-          layoutViewport ? "pb-2" : "pb-8 pt-2 sm:pt-3"
+          layoutViewport ? "justify-between pb-1" : "pb-8 pt-2 sm:pt-3"
         }`}
         style={layoutViewport ? { paddingTop: espacoTopo || 4 } : undefined}
       >
@@ -1088,10 +1133,10 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
           <div
             className={`grid gap-4 lg:items-stretch lg:gap-5 ${
               mostrarNovidades ? "lg:grid-cols-2" : "mx-auto max-w-4xl"
-            } ${layoutViewport ? "mx-auto min-h-0 w-full shrink-0" : ""}`}
+            } ${layoutViewport ? "mx-auto min-h-0 w-full flex-1" : ""}`}
             style={
-              layoutViewport && quadroMaxW
-                ? { height: quadroH!, maxWidth: quadroMaxW }
+              layoutViewport && quadroH
+                ? { height: quadroH, maxHeight: quadroH, maxWidth: quadroMaxW ?? undefined }
                 : undefined
             }
           >
@@ -1596,7 +1641,12 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
           </div>
         ) : null}
 
-        {step < 7 ? <BarraConfianca ref={confiancaRef} /> : null}
+        {step < 7 ? (
+          <BarraConfianca
+            ref={confiancaRef}
+            className={layoutViewport ? "mt-2 shrink-0" : undefined}
+          />
+        ) : null}
 
         {step === 7 && resultado && (
           <div className="flex flex-1 flex-col justify-center py-4 sm:py-6">
@@ -2216,34 +2266,37 @@ function StepperPassos({ step }: { step: number }) {
   );
 }
 
-const BarraConfianca = forwardRef<HTMLUListElement>(function BarraConfianca(_props, ref) {
-  return (
-    <ul
-      ref={ref}
-      id="ao-sobre"
-      className="mt-3 grid w-full shrink-0 gap-0 overflow-hidden rounded-xl sm:mt-4 sm:grid-cols-3"
-      style={{ backgroundColor: "color-mix(in srgb, var(--ao-primary) 10%, white)" }}
-    >
-      {BENEFICIOS.map((b) => {
-        const Icon = b.icon;
-        return (
-          <li
-            key={b.texto}
-            className="flex items-center justify-center gap-2 border-black/5 px-3 py-2.5 text-xs font-medium text-gray-600 sm:border-r sm:last:border-r-0 sm:text-[13px]"
-          >
-            <span
-              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-white/90 shadow-sm"
-              style={primaryText}
+const BarraConfianca = forwardRef<HTMLUListElement, { className?: string }>(
+  function BarraConfianca({ className = "" }, ref) {
+    const marginClass = className.includes("mt-") ? "" : "mt-3 sm:mt-4";
+    return (
+      <ul
+        ref={ref}
+        id="ao-sobre"
+        className={`${marginClass} grid w-full shrink-0 gap-0 overflow-hidden rounded-xl sm:grid-cols-3 ${className}`}
+        style={{ backgroundColor: "color-mix(in srgb, var(--ao-primary) 10%, white)" }}
+      >
+        {BENEFICIOS.map((b) => {
+          const Icon = b.icon;
+          return (
+            <li
+              key={b.texto}
+              className="flex items-center justify-center gap-2 border-black/5 px-3 py-2.5 text-xs font-medium text-gray-600 sm:border-r sm:last:border-r-0 sm:text-[13px]"
             >
-              <Icon className="h-4 w-4" strokeWidth={2.25} />
-            </span>
-            {b.texto}
-          </li>
-        );
-      })}
-    </ul>
-  );
-});
+              <span
+                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-white/90 shadow-sm"
+                style={primaryText}
+              >
+                <Icon className="h-4 w-4" strokeWidth={2.25} />
+              </span>
+              {b.texto}
+            </li>
+          );
+        })}
+      </ul>
+    );
+  },
+);
 
 function Boas({
   info,

@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { LojaPwaIcons } from "@/components/pwa/LojaPwaIcons";
 import { nomeCurtoLoja } from "@/lib/loja-nome-curto";
 
 type Props = {
@@ -53,6 +54,12 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   };
 }
 
-export default function AgendamentoOnlineLayout({ children }: { children: React.ReactNode }) {
-  return children;
+export default async function AgendamentoOnlineLayout({ children, params }: Props) {
+  const { slug } = await params;
+  return (
+    <>
+      <LojaPwaIcons slug={slug} />
+      {children}
+    </>
+  );
 }

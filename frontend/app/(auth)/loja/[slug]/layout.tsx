@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import { LojaPwaIcons } from '@/components/pwa/LojaPwaIcons';
 import { getLoginBackgroundHintFromSlug } from '@/lib/login-default-backgrounds';
 import { nomeCurtoLoja } from '@/lib/loja-nome-curto';
 
@@ -53,6 +54,7 @@ export default async function LojaSlugAuthLayout({ children, params }: Props) {
 
   return (
     <>
+      <LojaPwaIcons slug={slug} />
       <link rel="preload" as="image" href={bgHint} fetchPriority="high" />
       {children}
     </>

@@ -21,6 +21,10 @@ export const metadata: Metadata = {
     statusBarStyle: "default",
     title: "LWK Sistemas",
   },
+  icons: {
+    icon: [{ url: "/icons/icon.svg" }],
+    apple: [{ url: "/icons/icon.svg" }],
+  },
   other: {
     "cache-control": "no-cache, no-store, must-revalidate",
     "pragma": "no-cache",
@@ -36,7 +40,6 @@ export default function RootLayout({
   return (
     <html lang="pt-BR" suppressHydrationWarning className="scroll-smooth w-full min-w-full m-0 p-0 overflow-x-hidden">
       <head>
-        <link rel="apple-touch-icon" href="/icons/icon.svg" />
         <meta name="apple-mobile-web-app-capable" content="yes" />
         <meta name="apple-mobile-web-app-status-bar-style" content="default" />
         <meta httpEquiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
@@ -53,7 +56,7 @@ export default function RootLayout({
                     root.classList.toggle('dark', isDark);
                     root.style.colorScheme = isDark ? 'dark' : 'only light';
                   }
-                  if (path.indexOf('/confirmar-agendamento') === 0 || path.indexOf('/assinar') === 0 || /\\/loja\\/[^/]+\\/agendamento-online(?:\\/|$)/.test(path)) {
+                  if (path.indexOf('/confirmar-agendamento') === 0 || path.indexOf('/assinar') === 0 || path.indexOf('/agendamento-online') === 0 || /\\/loja\\/[^/]+\\/agendamento-online(?:\\/|$)/.test(path)) {
                     aplicar(false);
                     return;
                   }

@@ -64,9 +64,10 @@ export async function GET(request: NextRequest) {
       orientation: "portrait-primary",
       scope,
       icons: [
-        { src: `${iconBase}&size=192`, sizes: "192x192", type: "image/png", purpose: "any maskable" },
-        { src: `${iconBase}&size=512`, sizes: "512x512", type: "image/png", purpose: "any maskable" },
-        { src: "/icons/icon.svg", sizes: "any", type: "image/svg+xml", purpose: "any" },
+        { src: `${iconBase}&size=192`, sizes: "192x192", type: "image/png", purpose: "any" },
+        { src: `${iconBase}&size=192`, sizes: "192x192", type: "image/png", purpose: "maskable" },
+        { src: `${iconBase}&size=512`, sizes: "512x512", type: "image/png", purpose: "any" },
+        { src: `${iconBase}&size=512`, sizes: "512x512", type: "image/png", purpose: "maskable" },
       ],
     };
 

@@ -118,11 +118,17 @@ export function InstallPWA() {
       const slug = slugFromAgendaPath(pathname) || slugFromManifestLink();
       if (!slug) return; // mantém manifest SSR (Agenda Online)
       manifestUrl = `/api/manifest/agenda?slug=${encodeURIComponent(slug)}`;
-      const appleTitle = document.querySelector<HTMLMetaElement>(
-        'meta[name="apple-mobile-web-app-title"]',
-      );
-      if (appleTitle && appleTitle.content !== "Agenda Online") {
-        appleTitle.content = "Agenda Online";
+      const iconHref = `/api/pwa-icon?slug=${encodeURIComponent(slug)}&size=192`;
+      for (const rel of ["icon", "apple-touch-icon", "shortcut icon"] as const) {
+        let iconLink = document.querySelector<HTMLLinkElement>(`link[rel="${rel}"]`);
+        if (!iconLink) {
+          iconLink = document.createElement("link");
+          iconLink.rel = rel;
+          document.head.appendChild(iconLink);
+        }
+        if (iconLink.getAttribute("href") !== iconHref) {
+          iconLink.setAttribute("href", iconHref);
+        }
       }
     }
 

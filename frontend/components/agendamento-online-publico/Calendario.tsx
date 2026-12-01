@@ -99,7 +99,7 @@ export function Calendario({
   return (
     <div className="overflow-hidden rounded-2xl border border-pink-100/90 bg-white shadow-[0_10px_28px_-16px_rgba(190,24,93,0.28)]">
       <div
-        className="flex items-center justify-between px-2.5 py-2 sm:px-3 sm:py-2.5"
+        className="flex min-h-[3.25rem] items-center justify-between gap-2 px-2.5 py-2.5 sm:min-h-[3.5rem] sm:px-3"
         style={{
           background:
             "linear-gradient(135deg, color-mix(in srgb, var(--ao-primary) 12%, white) 0%, color-mix(in srgb, var(--ao-secondary) 8%, white) 100%)",
@@ -110,22 +110,22 @@ export function Calendario({
           onClick={() => setCursor(new Date(ano, mes - 1, 1))}
           disabled={!podeVoltar}
           aria-label="Mês anterior"
-          className="flex h-8 w-8 items-center justify-center rounded-full bg-white/80 text-gray-700 shadow-sm ring-1 ring-pink-100 transition hover:bg-white disabled:opacity-30"
+          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-white/80 text-gray-700 shadow-sm ring-1 ring-pink-100 transition hover:bg-white disabled:opacity-30"
         >
           <ChevronLeft className="h-4 w-4" />
         </button>
-        <div className="text-center">
-          <p className="text-sm font-bold tracking-tight text-gray-900 sm:text-base">
+        <div className="min-w-0 flex-1 px-1 text-center">
+          <p className="truncate text-sm font-bold leading-tight tracking-tight text-gray-900 sm:text-base">
             {MESES[mes]}
           </p>
-          <p className="text-[11px] font-medium text-gray-500">{ano}</p>
+          <p className="text-[11px] font-medium leading-tight text-gray-500">{ano}</p>
         </div>
         <button
           type="button"
           onClick={() => setCursor(new Date(ano, mes + 1, 1))}
           disabled={!podeAvancar}
           aria-label="Próximo mês"
-          className="flex h-8 w-8 items-center justify-center rounded-full bg-white/80 text-gray-700 shadow-sm ring-1 ring-pink-100 transition hover:bg-white disabled:opacity-30"
+          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-white/80 text-gray-700 shadow-sm ring-1 ring-pink-100 transition hover:bg-white disabled:opacity-30"
         >
           <ChevronRight className="h-4 w-4" />
         </button>

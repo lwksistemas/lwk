@@ -72,6 +72,28 @@ class PatientsResumoFiltrosTest(ClinicaBelezaIntegrationTestCase):
         self.assertIn(self.completo.id, ids)
         self.assertNotIn(self.incompleto.id, ids)
 
+    def test_aniversariantes_ordenados_pelo_dia(self):
+        hoje = timezone.localdate()
+        cedo = Patient.objects.create(
+            nome="ZELIA CEDO",
+            telefone="16999990010",
+            cpf="153.509.460-56",
+            data_nascimento=date(1988, hoje.month, 3),
+            loja_id=self.loja.id,
+            is_active=True,
+        )
+        tarde = Patient.objects.create(
+            nome="ANA TARDE",
+            telefone="16999990011",
+            cpf="231.002.999-81",
+            data_nascimento=date(1992, hoje.month, 28),
+            loja_id=self.loja.id,
+            is_active=True,
+        )
+        qs = aplicar_filtros_extras_pacientes(Patient.objects.all(), {"aniversariantes": "1"})
+        ids = list(qs.values_list("id", flat=True))
+        self.assertLess(ids.index(cedo.id), ids.index(tarde.id))
+
     def test_filtro_novos_mes(self):
         qs = aplicar_filtros_extras_pacientes(Patient.objects.all(), {"novos_mes": "1"})
         ids = set(qs.values_list("id", flat=True))

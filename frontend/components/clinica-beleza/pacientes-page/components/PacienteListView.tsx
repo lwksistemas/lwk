@@ -22,6 +22,8 @@ import {
 import type { Patient } from "../lib/paciente-form-utils";
 import { PacienteAcoesMenu, type PacienteListAction } from "./PacienteAcoesMenu";
 
+export type IndicadorFiltroLista = "total" | "novos" | "aniversariantes" | "incompletos" | null;
+
 export interface PacienteListViewProps {
   list: Patient[];
   loading: boolean;
@@ -35,11 +37,24 @@ export interface PacienteListViewProps {
   onAction: (action: PacienteListAction, patient: Patient) => void;
   colunasVisiveis?: string[];
   situacao?: "com_consulta" | "ativos" | "inativos" | "todos";
+  indicadorFiltro?: IndicadorFiltroLista;
+  /** Exibe coluna dia/mês do aniversário (somente com filtro de aniversariantes). */
+  mostrarAniversario?: boolean;
   podeVerProntuario?: boolean;
   podeVerFinanceiro?: boolean;
 }
 
 const PAGE_SIZE_OPTIONS = [20, 50, 100];
+
+function formatDiaMesAniversario(raw?: string | null): string {
+  if (!raw) return "—";
+  const iso = String(raw).slice(0, 10);
+  const parts = iso.split("-");
+  if (parts.length < 3) return "—";
+  const [, mes, dia] = parts;
+  if (!mes || !dia) return "—";
+  return `${dia}/${mes}`;
+}
 
 function SituacaoBadge({ ativo }: { ativo: boolean }) {
   return ativo ? (
@@ -55,7 +70,24 @@ function SituacaoBadge({ ativo }: { ativo: boolean }) {
   );
 }
 
-function buildColumnRegistry(mostrarCpf: boolean): EntityListColumn<Patient>[] {
+function emptyMessageFor(
+  indicador: IndicadorFiltroLista | undefined,
+  situacao: PacienteListViewProps["situacao"],
+): string {
+  if (indicador === "novos") return "Nenhum cliente cadastrado neste mês.";
+  if (indicador === "aniversariantes") return "Nenhum aniversariante neste mês.";
+  if (indicador === "incompletos") return "Nenhum cadastro incompleto.";
+  if (indicador === "total") return "Nenhum cliente ativo.";
+  if (situacao === "com_consulta") return "Nenhum cliente ativo com consulta finalizada.";
+  if (situacao === "inativos") return "Nenhum cliente arquivado.";
+  if (situacao === "ativos") return "Nenhum cliente ativo.";
+  return 'Nenhum cliente cadastrado. Clique em "Novo Cliente" para começar.';
+}
+
+function buildColumnRegistry(
+  mostrarCpf: boolean,
+  mostrarAniversario: boolean,
+): EntityListColumn<Patient>[] {
   const cols: EntityListColumn<Patient>[] = [
     {
       key: "nome",
@@ -73,6 +105,22 @@ function buildColumnRegistry(mostrarCpf: boolean): EntityListColumn<Patient>[] {
         </div>
       ),
     },
+  ];
+
+  if (mostrarAniversario) {
+    cols.push({
+      key: "aniversario",
+      header: "Aniversário",
+      className: "whitespace-nowrap",
+      render: (p) => (
+        <span className="text-gray-700 dark:text-gray-300 tabular-nums">
+          {formatDiaMesAniversario(patientBirthDate(p))}
+        </span>
+      ),
+    });
+  }
+
+  cols.push(
     {
       key: "telefone",
       header: "Telefone",
@@ -93,7 +141,7 @@ function buildColumnRegistry(mostrarCpf: boolean): EntityListColumn<Patient>[] {
         </span>
       ),
     },
-  ];
+  );
 
   if (mostrarCpf) {
     cols.push({
@@ -155,6 +203,8 @@ export function PacienteListView({
   onAction,
   colunasVisiveis,
   situacao = "ativos",
+  indicadorFiltro = null,
+  mostrarAniversario = false,
   podeVerProntuario = false,
   podeVerFinanceiro = false,
 }: PacienteListViewProps) {
@@ -166,7 +216,10 @@ export function PacienteListView({
     return keys.includes("cpf");
   }, [colunasVisiveis]);
 
-  const columns = useMemo(() => buildColumnRegistry(mostrarCpf), [mostrarCpf]);
+  const columns = useMemo(
+    () => buildColumnRegistry(mostrarCpf, mostrarAniversario),
+    [mostrarCpf, mostrarAniversario],
+  );
 
   const resumoMobile = resolveColunasPacientes(
     colunasVisiveis && colunasVisiveis.length > 0 ? colunasVisiveis : DEFAULT_COLUNAS_PACIENTES,
@@ -182,14 +235,7 @@ export function PacienteListView({
     );
   }
 
-  const emptyText =
-    situacao === "com_consulta"
-      ? "Nenhum cliente ativo com consulta finalizada."
-      : situacao === "inativos"
-        ? "Nenhum cliente arquivado."
-        : situacao === "ativos"
-          ? "Nenhum cliente ativo."
-          : "Nenhum cliente cadastrado. Clique em \"Novo Cliente\" para começar.";
+  const emptyText = emptyMessageFor(indicadorFiltro, situacao);
 
   const empty = (
     <div className="p-10 text-center text-gray-500 dark:text-gray-400">{emptyText}</div>
@@ -239,6 +285,10 @@ export function PacienteListView({
                       {entityName(p)}
                     </p>
                     <p className="text-xs text-gray-500 dark:text-gray-400 truncate mt-0.5">
+                      {mostrarAniversario
+                        ? formatDiaMesAniversario(patientBirthDate(p))
+                        : null}
+                      {mostrarAniversario ? " · " : ""}
                       {resumoMobile.map((k) => cellText(p, k)).filter(Boolean).slice(0, 2).join(" · ") || "—"}
                     </p>
                   </div>

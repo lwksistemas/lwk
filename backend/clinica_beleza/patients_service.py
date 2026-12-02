@@ -24,8 +24,14 @@ def aplicar_filtros_extras_pacientes(queryset: QuerySet, params) -> QuerySet:
 
     aniversariantes = (params.get("aniversariantes") or "").strip().lower()
     if aniversariantes in ("1", "true", "sim", "yes"):
+        from django.db.models.functions import ExtractDay
+
         mes = timezone.localdate().month
-        queryset = queryset.filter(data_nascimento__isnull=False, data_nascimento__month=mes)
+        queryset = (
+            queryset.filter(data_nascimento__isnull=False, data_nascimento__month=mes)
+            .annotate(_dia_aniversario=ExtractDay("data_nascimento"))
+            .order_by("_dia_aniversario", "nome")
+        )
 
     novos_mes = (params.get("novos_mes") or "").strip().lower()
     if novos_mes in ("1", "true", "sim", "yes"):

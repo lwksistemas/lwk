@@ -187,7 +187,6 @@ export function PacientesPageContent() {
     setFiltroIncompletos(tipo === "incompletos");
     setFiltroNovosMes(tipo === "novos");
     setIndicadorAtivo(tipo);
-    setFiltrosAbertos(tipo !== "total");
   };
 
   const handleAction = async (action: PacienteListAction, patient: Patient) => {
@@ -351,22 +350,6 @@ export function PacientesPageContent() {
           })}
         </div>
 
-        {indicadorAtivo ? (
-          <div className="mb-3 flex flex-wrap items-center gap-2 text-sm text-gray-600 dark:text-gray-300">
-            <span>
-              Filtro: <strong className="font-medium text-gray-900 dark:text-gray-100">{INDICADOR_LABEL[indicadorAtivo]}</strong>
-            </span>
-            <button
-              type="button"
-              onClick={limparFiltroIndicador}
-              className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-gray-300 dark:border-neutral-600 text-xs font-medium hover:bg-gray-50 dark:hover:bg-neutral-800"
-            >
-              <X size={12} />
-              Limpar filtro
-            </button>
-          </div>
-        ) : null}
-
         <div className="mb-3 rounded-xl border border-gray-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 px-3 py-2.5 space-y-2">
           <div className="flex flex-wrap items-center gap-2">
             <input
@@ -417,6 +400,9 @@ export function PacientesPageContent() {
               >
                 <X size={13} />
                 Limpar filtros
+                {indicadorAtivo ? (
+                  <span className="text-gray-400 font-normal">({INDICADOR_LABEL[indicadorAtivo]})</span>
+                ) : null}
               </button>
             ) : null}
           </div>
@@ -494,6 +480,8 @@ export function PacientesPageContent() {
           onEdit={(p) => abrirEditar(p.id)}
           onAction={handleAction}
           colunasVisiveis={colunasKeys}
+          indicadorFiltro={indicadorAtivo}
+          mostrarAniversario={filtroAniversariantes}
           podeVerProntuario={Boolean(meLoaded && podeVerConsulta)}
           podeVerFinanceiro={podeVerFinanceiro}
         />

@@ -138,3 +138,31 @@ class IniciarConsultaPacienteEmAndamentoTest(SimpleTestCase):
         self.assertEqual(consulta.data_inicio, ts)
         appointment.save.assert_called_once()
         self.assertNotIn("date", appointment.save.call_args.kwargs.get("update_fields", []))
+
+    @patch("clinica_beleza.consulta_service.validar_profissional_livre_no_local")
+    @patch("clinica_beleza.consulta_service.validar_paciente_sem_consulta_em_andamento")
+    @patch("clinica_beleza.consulta_service.lifecycle.now")
+    def test_iniciar_bloqueia_horario_de_outro_dia(self, mock_now, _mock_validar, _mock_local):
+        from datetime import datetime
+
+        from clinica_beleza.consulta_service.messages import MSG_AGENDAMENTO_OUTRO_DIA
+
+        mock_now.return_value = datetime(2026, 12, 1, 16, 30)
+        consulta = MagicMock()
+        consulta.status = "RECEBER"
+        consulta.patient_id = 10
+        consulta.professional_id = 9
+        consulta.local_atendimento_id = 1
+        consulta.id = 4
+        consulta.appointment = MagicMock(
+            status="CONFIRMED",
+            professional_id=9,
+            local_atendimento_id=1,
+            date=datetime(2026, 12, 15, 10, 0),
+        )
+
+        with self.assertRaisesMessage(
+            ValueError,
+            MSG_AGENDAMENTO_OUTRO_DIA.format(acao="iniciar o atendimento", data="15/12/2026"),
+        ):
+            iniciar_consulta(consulta)

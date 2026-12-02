@@ -626,6 +626,19 @@ def atualizar_agendamento(appointment, *, new_date=None, new_status=None,
                 "Em atendimento e concluído são alterados em Consultas "
                 "(iniciar / finalizar consulta).",
             )
+        if new_status == "CONFIRMED":
+            from types import SimpleNamespace
+
+            from .consulta_service.lifecycle import garantir_agendamento_no_dia_atual
+
+            # date_start já reflete remarcação no mesmo PATCH (se houver).
+            try:
+                garantir_agendamento_no_dia_atual(
+                    SimpleNamespace(date=date_start),
+                    acao="marcar Cliente presente",
+                )
+            except ValueError as exc:
+                raise AgendaValidationError(str(exc)) from exc
         appointment.status = new_status
 
     confirmacao_reiniciada = False

@@ -1,7 +1,23 @@
-from datetime import timedelta
+from datetime import datetime, timedelta
 from decimal import Decimal
 
-from django.utils.timezone import now
+from django.utils.timezone import localdate, localtime, now
+
+from .messages import MSG_AGENDAMENTO_OUTRO_DIA
+
+
+def garantir_agendamento_no_dia_atual(appointment, *, acao: str) -> None:
+    """Impede Cliente presente / iniciar em horário de outro dia (evita 2 cards no prontuário e 1 na agenda)."""
+    raw = getattr(appointment, "date", None)
+    if not isinstance(raw, datetime):
+        return
+    dia = localtime(raw).date() if raw.tzinfo is not None else raw.date()
+    ref = now()
+    hoje = localdate(ref) if getattr(ref, "tzinfo", None) is not None else ref.date()
+    if dia != hoje:
+        raise ValueError(
+            MSG_AGENDAMENTO_OUTRO_DIA.format(acao=acao, data=dia.strftime("%d/%m/%Y")),
+        )
 
 
 def _resolver_local_convenio_avulso(local_atendimento_id, convenio_id, patient, loja_id):
@@ -192,6 +208,7 @@ def iniciar_consulta(consulta, *, bypass_inadimplencia=False):
         raise ValueError("A consulta precisa estar aguardando início ou recebimento para ser iniciada.")
     if appointment.status != "CONFIRMED":
         raise ValueError("Registre a chegada do cliente na agenda (status Cliente presente) antes de iniciar a consulta.")
+    garantir_agendamento_no_dia_atual(appointment, acao="iniciar o atendimento")
 
     _bloquear_abertura_se_inadimplente(consulta.patient_id, bypass=bypass_inadimplencia)
 

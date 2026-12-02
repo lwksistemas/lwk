@@ -11,6 +11,10 @@ MSG_PROFISSIONAL_LOCAL_EM_ANDAMENTO = (
     "Este profissional já está em atendimento neste local. "
     "Finalize essa consulta ou inicie em outro local de atendimento."
 )
+MSG_AGENDAMENTO_OUTRO_DIA = (
+    "Só é possível {acao} no dia do horário agendado ({data}). "
+    "Use o horário de hoje na agenda ou remarque para o dia certo."
+)
 
 
 def consulta_esta_concluida(consulta) -> bool:

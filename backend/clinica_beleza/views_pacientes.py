@@ -6,10 +6,15 @@ from rest_framework import status
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from .models import Appointment, Patient
-from .models.appointments import APPOINTMENT_STATUSES_EM_ABERTO
+from .models import Patient
 from .pagination import paginate_queryset
 from .patient_search import apply_patient_search
+from .patients_service import (
+    aplicar_filtros_extras_pacientes,
+    arquivar_paciente,
+    reativar_paciente,
+    resumo_pacientes,
+)
 from .acesso_leitura import registrar_leitura_clinica
 from .permissions import CLINICA_ADMIN, CLINICA_RECEPCAO
 from .serializers import PatientPrazoPagamentoSerializer, PatientSerializer
@@ -65,7 +70,6 @@ def situacao_lista_pacientes(situacao: str | None, active: str | None = None) ->
     """com_consulta, ativos, inativos ou todos.
 
     Sem ``situacao``, a API segue ativos. ``active=false`` continua listando todos.
-    A tela de clientes pede ``com_consulta``: ativo com consulta finalizada.
     """
     escolha = (situacao or "").strip().lower()
     if escolha in _SITUACOES_PACIENTE:
@@ -91,6 +95,15 @@ def aplicar_situacao_pacientes(queryset, situacao: str):
     return queryset.filter(is_active=True)
 
 
+class PatientResumoView(APIView):
+    """GET /clinica-beleza/patients/resumo/ — indicadores da carteira."""
+
+    permission_classes = CLINICA_RECEPCAO
+
+    def get(self, request):
+        return Response(resumo_pacientes())
+
+
 class PatientListView(APIView):
     """Listagem e criação de pacientes
     GET /clinica-beleza/patients/
@@ -106,6 +119,7 @@ class PatientListView(APIView):
             request.query_params.get("active"),
         )
         queryset = aplicar_situacao_pacientes(queryset, situacao)
+        queryset = aplicar_filtros_extras_pacientes(queryset, request.query_params)
         from core.search_utils import sanitize_search_term
 
         search = sanitize_search_term(request.query_params.get("search"))
@@ -127,7 +141,7 @@ class PatientListView(APIView):
 
 
 class PatientDetailView(GetObjectMixin, APIView):
-    """GET /clinica-beleza/patients/<id>/  PUT  DELETE"""
+    """GET /clinica-beleza/patients/<id>/  PUT  DELETE (arquivar)"""
 
     permission_classes = CLINICA_RECEPCAO
     model_class = Patient
@@ -156,43 +170,27 @@ class PatientDetailView(GetObjectMixin, APIView):
         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
     def delete(self, request, pk):
-        from django.db.models import F
-        from django.utils import timezone
-
+        """Arquiva o cliente (soft-delete). Nunca remove histórico."""
         obj, err = self.object_or_404(pk)
         if err:
             return err
-        agora = timezone.now()
+        return Response(arquivar_paciente(obj), status=status.HTTP_200_OK)
 
-        # Verifica se o paciente tem histórico clínico ou financeiro.
-        # Com histórico: soft delete (preserva integridade referencial).
-        # Sem histórico: hard delete (remove fisicamente — sem rastro).
-        tem_agendamento = Appointment.objects.filter(patient=obj).exists()
-        tem_consulta = obj.consultas.exists() if hasattr(obj, "consultas") else False
-        tem_historico = tem_agendamento or tem_consulta
 
-        if tem_historico:
-            # Soft delete: cancela futuros e desativa.
-            canceladas = Appointment.objects.filter(
-                patient=obj,
-                date__gte=agora,
-                status__in=APPOINTMENT_STATUSES_EM_ABERTO,
-            ).update(status="CANCELLED", updated_at=agora, version=F("version") + 1)
-            obj.is_active = False
-            obj.save()
-            return Response(
-                {"message": f"Paciente desativado. {canceladas} agendamento(s) futuro(s) cancelado(s)."},
-                status=status.HTTP_200_OK,
-            )
-        else:
-            # Hard delete: sem histórico, remove fisicamente e a foto de perfil.
-            foto_anterior = (obj.foto_url or "").strip()
-            obj.delete()
-            _descartar_foto_perfil_anterior(foto_anterior, "")
-            return Response(
-                {"message": "Cliente excluído com sucesso."},
-                status=status.HTTP_200_OK,
-            )
+class PatientReativarView(GetObjectMixin, APIView):
+    """POST /clinica-beleza/patients/<id>/reativar/"""
+
+    permission_classes = CLINICA_RECEPCAO
+    model_class = Patient
+    not_found_message = "Paciente não encontrado"
+
+    def post(self, request, pk):
+        obj, err = self.object_or_404(pk)
+        if err:
+            return err
+        data = reativar_paciente(obj)
+        data.update(PatientSerializer(obj).data)
+        return Response(data, status=status.HTTP_200_OK)
 
 
 class PatientPrazoPagamentoView(GetObjectMixin, APIView):

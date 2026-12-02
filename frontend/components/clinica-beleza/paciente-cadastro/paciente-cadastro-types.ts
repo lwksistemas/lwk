@@ -42,6 +42,8 @@ export interface PacienteCadastroFormProps {
   onSave: () => void;
   onCancel: () => void;
   onDelete?: () => void;
+  onReativar?: () => void;
+  patientActive?: boolean;
   deleting?: boolean;
   accentColor?: string;
   lojaSlug: string;
@@ -51,5 +53,9 @@ export interface PacienteCadastroFormProps {
   hideConvenio?: boolean;
   /** ID do paciente em edição (pasta no servidor de mídia). */
   patientId?: number | null;
+  dirty?: boolean;
   onVerProntuario?: () => void;
+  onVerAgendamentos?: () => void;
+  onVerFinanceiro?: () => void;
+  onAbrirWhatsApp?: () => void;
 }

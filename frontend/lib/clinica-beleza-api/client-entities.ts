@@ -63,11 +63,29 @@ export interface ProcedimentoAnteriorItem {
   recebimentos: ProcedimentoAnteriorRecebimento[];
 }
 
+export type PacientesResumo = {
+  total: number;
+  novos_mes: number;
+  aniversariantes_mes: number;
+  incompletos: number;
+};
+
 export const patientsApi = {
-  list: (params?: { active?: boolean; page?: number; page_size?: number; all?: boolean | number | string }) =>
-    cbGetList<ClinicaPatient>("/patients/", params),
+  list: (params?: {
+    active?: boolean;
+    page?: number;
+    page_size?: number;
+    all?: boolean | number | string;
+    situacao?: string;
+    search?: string;
+    convenio?: string | number;
+    aniversariantes?: number | string | boolean;
+    incompletos?: number | string | boolean;
+  }) => cbGetList<ClinicaPatient>("/patients/", params),
+  resumo: () => cbGet<PacientesResumo>("/patients/resumo/"),
   get: (id: number) => cbGet<ClinicaPatient>(`/patients/${id}/`),
   delete: (id: number) => cbDelete(`/patients/${id}/`),
+  reativar: (id: number) => cbPost<ClinicaPatient & { message?: string }>(`/patients/${id}/reativar/`, {}),
   prazoPagamento: {
     get: (id: number) => cbGet<PrazoPagamentoPolitica>(`/patients/${id}/prazo-pagamento/`),
     save: (id: number, data: Partial<PrazoPagamentoPolitica> & { prazo_opcao_id?: number | null }) =>

@@ -4,7 +4,9 @@ import { useMemo } from "react";
 import { EntityListLoadMore } from "@/components/clinica-beleza/EntityListLoadMore";
 import { EntityListTable, type EntityListColumn } from "@/components/clinica-beleza/EntityListTable";
 import { PacienteAvatar } from "@/components/clinica-beleza/PacienteAvatar";
+import { calcularIdadeAnos } from "@/components/clinica-beleza/prontuario/prontuario-utils";
 import {
+  entityActive,
   entityEmail,
   entityName,
   entityPhone,
@@ -12,13 +14,13 @@ import {
   patientCpf,
 } from "@/lib/clinica-beleza-entities";
 import { formatTelefone, formatCpf } from "@/lib/format-br";
-import { formatDate } from "@/lib/financeiro-helpers";
 import { CONVENIO_PARTICULAR_LABEL } from "@/lib/convenio-precos";
 import {
   DEFAULT_COLUNAS_PACIENTES,
   resolveColunasPacientes,
 } from "@/lib/clinica-pacientes-colunas-config";
 import type { Patient } from "../lib/paciente-form-utils";
+import { PacienteAcoesMenu, type PacienteListAction } from "./PacienteAcoesMenu";
 
 export interface PacienteListViewProps {
   list: Patient[];
@@ -28,27 +30,41 @@ export interface PacienteListViewProps {
   totalCount: number;
   pageSize: number;
   onPageChange: (page: number) => void;
+  onPageSizeChange?: (size: number) => void;
   onEdit: (patient: Patient) => void;
+  onAction: (action: PacienteListAction, patient: Patient) => void;
   colunasVisiveis?: string[];
   situacao?: "com_consulta" | "ativos" | "inativos" | "todos";
+  podeVerProntuario?: boolean;
+  podeVerFinanceiro?: boolean;
 }
 
-function sexoLabel(sexo: string | null | undefined): string {
-  if (sexo === "M") return "Masculino";
-  if (sexo === "F") return "Feminino";
-  return "—";
+const PAGE_SIZE_OPTIONS = [20, 50, 100];
+
+function SituacaoBadge({ ativo }: { ativo: boolean }) {
+  return ativo ? (
+    <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-xs font-medium bg-emerald-50 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300">
+      <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+      Ativo
+    </span>
+  ) : (
+    <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-xs font-medium bg-gray-100 text-gray-600 dark:bg-neutral-800 dark:text-gray-300">
+      <span className="w-1.5 h-1.5 rounded-full bg-gray-400" />
+      Arquivado
+    </span>
+  );
 }
 
-function buildColumnRegistry(): Record<string, EntityListColumn<Patient>> {
-  return {
-    nome: {
+function buildColumnRegistry(mostrarCpf: boolean): EntityListColumn<Patient>[] {
+  const cols: EntityListColumn<Patient>[] = [
+    {
       key: "nome",
-      header: "Nome",
+      header: "Cliente",
       className: "min-w-0",
       render: (p) => (
-        <div className="flex items-center gap-3 font-medium text-gray-900 dark:text-gray-100 min-w-0">
+        <div className="flex items-center gap-2.5 font-medium text-gray-900 dark:text-gray-100 min-w-0">
           <PacienteAvatar fotoUrl={p.foto_url} name={entityName(p)} size="sm" />
-          <span className="truncate">{entityName(p)}</span>
+          <span className="truncate uppercase tracking-wide text-[13px]">{entityName(p)}</span>
           {p.id < 0 && (
             <span className="text-xs text-amber-600 dark:text-amber-400 font-normal shrink-0">
               (offline)
@@ -57,7 +73,7 @@ function buildColumnRegistry(): Record<string, EntityListColumn<Patient>> {
         </div>
       ),
     },
-    telefone: {
+    {
       key: "telefone",
       header: "Telefone",
       className: "whitespace-nowrap",
@@ -67,17 +83,20 @@ function buildColumnRegistry(): Record<string, EntityListColumn<Patient>> {
         </span>
       ),
     },
-    email: {
+    {
       key: "email",
       header: "E-mail",
-      className: "max-w-[14rem]",
+      className: "max-w-[12rem]",
       render: (p) => (
         <span className="text-gray-700 dark:text-gray-300 truncate block">
           {entityEmail(p) || "—"}
         </span>
       ),
     },
-    cpf: {
+  ];
+
+  if (mostrarCpf) {
+    cols.push({
       key: "cpf",
       header: "CPF",
       className: "whitespace-nowrap",
@@ -86,44 +105,41 @@ function buildColumnRegistry(): Record<string, EntityListColumn<Patient>> {
           {formatCpf(patientCpf(p) || "") || "—"}
         </span>
       ),
+    });
+  }
+
+  cols.push(
+    {
+      key: "idade",
+      header: "Idade",
+      className: "whitespace-nowrap",
+      render: (p) => {
+        const idade = calcularIdadeAnos(patientBirthDate(p));
+        return (
+          <span className="text-gray-700 dark:text-gray-300">
+            {idade != null ? `${idade} anos` : "—"}
+          </span>
+        );
+      },
     },
-    convenio: {
+    {
       key: "convenio",
       header: "Convênio",
       render: (p) => (
-        <span className="text-gray-700 dark:text-gray-300 truncate block max-w-[10rem]">
+        <span className="text-gray-700 dark:text-gray-300 truncate block max-w-[9rem]">
           {p.convenio_name || CONVENIO_PARTICULAR_LABEL}
         </span>
       ),
     },
-    data_nascimento: {
-      key: "data_nascimento",
-      header: "Nascimento",
+    {
+      key: "situacao",
+      header: "Situação",
       className: "whitespace-nowrap",
-      render: (p) => (
-        <span className="text-gray-700 dark:text-gray-300">
-          {formatDate(patientBirthDate(p), "—")}
-        </span>
-      ),
+      render: (p) => <SituacaoBadge ativo={entityActive(p)} />,
     },
-    cidade: {
-      key: "cidade",
-      header: "Cidade",
-      render: (p) => (
-        <span className="text-gray-700 dark:text-gray-300 truncate block max-w-[10rem]">
-          {p.cidade || p.city || "—"}
-        </span>
-      ),
-    },
-    sexo: {
-      key: "sexo",
-      header: "Sexo",
-      className: "whitespace-nowrap",
-      render: (p) => (
-        <span className="text-gray-700 dark:text-gray-300">{sexoLabel(p.sexo)}</span>
-      ),
-    },
-  };
+  );
+
+  return cols;
 }
 
 export function PacienteListView({
@@ -134,18 +150,23 @@ export function PacienteListView({
   totalCount,
   pageSize,
   onPageChange,
+  onPageSizeChange,
   onEdit,
+  onAction,
   colunasVisiveis,
-  situacao = "com_consulta",
+  situacao = "ativos",
+  podeVerProntuario = false,
+  podeVerFinanceiro = false,
 }: PacienteListViewProps) {
-  const columns = useMemo(() => {
-    const registry = buildColumnRegistry();
+  const mostrarCpf = useMemo(() => {
     const keys =
       colunasVisiveis && colunasVisiveis.length > 0
         ? colunasVisiveis
         : DEFAULT_COLUNAS_PACIENTES;
-    return keys.map((key) => registry[key]).filter(Boolean);
+    return keys.includes("cpf");
   }, [colunasVisiveis]);
+
+  const columns = useMemo(() => buildColumnRegistry(mostrarCpf), [mostrarCpf]);
 
   const resumoMobile = resolveColunasPacientes(
     colunasVisiveis && colunasVisiveis.length > 0 ? colunasVisiveis : DEFAULT_COLUNAS_PACIENTES,
@@ -155,7 +176,7 @@ export function PacienteListView({
 
   if (loading) {
     return (
-      <div className="text-center py-20 text-gray-500 dark:text-gray-400">
+      <div className="text-center py-16 text-gray-500 dark:text-gray-400">
         Carregando...
       </div>
     );
@@ -165,14 +186,13 @@ export function PacienteListView({
     situacao === "com_consulta"
       ? "Nenhum cliente ativo com consulta finalizada."
       : situacao === "inativos"
-        ? "Nenhum cliente inativo."
+        ? "Nenhum cliente arquivado."
         : situacao === "ativos"
           ? "Nenhum cliente ativo."
           : "Nenhum cliente cadastrado. Clique em \"Novo Cliente\" para começar.";
+
   const empty = (
-    <div className="p-12 text-center text-gray-500 dark:text-gray-400">
-      {emptyText}
-    </div>
+    <div className="p-10 text-center text-gray-500 dark:text-gray-400">{emptyText}</div>
   );
 
   const cellText = (p: Patient, key: string): string => {
@@ -180,11 +200,17 @@ export function PacienteListView({
     if (key === "email") return entityEmail(p) || "—";
     if (key === "cpf") return formatCpf(patientCpf(p) || "") || "—";
     if (key === "convenio") return p.convenio_name || CONVENIO_PARTICULAR_LABEL;
-    if (key === "data_nascimento") return formatDate(patientBirthDate(p), "—");
-    if (key === "cidade") return p.cidade || p.city || "—";
-    if (key === "sexo") return sexoLabel(p.sexo);
     return "";
   };
+
+  const trailing = (p: Patient) => (
+    <PacienteAcoesMenu
+      patient={p}
+      podeVerProntuario={podeVerProntuario}
+      podeVerFinanceiro={podeVerFinanceiro}
+      onAction={onAction}
+    />
+  );
 
   return (
     <div className="rounded-xl bg-white/80 dark:bg-neutral-800/80 border border-gray-200 dark:border-neutral-700 shadow-sm overflow-hidden w-full max-w-full min-w-0">
@@ -194,7 +220,7 @@ export function PacienteListView({
         <>
           <ul className="sm:hidden divide-y divide-gray-100 dark:divide-neutral-700">
             {list.map((p) => (
-              <li key={p.id}>
+              <li key={p.id} className="flex items-center gap-1 pr-1">
                 <div
                   role="button"
                   tabIndex={0}
@@ -205,23 +231,20 @@ export function PacienteListView({
                       onEdit(p);
                     }
                   }}
-                  className="w-full flex items-center gap-3 px-3 py-3 text-left touch-manipulation active:bg-gray-50 dark:active:bg-neutral-700/40 min-w-0 cursor-pointer"
+                  className="flex-1 flex items-center gap-3 px-3 py-2.5 text-left touch-manipulation active:bg-gray-50 dark:active:bg-neutral-700/40 min-w-0 cursor-pointer"
                 >
                   <PacienteAvatar fotoUrl={p.foto_url} name={entityName(p)} size="sm" />
                   <div className="min-w-0 flex-1">
-                    <p className="font-medium text-gray-900 dark:text-gray-100 truncate">
+                    <p className="font-medium text-gray-900 dark:text-gray-100 truncate uppercase text-[13px]">
                       {entityName(p)}
-                      {p.id < 0 ? (
-                        <span className="text-xs text-amber-600 dark:text-amber-400 font-normal ml-1">
-                          (offline)
-                        </span>
-                      ) : null}
                     </p>
                     <p className="text-xs text-gray-500 dark:text-gray-400 truncate mt-0.5">
                       {resumoMobile.map((k) => cellText(p, k)).filter(Boolean).slice(0, 2).join(" · ") || "—"}
                     </p>
                   </div>
+                  <SituacaoBadge ativo={entityActive(p)} />
                 </div>
+                {trailing(p)}
               </li>
             ))}
           </ul>
@@ -232,12 +255,32 @@ export function PacienteListView({
               rowKey={(p) => p.id}
               onRowClick={onEdit}
               columns={columns}
+              stickyHeader
+              trailingCell={trailing}
             />
           </div>
         </>
       )}
 
-      <div className="px-3 sm:px-0">
+      <div className="px-3 sm:px-4 py-2 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 border-t border-gray-100 dark:border-neutral-700">
+        {onPageSizeChange ? (
+          <label className="inline-flex items-center gap-2 text-xs text-gray-500">
+            Por página
+            <select
+              value={pageSize}
+              onChange={(e) => onPageSizeChange(Number(e.target.value))}
+              className="text-sm border border-gray-200 dark:border-neutral-600 rounded-lg px-2 py-1.5 bg-white dark:bg-neutral-800"
+            >
+              {PAGE_SIZE_OPTIONS.map((n) => (
+                <option key={n} value={n}>
+                  {n}
+                </option>
+              ))}
+            </select>
+          </label>
+        ) : (
+          <span />
+        )}
         <EntityListLoadMore
           page={page}
           totalPages={totalPages}
@@ -245,7 +288,7 @@ export function PacienteListView({
           pageSize={pageSize}
           loading={loading}
           onPageChange={onPageChange}
-          itemLabel="pacientes"
+          itemLabel="clientes"
         />
       </div>
     </div>

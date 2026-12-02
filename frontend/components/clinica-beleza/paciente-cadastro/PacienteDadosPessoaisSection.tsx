@@ -7,6 +7,7 @@ import {
   ordenarConveniosComParticularPrimeiro,
 } from "@/lib/convenio-precos";
 import { formatCpf, formatTelefone, toUpperCase } from "@/lib/format-br";
+import { calcularIdadeAnos } from "@/components/clinica-beleza/prontuario/prontuario-utils";
 import { PacienteFotoCadastro } from "@/components/clinica-beleza/pacientes-page/components/PacienteFotoCadastro";
 import { FieldLabel, FORM_SELECT_CLASS, IconInput, SECTION_TITLE_CLASS } from "./paciente-cadastro-ui";
 import type { PacienteFormState } from "./paciente-cadastro-types";
@@ -20,6 +21,8 @@ interface PacienteDadosPessoaisSectionProps {
   onChange: (patch: Partial<PacienteFormState>) => void;
   hideConvenio?: boolean;
   patientId?: number | null;
+  /** Quando true, a foto já está no cabeçalho compacto — evita duplicar bloco grande. */
+  compactHeader?: boolean;
 }
 
 export function PacienteDadosPessoaisSection({
@@ -31,23 +34,40 @@ export function PacienteDadosPessoaisSection({
   onChange,
   hideConvenio = false,
   patientId,
+  compactHeader = false,
 }: PacienteDadosPessoaisSectionProps) {
+  const idade = calcularIdadeAnos(form.birth_date || null);
+
   return (
-    <div className="space-y-4">
-      <p className={SECTION_TITLE_CLASS}>Dados pessoais</p>
+    <div className="space-y-3">
+      <p className={SECTION_TITLE_CLASS}>Dados pessoais e contato</p>
 
-      <PacienteFotoCadastro
-        slug={lojaSlug}
-        value={form.foto_url}
-        onChange={(url) => onChange({ foto_url: url })}
-        disabled={saving}
-        accentColor={accentColor}
-        patientId={patientId}
-        patientNome={form.name}
-        patientCpf={form.cpf}
-      />
+      {!compactHeader ? (
+        <PacienteFotoCadastro
+          slug={lojaSlug}
+          value={form.foto_url}
+          onChange={(url) => onChange({ foto_url: url })}
+          disabled={saving}
+          accentColor={accentColor}
+          patientId={patientId}
+          patientNome={form.name}
+          patientCpf={form.cpf}
+        />
+      ) : (
+        <PacienteFotoCadastro
+          slug={lojaSlug}
+          value={form.foto_url}
+          onChange={(url) => onChange({ foto_url: url })}
+          disabled={saving}
+          accentColor={accentColor}
+          patientId={patientId}
+          patientNome={form.name}
+          patientCpf={form.cpf}
+          label="Alterar foto"
+        />
+      )}
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
         <div className="sm:col-span-2">
           <FieldLabel>Nome completo *</FieldLabel>
           <IconInput
@@ -65,6 +85,14 @@ export function PacienteDadosPessoaisSection({
             type="date"
             value={form.birth_date}
             onChange={(e) => onChange({ birth_date: e.target.value })}
+          />
+        </div>
+        <div>
+          <FieldLabel>Idade</FieldLabel>
+          <input
+            readOnly
+            value={idade != null ? `${idade} anos` : "—"}
+            className={`${FORM_SELECT_CLASS} bg-gray-50 dark:bg-neutral-900 text-gray-500`}
           />
         </div>
         <div>
@@ -91,6 +119,17 @@ export function PacienteDadosPessoaisSection({
           />
         </div>
         <div>
+          <FieldLabel>Telefone</FieldLabel>
+          <IconInput
+            icon={Phone}
+            value={form.phone}
+            onChange={(e) => onChange({ phone: formatTelefone(e.target.value) })}
+            placeholder="(00) 00000-0000"
+            inputMode="tel"
+            maxLength={20}
+          />
+        </div>
+        <div>
           <FieldLabel>E-mail</FieldLabel>
           <IconInput
             icon={Mail}
@@ -98,17 +137,6 @@ export function PacienteDadosPessoaisSection({
             value={form.email}
             onChange={(e) => onChange({ email: e.target.value })}
             placeholder="email@exemplo.com"
-          />
-        </div>
-        <div>
-          <FieldLabel>Telefone</FieldLabel>
-          <IconInput
-            icon={Phone}
-            value={form.phone}
-            onChange={(e) => onChange({ phone: formatTelefone(e.target.value) })}
-            placeholder="(00) 00000-0000 ou +código"
-            inputMode="tel"
-            maxLength={20}
           />
         </div>
         {!hideConvenio && (
@@ -135,7 +163,7 @@ export function PacienteDadosPessoaisSection({
         )}
       </div>
 
-      <label className="flex items-start gap-2.5 cursor-pointer pt-1">
+      <label className="flex items-start gap-2.5 cursor-pointer pt-0.5">
         <input
           type="checkbox"
           checked={form.allow_whatsapp}
@@ -144,7 +172,7 @@ export function PacienteDadosPessoaisSection({
           style={{ accentColor }}
         />
         <span className="text-xs text-gray-600 dark:text-gray-400 leading-snug">
-          Permitir WhatsApp (lembretes e cobranças) — LGPD
+          Preferências de comunicação: permitir WhatsApp (lembretes e cobranças) — LGPD
         </span>
       </label>
     </div>

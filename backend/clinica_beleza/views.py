@@ -60,6 +60,8 @@ from .views_pacientes import (  # noqa: F401
     PatientDetailView,
     PatientListView,
     PatientPrazoPagamentoView,
+    PatientReativarView,
+    PatientResumoView,
 )
 
 # Procedimentos

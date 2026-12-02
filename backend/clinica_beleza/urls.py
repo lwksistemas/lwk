@@ -37,6 +37,8 @@ from .views import (
     PatientFinanceiroResumoView,
     PatientListView,
     PatientPrazoPagamentoView,
+    PatientReativarView,
+    PatientResumoView,
     PrazoPagamentoClinicaDetailView,
     PrazoPagamentoClinicaListView,
     ProcedimentoAnteriorDetailView,
@@ -300,8 +302,10 @@ urlpatterns = [
     path("me/", MeView.as_view(), name="me"),
 
     # Pacientes
+    path("patients/resumo/", PatientResumoView.as_view(), name="patients-resumo"),
     path("patients/", PatientListView.as_view(), name="patients-list"),
     path("patients/<int:pk>/", PatientDetailView.as_view(), name="patients-detail"),
+    path("patients/<int:pk>/reativar/", PatientReativarView.as_view(), name="patients-reativar"),
     path("patients/<int:pk>/prazo-pagamento/", PatientPrazoPagamentoView.as_view(), name="patient-prazo-pagamento"),
     path(
         "patients/<int:pk>/financeiro-resumo/",

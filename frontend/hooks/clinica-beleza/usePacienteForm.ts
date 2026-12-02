@@ -1,9 +1,9 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { saveClinicaBelezaEntity } from "@/lib/clinica-beleza-crud";
-import { entityName } from "@/lib/clinica-beleza-entities";
-import { applyTelefoneInternacionalPayload, formatCep, toUpperCase } from "@/lib/format-br";
+import { entityActive, entityName } from "@/lib/clinica-beleza-entities";
+import { applyTelefoneInternacionalPayload, cpfValido, formatCep, toUpperCase, apenasDigitos } from "@/lib/format-br";
 import { consultaCep } from "@/lib/consulta-cep";
 import { salvarPacientesOffline } from "@/lib/offline-db";
 import { ClinicaBelezaAPI, type ConvenioItem } from "@/lib/clinica-beleza-api";
@@ -30,6 +30,22 @@ export interface UsePacienteFormOptions {
   voltarLista: () => void;
 }
 
+function emailValido(valor: string): boolean {
+  const v = valor.trim();
+  if (!v) return true;
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v);
+}
+
+function telefoneValido(valor: string): boolean {
+  const d = apenasDigitos(valor);
+  if (!d) return true;
+  return d.length >= 10 && d.length <= 13;
+}
+
+function serializeForm(form: PacienteFormState): string {
+  return JSON.stringify(form);
+}
+
 export function usePacienteForm({
   isNovo,
   editIdParam,
@@ -45,6 +61,12 @@ export function usePacienteForm({
   const [error, setError] = useState("");
   const [buscarCepLoading, setBuscarCepLoading] = useState(false);
   const [convenios, setConvenios] = useState<ConvenioItem[]>([]);
+  const initialSnapshot = useRef(serializeForm(PACIENTE_EMPTY_FORM));
+
+  const dirty = useMemo(
+    () => serializeForm(form) !== initialSnapshot.current,
+    [form],
+  );
 
   const { save: offlineSave, saving } = useOfflineSave<Patient>({
     entityType: "paciente",
@@ -70,6 +92,7 @@ export function usePacienteForm({
     if (isNovo) {
       setEditing(null);
       setForm(PACIENTE_EMPTY_FORM);
+      initialSnapshot.current = serializeForm(PACIENTE_EMPTY_FORM);
       setError("");
       return;
     }
@@ -77,7 +100,9 @@ export function usePacienteForm({
     const found = list.find((x) => String(x.id) === editIdParam);
     if (found) {
       setEditing(found);
-      setForm(patientToForm(found));
+      const next = patientToForm(found);
+      setForm(next);
+      initialSnapshot.current = serializeForm(next);
       setError("");
       return;
     }
@@ -87,7 +112,9 @@ export function usePacienteForm({
       .then((fetched) => {
         if (!cancelled) {
           setEditing(fetched as Patient);
-          setForm(patientToForm(fetched as Patient));
+          const next = patientToForm(fetched as Patient);
+          setForm(next);
+          initialSnapshot.current = serializeForm(next);
           setError("");
         }
       })
@@ -146,12 +173,55 @@ export function usePacienteForm({
     }
   };
 
+  const validarFormulario = (): string | null => {
+    if (!form.name.trim()) return "Nome é obrigatório.";
+    const cpfDigits = apenasDigitos(form.cpf);
+    if (cpfDigits && !cpfValido(form.cpf)) return "CPF inválido. Verifique os números digitados.";
+    if (!telefoneValido(form.phone)) return "Telefone inválido. Informe DDD + número.";
+    if (!emailValido(form.email)) return "E-mail inválido.";
+    return null;
+  };
+
+  const avisarDuplicata = async (): Promise<boolean> => {
+    const cpfDigits = apenasDigitos(form.cpf);
+    const phoneDigits = apenasDigitos(form.phone);
+    if (!cpfDigits && !phoneDigits) return true;
+    try {
+      const termo = cpfDigits || phoneDigits;
+      const items = await ClinicaBelezaAPI.patients.list({
+        search: termo,
+        situacao: "ativos",
+        page_size: 10,
+      });
+      const conflitos = items.filter((p) => {
+        if (editing && p.id === editing.id) return false;
+        const pCpf = apenasDigitos((p as Patient).cpf || "");
+        const pPhone = apenasDigitos((p as { telefone?: string; phone?: string }).telefone || (p as { phone?: string }).phone || "");
+        if (cpfDigits && pCpf && pCpf === cpfDigits) return true;
+        if (phoneDigits && pPhone && pPhone === phoneDigits) return true;
+        return false;
+      });
+      if (conflitos.length === 0) return true;
+      const nomes = conflitos.map((p) => entityName(p as Patient)).filter(Boolean).join(", ");
+      return confirm(
+        `Possível cadastro duplicado encontrado (${nomes || "outro cliente"}). Os registros não serão mesclados. Deseja continuar mesmo assim?`,
+      );
+    } catch {
+      return true;
+    }
+  };
+
   const save = async () => {
-    if (!form.name.trim()) {
-      setError("Nome é obrigatório.");
+    const erroValidacao = validarFormulario();
+    if (erroValidacao) {
+      setError(erroValidacao);
       return;
     }
+    const okDuplicata = await avisarDuplicata();
+    if (!okDuplicata) return;
+
     setError("");
+    const ativoAtual = editing ? entityActive(editing) : true;
     const body = applyTelefoneInternacionalPayload({
       name: form.name.trim(),
       phone: form.phone.trim() || null,
@@ -163,7 +233,7 @@ export function usePacienteForm({
       cidade: form.cidade.trim() || null,
       estado: form.uf.trim().toUpperCase() || null,
       notes: form.notes.trim() || null,
-      active: true,
+      active: ativoAtual,
       allow_whatsapp: form.allow_whatsapp,
       convenio: form.convenio ? Number(form.convenio) : null,
       foto_url: form.foto_url.trim() || null,
@@ -175,6 +245,7 @@ export function usePacienteForm({
       return;
     }
     if (result.offline) toast.warning(result.message);
+    initialSnapshot.current = serializeForm(form);
     voltarLista();
     load();
   };
@@ -183,20 +254,41 @@ export function usePacienteForm({
 
   const deletePaciente = async () => {
     if (!editing) return;
-    if (!confirm("Deseja realmente excluir este cliente? Agendamentos futuros serão cancelados.")) return;
+    if (
+      !confirm(
+        "Arquivar este cliente? O histórico de atendimentos, prontuários e financeiro será preservado. Agendamentos futuros em aberto serão cancelados.",
+      )
+    ) {
+      return;
+    }
     setDeleting(true);
     setError("");
     try {
-      // Usa apiClient direto para receber o body da resposta (cbDelete tipado como void).
       const { default: apiClient } = await import("@/lib/api-client");
       const res = await apiClient.delete<{ message?: string }>(`/clinica-beleza/patients/${editing.id}/`);
-      const msg = res.data?.message || "Cliente excluído com sucesso.";
+      const msg = res.data?.message || "Cliente arquivado.";
       toast.success(msg);
       voltarLista();
       load();
     } catch (err: unknown) {
       const msg = (err as { response?: { data?: { error?: string } } })?.response?.data?.error;
-      setError(msg || "Erro ao excluir cliente.");
+      setError(msg || "Erro ao arquivar cliente.");
+    } finally {
+      setDeleting(false);
+    }
+  };
+
+  const reativarPaciente = async () => {
+    if (!editing) return;
+    setDeleting(true);
+    setError("");
+    try {
+      await ClinicaBelezaAPI.patients.reativar(editing.id);
+      toast.success("Cliente reativado.");
+      setEditing({ ...editing, is_active: true, active: true });
+      load();
+    } catch {
+      setError("Erro ao reativar cliente.");
     } finally {
       setDeleting(false);
     }
@@ -209,11 +301,13 @@ export function usePacienteForm({
     error,
     saving,
     deleting,
+    dirty,
     convenios,
     buscarCepLoading,
     handleCepChange,
     handleBuscarCep,
     save,
     deletePaciente,
+    reativarPaciente,
   };
 }

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { useParams, useRouter } from "next/navigation";
+import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { ClinicaBelezaAPI, type ProntuarioData } from "@/lib/clinica-beleza-api";
 import { fetchHistoricoPaciente } from "@/lib/clinica-beleza-cadastros-api";
 import { formatApiErrorBody } from "@/lib/api-errors";
@@ -23,11 +23,25 @@ import type { ProntuarioTabId } from "./prontuario-types";
 export function useProntuarioPage() {
   const params = useParams();
   const router = useRouter();
+  const searchParams = useSearchParams();
   const toast = useToast();
   const slug = params.slug as string;
   const patientId = Number(params.id);
 
-  const [activeTab, setActiveTab] = useState<ProntuarioTabId>("resumo");
+  const tabParam = (searchParams.get("tab") || "").trim();
+  const initialTab: ProntuarioTabId =
+    tabParam === "financeiro" ||
+    tabParam === "resumo" ||
+    tabParam === "fotos" ||
+    tabParam === "atendimento" ||
+    tabParam === "anamnese" ||
+    tabParam === "evolucao" ||
+    tabParam === "receituario" ||
+    tabParam === "pedido_exame" ||
+    tabParam === "atestado"
+      ? tabParam
+      : "resumo";
+  const [activeTab, setActiveTab] = useState<ProntuarioTabId>(initialTab);
   const [data, setData] = useState<ProntuarioData | null>(null);
   const [loading, setLoading] = useState(false);
   const [patientName, setPatientName] = useState("");

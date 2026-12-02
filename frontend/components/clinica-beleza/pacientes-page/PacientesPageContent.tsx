@@ -2,62 +2,122 @@
 
 /**
  * Cadastro de Clientes - Clínica da Beleza
- * Lista em tela cheia; novo/editar ocupa a página inteira (sem modal).
+ * Lista com indicadores, busca/filtros e formulário em tela cheia.
  */
 
-import { useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
-import { Users } from "lucide-react";
+import { Filter, Users, X } from "lucide-react";
 import { useClinicaBelezaEntityList } from "@/hooks/clinica-beleza";
 import { ClinicaBelezaPageContent } from "@/components/clinica-beleza/ClinicaBelezaPageContent";
 import { ClinicaBelezaStandardPageHeader } from "@/components/clinica-beleza/ClinicaBelezaPageHeaderContext";
 import { CLINICA_BELEZA_PRIMARY } from "@/components/clinica-beleza/clinica-beleza-nav";
-import { LocalizarClienteButton } from "@/components/clinica-beleza/localizar-cliente/LocalizarClienteButton";
-import { LocalizarClienteModal } from "@/components/clinica-beleza/localizar-cliente/LocalizarClienteModal";
 import { PacienteCadastroForm } from "./components/PacienteCadastroForm";
 import { PacienteListView } from "./components/PacienteListView";
+import type { PacienteListAction } from "./components/PacienteAcoesMenu";
 import { useLojaTheme } from "@/hooks/useLojaTheme";
 import { useClinicaBelezaFormRouting } from "@/hooks/clinica-beleza/useClinicaBelezaFormRouting";
 import { usePacienteForm } from "@/hooks/clinica-beleza/usePacienteForm";
 import { usePacientesColunas } from "@/hooks/clinica-beleza/usePacientesColunas";
-import { entityActive } from "@/lib/clinica-beleza-entities";
+import { entityActive, entityName, entityPhone } from "@/lib/clinica-beleza-entities";
 import { buscarPacientesOffline, salvarPacientesOffline } from "@/lib/offline-db";
 import { buildProntuarioPacientePath } from "@/components/clinica-beleza/prontuario/prontuario-paths";
 import { useClinicaPodeVerConsulta } from "@/hooks/clinica-beleza/useClinicaPodeVerConsulta";
+import { ClinicaBelezaAPI, type PacientesResumo } from "@/lib/clinica-beleza-api";
+import { FORM_INPUT_CLASS } from "@/components/clinica-beleza/procedimentos-page/procedimentos-page-types";
+import { telefoneParaWhatsApp } from "@/lib/agendamento-online-format";
+import { useToast } from "@/components/ui/Toast";
 import type { Patient } from "./lib/paciente-form-utils";
+import type { ConvenioItem } from "@/lib/clinica-beleza-api";
+import { conveniosAtivos, ordenarConveniosComParticularPrimeiro } from "@/lib/convenio-precos";
 
 type SituacaoClientes = "com_consulta" | "ativos" | "inativos" | "todos";
 
-const SITUACOES_CLIENTES: { id: SituacaoClientes; label: string }[] = [
-  { id: "com_consulta", label: "Consulta finalizada" },
-  { id: "ativos", label: "Ativos" },
-  { id: "inativos", label: "Inativos" },
-  { id: "todos", label: "Todos" },
-];
+const DEBOUNCE_MS = 250;
 
 export function PacientesPageContent() {
   const params = useParams();
   const router = useRouter();
+  const toast = useToast();
   const slug = params.slug as string;
   const basePath = `/loja/${slug}/clinica-beleza/pacientes`;
   const { theme } = useLojaTheme(slug);
-  const [showLocalizar, setShowLocalizar] = useState(false);
-  const [situacao, setSituacao] = useState<SituacaoClientes>("com_consulta");
-  const queryParams = useMemo(() => ({ situacao }), [situacao]);
+  const accent = theme.corPrimaria || CLINICA_BELEZA_PRIMARY;
+
+  const [situacao, setSituacao] = useState<SituacaoClientes>("ativos");
+  const [busca, setBusca] = useState("");
+  const [buscaDebounced, setBuscaDebounced] = useState("");
+  const [filtrosAbertos, setFiltrosAbertos] = useState(false);
+  const [filtroConvenio, setFiltroConvenio] = useState("");
+  const [filtroAniversariantes, setFiltroAniversariantes] = useState(false);
+  const [filtroIncompletos, setFiltroIncompletos] = useState(false);
+  const [pageSize, setPageSize] = useState(20);
+  const [resumo, setResumo] = useState<PacientesResumo | null>(null);
+  const [convenios, setConvenios] = useState<ConvenioItem[]>([]);
+  const [podeVerFinanceiro, setPodeVerFinanceiro] = useState(false);
+
   const { podeVerConsulta, loaded: meLoaded } = useClinicaPodeVerConsulta();
   const { colunasKeys } = usePacientesColunas();
+
+  useEffect(() => {
+    const t = window.setTimeout(() => setBuscaDebounced(busca.trim()), DEBOUNCE_MS);
+    return () => window.clearTimeout(t);
+  }, [busca]);
+
+  useEffect(() => {
+    ClinicaBelezaAPI.patients
+      .resumo()
+      .then(setResumo)
+      .catch(() => setResumo(null));
+    ClinicaBelezaAPI.convenios
+      .list({ all: 1 })
+      .then((rows) => setConvenios(ordenarConveniosComParticularPrimeiro(conveniosAtivos(Array.isArray(rows) ? rows : []))))
+      .catch(() => setConvenios([]));
+    ClinicaBelezaAPI.me
+      .get()
+      .then((me) => {
+        setPodeVerFinanceiro(Boolean(me?.pode_ver_financeiro ?? me?.is_administrador));
+      })
+      .catch(() => setPodeVerFinanceiro(false));
+  }, []);
+
+  const queryParams = useMemo(() => {
+    const q: Record<string, string | number | undefined> = {
+      situacao,
+      search: buscaDebounced || undefined,
+      convenio: filtroConvenio || undefined,
+      aniversariantes: filtroAniversariantes ? 1 : undefined,
+      incompletos: filtroIncompletos ? 1 : undefined,
+    };
+    return q;
+  }, [situacao, buscaDebounced, filtroConvenio, filtroAniversariantes, filtroIncompletos]);
+
+  const filtrosAvancadosCount =
+    (filtroConvenio ? 1 : 0) + (filtroAniversariantes ? 1 : 0) + (filtroIncompletos ? 1 : 0);
+  const filtrosAvancadosAtivos = filtrosAvancadosCount > 0;
+
+  const limparFiltrosAvancados = useCallback(() => {
+    setFiltroConvenio("");
+    setFiltroAniversariantes(false);
+    setFiltroIncompletos(false);
+  }, []);
 
   const { isNovo, editIdParam, isFormView, voltarLista, abrirNovo, abrirEditar } =
     useClinicaBelezaFormRouting(basePath);
 
-  const { list, setList, loading, load, page, setPage, totalPages, pageSize, totalCount } =
+  const { list, setList, loading, load, page, setPage, totalPages, totalCount } =
     useClinicaBelezaEntityList<Patient>({
       path: "/patients/",
       fetchOffline: buscarPacientesOffline,
       saveOffline: salvarPacientesOffline,
       queryParams,
-      reloadDeps: [situacao],
+      pageSize,
+      reloadDeps: [situacao, buscaDebounced, filtroConvenio, filtroAniversariantes, filtroIncompletos, pageSize],
     });
+
+  const refreshResumo = useCallback(() => {
+    ClinicaBelezaAPI.patients.resumo().then(setResumo).catch(() => {});
+  }, []);
 
   const formState = usePacienteForm({
     isNovo,
@@ -65,24 +125,91 @@ export function PacientesPageContent() {
     isFormView,
     list,
     setList,
-    load,
+    load: () => {
+      load();
+      refreshResumo();
+    },
     voltarLista,
   });
 
-  const visibleList = list.filter((p) => {
-    if (situacao === "todos" || situacao === "com_consulta") return true;
-    const ativo = entityActive(p);
-    return situacao === "inativos" ? !ativo : ativo;
-  });
   const patientId = formState.editing?.id ?? (editIdParam ? Number(editIdParam) : null);
   const podeAbrirProntuario = Boolean(meLoaded && podeVerConsulta && patientId && patientId > 0);
+
+  const aplicarIndicador = (tipo: "total" | "novos" | "aniversariantes" | "incompletos") => {
+    setSituacao("ativos");
+    setBusca("");
+    setBuscaDebounced("");
+    limparFiltrosAvancados();
+    if (tipo === "aniversariantes") {
+      setFiltroAniversariantes(true);
+      setFiltrosAbertos(true);
+    } else if (tipo === "incompletos") {
+      setFiltroIncompletos(true);
+      setFiltrosAbertos(true);
+    }
+  };
+
+  const handleAction = async (action: PacienteListAction, patient: Patient) => {
+    const id = patient.id;
+    if (action === "edit") {
+      abrirEditar(id);
+      return;
+    }
+    if (action === "prontuario") {
+      router.push(buildProntuarioPacientePath(slug, id));
+      return;
+    }
+    if (action === "agendamentos") {
+      router.push(`/loja/${slug}/clinica-beleza/agenda`);
+      return;
+    }
+    if (action === "financeiro") {
+      router.push(`${buildProntuarioPacientePath(slug, id)}?tab=financeiro`);
+      return;
+    }
+    if (action === "whatsapp") {
+      const wa = telefoneParaWhatsApp(entityPhone(patient));
+      if (!wa) {
+        toast.warning("Cliente sem telefone cadastrado.");
+        return;
+      }
+      window.open(`https://wa.me/${wa}`, "_blank", "noopener,noreferrer");
+      return;
+    }
+    if (action === "arquivar") {
+      if (!confirm(`Arquivar ${entityName(patient)}? O histórico será preservado.`)) return;
+      try {
+        await ClinicaBelezaAPI.patients.delete(id);
+        toast.success("Cliente arquivado.");
+        load();
+        refreshResumo();
+      } catch {
+        toast.error("Não foi possível arquivar o cliente.");
+      }
+      return;
+    }
+    if (action === "reativar") {
+      try {
+        await ClinicaBelezaAPI.patients.reativar(id);
+        toast.success("Cliente reativado.");
+        load();
+        refreshResumo();
+      } catch {
+        toast.error("Não foi possível reativar o cliente.");
+      }
+    }
+  };
 
   if (isFormView) {
     return (
       <>
         <ClinicaBelezaStandardPageHeader
           title={formState.editing ? "Editar cliente" : "Novo cliente"}
-          subtitle={formState.editing ? undefined : "Cadastro de cliente da clínica"}
+          subtitle={
+            formState.editing
+              ? "Atualize os dados do cliente."
+              : "Cadastro de cliente da clínica"
+          }
           onBack={voltarLista}
           icon={Users}
         />
@@ -101,13 +228,37 @@ export function PacientesPageContent() {
             onSave={formState.save}
             onCancel={voltarLista}
             onDelete={formState.editing ? formState.deletePaciente : undefined}
+            onReativar={formState.editing && !entityActive(formState.editing) ? formState.reativarPaciente : undefined}
+            patientActive={formState.editing ? entityActive(formState.editing) : true}
             deleting={formState.deleting}
-            accentColor={theme.corPrimaria || CLINICA_BELEZA_PRIMARY}
+            accentColor={accent}
             lojaSlug={slug}
             patientId={patientId}
+            dirty={formState.dirty}
             onVerProntuario={
               podeAbrirProntuario
                 ? () => router.push(buildProntuarioPacientePath(slug, patientId as number))
+                : undefined
+            }
+            onVerAgendamentos={
+              patientId && patientId > 0
+                ? () => router.push(`/loja/${slug}/clinica-beleza/agenda`)
+                : undefined
+            }
+            onVerFinanceiro={
+              patientId && patientId > 0 && podeVerFinanceiro
+                ? () =>
+                    router.push(
+                      `${buildProntuarioPacientePath(slug, patientId as number)}?tab=financeiro`,
+                    )
+                : undefined
+            }
+            onAbrirWhatsApp={
+              patientId && patientId > 0 && formState.form.phone.trim()
+                ? () => {
+                    const wa = telefoneParaWhatsApp(formState.form.phone);
+                    if (wa) window.open(`https://wa.me/${wa}`, "_blank", "noopener,noreferrer");
+                  }
                 : undefined
             }
           />
@@ -120,43 +271,126 @@ export function PacientesPageContent() {
     <>
       <ClinicaBelezaStandardPageHeader
         title="Clientes"
-        subtitle="Cadastro de clientes da clínica"
+        subtitle="Cadastro e gerenciamento de clientes da clínica"
         newLabel="Novo Cliente"
         onNew={abrirNovo}
         icon={Users}
-        beforeLogout={
-          <LocalizarClienteButton
-            onClick={() => setShowLocalizar(true)}
-            title="Localizar cliente para editar"
-          />
-        }
       />
       <ClinicaBelezaPageContent>
-        <div className="flex flex-wrap items-center gap-2 mb-3">
-          <span className="text-sm text-gray-600 dark:text-gray-400">Mostrar</span>
-          <div className="inline-flex rounded-lg border border-gray-200 dark:border-neutral-600 overflow-hidden">
-            {SITUACOES_CLIENTES.map((opcao) => {
-              const selecionado = situacao === opcao.id;
-              return (
-                <button
-                  key={opcao.id}
-                  type="button"
-                  onClick={() => setSituacao(opcao.id)}
-                  className={`px-3 py-1.5 text-sm font-medium ${
-                    selecionado
-                      ? "text-white"
-                      : "bg-white dark:bg-neutral-800 text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-neutral-700"
-                  }`}
-                  style={selecionado ? { backgroundColor: theme.corPrimaria || CLINICA_BELEZA_PRIMARY } : undefined}
-                >
-                  {opcao.label}
-                </button>
-              );
-            })}
-          </div>
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-2 mb-3">
+          {[
+            { key: "total" as const, label: "Total de clientes", value: resumo?.total },
+            { key: "novos" as const, label: "Novos no mês", value: resumo?.novos_mes },
+            {
+              key: "aniversariantes" as const,
+              label: "Aniversariantes do mês",
+              value: resumo?.aniversariantes_mes,
+            },
+            { key: "incompletos" as const, label: "Cadastros incompletos", value: resumo?.incompletos },
+          ].map((card) => (
+            <button
+              key={card.key}
+              type="button"
+              onClick={() => aplicarIndicador(card.key)}
+              className="rounded-xl border border-gray-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 px-3 py-2.5 text-left hover:border-gray-300 dark:hover:border-neutral-500 transition-colors"
+            >
+              <p className="text-[11px] uppercase tracking-wide text-gray-500">{card.label}</p>
+              <p className="text-xl font-semibold text-gray-900 dark:text-gray-100 tabular-nums">
+                {card.value ?? "—"}
+              </p>
+            </button>
+          ))}
         </div>
+
+        <div className="mb-3 rounded-xl border border-gray-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 px-3 py-2.5 space-y-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <input
+              value={busca}
+              onChange={(e) => {
+                setBusca(e.target.value);
+              }}
+              className={`${FORM_INPUT_CLASS} flex-1 min-w-[12rem] sm:min-w-[18rem]`}
+              placeholder="Pesquisar por nome, CPF ou telefone…"
+            />
+            <select
+              value={situacao}
+              onChange={(e) => setSituacao(e.target.value as SituacaoClientes)}
+              className={`${FORM_INPUT_CLASS} w-full sm:w-auto sm:min-w-[9.5rem]`}
+            >
+              <option value="ativos">Ativos</option>
+              <option value="inativos">Arquivados</option>
+              <option value="todos">Todos</option>
+              <option value="com_consulta">Com consulta finalizada</option>
+            </select>
+            <button
+              type="button"
+              onClick={() => setFiltrosAbertos((v) => !v)}
+              className={`inline-flex items-center gap-1.5 px-3 py-2.5 rounded-lg border text-sm font-medium ${
+                filtrosAvancadosAtivos || filtrosAbertos
+                  ? "border-gray-400 dark:border-neutral-500 bg-gray-50 dark:bg-neutral-800 text-gray-900 dark:text-gray-100"
+                  : "border-gray-300 dark:border-neutral-600 text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-neutral-800"
+              }`}
+              aria-expanded={filtrosAbertos}
+            >
+              <Filter size={15} />
+              Filtros
+              {filtrosAvancadosCount > 0 ? (
+                <span className="ml-0.5 inline-flex min-w-[1.25rem] h-5 items-center justify-center rounded-full bg-gray-900 dark:bg-gray-100 text-white dark:text-gray-900 text-[11px] px-1.5 tabular-nums">
+                  {filtrosAvancadosCount}
+                </span>
+              ) : null}
+            </button>
+            {filtrosAvancadosAtivos ? (
+              <button
+                type="button"
+                onClick={limparFiltrosAvancados}
+                className="inline-flex items-center gap-1 px-2.5 py-2 text-xs font-medium text-gray-600 dark:text-gray-300 hover:text-gray-900 dark:hover:text-white"
+              >
+                <X size={13} />
+                Limpar filtros
+              </button>
+            ) : null}
+          </div>
+
+          {filtrosAbertos ? (
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-2 border-t border-gray-100 dark:border-neutral-800">
+              <select
+                value={filtroConvenio}
+                onChange={(e) => setFiltroConvenio(e.target.value)}
+                className={FORM_INPUT_CLASS}
+              >
+                <option value="">Todos os convênios</option>
+                <option value="particular">Particular</option>
+                {convenios.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.nome}
+                  </option>
+                ))}
+              </select>
+              <label className="inline-flex items-center gap-2 text-sm text-gray-700 dark:text-gray-200 px-1">
+                <input
+                  type="checkbox"
+                  checked={filtroAniversariantes}
+                  onChange={(e) => setFiltroAniversariantes(e.target.checked)}
+                  style={{ accentColor: accent }}
+                />
+                Aniversariantes do mês
+              </label>
+              <label className="inline-flex items-center gap-2 text-sm text-gray-700 dark:text-gray-200 px-1">
+                <input
+                  type="checkbox"
+                  checked={filtroIncompletos}
+                  onChange={(e) => setFiltroIncompletos(e.target.checked)}
+                  style={{ accentColor: accent }}
+                />
+                Cadastros incompletos
+              </label>
+            </div>
+          ) : null}
+        </div>
+
         <PacienteListView
-          list={visibleList}
+          list={list}
           loading={loading}
           situacao={situacao}
           page={page}
@@ -164,16 +398,16 @@ export function PacientesPageContent() {
           totalCount={totalCount ?? 0}
           pageSize={pageSize}
           onPageChange={setPage}
+          onPageSizeChange={(n) => {
+            setPageSize(n);
+          }}
           onEdit={(p) => abrirEditar(p.id)}
+          onAction={handleAction}
           colunasVisiveis={colunasKeys}
+          podeVerProntuario={Boolean(meLoaded && podeVerConsulta)}
+          podeVerFinanceiro={podeVerFinanceiro}
         />
       </ClinicaBelezaPageContent>
-      <LocalizarClienteModal
-        open={showLocalizar}
-        mode="edit"
-        onClose={() => setShowLocalizar(false)}
-        onSelectPatient={(p) => abrirEditar(p.id)}
-      />
     </>
   );
 }

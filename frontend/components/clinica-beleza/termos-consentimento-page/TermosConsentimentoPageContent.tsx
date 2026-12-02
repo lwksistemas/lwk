@@ -323,87 +323,92 @@ export function TermosConsentimentoPageContent() {
           ))}
         </div>
 
-        <div className="mb-4 rounded-xl border border-gray-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 px-4 py-3">
-          <p className="text-sm font-medium text-gray-800 dark:text-gray-200 mb-2">Cabeçalho do PDF</p>
-          <div className="flex flex-wrap gap-4 text-sm text-gray-700 dark:text-gray-300">
-            <label className="inline-flex items-center gap-2 cursor-pointer">
-              <input
-                type="radio"
-                name="pdf_cabecalho"
-                checked={pdfCabecalho === "logo"}
-                onChange={() => void salvarCabecalho("logo")}
-              />
-              Logomarca da clínica
-            </label>
-            <label className="inline-flex items-center gap-2 cursor-pointer">
-              <input
-                type="radio"
-                name="pdf_cabecalho"
-                checked={pdfCabecalho === "timbrado"}
-                onChange={() => void salvarCabecalho("timbrado")}
-              />
-              Papel timbrado
-            </label>
-          </div>
-          <p className="text-xs text-gray-500 mt-1">
-            Vale para termo simples e TCLE Interativo. O papel timbrado é o mesmo da Memed/prontuário.
-          </p>
-        </div>
+        <div className="mb-4 rounded-xl border border-gray-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 px-4 py-3 space-y-3">
+          <div className="flex flex-col lg:flex-row lg:items-start gap-4 lg:gap-6">
+            <div className="min-w-0 lg:flex-1">
+              <p className="text-sm font-medium text-gray-800 dark:text-gray-200 mb-2">Cabeçalho do PDF</p>
+              <div className="flex flex-wrap gap-4 text-sm text-gray-700 dark:text-gray-300">
+                <label className="inline-flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="radio"
+                    name="pdf_cabecalho"
+                    checked={pdfCabecalho === "logo"}
+                    onChange={() => void salvarCabecalho("logo")}
+                  />
+                  Logomarca da clínica
+                </label>
+                <label className="inline-flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="radio"
+                    name="pdf_cabecalho"
+                    checked={pdfCabecalho === "timbrado"}
+                    onChange={() => void salvarCabecalho("timbrado")}
+                  />
+                  Papel timbrado
+                </label>
+              </div>
+              <p className="text-xs text-gray-500 mt-1">
+                Vale para termo simples e TCLE Interativo. O papel timbrado é o mesmo da Memed/prontuário.
+              </p>
+            </div>
 
-        <div className="mb-4 space-y-2">
-          <div className="flex flex-wrap items-center gap-2">
-            <input
-              value={busca}
-              onChange={(e) => {
-                setBusca(e.target.value);
-                setPage(1);
-              }}
-              className={`${FORM_INPUT_CLASS} w-full md:w-[320px] md:max-w-[320px]`}
-              placeholder="Pesquisar por nome…"
-            />
-            <select
-              value={filtroSituacao}
-              onChange={(e) => {
-                setFiltroSituacao(e.target.value as SituacaoFiltro);
-                setPage(1);
-              }}
-              className={`${FORM_INPUT_CLASS} w-full sm:w-auto sm:min-w-[9.5rem]`}
-            >
-              <option value="ativos">Ativos</option>
-              <option value="arquivados">Arquivados</option>
-              <option value="todos">Todos</option>
-            </select>
-            <button
-              type="button"
-              onClick={() => setFiltrosAbertos((v) => !v)}
-              className={`inline-flex items-center gap-1.5 px-3 py-2.5 rounded-lg border text-sm font-medium ${
-                filtrosAvancadosAtivos || filtrosAbertos
-                  ? "border-gray-400 dark:border-neutral-500 bg-gray-50 dark:bg-neutral-800 text-gray-900 dark:text-gray-100"
-                  : "border-gray-300 dark:border-neutral-600 text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-neutral-800"
-              }`}
-              aria-expanded={filtrosAbertos}
-            >
-              <Filter size={15} />
-              Filtros
-              {filtrosAvancadosCount > 0 ? (
-                <span className="ml-0.5 inline-flex min-w-[1.25rem] h-5 items-center justify-center rounded-full bg-gray-900 dark:bg-gray-100 text-white dark:text-gray-900 text-[11px] px-1.5 tabular-nums">
-                  {filtrosAvancadosCount}
-                </span>
-              ) : null}
-            </button>
-            {filtrosAvancadosAtivos ? (
-              <button
-                type="button"
-                onClick={limparFiltrosAvancados}
-                className="inline-flex items-center gap-1 px-2.5 py-2 text-xs font-medium text-gray-600 dark:text-gray-300 hover:text-gray-900 dark:hover:text-white"
-              >
-                <X size={13} />
-                Limpar filtros
-              </button>
-            ) : null}
+            <div className="min-w-0 lg:flex-1 lg:pt-0.5">
+              <div className="flex flex-wrap items-center gap-2 lg:justify-end">
+                <input
+                  value={busca}
+                  onChange={(e) => {
+                    setBusca(e.target.value);
+                    setPage(1);
+                  }}
+                  className={`${FORM_INPUT_CLASS} w-full sm:w-[220px] lg:w-[240px]`}
+                  placeholder="Pesquisar por nome…"
+                />
+                <select
+                  value={filtroSituacao}
+                  onChange={(e) => {
+                    setFiltroSituacao(e.target.value as SituacaoFiltro);
+                    setPage(1);
+                  }}
+                  className={`${FORM_INPUT_CLASS} w-full sm:w-auto sm:min-w-[9.5rem]`}
+                >
+                  <option value="ativos">Ativos</option>
+                  <option value="arquivados">Arquivados</option>
+                  <option value="todos">Todos</option>
+                </select>
+                <button
+                  type="button"
+                  onClick={() => setFiltrosAbertos((v) => !v)}
+                  className={`inline-flex items-center gap-1.5 px-3 py-2.5 rounded-lg border text-sm font-medium ${
+                    filtrosAvancadosAtivos || filtrosAbertos
+                      ? "border-gray-400 dark:border-neutral-500 bg-gray-50 dark:bg-neutral-800 text-gray-900 dark:text-gray-100"
+                      : "border-gray-300 dark:border-neutral-600 text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-neutral-800"
+                  }`}
+                  aria-expanded={filtrosAbertos}
+                >
+                  <Filter size={15} />
+                  Filtros
+                  {filtrosAvancadosCount > 0 ? (
+                    <span className="ml-0.5 inline-flex min-w-[1.25rem] h-5 items-center justify-center rounded-full bg-gray-900 dark:bg-gray-100 text-white dark:text-gray-900 text-[11px] px-1.5 tabular-nums">
+                      {filtrosAvancadosCount}
+                    </span>
+                  ) : null}
+                </button>
+                {filtrosAvancadosAtivos ? (
+                  <button
+                    type="button"
+                    onClick={limparFiltrosAvancados}
+                    className="inline-flex items-center gap-1 px-2.5 py-2 text-xs font-medium text-gray-600 dark:text-gray-300 hover:text-gray-900 dark:hover:text-white"
+                  >
+                    <X size={13} />
+                    Limpar filtros
+                  </button>
+                ) : null}
+              </div>
+            </div>
           </div>
+
           {filtrosAbertos ? (
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 rounded-xl border border-gray-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 p-3">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1 border-t border-gray-100 dark:border-neutral-800">
               <select
                 value={filtroTipo}
                 onChange={(e) => {

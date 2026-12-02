@@ -5,7 +5,7 @@
  * Grade Dia/Semana própria, mês FullCalendar, bloqueio de horários.
  */
 
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import { useParams, useSearchParams } from "next/navigation";
 import { Plus } from "lucide-react";
 import type { AgendaEventData } from "@/lib/clinica-beleza-agenda-types";
@@ -28,6 +28,11 @@ export default function AgendaPage() {
   const params = useParams();
   const searchParams = useSearchParams();
   const slug = params.slug as string;
+  const pacienteParam = (searchParams.get("paciente") || searchParams.get("patient") || "").trim();
+  const pacienteIdFiltro =
+    pacienteParam && Number.isFinite(Number(pacienteParam)) && Number(pacienteParam) > 0
+      ? String(Number(pacienteParam))
+      : "";
 
   const [selectedProfessional, setSelectedProfessional] = useState<string>("");
   const [showModal, setShowModal] = useState(false);
@@ -36,7 +41,9 @@ export default function AgendaPage() {
   const [selectedDate, setSelectedDate] = useState<Date | null>(null);
   const [showModalBloqueio, setShowModalBloqueio] = useState(false);
   const [selectedBloqueio, setSelectedBloqueio] = useState<BloqueioSelecionado | null>(null);
-  const [modoAgenda, setModoAgenda] = useState<"grade" | "lista">("grade");
+  const [modoAgenda, setModoAgenda] = useState<"grade" | "lista">(
+    pacienteIdFiltro ? "lista" : "grade",
+  );
   const [createProfessionalId, setCreateProfessionalId] = useState("");
 
   useClinicaBelezaDark();
@@ -58,7 +65,23 @@ export default function AgendaPage() {
     bloqueios,
     carregarDados,
     recarregarEventos,
-  } = useAgendaData(selectedProfessional);
+  } = useAgendaData(selectedProfessional, pacienteIdFiltro);
+
+  const eventosVisiveis = useMemo(() => {
+    if (!pacienteIdFiltro) return eventos;
+    const pid = Number(pacienteIdFiltro);
+    return eventos.filter((evt) => {
+      const props = evt.extendedProps || {};
+      if (props.isBloqueio || props.isIntervalo) return false;
+      return Number(props.patient) === pid;
+    });
+  }, [eventos, pacienteIdFiltro]);
+
+  const nomePacienteFiltro = useMemo(() => {
+    if (!pacienteIdFiltro) return null;
+    const hit = eventosVisiveis.find((e) => e.extendedProps?.patient_name);
+    return hit?.extendedProps?.patient_name?.trim() || null;
+  }, [eventosVisiveis, pacienteIdFiltro]);
 
   const { calendarPlugins, ptBrLocale, visualAtivo } = useAgendaPageEffects({
     searchParams,
@@ -162,8 +185,19 @@ export default function AgendaPage() {
   return (
     <div className="relative flex min-h-0 flex-1 flex-col">
       <ClinicaBelezaStandardPageHeader
-        title="Agenda"
-        backHref={`/loja/${slug}/dashboard`}
+        title={pacienteIdFiltro ? "Agendamentos do cliente" : "Agenda"}
+        subtitle={
+          pacienteIdFiltro
+            ? nomePacienteFiltro
+              ? `Somente agendamentos de ${nomePacienteFiltro}`
+              : "Somente agendamentos do cliente selecionado"
+            : undefined
+        }
+        backHref={
+          pacienteIdFiltro
+            ? `/loja/${slug}/clinica-beleza/pacientes`
+            : `/loja/${slug}/dashboard`
+        }
         showOffline={false}
         extraActions={
           <AgendaPageHeaderActions
@@ -183,7 +217,12 @@ export default function AgendaPage() {
         <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 shadow-sm overflow-hidden">
           <AgendaCalendarSection
             modoAgenda={modoAgenda}
-            eventos={eventos}
+            eventos={eventosVisiveis}
+            emptyLabel={
+              pacienteIdFiltro
+                ? "Nenhum agendamento encontrado para este cliente."
+                : undefined
+            }
             calendarPlugins={calendarPlugins}
             ptBrLocale={ptBrLocale}
             selectedProfessional={selectedProfessional}

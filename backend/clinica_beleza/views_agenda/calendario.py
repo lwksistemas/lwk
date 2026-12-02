@@ -35,6 +35,13 @@ class AgendaView(APIView):
             )
         )
         qs = _apply_agenda_appointment_scope(qs, request)
+        patient_raw = (
+            request.query_params.get("patient")
+            or request.query_params.get("paciente")
+            or ""
+        ).strip()
+        if patient_raw.isdigit():
+            qs = qs.filter(patient_id=int(patient_raw))
         start_raw = request.query_params.get("start")
         end_raw = request.query_params.get("end")
         if start_raw:

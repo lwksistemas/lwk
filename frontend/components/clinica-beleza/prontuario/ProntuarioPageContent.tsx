@@ -54,6 +54,7 @@ export function ProntuarioPageContent() {
 
   const [isAdmin, setIsAdmin] = useState(false);
   const [podeVerFinanceiro, setPodeVerFinanceiro] = useState(false);
+  const [financeiroPermLoaded, setFinanceiroPermLoaded] = useState(false);
   const [protocoloAberto, setProtocoloAberto] = useState(false);
   const [headerCompacto, setHeaderCompacto] = useState(false);
   const scrollSentinelRef = useRef<HTMLDivElement | null>(null);
@@ -69,11 +70,13 @@ export function ProntuarioPageContent() {
         setPodeVerFinanceiro(
           Boolean(me.pode_ver_financeiro ?? me.is_administrador),
         );
+        setFinanceiroPermLoaded(true);
       })
       .catch(() => {
         if (!ativo) return;
         setIsAdmin(false);
         setPodeVerFinanceiro(false);
+        setFinanceiroPermLoaded(true);
       });
     return () => {
       ativo = false;
@@ -81,12 +84,14 @@ export function ProntuarioPageContent() {
   }, []);
 
   useEffect(() => {
+    // Só redireciona depois do /me: senão ?tab=financeiro cai em Resumo no carregamento.
+    if (!financeiroPermLoaded) return;
     if (!podeVerFinanceiro && activeTab === "financeiro") {
       handleTabChange("resumo");
     }
     // handleTabChange muda a cada render; só reage a permissão/aba.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [podeVerFinanceiro, activeTab]);
+  }, [financeiroPermLoaded, podeVerFinanceiro, activeTab]);
 
   useEffect(() => {
     const sentinel = scrollSentinelRef.current;
@@ -190,7 +195,7 @@ export function ProntuarioPageContent() {
               onClose={() => setProtocoloAberto(false)}
             />
           )}
-          {showDocsLoading ? (
+          {showDocsLoading || (activeTab === "financeiro" && !financeiroPermLoaded) ? (
             <div className="py-16 text-center text-sm text-gray-500 dark:text-gray-400">
               Carregando prontuário…
             </div>

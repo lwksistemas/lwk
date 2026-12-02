@@ -33,7 +33,8 @@ export const clinicaBelezaQueryKeys = {
   patientSearch: (q: string) => ["clinica-beleza", "patients-search", q] as const,
   historicoPaciente: (patientId: number) => ["clinica-beleza", "historico-paciente", patientId] as const,
   agendaPatients: () => ["clinica-beleza", "patients", "agenda"] as const,
-  agendaEvents: (professionalId: string) => ["clinica-beleza", "agenda-events", professionalId] as const,
+  agendaEvents: (professionalId: string, patientId = "") =>
+    ["clinica-beleza", "agenda-events", professionalId, patientId] as const,
   agendaBloqueios: (professionalId: string) => ["clinica-beleza", "agenda-bloqueios", professionalId] as const,
   horariosTrabalho: (professionalId: string) => ["clinica-beleza", "horarios-trabalho", professionalId] as const,
 };
@@ -114,10 +115,28 @@ export function syncAgendaFetchRangeToVisible(visibleStart: string, visibleEnd: 
   return true;
 }
 
-export async function fetchClinicaAgendaEvents(professionalId: string): Promise<AgendaEventData[]> {
+export async function fetchClinicaAgendaEvents(
+  professionalId: string,
+  patientId?: string | number | null,
+): Promise<AgendaEventData[]> {
   const params = new URLSearchParams();
-  params.set("start", agendaFetchRange.start);
-  params.set("end", agendaFetchRange.end);
+  const paciente = patientId != null && String(patientId).trim() !== "" ? String(patientId).trim() : "";
+  if (paciente) {
+    // Visão do cliente: janela ampla (passado + futuro) sem depender da grade visível.
+    const agora = new Date();
+    params.set(
+      "start",
+      ymdLocal(new Date(agora.getFullYear(), agora.getMonth(), agora.getDate() - 90)),
+    );
+    params.set(
+      "end",
+      ymdLocal(new Date(agora.getFullYear(), agora.getMonth(), agora.getDate() + 90)),
+    );
+    params.set("patient", paciente);
+  } else {
+    params.set("start", agendaFetchRange.start);
+    params.set("end", agendaFetchRange.end);
+  }
   if (professionalId) params.set("professional", professionalId);
   const res = await clinicaBelezaFetch(`/agenda/?${params.toString()}`);
   if (!res.ok) return [];

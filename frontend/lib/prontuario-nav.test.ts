@@ -7,7 +7,9 @@ import {
   usuarioPodeVerConsulta,
 } from "@/components/clinica-beleza/clinica-beleza-nav";
 import {
+  buildAgendaPacientePath,
   buildProntuarioAgendamentoPath,
+  buildProntuarioFinanceiroPath,
   buildProntuarioPacientePath,
   isProntuarioPacientePath,
 } from "@/components/clinica-beleza/prontuario/prontuario-paths";
@@ -16,6 +18,15 @@ describe("prontuario paths", () => {
   it("monta a ficha do paciente", () => {
     expect(buildProntuarioPacientePath("clinicaharmonis", 9)).toBe(
       "/loja/clinicaharmonis/clinica-beleza/pacientes/9/prontuario",
+    );
+  });
+
+  it("monta atalhos de financeiro e agenda do cliente", () => {
+    expect(buildProntuarioFinanceiroPath("clinicaharmonis", 9)).toBe(
+      "/loja/clinicaharmonis/clinica-beleza/pacientes/9/prontuario?tab=financeiro",
+    );
+    expect(buildAgendaPacientePath("clinicaharmonis", 9)).toBe(
+      "/loja/clinicaharmonis/agenda?paciente=9",
     );
   });
 

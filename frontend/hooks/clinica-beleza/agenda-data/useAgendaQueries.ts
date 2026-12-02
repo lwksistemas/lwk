@@ -77,7 +77,11 @@ export function useAgendaCadastroQueries(isOnline: boolean) {
   };
 }
 
-export function useAgendaCalendarQueries(isOnline: boolean, selectedProfessional: string) {
+export function useAgendaCalendarQueries(
+  isOnline: boolean,
+  selectedProfessional: string,
+  patientId = "",
+) {
   const horariosQuery = useQuery({
     queryKey: clinicaBelezaQueryKeys.horariosTrabalho(selectedProfessional),
     queryFn: () => fetchClinicaHorariosTrabalho(selectedProfessional),
@@ -85,18 +89,18 @@ export function useAgendaCalendarQueries(isOnline: boolean, selectedProfessional
   });
 
   const eventsQuery = useQuery({
-    queryKey: clinicaBelezaQueryKeys.agendaEvents(selectedProfessional),
-    queryFn: () => fetchClinicaAgendaEvents(selectedProfessional),
+    queryKey: clinicaBelezaQueryKeys.agendaEvents(selectedProfessional, patientId),
+    queryFn: () => fetchClinicaAgendaEvents(selectedProfessional, patientId || null),
     enabled: isOnline,
-    staleTime: Infinity,
+    staleTime: patientId ? 0 : Infinity,
     refetchOnWindowFocus: false,
-    refetchOnMount: false,
+    refetchOnMount: patientId ? "always" : false,
   });
 
   const bloqueiosQuery = useQuery({
     queryKey: clinicaBelezaQueryKeys.agendaBloqueios(selectedProfessional),
     queryFn: () => fetchClinicaAgendaBloqueios(selectedProfessional),
-    enabled: isOnline,
+    enabled: isOnline && !patientId,
   });
 
   const horariosTrabalho = (horariosQuery.data ?? []) as HorarioTrabalhoRow[];
@@ -134,6 +138,7 @@ export function useAgendaRefresh(
   isOnline: boolean,
   selectedProfessional: string,
   loadOffline: () => Promise<void>,
+  patientId = "",
 ) {
   const queryClient = useQueryClient();
 
@@ -154,20 +159,22 @@ export function useAgendaRefresh(
         queryKey: clinicaBelezaQueryKeys.horariosTrabalho(selectedProfessional),
       }),
       queryClient.refetchQueries({
-        queryKey: clinicaBelezaQueryKeys.agendaEvents(selectedProfessional),
+        queryKey: clinicaBelezaQueryKeys.agendaEvents(selectedProfessional, patientId),
       }),
-      queryClient.refetchQueries({
-        queryKey: clinicaBelezaQueryKeys.agendaBloqueios(selectedProfessional),
-      }),
+      patientId
+        ? Promise.resolve()
+        : queryClient.refetchQueries({
+            queryKey: clinicaBelezaQueryKeys.agendaBloqueios(selectedProfessional),
+          }),
     ]);
-  }, [isOnline, loadOffline, queryClient, selectedProfessional]);
+  }, [isOnline, loadOffline, patientId, queryClient, selectedProfessional]);
 
   const recarregarEventos = useCallback(async () => {
     if (!isOnline) return;
     await queryClient.refetchQueries({
-      queryKey: clinicaBelezaQueryKeys.agendaEvents(selectedProfessional),
+      queryKey: clinicaBelezaQueryKeys.agendaEvents(selectedProfessional, patientId),
     });
-  }, [isOnline, queryClient, selectedProfessional]);
+  }, [isOnline, patientId, queryClient, selectedProfessional]);
 
   const setPatients = useCallback(
     (updater: ClinicaPatient[] | ((prev: ClinicaPatient[]) => ClinicaPatient[])) => {

@@ -12,7 +12,7 @@ import {
   useAgendaRefresh,
 } from "./useAgendaQueries";
 
-export function useAgendaData(selectedProfessional: string) {
+export function useAgendaData(selectedProfessional: string, patientId = "") {
   const isOnline = useAgendaOnlineStatus();
   const statusColors = useAgendaStatusColors();
 
@@ -28,6 +28,7 @@ export function useAgendaData(selectedProfessional: string) {
   const { eventsQuery, horariosTrabalho, bloqueios } = useAgendaCalendarQueries(
     isOnline,
     selectedProfessional,
+    patientId,
   );
   const horariosPorProfissional = useAgendaHorariosTodos(
     isOnline,
@@ -41,7 +42,7 @@ export function useAgendaData(selectedProfessional: string) {
     isOnline,
     selectedProfessional,
     eventsData: eventsQuery.data,
-    bloqueios,
+    bloqueios: patientId ? [] : bloqueios,
     horariosTrabalho,
     horariosPorProfissional,
     professionals,
@@ -54,6 +55,7 @@ export function useAgendaData(selectedProfessional: string) {
     isOnline,
     selectedProfessional,
     loadOffline,
+    patientId,
   );
 
   const loading = agendaGradeAindaCarregando({

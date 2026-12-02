@@ -91,6 +91,7 @@ function fcViewFromGrade(view: "day" | "week" | "month"): string {
 export function AgendaCalendarSection({
   modoAgenda,
   eventos,
+  emptyLabel,
   calendarPlugins,
   ptBrLocale,
   selectedProfessional,
@@ -114,6 +115,7 @@ export function AgendaCalendarSection({
 }: {
   modoAgenda: "grade" | "lista";
   eventos: AgendaEventData[];
+  emptyLabel?: string;
   calendarPlugins: unknown[];
   ptBrLocale: unknown;
   selectedProfessional: string;
@@ -294,7 +296,11 @@ export function AgendaCalendarSection({
   if (modoAgenda === "lista") {
     return (
       <div className="flex-1 min-h-0 p-2 sm:p-3 overflow-auto overscroll-contain agenda-scroll-root">
-        <AgendaListaColunas eventos={eventos} onAbrir={onAbrirLista} />
+        <AgendaListaColunas
+          eventos={eventos}
+          onAbrir={onAbrirLista}
+          emptyLabel={emptyLabel}
+        />
       </div>
     );
   }

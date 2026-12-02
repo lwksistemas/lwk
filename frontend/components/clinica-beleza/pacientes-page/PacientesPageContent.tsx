@@ -21,7 +21,11 @@ import { usePacienteForm } from "@/hooks/clinica-beleza/usePacienteForm";
 import { usePacientesColunas } from "@/hooks/clinica-beleza/usePacientesColunas";
 import { entityActive, entityName, entityPhone } from "@/lib/clinica-beleza-entities";
 import { buscarPacientesOffline, salvarPacientesOffline } from "@/lib/offline-db";
-import { buildProntuarioPacientePath } from "@/components/clinica-beleza/prontuario/prontuario-paths";
+import {
+  buildAgendaPacientePath,
+  buildProntuarioFinanceiroPath,
+  buildProntuarioPacientePath,
+} from "@/components/clinica-beleza/prontuario/prontuario-paths";
 import { useClinicaPodeVerConsulta } from "@/hooks/clinica-beleza/useClinicaPodeVerConsulta";
 import { ClinicaBelezaAPI, type PacientesResumo } from "@/lib/clinica-beleza-api";
 import { FORM_INPUT_CLASS } from "@/components/clinica-beleza/procedimentos-page/procedimentos-page-types";
@@ -200,11 +204,11 @@ export function PacientesPageContent() {
       return;
     }
     if (action === "agendamentos") {
-      router.push(`/loja/${slug}/clinica-beleza/agenda`);
+      router.push(buildAgendaPacientePath(slug, id));
       return;
     }
     if (action === "financeiro") {
-      router.push(`${buildProntuarioPacientePath(slug, id)}?tab=financeiro`);
+      router.push(buildProntuarioFinanceiroPath(slug, id));
       return;
     }
     if (action === "whatsapp") {
@@ -282,15 +286,12 @@ export function PacientesPageContent() {
             }
             onVerAgendamentos={
               patientId && patientId > 0
-                ? () => router.push(`/loja/${slug}/clinica-beleza/agenda`)
+                ? () => router.push(buildAgendaPacientePath(slug, patientId as number))
                 : undefined
             }
             onVerFinanceiro={
               patientId && patientId > 0 && podeVerFinanceiro
-                ? () =>
-                    router.push(
-                      `${buildProntuarioPacientePath(slug, patientId as number)}?tab=financeiro`,
-                    )
+                ? () => router.push(buildProntuarioFinanceiroPath(slug, patientId as number))
                 : undefined
             }
             onAbrirWhatsApp={

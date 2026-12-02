@@ -29,7 +29,7 @@ export function useProntuarioPage() {
   const patientId = Number(params.id);
 
   const tabParam = (searchParams.get("tab") || "").trim();
-  const initialTab: ProntuarioTabId =
+  const tabFromUrl: ProntuarioTabId =
     tabParam === "financeiro" ||
     tabParam === "resumo" ||
     tabParam === "fotos" ||
@@ -41,7 +41,12 @@ export function useProntuarioPage() {
     tabParam === "atestado"
       ? tabParam
       : "resumo";
-  const [activeTab, setActiveTab] = useState<ProntuarioTabId>(initialTab);
+  const [activeTab, setActiveTab] = useState<ProntuarioTabId>(tabFromUrl);
+
+  // Deep-link (?tab=financeiro etc.): mantém a aba alinhada à URL após navegação client-side.
+  useEffect(() => {
+    setActiveTab(tabFromUrl);
+  }, [tabFromUrl, patientId]);
   const [data, setData] = useState<ProntuarioData | null>(null);
   const [loading, setLoading] = useState(false);
   const [patientName, setPatientName] = useState("");

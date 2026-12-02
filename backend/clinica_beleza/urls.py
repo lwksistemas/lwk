@@ -268,6 +268,8 @@ from .views_termos_consentimento import (
     TermoConsentimentoPreviewPdfView,
     TermoConsentimentoTemplateDetailView,
     TermoConsentimentoTemplateListView,
+    TermoConsentimentoVersaoDetailView,
+    TermoConsentimentoVersaoPdfView,
     TermoConsentimentoVersoesView,
 )
 from .views_texto import RevisarTextoClinicoView
@@ -614,6 +616,16 @@ urlpatterns = [
     path("termos-consentimento/config/", TermoConsentimentoConfigView.as_view(), name="termos-consentimento-config"),
     path("termos-consentimento/preview-pdf/", TermoConsentimentoPreviewPdfView.as_view(), name="termos-consentimento-preview-pdf"),
     path("termos-consentimento/<int:pk>/versoes/", TermoConsentimentoVersoesView.as_view(), name="termos-consentimento-versoes"),
+    path(
+        "termos-consentimento/<int:pk>/versoes/<int:versao>/",
+        TermoConsentimentoVersaoDetailView.as_view(),
+        name="termos-consentimento-versao-detail",
+    ),
+    path(
+        "termos-consentimento/<int:pk>/versoes/<int:versao>/pdf/",
+        TermoConsentimentoVersaoPdfView.as_view(),
+        name="termos-consentimento-versao-pdf",
+    ),
     path("termos-consentimento/<int:pk>/", TermoConsentimentoTemplateDetailView.as_view(), name="termos-consentimento-detail"),
     # Documentos da consulta
     path("consultas/<int:consulta_id>/documentos/", ConsultaDocumentoListView.as_view(), name="consulta-documentos-list"),

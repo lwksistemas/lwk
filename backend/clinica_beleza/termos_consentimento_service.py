@@ -342,6 +342,19 @@ CAMPOS_VERSIONADOS = (
 )
 
 
+_ROTULOS_CAMPO_VERSAO = {
+    "nome": "nome",
+    "tipo": "tipo",
+    "introducao": "introdução",
+    "conteudo": "conteúdo",
+    "secoes": "seções",
+    "obrigatorio": "obrigatoriedade",
+    "exige_assinatura_paciente": "assinatura do paciente",
+    "exige_assinatura_profissional": "assinatura do profissional",
+    "momento_bloqueio": "momento do bloqueio",
+}
+
+
 def snapshot_template(template) -> dict:
     """Valores do template que entram numa versão (cópia, não referência)."""
     snap = {campo: getattr(template, campo, None) for campo in CAMPOS_VERSIONADOS}
@@ -365,6 +378,90 @@ def _snapshot_da_versao(versao) -> dict:
     for campo in ("introducao", "conteudo"):
         snap[campo] = snap.get(campo) or ""
     return snap
+
+
+def descrever_alteracao_versao(anterior, atual) -> str:
+    """Resumo legível da diferença entre duas versões (ou 'Versão inicial')."""
+    if anterior is None:
+        return "Versão inicial"
+    antes = _snapshot_da_versao(anterior)
+    depois = _snapshot_da_versao(atual)
+    mudancas = [
+        _ROTULOS_CAMPO_VERSAO[campo]
+        for campo in CAMPOS_VERSIONADOS
+        if antes.get(campo) != depois.get(campo)
+    ]
+    if not mudancas:
+        return ""
+    if len(mudancas) == 1:
+        return f"Alteração em {mudancas[0]}"
+    if len(mudancas) == 2:
+        return f"Alteração em {mudancas[0]} e {mudancas[1]}"
+    return "Alteração em " + ", ".join(mudancas[:-1]) + f" e {mudancas[-1]}"
+
+
+def nomes_usuarios_por_ids(ids: list[int]) -> dict[int, str]:
+    """Resolve ids de usuário (auth) para nome de exibição; ignora ids inválidos."""
+    limpos = sorted({int(i) for i in ids if i})
+    if not limpos:
+        return {}
+    try:
+        from django.contrib.auth import get_user_model
+
+        User = get_user_model()
+        mapa: dict[int, str] = {}
+        for user in User.objects.using("default").filter(id__in=limpos).only(
+            "id", "first_name", "last_name", "username", "email",
+        ):
+            nome = (user.get_full_name() or "").strip()
+            if not nome:
+                nome = (getattr(user, "username", "") or "").strip()
+            if not nome:
+                nome = (getattr(user, "email", "") or "").strip()
+            if nome:
+                mapa[int(user.id)] = nome
+        return mapa
+    except Exception:
+        return {}
+
+
+def serializar_versao_template(
+    versao,
+    *,
+    is_atual: bool = False,
+    descricao: str = "",
+    created_by_nome: str | None = None,
+    incluir_conteudo: bool = True,
+) -> dict:
+    """Payload de leitura de uma versão (lista ou detalhe)."""
+    data = {
+        "id": versao.id,
+        "versao": versao.versao,
+        "nome": versao.nome,
+        "tipo": versao.tipo,
+        "obrigatorio": bool(versao.obrigatorio),
+        "exige_assinatura_paciente": bool(versao.exige_assinatura_paciente),
+        "exige_assinatura_profissional": bool(versao.exige_assinatura_profissional),
+        "momento_bloqueio": versao.momento_bloqueio,
+        "created_at": versao.created_at,
+        "created_by_id": versao.created_by_id,
+        "created_by_nome": created_by_nome,
+        "descricao_alteracao": descricao or None,
+        "is_atual": is_atual,
+    }
+    if incluir_conteudo:
+        data["introducao"] = versao.introducao or ""
+        data["conteudo"] = versao.conteudo or ""
+        data["secoes"] = versao.secoes or []
+    return data
+
+
+def obter_versao_template(template_id: int, numero: int):
+    return (
+        TermoConsentimentoTemplateVersion.objects.filter(
+            template_id=template_id, versao=numero,
+        ).first()
+    )
 
 
 def criar_versao_template(

@@ -113,24 +113,108 @@ class TermoConsentimentoVersoesView(GetObjectMixin, APIView):
     model_class = TermoConsentimentoTemplate
 
     def get(self, request, pk):
+        from .termos_consentimento_service import (
+            descrever_alteracao_versao,
+            nomes_usuarios_por_ids,
+            serializar_versao_template,
+        )
+
         obj = self.get_object(pk)
         if not obj:
             return Response({"error": "Termo não encontrado."}, status=status.HTTP_404_NOT_FOUND)
-        versoes = (
+        versoes = list(
             TermoConsentimentoTemplateVersion.objects.filter(template_id=obj.id)
             .order_by("-versao")
         )
-        data = [
-            {
-                "id": v.id,
-                "versao": v.versao,
-                "nome": v.nome,
-                "tipo": v.tipo,
-                "obrigatorio": v.obrigatorio,
-                "momento_bloqueio": v.momento_bloqueio,
-                "created_at": v.created_at,
-                "created_by_id": v.created_by_id,
-            }
-            for v in versoes
-        ]
-        return Response({"versao_atual": data[0]["versao"] if data else None, "results": data})
+        por_numero = {v.versao: v for v in versoes}
+        nomes = nomes_usuarios_por_ids([v.created_by_id for v in versoes if v.created_by_id])
+        atual = versoes[0].versao if versoes else None
+        data = []
+        for v in versoes:
+            anterior = por_numero.get(v.versao - 1)
+            data.append(
+                serializar_versao_template(
+                    v,
+                    is_atual=(v.versao == atual),
+                    descricao=descrever_alteracao_versao(anterior, v),
+                    created_by_nome=nomes.get(v.created_by_id) if v.created_by_id else None,
+                    incluir_conteudo=False,
+                ),
+            )
+        return Response({"versao_atual": atual, "results": data})
+
+
+class TermoConsentimentoVersaoDetailView(GetObjectMixin, APIView):
+    """GET — conteúdo completo de uma versão (somente consulta)."""
+
+    permission_classes = CLINICA_RECEPCAO
+    model_class = TermoConsentimentoTemplate
+
+    def get(self, request, pk, versao):
+        from .termos_consentimento_service import (
+            descrever_alteracao_versao,
+            nomes_usuarios_por_ids,
+            obter_versao_template,
+            serializar_versao_template,
+            ultima_versao_template,
+        )
+
+        obj = self.get_object(pk)
+        if not obj:
+            return Response({"error": "Termo não encontrado."}, status=status.HTTP_404_NOT_FOUND)
+        snap = obter_versao_template(obj.id, int(versao))
+        if not snap:
+            return Response({"error": "Versão não encontrada."}, status=status.HTTP_404_NOT_FOUND)
+        anterior = obter_versao_template(obj.id, snap.versao - 1) if snap.versao > 1 else None
+        atual = ultima_versao_template(obj)
+        nomes = nomes_usuarios_por_ids([snap.created_by_id] if snap.created_by_id else [])
+        return Response(
+            serializar_versao_template(
+                snap,
+                is_atual=bool(atual and atual.versao == snap.versao),
+                descricao=descrever_alteracao_versao(anterior, snap),
+                created_by_nome=nomes.get(snap.created_by_id) if snap.created_by_id else None,
+            ),
+        )
+
+
+class TermoConsentimentoVersaoPdfView(GetObjectMixin, APIView):
+    """GET — PDF do modelo da versão (dados fictícios, sem assinatura)."""
+
+    permission_classes = CLINICA_RECEPCAO
+    model_class = TermoConsentimentoTemplate
+
+    def get(self, request, pk, versao):
+        from .termo_consentimento_preview import resposta_pdf_preview
+        from .termos_consentimento_service import obter_versao_template
+
+        obj = self.get_object(pk)
+        if not obj:
+            return Response({"error": "Termo não encontrado."}, status=status.HTTP_404_NOT_FOUND)
+        loja_id = resolve_loja_id_from_request(request)
+        if not loja_id:
+            return Response({"error": "Loja não identificada."}, status=status.HTTP_400_BAD_REQUEST)
+        snap = obter_versao_template(obj.id, int(versao))
+        if not snap:
+            return Response({"error": "Versão não encontrada."}, status=status.HTTP_404_NOT_FOUND)
+        from .models import Procedure
+
+        nomes_proc = list(
+            Procedure.objects.filter(termo_template_id=obj.id, is_active=True)
+            .order_by("nome")
+            .values_list("nome", flat=True)[:20]
+        )
+        payload = {
+            "nome": f"{snap.nome} modelo v{snap.versao}",
+            "tipo": snap.tipo,
+            "introducao": snap.introducao or "",
+            "conteudo": snap.conteudo or "",
+            "secoes": snap.secoes or [],
+            "procedimento_nomes": nomes_proc or ["Procedimento exemplo"],
+        }
+        return resposta_pdf_preview(
+            loja_id,
+            payload,
+            disposition="attachment",
+            filename_prefix=f"Modelo_v{snap.versao}",
+        )

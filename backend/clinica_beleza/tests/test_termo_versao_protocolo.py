@@ -96,6 +96,17 @@ class VersionamentoTemplateTests(_VersaoTestBase):
         self.assertIs(again, v1)
         self.assertEqual(len(self.mgr.rows), 1)
 
+    def test_descricao_alteracao_versao_inicial_e_diff(self):
+        tpl = _template()
+        v1 = ts.criar_versao_template(tpl)
+        self.assertEqual(ts.descrever_alteracao_versao(None, v1), "Versão inicial")
+        tpl.conteudo = "Novo texto"
+        tpl.obrigatorio = False
+        v2 = ts.criar_versao_template(tpl)
+        desc = ts.descrever_alteracao_versao(v1, v2)
+        self.assertIn("conteúdo", desc)
+        self.assertIn("obrigatoriedade", desc)
+
     def test_forcar_cria_nova_mesmo_sem_mudanca(self):
         tpl = _template()
         ts.criar_versao_template(tpl)

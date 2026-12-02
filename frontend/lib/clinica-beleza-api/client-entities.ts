@@ -227,6 +227,32 @@ export const termosConsentimentoApi = {
     cbGet<{ versao_atual: number | null; results: TermoConsentimentoVersaoItem[] }>(
       `/termos-consentimento/${id}/versoes/`,
     ),
+  getVersao: (id: number, versao: number) =>
+    cbGet<TermoConsentimentoVersaoItem>(`/termos-consentimento/${id}/versoes/${versao}/`),
+  downloadVersaoPdf: async (id: number, versao: number) => {
+    const { clinicaBelezaFetch } = await import("./fetch");
+    const res = await clinicaBelezaFetch(`/termos-consentimento/${id}/versoes/${versao}/pdf/`);
+    if (!res.ok) {
+      const body = await res.json().catch(() => ({}));
+      throw body;
+    }
+    const blob = await res.blob();
+    const cd = res.headers.get("content-disposition") || "";
+    const star = cd.match(/filename\*=(?:UTF-8''|utf-8'')([^;]+)/i);
+    let filename = "";
+    if (star?.[1]) {
+      try {
+        filename = decodeURIComponent(star[1].trim().replace(/^"+|"+$/g, ""));
+      } catch {
+        filename = star[1].trim().replace(/^"+|"+$/g, "");
+      }
+    }
+    if (!filename) {
+      const plain = cd.match(/filename="([^"]+)"/i) || cd.match(/filename=([^;]+)/i);
+      filename = plain?.[1]?.trim() || `Modelo_termo_v${versao}.pdf`;
+    }
+    return { blob, filename };
+  },
   previewPdf: async (data: {
     nome?: string;
     tipo?: string;

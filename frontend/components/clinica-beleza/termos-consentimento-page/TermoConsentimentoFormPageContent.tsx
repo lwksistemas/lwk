@@ -1,7 +1,7 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { Eye, History, Loader2, Plus, Save, ScrollText, Trash2, X } from "lucide-react";
+import { Eye, History, Loader2, Plus, Save, ScrollText, Trash2 } from "lucide-react";
 import { useParams } from "next/navigation";
 import { ClinicaBelezaPageContent } from "@/components/clinica-beleza/ClinicaBelezaPageContent";
 import { ClinicaBelezaStandardPageHeader } from "@/components/clinica-beleza/ClinicaBelezaPageHeaderContext";
@@ -9,6 +9,10 @@ import { CLINICA_BELEZA_PRIMARY } from "@/components/clinica-beleza/clinica-bele
 import { useLojaTheme } from "@/hooks/useLojaTheme";
 import { FORM_INPUT_CLASS, FORM_LABEL_CLASS } from "@/components/clinica-beleza/procedimentos-page/procedimentos-page-types";
 import { ProcedimentosVinculadosField } from "./ProcedimentosVinculadosField";
+import {
+  TermoHistoricoVersoesModal,
+  TermoVersaoConteudoModal,
+} from "./TermoHistoricoVersoesModal";
 import { TermoTextoEditor } from "./TermoTextoEditor";
 import { TERMO_SECAO_TIPO_OPTIONS, TERMO_TIPO_OPTIONS } from "./termos-consentimento-utils";
 import { useTermoConsentimentoForm } from "./useTermoConsentimentoForm";
@@ -316,53 +320,21 @@ export function TermoConsentimentoFormPageContent() {
       </ClinicaBelezaPageContent>
 
       {page.showHistorico ? (
-        <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4">
-          <div className="w-full max-w-lg rounded-xl bg-white dark:bg-neutral-950 shadow-xl border border-gray-200 dark:border-neutral-800">
-            <div className="flex items-center justify-between px-4 py-3 border-b border-gray-200 dark:border-neutral-800">
-              <div>
-                <p className="text-sm font-semibold text-gray-900 dark:text-gray-100">Histórico de versões</p>
-                {page.versaoAtual ? (
-                  <p className="text-xs text-gray-500">Versão atual: {page.versaoAtual}</p>
-                ) : null}
-              </div>
-              <button
-                type="button"
-                onClick={() => page.setShowHistorico(false)}
-                className="text-gray-400 hover:text-gray-700"
-                aria-label="Fechar"
-              >
-                <X size={18} />
-              </button>
-            </div>
-            <ul className="max-h-80 overflow-y-auto divide-y divide-gray-100 dark:divide-neutral-800">
-              {page.versoes.length === 0 ? (
-                <li className="p-4 text-sm text-gray-500">Nenhuma versão registrada.</li>
-              ) : (
-                page.versoes.map((v) => (
-                  <li key={v.id} className="px-4 py-3 text-sm">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-medium text-gray-900 dark:text-gray-100">
-                        Versão {v.versao}
-                        {page.versaoAtual === v.versao ? (
-                          <span className="ml-2 text-[10px] uppercase tracking-wide text-emerald-700">atual</span>
-                        ) : null}
-                      </span>
-                      <span className="text-xs text-gray-500">
-                        {v.created_at
-                          ? new Date(v.created_at).toLocaleString("pt-BR")
-                          : "—"}
-                      </span>
-                    </div>
-                    <p className="text-xs text-gray-500 mt-0.5 truncate">{v.nome}</p>
-                  </li>
-                ))
-              )}
-            </ul>
-            <p className="px-4 py-3 text-[11px] text-gray-500 border-t border-gray-100 dark:border-neutral-800">
-              Documentos já assinados continuam com a versão congelada no momento do envio.
-            </p>
-          </div>
-        </div>
+        <TermoHistoricoVersoesModal
+          versaoAtual={page.versaoAtual}
+          versoes={page.versoes}
+          onClose={() => page.setShowHistorico(false)}
+          onVerConteudo={(v) => void page.verConteudoVersao(v)}
+          onBaixarPdf={(v) => void page.baixarPdfVersao(v)}
+          baixandoVersao={page.baixandoVersao}
+          visualizandoVersao={page.visualizandoVersao}
+        />
+      ) : null}
+      {page.versaoDetalhe ? (
+        <TermoVersaoConteudoModal
+          versao={page.versaoDetalhe}
+          onClose={() => page.setVersaoDetalhe(null)}
+        />
       ) : null}
     </>
   );

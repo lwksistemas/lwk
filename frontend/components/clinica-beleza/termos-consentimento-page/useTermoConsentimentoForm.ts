@@ -74,6 +74,9 @@ export function useTermoConsentimentoForm() {
   const [versoes, setVersoes] = useState<TermoConsentimentoVersaoItem[]>([]);
   const [showHistorico, setShowHistorico] = useState(false);
   const [previewing, setPreviewing] = useState(false);
+  const [baixandoVersao, setBaixandoVersao] = useState<number | null>(null);
+  const [visualizandoVersao, setVisualizandoVersao] = useState<number | null>(null);
+  const [versaoDetalhe, setVersaoDetalhe] = useState<TermoConsentimentoVersaoItem | null>(null);
 
   useEffect(() => {
     ClinicaBelezaAPI.procedures
@@ -200,6 +203,44 @@ export function useTermoConsentimentoForm() {
     }
   }, [editId]);
 
+  const verConteudoVersao = useCallback(async (versao: number) => {
+    if (!editId) return;
+    setVisualizandoVersao(versao);
+    setError("");
+    try {
+      const detalhe = await ClinicaBelezaAPI.termosConsentimento.getVersao(editId, versao);
+      setVersaoDetalhe(detalhe);
+    } catch {
+      setError("Não foi possível carregar o conteúdo desta versão.");
+    } finally {
+      setVisualizandoVersao(null);
+    }
+  }, [editId]);
+
+  const baixarPdfVersao = useCallback(async (versao: number) => {
+    if (!editId) return;
+    setBaixandoVersao(versao);
+    setError("");
+    try {
+      const { blob, filename } = await ClinicaBelezaAPI.termosConsentimento.downloadVersaoPdf(
+        editId,
+        versao,
+      );
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = filename || `Modelo_termo_v${versao}.pdf`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    } catch {
+      setError("Não foi possível baixar o PDF desta versão.");
+    } finally {
+      setBaixandoVersao(null);
+    }
+  }, [editId]);
+
   const salvar = useCallback(async () => {
     if (!form.nome.trim()) {
       setError("Informe o nome do termo.");
@@ -266,5 +307,11 @@ export function useTermoConsentimentoForm() {
     abrirHistorico,
     visualizarPdf,
     previewing,
+    verConteudoVersao,
+    baixarPdfVersao,
+    baixandoVersao,
+    visualizandoVersao,
+    versaoDetalhe,
+    setVersaoDetalhe,
   };
 }

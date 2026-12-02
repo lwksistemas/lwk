@@ -219,10 +219,18 @@ export interface TermoConsentimentoVersaoItem {
   versao: number;
   nome?: string;
   tipo?: TermoConsentimentoTipo;
+  introducao?: string;
+  conteudo?: string;
+  secoes?: TermoConsentimentoSecao[];
   obrigatorio?: boolean;
+  exige_assinatura_paciente?: boolean;
+  exige_assinatura_profissional?: boolean;
   momento_bloqueio?: TermoMomentoBloqueio;
   created_at?: string;
   created_by_id?: number | null;
+  created_by_nome?: string | null;
+  descricao_alteracao?: string | null;
+  is_atual?: boolean;
 }
 
 export interface TermoConsentimentoTemplateItem {

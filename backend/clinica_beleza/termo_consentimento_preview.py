@@ -128,13 +128,21 @@ def gerar_pdf_preview_template(loja_id: int, payload: dict):
         return gerar_pdf_termo_consentimento(termo_proc, incluir_assinaturas=False)
 
 
-def resposta_pdf_preview(loja_id: int, payload: dict) -> HttpResponse:
+def resposta_pdf_preview(
+    loja_id: int,
+    payload: dict,
+    *,
+    disposition: str = "inline",
+    filename_prefix: str = "Preview",
+) -> HttpResponse:
     buf = gerar_pdf_preview_template(loja_id, payload)
     nome = (payload.get("nome") or "termo").strip() or "termo"
     safe = "".join(ch if ch.isalnum() or ch in (" ", "-", "_") else "" for ch in nome)[:60].strip() or "termo"
-    filename = f"Preview_{safe.replace(' ', '_')}.pdf"
+    filename = f"{filename_prefix}_{safe.replace(' ', '_')}.pdf"
     response = HttpResponse(buf.getvalue(), content_type="application/pdf")
     response["Cache-Control"] = "no-store"
-    response["Content-Disposition"] = content_disposition_termo(filename, disposition="inline")
+    response["Content-Disposition"] = content_disposition_termo(
+        filename, disposition=disposition if disposition in ("attachment", "inline") else "inline",
+    )
     response["Access-Control-Expose-Headers"] = "Content-Disposition"
     return response

@@ -18,15 +18,14 @@ export const COLUNAS_CONSULTAS_DISPONIVEIS: ConsultasColunaDef[] = [
   { key: 'status', label: 'Status' },
 ];
 
-/** Padrão sem AGENDA (pedido Harmonis / listagem mais limpa). */
+/** Padrão alinhado ao layout modernizado de Atendimentos. */
 export const DEFAULT_COLUNAS_CONSULTAS = [
-  'numero',
   'patient',
   'procedure',
-  'date',
   'professional',
   'pagamento',
   'status',
+  'date',
 ];
 
 export function resolveColunasConsultas(

@@ -127,4 +127,23 @@ describe("intervaloPeriodoConsultas", () => {
       data_fim: "2026-08-31",
     });
   });
+
+  it("hoje e histórico", () => {
+    expect(intervaloPeriodoConsultas("hoje", { inicio: "", fim: "" }, new Date(2026, 8, 28))).toEqual({
+      data_inicio: "2026-09-28",
+      data_fim: "2026-09-28",
+    });
+    expect(intervaloPeriodoConsultas("historico")).toEqual({
+      data_inicio: "",
+      data_fim: "",
+    });
+  });
+});
+
+describe("buildConsultasListQueryParams search e vista null", () => {
+  it("inclui search e permite vista sem filtro", () => {
+    expect(buildConsultasListQueryParams({ search: "gisele", vista: null })).toEqual({
+      search: "gisele",
+    });
+  });
 });

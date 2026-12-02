@@ -4,7 +4,12 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from ..consulta_service import MSG_PROFISSIONAL_OBRIGATORIO, criar_consulta_avulsa
-from ..consultas_lista_service import filtrar_consultas_lista, resumo_financeiro_consultas
+from ..consultas_lista_service import (
+    _params_sem_vista,
+    filtrar_consultas_lista,
+    resumo_financeiro_consultas,
+    resumo_indicadores_consultas,
+)
 from ..models import Consulta, Patient, Procedure, Professional
 from ..pagination import paginate_queryset
 from ..permissions import CLINICA_CLINICAL, CLINICA_CONSULTA_OPERACIONAL
@@ -186,9 +191,10 @@ class ConsultaResumoFinanceiroView(APIView):
 
     def get(self, request):
         qs = Consulta.objects.exclude(status="CANCELLED")
-        qs = filtrar_consultas_lista(qs, request.query_params)
-        dados = resumo_financeiro_consultas(qs)
+        # Contagens e totais não mudam ao clicar em Para iniciar / Finalizados.
+        qs = filtrar_consultas_lista(qs, _params_sem_vista(request.query_params))
         if request.query_params.get("pdv") == "1":
+            dados = resumo_financeiro_consultas(qs)
             from datetime import datetime, time
             from decimal import Decimal
 
@@ -214,4 +220,6 @@ class ConsultaResumoFinanceiroView(APIView):
                         recebido_balcao += Decimal(str(payment.amount or 0))
             dados["vendas_balcao"] = float(vendas_balcao)
             dados["recebido_balcao"] = float(recebido_balcao)
+        else:
+            dados = resumo_indicadores_consultas(qs)
         return Response(dados)

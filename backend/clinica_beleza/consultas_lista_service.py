@@ -4,17 +4,49 @@ from __future__ import annotations
 from decimal import Decimal
 from zoneinfo import ZoneInfo
 
-from django.db.models import DecimalField, OuterRef, Subquery, Sum, Value
+from django.db.models import DecimalField, OuterRef, Q, Subquery, Sum, Value
 from django.db.models.functions import Coalesce, TruncDate
 from django.utils.dateparse import parse_date
 
 from .models.financeiro import Payment, PaymentParcela
+from .patient_search import digits_only, sanitize_search_term
 
 TZ_CLINICA = ZoneInfo("America/Sao_Paulo")
 
 
+def _params_sem_vista(params) -> dict:
+    """Indicadores/totais ignoram fila/status da listagem (só período, profissional, busca…)."""
+    out = {}
+    for key in params.keys():
+        if key in ("fila", "status"):
+            continue
+        out[key] = params.get(key)
+    return out
+
+
+def aplicar_busca_consultas(qs, search: str):
+    """Busca por cliente (nome/CPF/telefone) ou procedimento — em todos os registros filtrados."""
+    search = sanitize_search_term(search)
+    if not search:
+        return qs
+    digits = digits_only(search)
+    q = (
+        Q(patient__nome__icontains=search)
+        | Q(procedure__nome__icontains=search)
+        | Q(appointment__appointment_procedures__procedure__nome__icontains=search)
+    )
+    if len(digits) >= 3:
+        q |= (
+            Q(patient__cpf__icontains=search)
+            | Q(patient__telefone__icontains=search)
+            | Q(patient__cpf__icontains=digits)
+            | Q(patient__telefone__icontains=digits)
+        )
+    return qs.filter(q).distinct()
+
+
 def filtrar_consultas_lista(qs, params):
-    """Aplica paciente, profissional, status, fila e período (data do agendamento)."""
+    """Aplica paciente, profissional, status, fila, busca e período (data do agendamento)."""
     from .views_consultas.helpers import aplicar_ordem_fila_iniciar, q_consultas_aguardando_inicio
 
     if patient_id := params.get("patient"):
@@ -25,6 +57,8 @@ def filtrar_consultas_lista(qs, params):
         qs = qs.filter(status=st)
     if appointment_id := params.get("appointment"):
         qs = qs.filter(appointment_id=appointment_id)
+
+    qs = aplicar_busca_consultas(qs, params.get("search") or "")
 
     inicio = parse_date(str(params.get("data_inicio") or "")) if params.get("data_inicio") else None
     fim = parse_date(str(params.get("data_fim") or "")) if params.get("data_fim") else None
@@ -83,3 +117,13 @@ def resumo_financeiro_consultas(qs) -> dict:
         "a_receber": float(a_receber),
         "vendas_produtos": float(vendas_produtos),
     }
+
+
+def resumo_indicadores_consultas(qs) -> dict:
+    """Totais financeiros + contagens dos indicadores (independentes da vista da lista)."""
+    from .views_consultas.helpers import q_consultas_aguardando_inicio
+
+    dados = resumo_financeiro_consultas(qs)
+    dados["para_iniciar"] = qs.filter(q_consultas_aguardando_inicio()).count()
+    dados["finalizados"] = qs.filter(status="COMPLETED").count()
+    return dados

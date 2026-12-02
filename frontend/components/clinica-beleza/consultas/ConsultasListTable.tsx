@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, type ReactNode } from "react";
-import { BookOpen, Play, Trash2 } from "lucide-react";
+import { BookOpen, CalendarDays, Play } from "lucide-react";
 import { EntityListTable } from "@/components/clinica-beleza/EntityListTable";
 import { PacienteAvatar } from "@/components/clinica-beleza/PacienteAvatar";
 import { ConsultaStatusBadge } from "./ConsultaStatusBadge";
@@ -10,6 +10,10 @@ import { toUpperCase } from "@/lib/format-br";
 import { ConsultaPagamentoButton } from "./ConsultaPagamentoButton";
 import { consultaProcedimentosNomes, type Consulta } from "./consultas-types";
 import { prontuarioConsultaAtualAcoes } from "@/components/clinica-beleza/prontuario/prontuario-consultas-utils";
+import {
+  ConsultaAcoesMenu,
+  type ConsultaListAction,
+} from "@/components/clinica-beleza/consultas-page/ConsultaAcoesMenu";
 
 type ColumnDef = {
   key: string;
@@ -23,15 +27,13 @@ interface Props {
   onSelect: (consulta: Consulta) => void;
   onReceber?: (consulta: Consulta) => void;
   onIniciar?: (consulta: Consulta) => void;
-  onExcluir?: (consulta: Consulta) => void;
   onVerProntuario?: (consulta: Consulta) => void;
-  /** Profissional e administrador abrem a ficha. Recepção só recebe. */
+  onMenuAction?: (action: ConsultaListAction, consulta: Consulta) => void;
   acessoClinico?: boolean;
+  podeVerFinanceiro?: boolean;
   recebendoConsultaId?: number | null;
   iniciandoConsultaId?: number | null;
-  excluindoConsultaId?: number | null;
   formatData: (d?: string | null) => string;
-  /** Chaves na ordem desejada; vazio/undefined = padrão sem AGENDA. */
   colunasVisiveis?: string[];
 }
 
@@ -53,11 +55,12 @@ function buildColumnRegistry(
     },
     patient: {
       key: "patient",
-      header: "CLIENTE",
+      header: "Cliente",
+      className: "min-w-[12rem]",
       render: (c) => (
         <div className="flex items-center gap-2.5 min-w-0">
           <PacienteAvatar fotoUrl={c.patient_foto_url} name={c.patient_name} size="sm" />
-          <span className="font-medium text-gray-900 dark:text-gray-100 uppercase truncate">
+          <span className="font-medium text-gray-900 dark:text-gray-100 uppercase truncate text-[13px]">
             {toUpperCase(c.patient_name)}
           </span>
         </div>
@@ -65,7 +68,7 @@ function buildColumnRegistry(
     },
     agenda: {
       key: "agenda",
-      header: "AGENDA",
+      header: "Agenda",
       className: "hidden sm:table-cell",
       render: (c) => (
         <span className="text-gray-600 dark:text-gray-400 text-xs uppercase">
@@ -75,36 +78,39 @@ function buildColumnRegistry(
     },
     procedure: {
       key: "procedure",
-      header: "PROCEDIMENTO",
+      header: "Procedimento",
+      className: "min-w-[9rem]",
       render: (c) => (
-        <span className="text-gray-700 dark:text-gray-300 uppercase">
+        <span className="text-gray-700 dark:text-gray-300">
           {consultaProcedimentosNomes(c)}
         </span>
       ),
     },
     date: {
       key: "date",
-      header: "DATA",
-      className: "hidden sm:table-cell",
+      header: "Data e horário",
+      className: "whitespace-nowrap",
       render: (c) => (
-        <span className="text-gray-600 dark:text-gray-400 text-xs">
+        <span className="inline-flex items-center gap-1.5 text-gray-600 dark:text-gray-400 text-sm tabular-nums">
+          <CalendarDays size={14} className="shrink-0 text-gray-400" />
           {formatData(c.appointment_date || c.data_inicio)}
         </span>
       ),
     },
     professional: {
       key: "professional",
-      header: "PROFISSIONAL",
-      className: "hidden md:table-cell",
+      header: "Profissional",
+      className: "hidden md:table-cell min-w-[8rem]",
       render: (c) => (
-        <span className="text-gray-600 dark:text-gray-400 uppercase">
-          {c.professional_name ? toUpperCase(c.professional_name) : "—"}
+        <span className="text-gray-600 dark:text-gray-400">
+          {c.professional_name || "—"}
         </span>
       ),
     },
     pagamento: {
       key: "pagamento",
-      header: "PAGAMENTO",
+      header: "Pagamento",
+      className: "whitespace-nowrap",
       render: (c) => (
         <ConsultaPagamentoButton
           consulta={c}
@@ -115,8 +121,8 @@ function buildColumnRegistry(
     },
     status: {
       key: "status",
-      header: "STATUS",
-      className: "hidden lg:table-cell",
+      header: "Status",
+      className: "whitespace-nowrap",
       render: (c) => <ConsultaStatusBadge consulta={c} />,
     },
   };
@@ -127,12 +133,12 @@ export function ConsultasListTable({
   onSelect,
   onReceber,
   onIniciar,
-  onExcluir,
   onVerProntuario,
+  onMenuAction,
   acessoClinico = true,
+  podeVerFinanceiro = false,
   recebendoConsultaId = null,
   iniciandoConsultaId = null,
-  excluindoConsultaId = null,
   formatData,
   colunasVisiveis,
 }: Props) {
@@ -146,49 +152,37 @@ export function ConsultasListTable({
   }, [colunasVisiveis, formatData, onReceber, recebendoConsultaId]);
 
   const btn =
-    "inline-flex items-center justify-center gap-1 px-2 py-1 rounded-lg text-xs font-medium whitespace-nowrap disabled:opacity-50";
+    "inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap disabled:opacity-50";
 
   return (
     <EntityListTable
       rows={consultas}
       rowKey={(c) => c.id}
       onRowClick={acessoClinico ? onSelect : undefined}
+      stickyHeader
       trailingCell={(c) => {
         const acoes = prontuarioConsultaAtualAcoes(c, consultas);
         const iniciando = iniciandoConsultaId === c.id;
-        const excluindo = excluindoConsultaId === c.id;
+        const finalizada = c.status === "COMPLETED";
+
         return (
-          <div className="flex flex-wrap items-center justify-end gap-1.5">
-            {acessoClinico && onExcluir && acoes.podeExcluir && (
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onExcluir(c);
-                }}
-                disabled={excluindo || iniciando}
-                className={`${btn} border border-red-300 dark:border-red-700 text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/20`}
-              >
-                <Trash2 size={12} />
-                {excluindo ? "Excluindo…" : "Excluir"}
-              </button>
-            )}
-            {acessoClinico && onIniciar && acoes.podeIniciar && (
+          <div className="flex items-center justify-end gap-1">
+            {acessoClinico && onIniciar && acoes.podeIniciar ? (
               <button
                 type="button"
                 onClick={(e) => {
                   e.stopPropagation();
                   onIniciar(c);
                 }}
-                disabled={iniciando || excluindo}
+                disabled={iniciando}
                 className={`${btn} text-white`}
                 style={{ backgroundColor: "var(--cb-primary, #8B3D52)" }}
               >
                 <Play size={12} />
                 {iniciando ? "Iniciando…" : "Iniciar atendimento"}
               </button>
-            )}
-            {acessoClinico && onIniciar && acoes.bloqueadaPorOutraEmAndamento && (
+            ) : null}
+            {acessoClinico && onIniciar && acoes.bloqueadaPorOutraEmAndamento ? (
               <button
                 type="button"
                 disabled
@@ -199,8 +193,8 @@ export function ConsultasListTable({
                 <Play size={12} />
                 Iniciar atendimento
               </button>
-            )}
-            {acessoClinico && acoes.mostrarContinuar && (
+            ) : null}
+            {acessoClinico && acoes.mostrarContinuar ? (
               <button
                 type="button"
                 onClick={(e) => {
@@ -211,22 +205,31 @@ export function ConsultasListTable({
                 style={{ backgroundColor: "var(--cb-primary, #8B3D52)" }}
               >
                 <Play size={12} />
-                Continuar
+                Continuar atendimento
               </button>
-            )}
-            {acessoClinico && onVerProntuario && (
+            ) : null}
+            {acessoClinico && finalizada && onVerProntuario ? (
               <button
                 type="button"
                 onClick={(e) => {
                   e.stopPropagation();
                   onVerProntuario(c);
                 }}
-                className={`${btn} border border-gray-300 dark:border-neutral-600 text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-neutral-800`}
+                className={`${btn} border border-gray-300 dark:border-neutral-600 text-gray-800 dark:text-gray-100 hover:bg-gray-50 dark:hover:bg-neutral-800`}
               >
                 <BookOpen size={12} />
                 Ver prontuário
               </button>
-            )}
+            ) : null}
+            {onMenuAction ? (
+              <ConsultaAcoesMenu
+                consulta={c}
+                todas={consultas}
+                acessoClinico={acessoClinico}
+                podeVerFinanceiro={podeVerFinanceiro}
+                onAction={onMenuAction}
+              />
+            ) : null}
           </div>
         );
       }}

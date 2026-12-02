@@ -40,7 +40,13 @@ export const consultasApi = {
   get: (id: number) => cbGet<Consulta>(`/consultas/${id}/`),
   reciboPdf: (id: number) => clinicaBelezaFetch(`/consultas/${id}/recibo-pdf/`),
   resumoFinanceiro: (params: Record<string, string | number>) =>
-    cbGet<{ total_pago: number; a_receber: number }>("/consultas/resumo-financeiro/", params),
+    cbGet<{
+      total_pago: number;
+      a_receber: number;
+      para_iniciar?: number;
+      finalizados?: number;
+      vendas_produtos?: number;
+    }>("/consultas/resumo-financeiro/", params),
   update: (id: number, data: Partial<Consulta> | Record<string, unknown>) =>
     cbPatch<Consulta>(`/consultas/${id}/`, data),
   excluir: (id: number) => cbDelete(`/consultas/${id}/`),

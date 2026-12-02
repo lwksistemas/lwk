@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useClinicaBelezaPaginatedList } from "@/hooks/clinica-beleza";
@@ -17,11 +17,14 @@ import { ConsultaProfessionalSelectModal } from "@/components/clinica-beleza/con
 import { textoModalProfissional } from "@/components/clinica-beleza/consultas/consulta-acesso";
 import { prepararInicioConsulta } from "@/components/clinica-beleza/consultas/iniciar-consulta-fluxo";
 import type { Consulta } from "@/components/clinica-beleza/consultas/consultas-types";
-import type { PatientQuickOption } from "@/components/clinica-beleza/patient-quick-register/patient-quick-register-types";
-import { entityName } from "@/lib/clinica-beleza-entities";
-import { buildProntuarioPacientePath } from "@/components/clinica-beleza/prontuario/prontuario-paths";
+import {
+  buildProntuarioFinanceiroPath,
+  buildProntuarioPacientePath,
+} from "@/components/clinica-beleza/prontuario/prontuario-paths";
+import { telefoneParaWhatsApp } from "@/lib/agendamento-online-format";
 import { ConsultaDetailView, ConsultasListView } from "./ConsultasListView";
 import { ConsultasPageModals } from "./ConsultasPageModals";
+import type { ConsultaListAction } from "./ConsultaAcoesMenu";
 import {
   useConsultasAgendaModals,
   useConsultasDeepLink,
@@ -33,10 +36,13 @@ import {
   buildConsultaDetailHref,
   buildConsultasListQueryParams,
   intervaloPeriodoConsultas,
+  type ConsultasIndicador,
   type ConsultasListaVista,
   type ConsultasPeriodo,
 } from "./consultas-page-utils";
 import { consultaPagamentoUi } from "@/hooks/clinica-beleza/consulta-detail-actions/consulta-detail-actions-utils";
+
+const DEBOUNCE_MS = 300;
 
 function ConsultasPageWorkspace({ slug }: { slug: string }) {
   const router = useRouter();
@@ -51,17 +57,36 @@ function ConsultasPageWorkspace({ slug }: { slug: string }) {
   const [abrindoReceberId, setAbrindoReceberId] = useState<number | null>(null);
   const [iniciandoId, setIniciandoId] = useState<number | null>(null);
   const [excluindoId, setExcluindoId] = useState<number | null>(null);
-  const [filtroPaciente, setFiltroPaciente] = useState<PatientQuickOption | null>(null);
   const [filtroProfissionalId, setFiltroProfissionalId] = useState<number | null>(null);
   const [vista, setVista] = useState<ConsultasListaVista>("iniciar");
+  const [indicadorAtivo, setIndicadorAtivo] = useState<ConsultasIndicador>("iniciar");
   const [periodo, setPeriodo] = useState<ConsultasPeriodo>("mes_atual");
   const [periodoInicio, setPeriodoInicio] = useState("");
   const [periodoFim, setPeriodoFim] = useState("");
+  const [busca, setBusca] = useState("");
+  const [buscaDebounced, setBuscaDebounced] = useState("");
+  const [filtrosAbertos, setFiltrosAbertos] = useState(false);
+  const [pageSize, setPageSize] = useState(20);
+  const [podeVerFinanceiro, setPodeVerFinanceiro] = useState(false);
   const [consultaParaIniciar, setConsultaParaIniciar] = useState<Consulta | null>(null);
   const [showProfessionalModal, setShowProfessionalModal] = useState(false);
   const [profissionaisDisponiveis, setProfissionaisDisponiveis] = useState<
     Array<{ id: number; nome?: string; name?: string }>
   >([]);
+
+  useEffect(() => {
+    const t = window.setTimeout(() => setBuscaDebounced(busca.trim()), DEBOUNCE_MS);
+    return () => window.clearTimeout(t);
+  }, [busca]);
+
+  useEffect(() => {
+    ClinicaBelezaAPI.me
+      .get()
+      .then((me) => {
+        setPodeVerFinanceiro(Boolean(me?.pode_ver_financeiro ?? me?.is_administrador));
+      })
+      .catch(() => setPodeVerFinanceiro(false));
+  }, []);
 
   const intervalo = useMemo(
     () => intervaloPeriodoConsultas(periodo, { inicio: periodoInicio, fim: periodoFim }),
@@ -71,18 +96,25 @@ function ConsultasPageWorkspace({ slug }: { slug: string }) {
   const queryParams = useMemo(
     () =>
       buildConsultasListQueryParams({
-        patientId: filtroPaciente?.id ?? null,
         professionalId: filtroProfissionalId,
         vista,
         dataInicio: intervalo.data_inicio || null,
         dataFim: intervalo.data_fim || null,
+        search: buscaDebounced || null,
       }),
-    [filtroPaciente, filtroProfissionalId, vista, intervalo],
+    [filtroProfissionalId, vista, intervalo, buscaDebounced],
   );
 
+  const resumoParams = useMemo(() => {
+    const p = { ...queryParams };
+    delete p.fila;
+    delete p.status;
+    return p;
+  }, [queryParams]);
+
   const resumoQuery = useQuery({
-    queryKey: ["consultas-resumo-financeiro", queryParams],
-    queryFn: () => ClinicaBelezaAPI.consultas.resumoFinanceiro(queryParams),
+    queryKey: ["consultas-resumo-financeiro", resumoParams],
+    queryFn: () => ClinicaBelezaAPI.consultas.resumoFinanceiro(resumoParams),
     enabled: !consultaIdParam,
   });
 
@@ -98,11 +130,11 @@ function ConsultasPageWorkspace({ slug }: { slug: string }) {
     page,
     setPage,
     totalPages,
-    pageSize,
     totalCount,
   } = useClinicaBelezaPaginatedList<Consulta>({
     path: "/consultas/",
     queryParams,
+    pageSize,
     enabled: !consultaIdParam,
   });
 
@@ -112,9 +144,39 @@ function ConsultasPageWorkspace({ slug }: { slug: string }) {
   const deepLink = useConsultasDeepLink(slug, consultas);
   const cadastros = useAgendamentoCadastros(novaConsulta.showNovaConsultaModal);
 
-  const limparFiltroPaciente = useCallback(() => {
-    setFiltroPaciente(null);
-  }, []);
+  const filtrosAvancadosCount =
+    periodo === "periodo" && (periodoInicio || periodoFim) ? 1 : 0;
+  // Padrão da tela: Para iniciar + mês atual, sem busca/profissional.
+  const temFiltrosAtivos =
+    Boolean(buscaDebounced) ||
+    filtroProfissionalId != null ||
+    periodo !== "mes_atual" ||
+    indicadorAtivo !== "iniciar" ||
+    filtrosAvancadosCount > 0;
+
+  const limparFiltros = useCallback(() => {
+    setBusca("");
+    setBuscaDebounced("");
+    setFiltroProfissionalId(null);
+    setPeriodo("mes_atual");
+    setPeriodoInicio("");
+    setPeriodoFim("");
+    setVista("iniciar");
+    setIndicadorAtivo("iniciar");
+    setFiltrosAbertos(false);
+    setPage(1);
+  }, [setPage]);
+
+  const aplicarIndicador = useCallback((tipo: Exclude<ConsultasIndicador, null>) => {
+    if (indicadorAtivo === tipo) {
+      setIndicadorAtivo(null);
+      setVista(null);
+      return;
+    }
+    setIndicadorAtivo(tipo);
+    setVista(tipo);
+    setPage(1);
+  }, [indicadorAtivo, setPage]);
 
   const abrirReceberNaLista = useCallback(async (c: Consulta) => {
     setAbrindoReceberId(c.id);
@@ -188,19 +250,20 @@ function ConsultasPageWorkspace({ slug }: { slug: string }) {
 
   const excluirNaLista = useCallback(
     async (consulta: Consulta) => {
-      if (!confirm("Excluir este atendimento? O agendamento vinculado será cancelado.")) return;
+      if (!confirm("Cancelar este atendimento? O agendamento vinculado será cancelado.")) return;
       setExcluindoId(consulta.id);
       try {
         await ClinicaBelezaAPI.consultas.excluir(consulta.id);
-        toast.success("Consulta excluída.");
+        toast.success("Atendimento cancelado.");
         await loadConsultas();
+        await queryClient.invalidateQueries({ queryKey: ["consultas-resumo-financeiro"] });
       } catch (e: unknown) {
-        toast.error(formatApiErrorBody(e) || "Erro ao excluir consulta.");
+        toast.error(formatApiErrorBody(e) || "Erro ao cancelar atendimento.");
       } finally {
         setExcluindoId(null);
       }
     },
-    [loadConsultas, toast],
+    [loadConsultas, queryClient, toast],
   );
 
   const verProntuario = useCallback(
@@ -208,6 +271,49 @@ function ConsultasPageWorkspace({ slug }: { slug: string }) {
       router.push(buildProntuarioPacientePath(slug, consulta.patient));
     },
     [router, slug],
+  );
+
+  const handleMenuAction = useCallback(
+    (action: ConsultaListAction, consulta: Consulta) => {
+      if (action === "editar") {
+        deepLink.abrirConsulta(consulta, false);
+        return;
+      }
+      if (action === "prontuario") {
+        verProntuario(consulta);
+        return;
+      }
+      if (action === "financeiro") {
+        router.push(buildProntuarioFinanceiroPath(slug, consulta.patient));
+        return;
+      }
+      if (action === "agendamento") {
+        const apptId = consulta.appointment;
+        if (!apptId) {
+          toast.warning("Este atendimento não possui agendamento vinculado.");
+          return;
+        }
+        router.push(`/loja/${slug}/agenda?agendamento=${apptId}`);
+        return;
+      }
+      if (action === "whatsapp") {
+        if (consulta.patient_allow_whatsapp === false) {
+          toast.warning("Cliente sem permissão para WhatsApp.");
+          return;
+        }
+        const wa = telefoneParaWhatsApp(consulta.patient_phone || "");
+        if (!wa) {
+          toast.warning("Cliente sem telefone cadastrado.");
+          return;
+        }
+        window.open(`https://wa.me/${wa}`, "_blank", "noopener,noreferrer");
+        return;
+      }
+      if (action === "cancelar") {
+        void excluirNaLista(consulta);
+      }
+    },
+    [deepLink, excluirNaLista, router, slug, toast, verProntuario],
   );
 
   if (acessoClinico && deepLink.selected) {
@@ -226,40 +332,60 @@ function ConsultasPageWorkspace({ slug }: { slug: string }) {
     <>
       <ConsultasListView
         consultas={consultas}
-        loading={loading}
+        loading={loading || excluindoId != null}
         deepLinkError={deepLink.deepLinkError}
         page={page}
         totalPages={totalPages}
         totalCount={totalCount ?? 0}
         pageSize={pageSize}
+        onPageSizeChange={(n) => {
+          setPageSize(n);
+          setPage(1);
+        }}
         colunasVisiveis={colunasKeys}
-        filtroPacienteNome={filtroPaciente ? entityName(filtroPaciente) : null}
-        onLimparFiltroPaciente={limparFiltroPaciente}
-        onFiltroPaciente={setFiltroPaciente}
+        busca={busca}
+        onBusca={(v) => {
+          setBusca(v);
+          setPage(1);
+        }}
         profissionais={professionalsQuery.data ?? []}
         filtroProfissionalId={filtroProfissionalId}
-        onFiltroProfissional={setFiltroProfissionalId}
+        onFiltroProfissional={(id) => {
+          setFiltroProfissionalId(id);
+          setPage(1);
+        }}
         periodo={periodo}
-        onPeriodo={setPeriodo}
+        onPeriodo={(p) => {
+          setPeriodo(p);
+          setPage(1);
+        }}
         periodoInicio={periodoInicio}
         periodoFim={periodoFim}
         onPeriodoInicio={setPeriodoInicio}
         onPeriodoFim={setPeriodoFim}
+        filtrosAbertos={filtrosAbertos}
+        onToggleFiltros={() => setFiltrosAbertos((v) => !v)}
+        filtrosAvancadosCount={filtrosAvancadosCount}
+        temFiltrosAtivos={temFiltrosAtivos}
+        onLimparFiltros={limparFiltros}
         totalPago={resumoQuery.data?.total_pago ?? 0}
         aReceber={resumoQuery.data?.a_receber ?? 0}
+        paraIniciar={resumoQuery.data?.para_iniciar ?? 0}
+        finalizados={resumoQuery.data?.finalizados ?? 0}
+        indicadorAtivo={indicadorAtivo}
+        onIndicador={aplicarIndicador}
         vista={vista}
-        onVista={setVista}
         onNovaConsulta={novaConsulta.abrirNovaConsulta}
         onOpenConfigAgenda={() => agendaModals.setShowConfigAgendaMenu(true)}
         onSelectConsulta={(c) => deepLink.abrirConsulta(c, false)}
         onReceberConsulta={abrirReceberNaLista}
         onIniciarConsulta={iniciarNaLista}
-        onExcluirConsulta={excluirNaLista}
         onVerProntuario={acessoClinico ? verProntuario : undefined}
+        onMenuAction={handleMenuAction}
         acessoClinico={acessoClinico}
+        podeVerFinanceiro={podeVerFinanceiro}
         recebendoConsultaId={abrindoReceberId}
         iniciandoConsultaId={iniciandoId}
-        excluindoConsultaId={excluindoId}
         onPageChange={setPage}
         onLimparDeepLinkError={deepLink.limparDeepLinkError}
       />

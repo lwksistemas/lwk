@@ -67,6 +67,10 @@ class PrescricaoMemedSerializer(serializers.ModelSerializer):
 class ConsultaSerializer(TenantQuerysetMixin, serializers.ModelSerializer):
     patient_name = serializers.CharField(source="patient.nome", read_only=True)
     patient_foto_url = serializers.CharField(source="patient.foto_url", read_only=True, default="")
+    patient_phone = serializers.CharField(source="patient.telefone", read_only=True, default="")
+    patient_allow_whatsapp = serializers.BooleanField(
+        source="patient.allow_whatsapp", read_only=True, default=True,
+    )
     professional_name = serializers.CharField(source="professional.nome", read_only=True, default=None)
     procedure_name = serializers.SerializerMethodField()
     procedures_list = serializers.SerializerMethodField()
@@ -124,6 +128,7 @@ class ConsultaSerializer(TenantQuerysetMixin, serializers.ModelSerializer):
         model = Consulta
         fields = [
             "id", "numero", "appointment", "patient", "patient_name", "patient_foto_url",
+            "patient_phone", "patient_allow_whatsapp",
             "professional", "professional_name",
             "procedure", "procedure_name", "procedures_list", "protocol", "protocol_name", "status",
             "data_inicio", "data_fim", "duracao_minutos", "observacoes_gerais", "protocolo_notas",

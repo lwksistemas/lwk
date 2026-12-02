@@ -25,6 +25,10 @@ export interface Consulta {
   professional?: number | null;
   patient_name: string;
   patient_foto_url?: string | null;
+  patient_phone?: string | null;
+  patient_allow_whatsapp?: boolean;
+  /** ID do agendamento vinculado (FK). */
+  appointment?: number | null;
   professional_name: string;
   procedure_name: string;
   procedures_list?: ConsultaProcedimento[];

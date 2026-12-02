@@ -16,7 +16,8 @@ export const PACIENTE_EMPTY_FORM = {
   cidade: "",
   uf: "",
   notes: "",
-  allow_whatsapp: true,
+  /** Novo cadastro inicia sem autorização; existentes preservam o valor salvo. */
+  allow_whatsapp: false,
   convenio: "" as number | "",
   foto_url: "",
 };

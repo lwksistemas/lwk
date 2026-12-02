@@ -96,7 +96,8 @@ export function patientToForm(p: Patient): PacienteFormState {
     cidade: (p.cidade || p.city || '').trim(),
     uf: (p.estado || p.state || '').trim(),
     notes: patientNotes(p) || '',
-    allow_whatsapp: p.allow_whatsapp !== false,
+    // Preserva false salvo; só trata ausência (legado) como autorizado.
+    allow_whatsapp: p.allow_whatsapp == null ? true : Boolean(p.allow_whatsapp),
     convenio: p.convenio ?? '',
     foto_url: p.foto_url || '',
   };

@@ -213,7 +213,7 @@ export function PacienteListView({
   );
 
   return (
-    <div className="rounded-xl bg-white/80 dark:bg-neutral-800/80 border border-gray-200 dark:border-neutral-700 shadow-sm overflow-hidden w-full max-w-full min-w-0">
+    <div className="rounded-xl bg-white/80 dark:bg-neutral-800/80 border border-gray-200 dark:border-neutral-700 shadow-sm overflow-visible w-full max-w-full min-w-0">
       {list.length === 0 ? (
         empty
       ) : (

@@ -11,6 +11,8 @@ interface PacienteEnderecoSectionProps {
   onChange: (patch: Partial<PacienteFormState>) => void;
   onCepChange: (value: string) => void;
   onBuscarCep: () => void;
+  /** Expande observações para preencher a altura útil da coluna. */
+  fillHeight?: boolean;
 }
 
 export function PacienteEnderecoSection({
@@ -20,13 +22,14 @@ export function PacienteEnderecoSection({
   onChange,
   onCepChange,
   onBuscarCep,
+  fillHeight = false,
 }: PacienteEnderecoSectionProps) {
   return (
-    <div className="space-y-3">
+    <div className={`space-y-3 ${fillHeight ? "flex flex-col h-full min-h-0" : ""}`}>
       <p className={SECTION_TITLE_CLASS}>Endereço e informações complementares</p>
 
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-        <div className="col-span-1 sm:col-span-2">
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+        <div className="col-span-2">
           <FieldLabel>CEP</FieldLabel>
           <div className="flex gap-2">
             <input
@@ -43,7 +46,7 @@ export function PacienteEnderecoSection({
               type="button"
               onClick={onBuscarCep}
               disabled={buscarCepLoading || !isCepCompleto(form.cep)}
-              className="px-3 py-2 rounded-lg border text-sm font-medium disabled:opacity-50 whitespace-nowrap shrink-0"
+              className="px-3 py-2.5 rounded-lg border text-[15px] font-medium disabled:opacity-50 whitespace-nowrap shrink-0"
               style={{ borderColor: accentColor, color: accentColor }}
             >
               {buscarCepLoading ? "..." : "Buscar"}
@@ -61,7 +64,7 @@ export function PacienteEnderecoSection({
             <input
               value={form.logradouro}
               onChange={(e) => onChange({ logradouro: toUpperCase(e.target.value) })}
-              className="w-full pl-9 pr-3 py-2 text-sm border border-gray-200 dark:border-neutral-600 rounded-lg bg-white dark:bg-neutral-800"
+              className="w-full pl-9 pr-3 py-2.5 text-[15px] border border-gray-200 dark:border-neutral-600 rounded-lg bg-white dark:bg-neutral-800"
               placeholder="Rua, avenida..."
             />
           </div>
@@ -119,13 +122,15 @@ export function PacienteEnderecoSection({
         </div>
       </div>
 
-      <div>
+      <div className={fillHeight ? "flex flex-col flex-1 min-h-0" : ""}>
         <FieldLabel>Observações</FieldLabel>
         <textarea
           value={form.notes}
           onChange={(e) => onChange({ notes: e.target.value })}
-          rows={4}
-          className="w-full px-3 py-2 text-sm border border-gray-200 dark:border-neutral-600 rounded-lg bg-white dark:bg-neutral-800 text-gray-900 dark:text-gray-100 resize-y min-h-[5rem]"
+          rows={fillHeight ? 8 : 5}
+          className={`w-full px-3 py-2.5 text-[15px] border border-gray-200 dark:border-neutral-600 rounded-lg bg-white dark:bg-neutral-800 text-gray-900 dark:text-gray-100 resize-y min-h-[7rem] ${
+            fillHeight ? "flex-1 min-h-[10rem]" : ""
+          }`}
           placeholder="Anotações internas sobre o cliente"
         />
       </div>

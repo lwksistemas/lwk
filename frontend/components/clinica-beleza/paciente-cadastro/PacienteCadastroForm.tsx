@@ -91,15 +91,15 @@ export function PacienteCadastroForm({
         </div>
       )}
 
-      <div className="flex-1 min-h-0 overflow-y-auto p-3 md:p-4 lg:p-5 bg-[var(--cb-page-bg,#f7f2f4)] dark:bg-gray-950">
+      <div className="flex-1 min-h-0 overflow-y-auto flex flex-col p-3 md:p-4 lg:p-5 bg-[var(--cb-page-bg,#f7f2f4)] dark:bg-gray-950">
         {error && (
-          <div className="mb-3 p-2.5 rounded-lg bg-red-50 dark:bg-red-900/20 text-red-700 dark:text-red-300 text-sm">
+          <div className="mb-3 shrink-0 p-2.5 rounded-lg bg-red-50 dark:bg-red-900/20 text-red-700 dark:text-red-300 text-sm">
             {error}
           </div>
         )}
 
         {mostrarAtalhos ? (
-          <ClinicaBelezaPanel className="p-3 md:p-4 mb-3">
+          <ClinicaBelezaPanel className="p-3 md:p-4 mb-3 shrink-0">
             <div className="flex flex-col lg:flex-row lg:items-center gap-3 lg:gap-4">
               <div className="flex items-center gap-3 min-w-0 flex-1">
                 <PacienteAvatar fotoUrl={form.foto_url} name={form.name} size="md" />
@@ -169,8 +169,8 @@ export function PacienteCadastroForm({
           </ClinicaBelezaPanel>
         ) : null}
 
-        <ClinicaBelezaPanel className="p-3 md:p-4 lg:p-5">
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 lg:gap-6 w-full max-w-none">
+        <ClinicaBelezaPanel className="p-4 md:p-5 lg:p-6 flex-1 min-h-0 flex flex-col">
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 lg:gap-8 w-full max-w-none flex-1 min-h-0">
             <PacienteDadosPessoaisSection
               form={form}
               convenios={convenios}
@@ -189,6 +189,7 @@ export function PacienteCadastroForm({
               onChange={onChange}
               onCepChange={onCepChange}
               onBuscarCep={onBuscarCep}
+              fillHeight
             />
           </div>
         </ClinicaBelezaPanel>
@@ -202,7 +203,7 @@ export function PacienteCadastroForm({
                 type="button"
                 onClick={onDelete}
                 disabled={deleting || saving}
-                className="inline-flex items-center gap-1.5 py-2 px-4 rounded-lg border border-red-300 dark:border-red-700 text-sm font-medium text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/20 disabled:opacity-50"
+                className="inline-flex items-center gap-1.5 py-2.5 px-4 rounded-lg border border-red-300 dark:border-red-700 text-sm font-medium text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/20 disabled:opacity-50"
               >
                 <Archive size={15} />
                 {deleting ? "Arquivando..." : "Arquivar cliente"}
@@ -213,7 +214,7 @@ export function PacienteCadastroForm({
                 type="button"
                 onClick={onReativar}
                 disabled={deleting || saving}
-                className="inline-flex items-center gap-1.5 py-2 px-4 rounded-lg border border-gray-300 dark:border-neutral-600 text-sm font-medium text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-neutral-800 disabled:opacity-50"
+                className="inline-flex items-center gap-1.5 py-2.5 px-4 rounded-lg border border-gray-300 dark:border-neutral-600 text-sm font-medium text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-neutral-800 disabled:opacity-50"
               >
                 <RotateCcw size={15} />
                 {deleting ? "Reativando..." : "Reativar cliente"}
@@ -224,7 +225,7 @@ export function PacienteCadastroForm({
             <button
               type="button"
               onClick={handleCancel}
-              className="sm:min-w-[110px] py-2 px-4 rounded-lg border border-gray-300 dark:border-neutral-600 text-sm font-medium text-gray-700 dark:text-gray-300 hover:bg-white dark:hover:bg-neutral-800"
+              className="sm:min-w-[110px] py-2.5 px-4 rounded-lg border border-gray-300 dark:border-neutral-600 text-sm font-medium text-gray-700 dark:text-gray-300 hover:bg-white dark:hover:bg-neutral-800"
             >
               Cancelar
             </button>
@@ -232,7 +233,7 @@ export function PacienteCadastroForm({
               type="button"
               onClick={onSave}
               disabled={saving}
-              className="sm:min-w-[160px] flex items-center justify-center gap-2 py-2 px-4 rounded-lg text-white text-sm font-medium disabled:opacity-60"
+              className="sm:min-w-[160px] flex items-center justify-center gap-2 py-2.5 px-4 rounded-lg text-white text-sm font-medium disabled:opacity-60"
               style={{ backgroundColor: accentColor }}
             >
               {saving ? <Loader2 size={16} className="animate-spin" /> : <Save size={16} />}

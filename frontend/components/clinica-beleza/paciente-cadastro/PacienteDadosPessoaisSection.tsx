@@ -67,8 +67,8 @@ export function PacienteDadosPessoaisSection({
         />
       )}
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-        <div className="sm:col-span-2">
+      <div className="grid grid-cols-12 gap-3">
+        <div className="col-span-12">
           <FieldLabel>Nome completo *</FieldLabel>
           <IconInput
             icon={User}
@@ -78,7 +78,7 @@ export function PacienteDadosPessoaisSection({
             autoFocus
           />
         </div>
-        <div>
+        <div className="col-span-12 sm:col-span-5">
           <FieldLabel>Data de nascimento</FieldLabel>
           <IconInput
             icon={Calendar}
@@ -87,15 +87,16 @@ export function PacienteDadosPessoaisSection({
             onChange={(e) => onChange({ birth_date: e.target.value })}
           />
         </div>
-        <div>
+        <div className="col-span-4 sm:col-span-2">
           <FieldLabel>Idade</FieldLabel>
           <input
             readOnly
-            value={idade != null ? `${idade} anos` : "—"}
-            className={`${FORM_SELECT_CLASS} bg-gray-50 dark:bg-neutral-900 text-gray-500`}
+            value={idade != null ? `${idade}` : "—"}
+            title={idade != null ? `${idade} anos` : undefined}
+            className={`${FORM_SELECT_CLASS} bg-gray-50 dark:bg-neutral-900 text-gray-500 text-center px-2`}
           />
         </div>
-        <div>
+        <div className="col-span-8 sm:col-span-5">
           <FieldLabel>Sexo</FieldLabel>
           <select
             value={form.sexo}
@@ -107,7 +108,7 @@ export function PacienteDadosPessoaisSection({
             <option value="F">Feminino</option>
           </select>
         </div>
-        <div>
+        <div className="col-span-12 sm:col-span-6">
           <FieldLabel>CPF</FieldLabel>
           <IconInput
             icon={CreditCard}
@@ -118,7 +119,7 @@ export function PacienteDadosPessoaisSection({
             maxLength={14}
           />
         </div>
-        <div>
+        <div className="col-span-12 sm:col-span-6">
           <FieldLabel>Telefone</FieldLabel>
           <IconInput
             icon={Phone}
@@ -129,7 +130,7 @@ export function PacienteDadosPessoaisSection({
             maxLength={20}
           />
         </div>
-        <div>
+        <div className="col-span-12 sm:col-span-6">
           <FieldLabel>E-mail</FieldLabel>
           <IconInput
             icon={Mail}
@@ -140,7 +141,7 @@ export function PacienteDadosPessoaisSection({
           />
         </div>
         {!hideConvenio && (
-          <div className="sm:col-span-2">
+          <div className="col-span-12 sm:col-span-6">
             <FieldLabel>Convênio padrão</FieldLabel>
             <select
               value={form.convenio}
@@ -163,7 +164,7 @@ export function PacienteDadosPessoaisSection({
         )}
       </div>
 
-      <label className="flex items-start gap-2.5 cursor-pointer pt-0.5">
+      <label className="flex items-start gap-2.5 cursor-pointer pt-1">
         <input
           type="checkbox"
           checked={form.allow_whatsapp}
@@ -171,8 +172,9 @@ export function PacienteDadosPessoaisSection({
           className="mt-0.5 rounded border-gray-300"
           style={{ accentColor }}
         />
-        <span className="text-xs text-gray-600 dark:text-gray-400 leading-snug">
-          Preferências de comunicação: permitir WhatsApp (lembretes e cobranças) — LGPD
+        <span className="text-[13px] text-gray-600 dark:text-gray-400 leading-snug">
+          Autorizo comunicação pelo WhatsApp (lembretes e cobranças) — LGPD. Marque somente com
+          consentimento do cliente.
         </span>
       </label>
     </div>

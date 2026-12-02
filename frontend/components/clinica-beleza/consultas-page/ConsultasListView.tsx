@@ -104,20 +104,22 @@ function IndicadorCard({
           ? "text-emerald-700 bg-emerald-50 dark:text-emerald-300 dark:bg-emerald-950/40"
           : "text-red-700 bg-red-50 dark:text-red-300 dark:bg-red-950/40";
 
-  const shell = `rounded-xl border bg-white dark:bg-neutral-900 px-3 py-2.5 flex items-center gap-2.5 min-w-0 ${
+  const shell = `rounded-xl border bg-white dark:bg-neutral-900 px-3 py-2 inline-flex items-center gap-2 w-auto max-w-full ${
     ativo
       ? "border-gray-900 dark:border-gray-100 shadow-sm"
       : "border-gray-200 dark:border-neutral-700"
-  } ${onClick ? "hover:border-gray-300 dark:hover:border-neutral-500 transition-colors text-left w-full" : ""}`;
+  } ${onClick ? "hover:border-gray-300 dark:hover:border-neutral-500 transition-colors text-left cursor-pointer" : ""}`;
 
   const body = (
     <>
-      <span className={`inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${toneCls}`}>
+      <span className={`inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg ${toneCls}`}>
         {icon}
       </span>
-      <span className="min-w-0 flex-1 flex items-baseline justify-between gap-2">
-        <span className="text-xs sm:text-sm text-gray-600 dark:text-gray-300 truncate">{label}</span>
-        <span className="text-base sm:text-lg font-semibold text-gray-900 dark:text-gray-100 tabular-nums shrink-0">
+      <span className="inline-flex items-baseline gap-1.5 min-w-0">
+        <span className="text-xs sm:text-sm text-gray-600 dark:text-gray-300 whitespace-nowrap">
+          {label}
+        </span>
+        <span className="text-sm sm:text-base font-semibold text-gray-900 dark:text-gray-100 tabular-nums whitespace-nowrap">
           {value}
         </span>
       </span>
@@ -202,11 +204,11 @@ export function ConsultasListView({
         }
       />
       <ClinicaBelezaPageContent>
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-2 mb-3">
+        <div className="flex flex-wrap items-stretch gap-2 mb-3">
           <IndicadorCard
             label="Para iniciar"
             value={paraIniciar}
-            icon={<CalendarCheck2 size={16} />}
+            icon={<CalendarCheck2 size={15} />}
             tone="pink"
             ativo={indicadorAtivo === "iniciar"}
             onClick={() => onIndicador("iniciar")}
@@ -214,7 +216,7 @@ export function ConsultasListView({
           <IndicadorCard
             label="Finalizados"
             value={finalizados}
-            icon={<CheckCircle2 size={16} />}
+            icon={<CheckCircle2 size={15} />}
             tone="green"
             ativo={indicadorAtivo === "finalizadas"}
             onClick={() => onIndicador("finalizadas")}
@@ -222,13 +224,13 @@ export function ConsultasListView({
           <IndicadorCard
             label="Total pago"
             value={formatCurrency(totalPago)}
-            icon={<CircleDollarSign size={16} />}
+            icon={<CircleDollarSign size={15} />}
             tone="money"
           />
           <IndicadorCard
             label="A receber"
             value={formatCurrency(aReceber)}
-            icon={<CreditCard size={16} />}
+            icon={<CreditCard size={15} />}
             tone="debt"
           />
         </div>
@@ -406,8 +408,17 @@ export function ConsultasListView({
             </>
           )}
 
-          <div className="px-3 sm:px-4 py-2 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 border-t border-gray-100 dark:border-neutral-700">
-            <label className="inline-flex items-center gap-2 text-xs text-gray-500">
+          <div className="px-3 sm:px-4 py-2.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 border-t border-gray-100 dark:border-neutral-700">
+            <EntityListLoadMore
+              page={page}
+              totalPages={totalPages}
+              totalCount={totalCount}
+              pageSize={pageSize}
+              loading={loading}
+              onPageChange={onPageChange}
+              itemLabel="atendimentos"
+            />
+            <label className="inline-flex items-center gap-2 text-xs text-gray-500 shrink-0">
               Por página
               <select
                 value={pageSize}
@@ -421,15 +432,6 @@ export function ConsultasListView({
                 ))}
               </select>
             </label>
-            <EntityListLoadMore
-              page={page}
-              totalPages={totalPages}
-              totalCount={totalCount}
-              pageSize={pageSize}
-              loading={loading}
-              onPageChange={onPageChange}
-              itemLabel="atendimentos"
-            />
           </div>
         </div>
       </ClinicaBelezaPageContent>

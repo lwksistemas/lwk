@@ -2,7 +2,7 @@
  * Helpers CRUD compartilhados — Clínica da Beleza (lista online/offline, save, delete).
  */
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   CLINICA_BELEZA_PAGE_SIZE,
   buildClinicaBelezaListUrl,
@@ -149,25 +149,34 @@ export function useClinicaBelezaEntityList<T>({
   const [hasMore, setHasMore] = useState(false);
   const [totalCount, setTotalCount] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
+  /** Ignora respostas atrasadas quando o filtro/página mudou no meio do fetch. */
+  const fetchSeqRef = useRef(0);
 
   const fetchPage = useCallback(
-    async (targetPage: number) => {
-      const result = await loadClinicaBelezaListPage<T>({
-        path,
-        page: targetPage,
-        pageSize,
-        fetchOffline,
-        saveOffline,
-        paginate,
-        queryParams,
-        loja,
-      });
-      setList(result.items);
-      setHasMore(result.hasMore);
-      setTotalCount(result.count);
-      setTotalPages(result.totalPages);
-      setPage(result.page);
-      return result;
+    async (targetPage: number): Promise<number> => {
+      const seq = ++fetchSeqRef.current;
+      try {
+        const result = await loadClinicaBelezaListPage<T>({
+          path,
+          page: targetPage,
+          pageSize,
+          fetchOffline,
+          saveOffline,
+          paginate,
+          queryParams,
+          loja,
+        });
+        if (seq !== fetchSeqRef.current) return seq;
+        setList(result.items);
+        setHasMore(result.hasMore);
+        setTotalCount(result.count);
+        setTotalPages(result.totalPages);
+        setPage(result.page);
+        return seq;
+      } catch (err) {
+        if (seq !== fetchSeqRef.current) return seq;
+        throw err;
+      }
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [path, pageSize, fetchOffline, saveOffline, paginate, queryParams, loja?.id, loja?.slug],
@@ -177,7 +186,8 @@ export function useClinicaBelezaEntityList<T>({
     setLoading(true);
     setError(null);
     try {
-      await fetchPage(1);
+      const seq = await fetchPage(1);
+      if (seq === fetchSeqRef.current) setLoading(false);
     } catch (err) {
       setList([]);
       setHasMore(false);
@@ -191,7 +201,6 @@ export function useClinicaBelezaEntityList<T>({
             ? String((err as { detail: string }).detail)
             : 'Não foi possível carregar a lista.';
       setError(msg);
-    } finally {
       setLoading(false);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -203,10 +212,9 @@ export function useClinicaBelezaEntityList<T>({
       if (isBrowserOffline()) return;
       setLoading(true);
       try {
-        await fetchPage(targetPage);
+        const seq = await fetchPage(targetPage);
+        if (seq === fetchSeqRef.current) setLoading(false);
       } catch {
-        // mantém lista atual
-      } finally {
         setLoading(false);
       }
     },

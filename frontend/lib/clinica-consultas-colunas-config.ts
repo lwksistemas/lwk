@@ -28,12 +28,26 @@ export const DEFAULT_COLUNAS_CONSULTAS = [
   'date',
 ];
 
+/** Garante a coluna Profissional na listagem modernizada, sem remover as demais. */
+export function ensureColunaProfissional(keys: string[]): string[] {
+  if (keys.includes('professional')) return keys;
+  const next = [...keys];
+  const afterProcedure = next.indexOf('procedure');
+  const insertAt = afterProcedure >= 0 ? afterProcedure + 1 : Math.min(2, next.length);
+  next.splice(insertAt, 0, 'professional');
+  return next;
+}
+
 export function resolveColunasConsultas(
   keys: string[] | undefined | null,
 ): ConsultasColunaDef[] {
-  return colunasVisiveisFromConfig(
+  const resolved = colunasVisiveisFromConfig(
     keys,
     COLUNAS_CONSULTAS_DISPONIVEIS,
     DEFAULT_COLUNAS_CONSULTAS,
   );
+  return ensureColunaProfissional(resolved.map((c) => c.key)).map((key) => ({
+    key,
+    label: COLUNAS_CONSULTAS_DISPONIVEIS.find((c) => c.key === key)?.label || key,
+  }));
 }

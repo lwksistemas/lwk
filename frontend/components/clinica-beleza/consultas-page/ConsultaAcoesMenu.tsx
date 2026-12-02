@@ -48,6 +48,10 @@ export function ConsultaAcoesMenu({
   const telefone = (consulta.patient_phone || "").trim();
   const whatsappOk = Boolean(telefone) && consulta.patient_allow_whatsapp !== false;
   const temAgendamento = Boolean(consulta.appointment);
+  const finalizadaOuCancelada =
+    consulta.status === "COMPLETED" || consulta.status === "CANCELLED";
+  /** Finalizados: abre o atendimento em modo de consulta; alterações clínicas ficam bloqueadas no detalhe. */
+  const podeAbrirAtendimento = acessoClinico;
 
   const updatePosition = () => {
     const btn = btnRef.current;
@@ -121,7 +125,9 @@ export function ConsultaAcoesMenu({
             }}
             onClick={(e) => e.stopPropagation()}
           >
-            {acessoClinico ? item("editar", "Editar atendimento", <Pencil size={14} />) : null}
+            {podeAbrirAtendimento && !finalizadaOuCancelada
+              ? item("editar", "Editar atendimento", <Pencil size={14} />)
+              : null}
             {acessoClinico ? item("prontuario", "Ver prontuário", <BookOpen size={14} />) : null}
             {podeVerFinanceiro
               ? item("financeiro", "Ver financeiro", <Wallet size={14} />)
@@ -132,7 +138,7 @@ export function ConsultaAcoesMenu({
             {whatsappOk
               ? item("whatsapp", "Abrir WhatsApp", <MessageCircle size={14} />)
               : null}
-            {acessoClinico && acoes.podeExcluir
+            {acessoClinico && acoes.podeExcluir && !finalizadaOuCancelada
               ? item("cancelar", "Cancelar atendimento", <Trash2 size={14} />, true)
               : null}
           </div>,

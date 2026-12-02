@@ -56,11 +56,11 @@ function buildColumnRegistry(
     patient: {
       key: "patient",
       header: "Cliente",
-      className: "min-w-[12rem]",
+      className: "min-w-[14rem] w-[22%]",
       render: (c) => (
         <div className="flex items-center gap-2.5 min-w-0">
           <PacienteAvatar fotoUrl={c.patient_foto_url} name={c.patient_name} size="sm" />
-          <span className="font-medium text-gray-900 dark:text-gray-100 uppercase truncate text-[13px]">
+          <span className="font-medium text-gray-900 dark:text-gray-100 uppercase text-[13px] break-words">
             {toUpperCase(c.patient_name)}
           </span>
         </div>
@@ -79,9 +79,9 @@ function buildColumnRegistry(
     procedure: {
       key: "procedure",
       header: "Procedimento",
-      className: "min-w-[9rem]",
+      className: "min-w-[10rem] w-[18%]",
       render: (c) => (
-        <span className="text-gray-700 dark:text-gray-300">
+        <span className="text-gray-700 dark:text-gray-300 break-words">
           {consultaProcedimentosNomes(c)}
         </span>
       ),
@@ -89,7 +89,7 @@ function buildColumnRegistry(
     date: {
       key: "date",
       header: "Data e horário",
-      className: "whitespace-nowrap",
+      className: "whitespace-nowrap min-w-[9.5rem]",
       render: (c) => (
         <span className="inline-flex items-center gap-1.5 text-gray-600 dark:text-gray-400 text-sm tabular-nums">
           <CalendarDays size={14} className="shrink-0 text-gray-400" />
@@ -100,9 +100,9 @@ function buildColumnRegistry(
     professional: {
       key: "professional",
       header: "Profissional",
-      className: "hidden md:table-cell min-w-[8rem]",
+      className: "min-w-[9rem] w-[14%]",
       render: (c) => (
-        <span className="text-gray-600 dark:text-gray-400">
+        <span className="text-gray-600 dark:text-gray-400 break-words">
           {c.professional_name || "—"}
         </span>
       ),

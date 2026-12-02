@@ -58,8 +58,9 @@ function ConsultasPageWorkspace({ slug }: { slug: string }) {
   const [iniciandoId, setIniciandoId] = useState<number | null>(null);
   const [excluindoId, setExcluindoId] = useState<number | null>(null);
   const [filtroProfissionalId, setFiltroProfissionalId] = useState<number | null>(null);
-  const [vista, setVista] = useState<ConsultasListaVista>("iniciar");
+  /** Única fonte de verdade: indicador selecionado = filtro da listagem. */
   const [indicadorAtivo, setIndicadorAtivo] = useState<ConsultasIndicador>("iniciar");
+  const vista: ConsultasListaVista = indicadorAtivo;
   const [periodo, setPeriodo] = useState<ConsultasPeriodo>("mes_atual");
   const [periodoInicio, setPeriodoInicio] = useState("");
   const [periodoFim, setPeriodoFim] = useState("");
@@ -161,22 +162,15 @@ function ConsultasPageWorkspace({ slug }: { slug: string }) {
     setPeriodo("mes_atual");
     setPeriodoInicio("");
     setPeriodoFim("");
-    setVista("iniciar");
     setIndicadorAtivo("iniciar");
     setFiltrosAbertos(false);
     setPage(1);
   }, [setPage]);
 
   const aplicarIndicador = useCallback((tipo: Exclude<ConsultasIndicador, null>) => {
-    if (indicadorAtivo === tipo) {
-      setIndicadorAtivo(null);
-      setVista(null);
-      return;
-    }
-    setIndicadorAtivo(tipo);
-    setVista(tipo);
+    setIndicadorAtivo((atual) => (atual === tipo ? null : tipo));
     setPage(1);
-  }, [indicadorAtivo, setPage]);
+  }, [setPage]);
 
   const abrirReceberNaLista = useCallback(async (c: Consulta) => {
     setAbrindoReceberId(c.id);

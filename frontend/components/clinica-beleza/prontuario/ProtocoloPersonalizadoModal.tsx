@@ -327,7 +327,7 @@ export function ProtocoloPersonalizadoModal({ patientId, onClose }: ProtocoloPer
 
   const irParaAgenda = () => {
     onClose();
-    if (slug) router.push(`/loja/${slug}/clinica-beleza/agenda`);
+    if (slug) router.push(`/loja/${slug}/agenda`);
   };
 
   const procedimentosClinica = useMemo(

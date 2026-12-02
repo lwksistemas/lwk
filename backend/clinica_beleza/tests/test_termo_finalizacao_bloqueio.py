@@ -1,4 +1,4 @@
-"""Bloqueio de finalização com termo obrigatório pendente."""
+"""Helpers de termo pendente (finalizar não bloqueia mais por assinatura)."""
 from types import SimpleNamespace
 from unittest import TestCase
 from unittest.mock import patch

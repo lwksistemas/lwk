@@ -76,25 +76,7 @@ export function useConsultaLifecycleHandlers(
         const hist = await fetchHistoricoPaciente(selected.patient).catch(() => []);
         setHistorico(hist);
         toast.success("Consulta iniciada.");
-        // Alerta preventivo: não bloqueia o início; a finalização é que exige assinaturas.
-        try {
-          const termo = await ClinicaBelezaAPI.consultas.termoConsentimento.get(selected.id);
-          const pendentes = (termo.termos_procedimentos || []).filter(
-            (t) => t.status !== "concluido",
-          );
-          if (termo.exige_termo && pendentes.length > 0) {
-            const lista = pendentes
-              .map((t) => `${t.procedure_nome} (${t.status_display || t.status})`)
-              .join("; ");
-            toast.warning(
-              `Há termo(s) de consentimento obrigatório pendente(s): ${lista}. ` +
-                "Envie e conclua as assinaturas na área de Termos antes de finalizar.",
-            );
-            setTab("documentos");
-          }
-        } catch {
-          /* termo opcional na abertura */
-        }
+        // Termo de consentimento não bloqueia início nem finalização.
       } catch (e: unknown) {
         toast.error(formatApiErrorBody(e) || "Erro ao iniciar consulta.");
       } finally {
@@ -109,7 +91,6 @@ export function useConsultaLifecycleHandlers(
       setProfissionaisDisponiveis,
       setSelected,
       setShowProfessionalModal,
-      setTab,
       toast,
     ],
   );
@@ -150,24 +131,6 @@ export function useConsultaLifecycleHandlers(
   );
 
   const abrirFinalizarModal = useCallback(async () => {
-    try {
-      const termo = await ClinicaBelezaAPI.consultas.termoConsentimento.get(selected.id);
-      const pendentes = (termo.termos_procedimentos || []).filter((t) => t.status !== "concluido");
-      if (termo.exige_termo && pendentes.length > 0) {
-        const lista = pendentes
-          .map((t) => `• ${t.procedure_nome} — ${t.status_display || t.status}`)
-          .join("\n");
-        const ir = confirm(
-          `Não é possível finalizar: há termo(s) de consentimento obrigatório pendente(s):\n\n${lista}\n\n` +
-            "Abrir a área de Termos de consentimento agora?",
-        );
-        if (ir) setTab("documentos");
-        return;
-      }
-    } catch {
-      /* backend ainda bloqueia se a consulta dos termos falhar */
-    }
-
     if (!confirm("Finalizar atendimento? A agenda será marcada como Concluída.")) return;
     setFinalizando(true);
     try {
@@ -181,9 +144,6 @@ export function useConsultaLifecycleHandlers(
     } catch (e: unknown) {
       const msg = formatApiErrorBody(e) || "Erro ao finalizar consulta.";
       toast.error(msg);
-      if (/termo de consentimento/i.test(msg)) {
-        setTab("documentos");
-      }
     } finally {
       setFinalizando(false);
     }

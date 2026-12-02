@@ -1,6 +1,6 @@
-import { ClinicaBelezaAPI, type PrescricaoMemedItem } from "@/lib/clinica-beleza-api";
+import type { PrescricaoMemedItem } from "@/lib/clinica-beleza-api";
 import {
-  baixarPdfUrlComNome,
+  abrirPdfBlobFromResponse,
   fecharJanelaPdf,
   type ConsultaPdfModo,
 } from "@/lib/consulta-print";
@@ -15,68 +15,44 @@ function mensagemErroApi(erro: unknown): string {
   return "PDF da prescrição não disponível.";
 }
 
-/**
- * Abre/baixa o PDF da prescrição Memed.
- *
- * O arquivo original na mídia não é renomeado (assinatura/vínculo preservados).
- * O download local usa nome estável via blob + <a download>.
- */
-function linkTemporarioMemed(url: string): boolean {
+async function extrairErroResposta(response: Response): Promise<string> {
   try {
-    const host = new URL(url).hostname.toLowerCase();
-    return host === "memed.com.br" || host.endsWith(".memed.com.br");
-  } catch {
-    return false;
-  }
-}
-
-function arquivoDaClinica(url: string): boolean {
-  return url.includes("media.lwksistemas.com.br/files/") && !linkTemporarioMemed(url);
-}
-
-function nomeLocalPrescricao(prescricao: Pick<PrescricaoMemedItem, "id" | "pdf_url">): string {
-  const url = (prescricao.pdf_url || "").trim();
-  try {
-    const base = new URL(url).pathname.split("/").pop() || "";
-    if (base.toLowerCase().endsWith(".pdf") && !/^[0-9a-f-]{36}\.pdf$/i.test(base)) {
-      return decodeURIComponent(base);
+    const contentType = response.headers.get("content-type") || "";
+    if (contentType.includes("application/json")) {
+      const data = (await response.json()) as { error?: string; detail?: string };
+      return data.error || data.detail || `Erro ao obter PDF (${response.status})`;
     }
+    const text = await response.text();
+    if (text.trim()) return text.slice(0, 200);
   } catch {
     /* ignore */
   }
-  return `Prescricao_Memed_${prescricao.id}.pdf`;
+  return `Erro ao obter PDF (${response.status})`;
 }
 
+/**
+ * Abre/baixa o PDF da prescrição Memed.
+ *
+ * O PDF vem pela API (proxy da mídia), evitando CORS/assinatura no browser.
+ * O download local usa nome estável via blob + Content-Disposition.
+ */
 export async function abrirPdfPrescricaoMemed(
   prescricao: Pick<PrescricaoMemedItem, "id" | "pdf_url">,
   modo: ConsultaPdfModo = "visualizar",
   janela?: Window | null,
 ): Promise<string> {
-  const salvo = (prescricao.pdf_url || "").trim();
-  const salvoNaClinica = arquivoDaClinica(salvo);
-  const nome = nomeLocalPrescricao(prescricao);
-
   try {
-    const res = await ClinicaBelezaAPI.memed.obterPdf(prescricao.id);
-    const url = arquivoDaClinica((res.pdf_url || "").trim()) ? res.pdf_url.trim() : "";
-    if (url) {
-      await baixarPdfUrlComNome(url, nome, modo, janela);
-      return url;
+    const { clinicaBelezaFetch } = await import("@/lib/clinica-beleza-api");
+    const response = await clinicaBelezaFetch(`/prescricoes-memed/${prescricao.id}/pdf/`, {
+      method: "POST",
+      body: JSON.stringify({}),
+    });
+    if (!response.ok) {
+      throw new Error(await extrairErroResposta(response));
     }
-    if (salvoNaClinica) {
-      await baixarPdfUrlComNome(salvo, nome, modo, janela);
-      return salvo;
-    }
-    throw new Error("PDF da prescrição não disponível.");
+    await abrirPdfBlobFromResponse(response, modo, janela);
+    return `prescricao-memed-${prescricao.id}`;
   } catch (erro) {
-    if (salvoNaClinica) {
-      try {
-        await baixarPdfUrlComNome(salvo, nome, modo, janela);
-        return salvo;
-      } catch {
-        /* cai no throw abaixo */
-      }
-    }
     if (janela !== undefined) fecharJanelaPdf(janela);
     throw new Error(mensagemErroApi(erro));
   }

@@ -236,9 +236,39 @@ class PrescricaoMemedPdfView(APIView):
         filename = nome_arquivo_pdf_prescricao(prescricao_id, presc.pk)
         url_atual = (presc.pdf_url or "").strip()
 
+        def _quer_json() -> bool:
+            raw = ""
+            try:
+                raw = str((request.query_params or {}).get("format") or "")
+            except Exception:
+                raw = ""
+            if not raw:
+                try:
+                    data = request.data if hasattr(request, "data") else {}
+                    if isinstance(data, dict):
+                        raw = str(data.get("format") or "")
+                except Exception:
+                    raw = ""
+            return raw.strip().lower() == "json"
+
         def entregar(url):
+            """JSON assinado (compat) ou bytes do PDF (evita CORS/Failed to fetch no browser)."""
+            from django.http import HttpResponse
+
+            from core.media_storage import assinar_url_midia, media_baixar_arquivo
+
             registrar_leitura_clinica(request, presc.patient_id, "Prescrição PDF")
-            return Response({"pdf_url": url})
+            if _quer_json():
+                return Response({"pdf_url": assinar_url_midia(url)})
+            conteudo = media_baixar_arquivo(url)
+            if not conteudo:
+                return Response(
+                    {"error": "PDF não disponível no servidor de mídia."},
+                    status=status.HTTP_404_NOT_FOUND,
+                )
+            resp = HttpResponse(conteudo, content_type="application/pdf")
+            resp["Content-Disposition"] = f'inline; filename="{filename}"'
+            return resp
 
         if (
             prescricao_id

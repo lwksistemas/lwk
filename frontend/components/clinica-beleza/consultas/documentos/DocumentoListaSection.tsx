@@ -89,7 +89,7 @@ export function DocumentoListaSection({
                 <ConsultaPrintButton
                   onAction={async (modo, janela) => {
                     const url = await abrirPdfPrescricaoMemed(p, modo, janela);
-                    onPrescricaoPdfUrl(p.id, url);
+                    if (url.startsWith("http")) onPrescricaoPdfUrl(p.id, url);
                   }}
                 />
                 {consultaAtiva && (

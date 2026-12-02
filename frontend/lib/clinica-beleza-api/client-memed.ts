@@ -73,8 +73,9 @@ export const memedApi = {
   listarPrescricoesPaciente: (patientId: number) =>
     apiGetList<PrescricaoMemedItem>(`/patients/${patientId}/prescricoes/`),
 
+  /** Resolve/arquiva o PDF; por padrão a API devolve bytes (use clinicaBelezaFetch). JSON: { format: "json" }. */
   obterPdf: (prescricaoId: number) =>
-    apiPost<{ pdf_url: string }>(`/prescricoes-memed/${prescricaoId}/pdf/`, {}),
+    apiPost<{ pdf_url: string }>(`/prescricoes-memed/${prescricaoId}/pdf/`, { format: "json" }),
 
   excluirPrescricao: (consultaId: number, prescricaoId: number) =>
     clinicaBelezaFetch(`/consultas/${consultaId}/prescricoes/${prescricaoId}/`, { method: "DELETE" })

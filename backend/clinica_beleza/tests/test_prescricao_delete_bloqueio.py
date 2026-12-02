@@ -47,10 +47,18 @@ class PrescricaoPdfSubstituiFallbackTest(SimpleTestCase):
 
         return PrescricaoMemedPdfView()
 
+    @staticmethod
+    def _req_json():
+        req = MagicMock()
+        req.data = {"format": "json"}
+        req.query_params = {}
+        return req
+
+    @patch("core.media_storage.assinar_url_midia", side_effect=lambda u, **_: u)
     @patch("clinica_beleza.memed_prescricao_service.resolver_pdf_prescricao")
     @patch("clinica_beleza.views_consultas.prescricoes.PrescricaoMemed")
     @patch("superadmin.models.Loja")
-    def test_pdf_assinado_substitui_url_local(self, mock_loja, mock_model, mock_resolver):
+    def test_pdf_assinado_substitui_url_local(self, mock_loja, mock_model, mock_resolver, _assinar):
         presc = MagicMock()
         presc.loja_id = 6
         presc.prescricao_id = "295237918"
@@ -62,13 +70,14 @@ class PrescricaoPdfSubstituiFallbackTest(SimpleTestCase):
         mock_loja.objects.using.return_value.filter.return_value.first.return_value = MagicMock()
         mock_resolver.return_value = "https://media.lwksistemas.com.br/files/x/memed.pdf"
 
-        resp = self._view().post(MagicMock(), pk=16)
+        resp = self._view().post(self._req_json(), pk=16)
 
         self.assertEqual(resp.status_code, status.HTTP_200_OK)
         self.assertEqual(resp.data["pdf_url"], "https://media.lwksistemas.com.br/files/x/memed.pdf")
         presc.save.assert_called_once()
         mock_resolver.assert_called_once()
 
+    @patch("core.media_storage.assinar_url_midia", side_effect=lambda u, **_: u)
     @patch("core.media_storage.arquivo_midia_disponivel", return_value=True)
     @patch("clinica_beleza.memed_prescricao_service.resolver_pdf_prescricao")
     @patch("clinica_beleza.views_consultas.prescricoes.PrescricaoMemed")
@@ -77,7 +86,9 @@ class PrescricaoPdfSubstituiFallbackTest(SimpleTestCase):
         "clinica_beleza.memed_prescricao_service.pdf_midia_estavel",
         return_value=True,
     )
-    def test_pdf_estavel_nao_grava_de_novo(self, mock_estavel, mock_loja, mock_model, mock_resolver, _disponivel):
+    def test_pdf_estavel_nao_grava_de_novo(
+        self, mock_estavel, mock_loja, mock_model, mock_resolver, _disponivel, _assinar,
+    ):
         presc = MagicMock()
         presc.pk = 16
         presc.loja_id = 6
@@ -91,7 +102,7 @@ class PrescricaoPdfSubstituiFallbackTest(SimpleTestCase):
         mock_model.objects.select_related.return_value.get.return_value = presc
         mock_loja.objects.using.return_value.filter.return_value.first.return_value = MagicMock()
 
-        resp = self._view().post(MagicMock(), pk=16)
+        resp = self._view().post(self._req_json(), pk=16)
 
         self.assertEqual(resp.status_code, status.HTTP_200_OK)
         self.assertEqual(resp.data["pdf_url"], presc.pdf_url)
@@ -99,6 +110,7 @@ class PrescricaoPdfSubstituiFallbackTest(SimpleTestCase):
         presc.save.assert_not_called()
         mock_estavel.assert_called()
 
+    @patch("core.media_storage.assinar_url_midia", side_effect=lambda u, **_: u)
     @patch("clinica_beleza.prontuario_pdf.gerar_pdf_prescricao_memed")
     @patch("clinica_beleza.memed_prescricao_service.arquivar_pdf_bytes_media")
     @patch("core.media_storage.arquivo_midia_disponivel", return_value=False)
@@ -106,7 +118,7 @@ class PrescricaoPdfSubstituiFallbackTest(SimpleTestCase):
     @patch("clinica_beleza.views_consultas.prescricoes.PrescricaoMemed")
     @patch("superadmin.models.Loja")
     def test_url_de_midia_ausente_gera_pdf_local(
-        self, mock_loja, mock_model, _resolver, _ausente, mock_arquivar, mock_gerar,
+        self, mock_loja, mock_model, _resolver, _ausente, mock_arquivar, mock_gerar, _assinar,
     ):
         from io import BytesIO
 
@@ -130,7 +142,7 @@ class PrescricaoPdfSubstituiFallbackTest(SimpleTestCase):
         )
         mock_arquivar.return_value = nova
 
-        resp = self._view().post(MagicMock(), pk=7)
+        resp = self._view().post(self._req_json(), pk=7)
 
         self.assertEqual(resp.status_code, status.HTTP_200_OK)
         self.assertEqual(resp.data["pdf_url"], nova)
@@ -142,6 +154,44 @@ class PrescricaoPdfSubstituiFallbackTest(SimpleTestCase):
             "prescricao_289104931_lwk.pdf",
         )
         presc.save.assert_called_once()
+
+    @patch("core.media_storage.media_baixar_arquivo", return_value=b"%PDF-1.4 mock content here")
+    @patch("core.media_storage.arquivo_midia_disponivel", return_value=True)
+    @patch("clinica_beleza.memed_prescricao_service.resolver_pdf_prescricao")
+    @patch("clinica_beleza.views_consultas.prescricoes.PrescricaoMemed")
+    @patch("superadmin.models.Loja")
+    @patch(
+        "clinica_beleza.memed_prescricao_service.pdf_midia_estavel",
+        return_value=True,
+    )
+    def test_pdf_padrao_devolve_bytes(
+        self, mock_estavel, mock_loja, mock_model, mock_resolver, _disponivel, mock_baixar,
+    ):
+        presc = MagicMock()
+        presc.pk = 16
+        presc.loja_id = 6
+        presc.prescricao_id = "295237918"
+        presc.pdf_url = (
+            "https://media.lwksistemas.com.br/files/x/paciente/pdf/prescricao_295237918.pdf"
+        )
+        presc.professional = MagicMock()
+        presc.patient = MagicMock()
+        presc.patient_id = 1
+        presc.consulta_id = 153
+        mock_model.objects.select_related.return_value.get.return_value = presc
+        mock_loja.objects.using.return_value.filter.return_value.first.return_value = MagicMock()
+
+        req = MagicMock()
+        req.data = {}
+        req.query_params = {}
+        resp = self._view().post(req, pk=16)
+
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp["Content-Type"], "application/pdf")
+        self.assertIn(b"%PDF", resp.content)
+        mock_baixar.assert_called_once()
+        mock_resolver.assert_not_called()
+        mock_estavel.assert_called()
 
 
 class FotoDeleteBloqueioTest(SimpleTestCase):

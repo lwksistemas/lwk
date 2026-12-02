@@ -30,7 +30,7 @@ class TermoConsentimentoTemplateListView(APIView):
         return paginate_queryset(qs, request, TermoConsentimentoTemplateSerializer)
 
     def post(self, request):
-        serializer = TermoConsentimentoTemplateSerializer(data=request.data)
+        serializer = TermoConsentimentoTemplateSerializer(data=request.data, context={"request": request})
         if not serializer.is_valid():
             return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
         obj = serializer.save()
@@ -54,7 +54,9 @@ class TermoConsentimentoTemplateDetailView(GetObjectMixin, APIView):
         obj = self.get_object(pk)
         if not obj:
             return Response({"error": "Termo não encontrado."}, status=status.HTTP_404_NOT_FOUND)
-        serializer = TermoConsentimentoTemplateSerializer(obj, data=request.data, partial=True)
+        serializer = TermoConsentimentoTemplateSerializer(
+            obj, data=request.data, partial=True, context={"request": request},
+        )
         if not serializer.is_valid():
             return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
         serializer.save()

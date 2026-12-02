@@ -3,11 +3,17 @@ from __future__ import annotations
 
 from urllib.parse import quote
 
-from .consentimento_service import garantir_termos_procedimento, montar_conteudo_termo_procedimento
+from .consentimento_service import (
+    garantir_termos_procedimento,
+    montar_conteudo_termo_procedimento,
+    procedimentos_do_termo,
+)
 from .models import ConsultaTermoProcedimento
 
 STATUS_DISPLAY = {
     "aguardando_profissional": "Aguardando Profissional",
+    "duvidas": "Dúvida enviada à clínica",
+    "recusado": "Recusa registrada",
     "concluido": "Concluído",
 }
 
@@ -38,8 +44,12 @@ def resolver_termo_procedimento(consulta, procedure_id) -> ConsultaTermoProcedim
 
 def preencher_termo_se_vazio(termo_proc: ConsultaTermoProcedimento) -> None:
     if not (termo_proc.conteudo_termo or "").strip():
+        documento = getattr(termo_proc, "documento", None)
         termo_proc.conteudo_termo = montar_conteudo_termo_procedimento(
-            termo_proc.consulta, termo_proc.procedure,
+            termo_proc.consulta,
+            termo_proc.procedure,
+            procedimentos_do_termo(termo_proc),
+            template=getattr(documento, "template_version", None),
         )
         termo_proc.save(update_fields=["conteudo_termo", "updated_at"])
 

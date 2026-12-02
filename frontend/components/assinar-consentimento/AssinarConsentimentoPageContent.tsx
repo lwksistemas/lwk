@@ -3,6 +3,7 @@
 import type { Dispatch, SetStateAction } from "react";
 import { AlertCircle, CheckCircle, Download, Eye, FileText, Stethoscope, User } from "lucide-react";
 import type { RespostaTcleInterativo, TermoConsentimentoData } from "./assinar-consentimento-types";
+import type { AcaoPacienteTermo } from "./assinar-consentimento-utils";
 import { AssinarTcleInterativoForm } from "./AssinarTcleInterativoForm";
 import { useAssinarConsentimento } from "./useAssinarConsentimento";
 import DocumentoJaAssinado from "@/components/assinatura/DocumentoJaAssinado";
@@ -18,7 +19,44 @@ function AssinarConsentimentoLoading() {
   );
 }
 
-function AssinarConsentimentoSucesso({ proximoStatus }: { proximoStatus: string }) {
+function AssinarConsentimentoSucesso({
+  proximoStatus,
+  acao = "consinto",
+}: {
+  proximoStatus: string;
+  acao?: AcaoPacienteTermo;
+}) {
+  if (acao === "duvidas" || acao === "recusa") {
+    const duvida = acao === "duvidas";
+    return (
+      <div className="min-h-screen bg-gradient-to-br from-amber-50 to-orange-100 dark:from-slate-950 dark:to-slate-900 flex items-center justify-center p-4">
+        <div className="bg-white dark:bg-slate-800 rounded-2xl shadow-xl p-8 max-w-md w-full">
+          <div className="flex items-center justify-center w-16 h-16 bg-amber-100 dark:bg-amber-900/40 rounded-full mx-auto mb-4">
+            <AlertCircle className="w-8 h-8 text-amber-600 dark:text-amber-400" />
+          </div>
+          <h2 className="text-2xl font-bold text-gray-900 dark:text-white text-center mb-2">
+            {duvida ? "Dúvida enviada" : "Recusa registrada"}
+          </h2>
+          <p className="text-gray-600 dark:text-slate-300 text-center mb-4">
+            {duvida
+              ? "A clínica recebeu a sua dúvida e vai responder. O termo NÃO foi assinado — você poderá assinar depois do esclarecimento."
+              : "Registramos que você não consente com este procedimento. O termo NÃO foi assinado."}
+          </p>
+          <div className="bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800 rounded-lg p-4 mb-4">
+            <p className="text-sm text-amber-800 dark:text-amber-200 text-center">
+              <strong>Status:</strong> {proximoStatus}
+            </p>
+          </div>
+          <button
+            onClick={() => window.close()}
+            className="w-full bg-amber-600 text-white py-3 px-6 rounded-lg font-semibold hover:bg-amber-700"
+          >
+            Fechar Página
+          </button>
+        </div>
+      </div>
+    );
+  }
   return (
     <div className="min-h-screen bg-gradient-to-br from-green-50 to-emerald-100 dark:from-slate-950 dark:to-slate-900 flex items-center justify-center p-4">
       <div className="bg-white dark:bg-slate-800 rounded-2xl shadow-xl p-8 max-w-md w-full">
@@ -82,6 +120,10 @@ interface AssinarConsentimentoFormProps {
   pdfInteracaoFeita: boolean;
   podeAssinar: boolean;
   interativoPaciente: boolean;
+  acaoPaciente: AcaoPacienteTermo;
+  setAcaoSimples: (v: AcaoPacienteTermo) => void;
+  textoSimples: string;
+  setTextoSimples: (v: string) => void;
   respostasInterativo: Record<string, RespostaTcleInterativo>;
   patchRespostaInterativo: (id: string, data: Partial<RespostaTcleInterativo>) => void;
   visualizarPdf: () => Promise<void>;
@@ -104,6 +146,10 @@ function AssinarConsentimentoForm({
   pdfInteracaoFeita,
   podeAssinar,
   interativoPaciente,
+  acaoPaciente,
+  setAcaoSimples,
+  textoSimples,
+  setTextoSimples,
   respostasInterativo,
   patchRespostaInterativo,
   visualizarPdf,
@@ -202,7 +248,7 @@ function AssinarConsentimentoForm({
               <>
                 <p className="text-sm font-semibold text-gray-800 dark:text-slate-100 mb-1">Leia cada seção e responda</p>
                 <p className="text-xs text-gray-500 dark:text-slate-400 mb-4">
-                  Marque SIM nas leituras, tire dúvidas com a clínica se precisar e escolha CONSINTO no final.
+                  Marque SIM nas leituras e escolha CONSINTO, TENHO DÚVIDAS ou NÃO CONSINTO no final.
                   Paciente, profissional e logomarca da clínica entram automaticamente no PDF.
                 </p>
                 <AssinarTcleInterativoForm
@@ -288,6 +334,44 @@ function AssinarConsentimentoForm({
             )}
               </>
             )}
+            {assinandoComoPaciente && !interativoPaciente && (
+              <fieldset className="mt-6 space-y-3 border-t border-gray-200 dark:border-slate-700 pt-4">
+                <legend className="text-sm font-semibold text-gray-800 dark:text-slate-100">Sua decisão</legend>
+                <div className="flex flex-wrap gap-4 text-sm text-gray-800 dark:text-slate-200">
+                  {([
+                    ["consinto", "CONSINTO"],
+                    ["duvidas", "TENHO DÚVIDAS"],
+                    ["recusa", "NÃO CONSINTO"],
+                  ] as [AcaoPacienteTermo, string][]).map(([valor, rotulo]) => (
+                    <label key={valor} className="inline-flex items-center gap-1.5">
+                      <input
+                        type="radio"
+                        name="acao-paciente"
+                        disabled={assinando}
+                        checked={acaoPaciente === valor}
+                        onChange={() => setAcaoSimples(valor)}
+                      />
+                      {rotulo}
+                    </label>
+                  ))}
+                </div>
+                {acaoPaciente !== "consinto" && (
+                  <div>
+                    <label className="text-xs text-gray-500 dark:text-slate-400">
+                      {acaoPaciente === "duvidas" ? "Qual é a sua dúvida? (obrigatório)" : "Motivo (opcional)"}
+                    </label>
+                    <textarea
+                      disabled={assinando}
+                      value={textoSimples}
+                      onChange={(e) => setTextoSimples(e.target.value)}
+                      rows={3}
+                      maxLength={2000}
+                      className="mt-1 w-full text-sm border border-gray-200 dark:border-slate-600 rounded-lg px-3 py-2 bg-white dark:bg-slate-900 text-gray-900 dark:text-slate-100"
+                    />
+                  </div>
+                )}
+              </fieldset>
+            )}
           </div>
         </div>
 
@@ -295,7 +379,11 @@ function AssinarConsentimentoForm({
           <div className="flex items-start">
             <AlertCircle className="w-5 h-5 text-yellow-600 dark:text-amber-400 mt-0.5 mr-3 shrink-0" />
             <p className="text-sm text-yellow-800 dark:text-amber-100">
-              {interativoPaciente
+              {acaoPaciente === "duvidas"
+                ? "Sua dúvida será enviada à clínica. O termo continuará pendente até o esclarecimento — nada será assinado agora."
+                : acaoPaciente === "recusa"
+                  ? "Sua recusa será registrada com data e hora. O termo NÃO será assinado."
+                  : interativoPaciente
                 ? "A assinatura só é liberada depois de responder SIM nas leituras e CONSINTO no final. O registro inclui data, hora e endereço IP."
                 : "A assinatura só pode ser feita após abrir ou baixar o PDF e confirmar a leitura. O registro inclui data, hora e endereço IP."}
             </p>
@@ -314,7 +402,9 @@ function AssinarConsentimentoForm({
         <div className="bg-white dark:bg-slate-800 rounded-b-2xl shadow-xl p-8">
           {!podeAssinar && !assinando && (
             <p className="mb-4 rounded-lg border border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 px-3 py-2 text-center text-xs text-amber-900 dark:text-amber-100">
-              {interativoPaciente
+              {acaoPaciente === "duvidas"
+                ? "Descreva a sua dúvida para habilitar o envio."
+                : interativoPaciente
                 ? "Responda SIM em cada leitura e escolha CONSINTO no final para habilitar a assinatura."
                 : !pdfPronto
                   ? "Aguarde o carregamento do documento."
@@ -338,7 +428,13 @@ function AssinarConsentimentoForm({
               <>
                 <CheckCircle className="h-5 w-5" />
                 <span>
-                  {assinandoComoPaciente ? "Assinar termo de consentimento" : "Assinar como profissional"}
+                  {!assinandoComoPaciente
+                    ? "Assinar como profissional"
+                    : acaoPaciente === "duvidas"
+                      ? "Enviar dúvida à clínica"
+                      : acaoPaciente === "recusa"
+                        ? "Registrar que NÃO consinto"
+                        : "Assinar termo de consentimento"}
                 </span>
               </>
             )}
@@ -364,7 +460,9 @@ export function AssinarConsentimentoPageContent({ tokenRaw }: { tokenRaw: string
 
   if (state.loading) return <AssinarConsentimentoLoading />;
   if (state.jaAssinado) return <DocumentoJaAssinado dados={state.jaAssinado} />;
-  if (state.sucesso) return <AssinarConsentimentoSucesso proximoStatus={state.proximoStatus} />;
+  if (state.sucesso) {
+    return <AssinarConsentimentoSucesso proximoStatus={state.proximoStatus} acao={state.acaoRegistrada} />;
+  }
   if (state.erro && !state.termo) return <AssinarConsentimentoErro erro={state.erro} />;
   if (!state.termo) return null;
 
@@ -384,6 +482,10 @@ export function AssinarConsentimentoPageContent({ tokenRaw }: { tokenRaw: string
       pdfInteracaoFeita={state.pdfInteracaoFeita}
       podeAssinar={state.podeAssinar}
       interativoPaciente={state.interativoPaciente}
+      acaoPaciente={state.acaoPaciente}
+      setAcaoSimples={state.setAcaoSimples}
+      textoSimples={state.textoSimples}
+      setTextoSimples={state.setTextoSimples}
       respostasInterativo={state.respostasInterativo}
       patchRespostaInterativo={state.patchRespostaInterativo}
       visualizarPdf={state.visualizarPdf}

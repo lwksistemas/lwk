@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from django.db.models import Max
 
-from .consentimento_service import garantir_termos_procedimento
+from .consentimento_service import garantir_termos_procedimento, procedimentos_bloqueados_por_termo
 from .consulta_service.payment import _sincronizar_recebimento_apos_procedimento
 from .convenio_service import resolver_convenio, resolver_preco_procedimento
 from .models import AppointmentProcedure, Consulta, ConsultaTermoProcedimento, Procedure
@@ -48,6 +48,22 @@ def _garantir_procedimentos_legacy(appointment) -> None:
         ordem=0,
         valor=valor,
         loja_id=appointment.loja_id,
+    )
+
+
+def validar_procedimento_liberado_por_termo(consulta, procedure_id: int | None) -> None:
+    """Impede realizar o procedimento enquanto o termo obrigatório (bloqueio na realização) não está assinado.
+
+    Não é usado em finalizar_consulta — a finalização não bloqueia por termo.
+    """
+    if not procedure_id:
+        return
+    if int(procedure_id) not in procedimentos_bloqueados_por_termo(consulta):
+        return
+    nome = Procedure.objects.filter(pk=procedure_id).values_list("nome", flat=True).first() or "procedimento"
+    raise ValueError(
+        f"Não é possível realizar “{nome}”: o termo de consentimento obrigatório ainda não foi assinado. "
+        "Abra a área de Termos de consentimento, envie e conclua as assinaturas.",
     )
 
 

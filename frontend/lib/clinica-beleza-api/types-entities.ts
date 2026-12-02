@@ -212,6 +212,8 @@ export interface TermoConsentimentoSecao {
   ordem?: number;
 }
 
+export type TermoMomentoBloqueio = "nenhum" | "realizar_procedimento";
+
 export interface TermoConsentimentoTemplateItem {
   id: number;
   nome: string;
@@ -222,7 +224,13 @@ export interface TermoConsentimentoTemplateItem {
   secoes: TermoConsentimentoSecao[];
   is_active: boolean;
   procedimento_id?: number | null;
+  procedimento_ids?: number[];
   procedimentos?: { id: number; nome: string }[];
+  procedimentos_count?: number;
+  obrigatorio?: boolean;
+  exige_assinatura_paciente?: boolean;
+  exige_assinatura_profissional?: boolean;
+  momento_bloqueio?: TermoMomentoBloqueio;
   created_at?: string;
   updated_at?: string;
 }

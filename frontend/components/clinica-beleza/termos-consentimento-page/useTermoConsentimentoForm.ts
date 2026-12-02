@@ -7,7 +7,11 @@ export interface ProcedimentoOpcaoTermo {
   id: number;
   nome: string;
   termo_template?: number | null;
+  categoria?: string | null;
+  categoria_nome?: string | null;
 }
+
+export type MomentoBloqueioTermo = "nenhum" | "realizar_procedimento";
 
 export interface TermoFormState {
   nome: string;
@@ -15,7 +19,11 @@ export interface TermoFormState {
   introducao: string;
   conteudo: string;
   secoes: TermoConsentimentoSecao[];
-  procedimentoId: number | null;
+  procedimentoIds: number[];
+  obrigatorio: boolean;
+  exigeAssinaturaPaciente: boolean;
+  exigeAssinaturaProfissional: boolean;
+  momentoBloqueio: MomentoBloqueioTermo;
 }
 
 const emptyForm: TermoFormState = {
@@ -24,7 +32,11 @@ const emptyForm: TermoFormState = {
   introducao: "",
   conteudo: "",
   secoes: [novaSecao()],
-  procedimentoId: null,
+  procedimentoIds: [],
+  obrigatorio: false,
+  exigeAssinaturaPaciente: true,
+  exigeAssinaturaProfissional: true,
+  momentoBloqueio: "nenhum",
 };
 
 function mensagemErroApi(err: unknown): string {
@@ -32,10 +44,11 @@ function mensagemErroApi(err: unknown): string {
     return "Não foi possível salvar. Verifique os campos e tente de novo.";
   }
   const data = err as Record<string, unknown>;
-  const primeiro = data.procedimento_id;
-  if (Array.isArray(primeiro) && primeiro[0]) return String(primeiro[0]);
-  if (typeof primeiro === "string") return primeiro;
-  if (typeof data.error === "string") return data.error;
+  for (const key of ["procedimento_ids", "procedimento_id", "error", "detail"]) {
+    const val = data[key];
+    if (Array.isArray(val) && val[0]) return String(val[0]);
+    if (typeof val === "string" && val.trim()) return val;
+  }
   return "Não foi possível salvar. Verifique os campos e tente de novo.";
 }
 
@@ -62,6 +75,8 @@ export function useTermoConsentimentoForm() {
           id: p.id,
           nome: p.nome,
           termo_template: p.termo_template ?? null,
+          categoria: (p as { categoria?: string }).categoria ?? null,
+          categoria_nome: (p as { categoria_nome?: string }).categoria_nome ?? null,
         })));
       })
       .catch(() => setProcedimentos([]));
@@ -73,22 +88,36 @@ export function useTermoConsentimentoForm() {
     ClinicaBelezaAPI.termosConsentimento
       .get(editId)
       .then((t) => {
+        const ids =
+          t.procedimento_ids?.length
+            ? t.procedimento_ids
+            : (t.procedimentos || []).map((p) => p.id);
         setForm({
           nome: t.nome || "",
           tipo: t.tipo === "simples" ? "simples" : "interativo",
           introducao: t.introducao || "",
           conteudo: t.conteudo || "",
           secoes: t.secoes?.length ? t.secoes : [novaSecao()],
-          procedimentoId: t.procedimento_id ?? t.procedimentos?.[0]?.id ?? null,
+          procedimentoIds: ids,
+          obrigatorio: Boolean(t.obrigatorio),
+          exigeAssinaturaPaciente: t.exige_assinatura_paciente !== false,
+          exigeAssinaturaProfissional: t.exige_assinatura_profissional !== false,
+          momentoBloqueio:
+            t.momento_bloqueio === "realizar_procedimento" ? "realizar_procedimento" : "nenhum",
         });
       })
       .catch(() => setError("Não foi possível carregar o termo."))
       .finally(() => setLoading(false));
   }, [editId]);
 
+  const selecionadosSet = useMemo(() => new Set(form.procedimentoIds), [form.procedimentoIds]);
+
   const procedimentosDisponiveis = useMemo(
-    () => procedimentos.filter((p) => !p.termo_template || p.termo_template === editId || p.id === form.procedimentoId),
-    [procedimentos, editId, form.procedimentoId],
+    () =>
+      procedimentos.filter(
+        (p) => !p.termo_template || p.termo_template === editId || selecionadosSet.has(p.id),
+      ),
+    [procedimentos, editId, selecionadosSet],
   );
 
   const set = useCallback(<K extends keyof TermoFormState>(field: K, value: TermoFormState[K]) => {
@@ -119,12 +148,16 @@ export function useTermoConsentimentoForm() {
       setError("Informe o nome do termo.");
       return;
     }
-    if (!form.procedimentoId) {
-      setError("Selecione o procedimento deste termo.");
+    if (form.procedimentoIds.length === 0) {
+      setError("Selecione ao menos um procedimento vinculado.");
       return;
     }
     setSaving(true);
     setError("");
+    const momento =
+      form.obrigatorio && form.momentoBloqueio === "nenhum"
+        ? "realizar_procedimento"
+        : form.momentoBloqueio;
     const payload = {
       nome: form.nome.trim(),
       tipo: form.tipo,
@@ -132,7 +165,11 @@ export function useTermoConsentimentoForm() {
       conteudo: form.conteudo,
       secoes: form.tipo === "interativo" ? form.secoes : [],
       is_active: true,
-      procedimento_id: form.procedimentoId,
+      procedimento_ids: form.procedimentoIds,
+      obrigatorio: form.obrigatorio,
+      exige_assinatura_paciente: form.exigeAssinaturaPaciente,
+      exige_assinatura_profissional: form.exigeAssinaturaProfissional,
+      momento_bloqueio: form.obrigatorio ? momento : "nenhum",
     };
     try {
       if (isEditing && editId) {

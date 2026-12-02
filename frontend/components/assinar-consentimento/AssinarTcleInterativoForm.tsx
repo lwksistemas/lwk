@@ -99,27 +99,54 @@ export function AssinarTcleInterativoForm({
             )}
 
             {secao.tipo === "consinto" && (
-              <div className="flex gap-4 text-sm text-gray-800 dark:text-slate-200">
-                <label className="inline-flex items-center gap-1.5">
-                  <input
-                    type="radio"
-                    name={`c-${secao.id}`}
-                    disabled={disabled}
-                    checked={r.consinto === "consinto"}
-                    onChange={() => onChange(secao.id, { consinto: "consinto" })}
-                  />
-                  CONSINTO
-                </label>
-                <label className="inline-flex items-center gap-1.5">
-                  <input
-                    type="radio"
-                    name={`c-${secao.id}`}
-                    disabled={disabled}
-                    checked={r.consinto === "recuso"}
-                    onChange={() => onChange(secao.id, { consinto: "recuso" })}
-                  />
-                  RECUSO
-                </label>
+              <div className="space-y-3">
+                <div className="flex flex-wrap gap-4 text-sm text-gray-800 dark:text-slate-200">
+                  <label className="inline-flex items-center gap-1.5">
+                    <input
+                      type="radio"
+                      name={`c-${secao.id}`}
+                      disabled={disabled}
+                      checked={r.consinto === "consinto"}
+                      onChange={() => onChange(secao.id, { consinto: "consinto" })}
+                    />
+                    CONSINTO
+                  </label>
+                  <label className="inline-flex items-center gap-1.5">
+                    <input
+                      type="radio"
+                      name={`c-${secao.id}`}
+                      disabled={disabled}
+                      checked={r.consinto === "duvidas"}
+                      onChange={() => onChange(secao.id, { consinto: "duvidas" })}
+                    />
+                    TENHO DÚVIDAS
+                  </label>
+                  <label className="inline-flex items-center gap-1.5">
+                    <input
+                      type="radio"
+                      name={`c-${secao.id}`}
+                      disabled={disabled}
+                      checked={r.consinto === "nao_consinto" || r.consinto === "recuso"}
+                      onChange={() => onChange(secao.id, { consinto: "nao_consinto" })}
+                    />
+                    NÃO CONSINTO
+                  </label>
+                </div>
+                {(r.consinto === "duvidas" || r.consinto === "nao_consinto" || r.consinto === "recuso") && (
+                  <div>
+                    <label className="text-xs text-gray-500 dark:text-slate-400">
+                      {r.consinto === "duvidas" ? "Qual é a sua dúvida? (obrigatório)" : "Motivo (opcional)"}
+                    </label>
+                    <textarea
+                      disabled={disabled}
+                      value={r.duvidas || ""}
+                      onChange={(e) => onChange(secao.id, { duvidas: e.target.value })}
+                      rows={3}
+                      maxLength={2000}
+                      className="mt-1 w-full text-sm border border-gray-200 dark:border-slate-600 rounded-lg px-3 py-2 bg-white dark:bg-slate-900 text-gray-900 dark:text-slate-100"
+                    />
+                  </div>
+                )}
               </div>
             )}
           </section>

@@ -93,6 +93,9 @@ class Consulta(LojaIsolationMixin, models.Model):
         ("rascunho", "Rascunho"),
         ("aguardando_paciente", "Aguardando Paciente"),
         ("aguardando_profissional", "Aguardando Profissional"),
+        ("duvidas", "Paciente com dúvidas"),
+        ("esclarecido", "Dúvida esclarecida"),
+        ("recusado", "Recusado pelo paciente"),
         ("concluido", "Concluído"),
     )
     status_assinatura_termo = models.CharField(
@@ -185,6 +188,130 @@ class Consulta(LojaIsolationMixin, models.Model):
         return None
 
 
+class ConsultaTermoDocumento(LojaIsolationMixin, models.Model):
+    """Documento de termo da consulta — um template pode cobrir vários procedimentos."""
+
+    consulta = models.ForeignKey(
+        Consulta, on_delete=models.CASCADE, related_name="termos_documentos",
+    )
+    template = models.ForeignKey(
+        "TermoConsentimentoTemplate",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="documentos_consulta",
+    )
+    template_version = models.ForeignKey(
+        "TermoConsentimentoTemplateVersion",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="documentos_consulta",
+        verbose_name="Versão do template",
+        help_text="Snapshot do template vigente quando o documento foi criado/enviado.",
+    )
+    conteudo_termo = models.TextField(blank=True, default="", verbose_name="Conteúdo do termo")
+    respostas_interativo = models.JSONField(
+        default=dict, blank=True, verbose_name="Respostas do TCLE Interativo",
+    )
+    status_assinatura_termo = models.CharField(
+        max_length=30,
+        choices=Consulta.STATUS_ASSINATURA_TERMO_CHOICES,
+        default="rascunho",
+        verbose_name="Status assinatura",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    objects = LojaIsolationManager()
+
+    class Meta:
+        app_label = "clinica_beleza"
+        db_table = "clinica_beleza_consulta_termo_documento"
+        ordering = ["id"]
+        verbose_name = "Documento de termo da consulta"
+        verbose_name_plural = "Documentos de termo da consulta"
+        indexes = [
+            models.Index(fields=["consulta", "status_assinatura_termo"], name="clin_cb_termodoc_cons_st_idx"),
+        ]
+
+    def __str__(self):
+        return f"Termo #{self.pk} — consulta #{self.consulta_id}"
+
+
+class ConsultaTermoInteracao(LojaIsolationMixin, models.Model):
+    """Dúvida do paciente, esclarecimento do profissional ou recusa — histórico do termo."""
+
+    TIPO_DUVIDA_PACIENTE = "duvida_paciente"
+    TIPO_ESCLARECIMENTO = "esclarecimento_profissional"
+    TIPO_RECUSA = "recusa"
+    TIPO_CHOICES = (
+        (TIPO_DUVIDA_PACIENTE, "Dúvida do paciente"),
+        (TIPO_ESCLARECIMENTO, "Esclarecimento do profissional"),
+        (TIPO_RECUSA, "Recusa"),
+    )
+
+    documento = models.ForeignKey(
+        ConsultaTermoDocumento,
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name="interacoes",
+    )
+    # Legado: termo por procedimento sem documento.
+    termo_procedimento = models.ForeignKey(
+        "ConsultaTermoProcedimento",
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name="interacoes",
+    )
+    tipo = models.CharField(max_length=30, choices=TIPO_CHOICES)
+    texto = models.TextField(blank=True, default="")
+    autor_nome = models.CharField(max_length=200, blank=True, default="")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    objects = LojaIsolationManager()
+
+    class Meta:
+        app_label = "clinica_beleza"
+        db_table = "clinica_beleza_consulta_termo_interacao"
+        ordering = ["created_at", "id"]
+        verbose_name = "Interação do termo"
+        verbose_name_plural = "Interações do termo"
+        indexes = [
+            models.Index(fields=["documento", "created_at"], name="clin_cb_termoint_doc_idx"),
+        ]
+
+    def __str__(self):
+        return f"{self.get_tipo_display()} — documento #{self.documento_id}"
+
+
+class ConsultaTermoDocumentoProcedimento(LojaIsolationMixin, models.Model):
+    """Procedimentos cobertos por um documento de termo (a unicidade por consulta é garantida no serviço)."""
+
+    documento = models.ForeignKey(
+        ConsultaTermoDocumento, on_delete=models.CASCADE, related_name="procedimentos_vinculos",
+    )
+    procedure = models.ForeignKey(
+        Procedure, on_delete=models.CASCADE, related_name="termos_documento_vinculos",
+    )
+
+    objects = LojaIsolationManager()
+
+    class Meta:
+        app_label = "clinica_beleza"
+        db_table = "clinica_beleza_consulta_termo_doc_proc"
+        verbose_name = "Procedimento do documento de termo"
+        verbose_name_plural = "Procedimentos do documento de termo"
+        constraints = [
+            models.UniqueConstraint(fields=["documento", "procedure"], name="clin_cb_termodoc_proc_uniq"),
+        ]
+
+    def __str__(self):
+        return f"Documento #{self.documento_id} — procedimento #{self.procedure_id}"
+
+
 class ConsultaTermoProcedimento(LojaIsolationMixin, models.Model):
     """Termo de consentimento de um procedimento específico na consulta — assinatura independente."""
 
@@ -193,6 +320,13 @@ class ConsultaTermoProcedimento(LojaIsolationMixin, models.Model):
     )
     procedure = models.ForeignKey(
         Procedure, on_delete=models.CASCADE, related_name="termos_consulta",
+    )
+    documento = models.ForeignKey(
+        ConsultaTermoDocumento,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="termos_legado",
     )
     conteudo_termo = models.TextField(blank=True, default="", verbose_name="Conteúdo do termo")
     respostas_interativo = models.JSONField(
@@ -239,6 +373,13 @@ class ConsultaAssinaturaTermo(LojaIsolationMixin, models.Model):
     )
     termo_procedimento = models.ForeignKey(
         ConsultaTermoProcedimento,
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name="assinaturas",
+    )
+    termo_documento = models.ForeignKey(
+        ConsultaTermoDocumento,
         on_delete=models.CASCADE,
         null=True,
         blank=True,

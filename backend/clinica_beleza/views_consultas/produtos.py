@@ -56,6 +56,14 @@ class ConsultaProdutoListView(GetObjectMixin, APIView):
         except Exception:
             return Response({"error": "Quantidade inválida."}, status=status.HTTP_400_BAD_REQUEST)
 
+        if (request.data.get("finalidade") or "uso").strip() == "uso" and produto.procedure_id:
+            from ..consulta_procedimentos_service import validar_procedimento_liberado_por_termo
+
+            try:
+                validar_procedimento_liberado_por_termo(consulta, produto.procedure_id)
+            except ValueError as exc:
+                return Response({"error": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+
         lote = (request.data.get("lote") or produto.lote or "").strip()
         validade = request.data.get("validade") or produto.validade
         finalidade = (request.data.get("finalidade") or "uso").strip() or "uso"

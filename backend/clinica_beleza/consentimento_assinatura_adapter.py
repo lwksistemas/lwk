@@ -167,6 +167,27 @@ class ConsultaTermoAssinaturaAdapter(AssinaturaAdapter):
             termo_proc.save(update_fields=["status_assinatura_termo", "updated_at"])
         sincronizar_status_consulta(termo_proc.consulta)
 
+    def registrar_manifestacao_paciente(self, termo_proc, acao: str, texto: str, loja_id: int) -> str:
+        """TENHO DÚVIDAS / NÃO CONSINTO: grava a interação e devolve o novo status.
+
+        Não passa por `registrar_assinatura`: a assinatura do paciente continua pendente e o
+        termo nunca vira `concluido` por aqui.
+        """
+        from .consentimento_interacao_service import (
+            registrar_duvida_paciente,
+            registrar_recusa_paciente,
+        )
+        from .termos_consentimento_service import ACAO_DUVIDAS, ACAO_RECUSA
+
+        autor = (getattr(getattr(self._consulta(termo_proc), "patient", None), "nome", "") or "Paciente")
+        if acao == ACAO_DUVIDAS:
+            registrar_duvida_paciente(termo_proc, texto, autor, loja_id)
+        elif acao == ACAO_RECUSA:
+            registrar_recusa_paciente(termo_proc, texto, autor, loja_id)
+        else:
+            raise ValueError("Ação inválida.")
+        return termo_proc.status_assinatura_termo
+
     def get_status_assinatura(self, termo_proc) -> str:
         return termo_proc.status_assinatura_termo or "rascunho"
 

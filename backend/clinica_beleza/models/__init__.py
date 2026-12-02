@@ -14,6 +14,9 @@ from .consultas import (
     Consulta,
     ConsultaAssinaturaTermo,
     ConsultaEvolucao,
+    ConsultaTermoDocumento,
+    ConsultaTermoDocumentoProcedimento,
+    ConsultaTermoInteracao,
     ConsultaTermoProcedimento,
     MemedTimbrado,
     PrescricaoMemed,
@@ -69,7 +72,11 @@ from .protocolo import (
 from .resultado_exame import ResultadoExamePaciente
 from .retorno import AgendaRetornoConfig, RetornoProcedimentoRegra
 from .simulacao_estetica import SimulacaoConsulta, SimulacaoEsteticaConfig
-from .termos_consentimento import TermoConsentimentoConfig, TermoConsentimentoTemplate
+from .termos_consentimento import (
+    TermoConsentimentoConfig,
+    TermoConsentimentoTemplate,
+    TermoConsentimentoTemplateVersion,
+)
 
 __all__ = [
     "AgendaRetornoConfig",
@@ -92,6 +99,9 @@ __all__ = [
     "ConsultaAssinaturaTermo",
     "ConsultaEvolucao",
     "ConsultaProdutoUtilizado",
+    "ConsultaTermoDocumento",
+    "ConsultaTermoDocumentoProcedimento",
+    "ConsultaTermoInteracao",
     "ConsultaTermoProcedimento",
     "Convenio",
     "ConvenioProcedimentoPreco",
@@ -135,6 +145,7 @@ __all__ = [
     "ProtocoloProduto",
     "TermoConsentimentoConfig",
     "TermoConsentimentoTemplate",
+    "TermoConsentimentoTemplateVersion",
     "ProdutoEstoque",
     "SessaoCaixa",
     "VendaBalcao",

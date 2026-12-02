@@ -1,6 +1,7 @@
 """Validação e montagem de TCLE Interativo / termo simples."""
 from __future__ import annotations
 
+import json
 import re
 import uuid
 
@@ -15,6 +16,7 @@ from .models.termos_consentimento import (
     SECAO_SIM_NAO,
     TermoConsentimentoConfig,
     TermoConsentimentoTemplate,
+    TermoConsentimentoTemplateVersion,
 )
 
 _TIPOS_SECAO = {
@@ -122,30 +124,57 @@ class ProcedimentoJaTemTermo(ValueError):
     """O procedimento já está vinculado a outro template."""
 
 
-def vincular_procedimento_ao_termo(template: TermoConsentimentoTemplate, procedure_id: int | None) -> None:
-    """Garante 1 termo = 1 procedimento. procedure_id None desvincula."""
+def vincular_procedimentos_ao_termo(
+    template: TermoConsentimentoTemplate, procedure_ids: list[int] | None,
+) -> None:
+    """Vincula N procedimentos ao template. None ou [] desvincula todos.
+
+    Procedimentos que já estavam no template e não vieram na lista são desvinculados.
+    Levanta ProcedimentoJaTemTermo se algum procedimento já usa *outro* template.
+    """
     from .models import Procedure
 
     atuais = list(Procedure.objects.filter(termo_template_id=template.id))
-    if not procedure_id:
+    ids: list[int] = []
+    for raw in procedure_ids or []:
+        if raw in (None, ""):
+            continue
+        try:
+            pid = int(raw)
+        except (TypeError, ValueError) as exc:
+            raise ValueError("Procedimento inválido.") from exc
+        if pid not in ids:
+            ids.append(pid)
+
+    if not ids:
         for proc in atuais:
             _desvincular_termo_procedimento(proc)
         return
 
-    proc = Procedure.objects.filter(pk=procedure_id, is_active=True).first()
-    if not proc:
+    procs = {p.id: p for p in Procedure.objects.filter(pk__in=ids, is_active=True)}
+    faltando = [pid for pid in ids if pid not in procs]
+    if faltando:
         raise ValueError("Procedimento não encontrado.")
-    if proc.termo_template_id and proc.termo_template_id != template.id:
-        raise ProcedimentoJaTemTermo(
-            f"O procedimento “{proc.nome}” já tem outro termo. Cada procedimento usa um único termo.",
-        )
+    for proc in procs.values():
+        if proc.termo_template_id and proc.termo_template_id != template.id:
+            raise ProcedimentoJaTemTermo(
+                f"O procedimento “{proc.nome}” já tem outro termo. Cada procedimento usa um único termo.",
+            )
+
+    manter = set(procs)
     for outro in atuais:
-        if outro.id != proc.id:
+        if outro.id not in manter:
             _desvincular_termo_procedimento(outro)
-    if proc.termo_template_id != template.id or not proc.termo_consentimento_ativo:
-        proc.termo_template = template
-        proc.termo_consentimento_ativo = True
-        proc.save(update_fields=["termo_template", "termo_consentimento_ativo", "updated_at"])
+    for proc in procs.values():
+        if proc.termo_template_id != template.id or not proc.termo_consentimento_ativo:
+            proc.termo_template = template
+            proc.termo_consentimento_ativo = True
+            proc.save(update_fields=["termo_template", "termo_consentimento_ativo", "updated_at"])
+
+
+def vincular_procedimento_ao_termo(template: TermoConsentimentoTemplate, procedure_id: int | None) -> None:
+    """Compatibilidade: um único procedimento. procedure_id None desvincula todos."""
+    vincular_procedimentos_ao_termo(template, [procedure_id] if procedure_id else None)
 
 
 def _desvincular_termo_procedimento(proc) -> None:
@@ -201,8 +230,67 @@ def sanitizar_respostas_interativo(
     return out
 
 
-def validar_respostas_interativo(secoes: list[dict], respostas: dict) -> str | None:
-    """Retorna erro ou None se o paciente pode assinar."""
+ACAO_CONSINTO = "consinto"
+ACAO_DUVIDAS = "duvidas"
+ACAO_RECUSA = "recusa"
+ACOES_VALIDAS = (ACAO_CONSINTO, ACAO_DUVIDAS, ACAO_RECUSA)
+
+_ALIAS_ACAO = {
+    "consinto": ACAO_CONSINTO,
+    "duvidas": ACAO_DUVIDAS,
+    "dúvidas": ACAO_DUVIDAS,
+    "tenho_duvidas": ACAO_DUVIDAS,
+    "recusa": ACAO_RECUSA,
+    "recuso": ACAO_RECUSA,  # valor legado do formulário
+    "nao_consinto": ACAO_RECUSA,
+    "não_consinto": ACAO_RECUSA,
+}
+
+
+def normalizar_acao_paciente(valor) -> str | None:
+    """Mapeia o valor enviado pelo paciente para consinto | duvidas | recusa (None se inválido)."""
+    chave = str(valor or "").strip().lower().replace(" ", "_")
+    return _ALIAS_ACAO.get(chave)
+
+
+def acao_das_respostas(secoes: list[dict], respostas: dict) -> str | None:
+    """Ação escolhida na seção "consinto" do TCLE (None se a seção não existe ou está vazia)."""
+    respostas = respostas if isinstance(respostas, dict) else {}
+    for secao in secoes or []:
+        if secao.get("tipo") != SECAO_CONSINTO:
+            continue
+        resp = respostas.get(secao["id"]) or {}
+        if isinstance(resp, dict):
+            acao = normalizar_acao_paciente(resp.get("consinto"))
+            if acao:
+                return acao
+    return None
+
+
+def texto_da_manifestacao(secoes: list[dict], respostas: dict) -> str:
+    """Texto livre (dúvida/motivo) da seção "consinto" — reaproveita o campo `duvidas`."""
+    respostas = respostas if isinstance(respostas, dict) else {}
+    for secao in secoes or []:
+        if secao.get("tipo") != SECAO_CONSINTO:
+            continue
+        resp = respostas.get(secao["id"]) or {}
+        if isinstance(resp, dict):
+            texto = str(resp.get("duvidas") or "").strip()
+            if texto:
+                return texto[:DUVIDAS_MAX_LEN]
+    return ""
+
+
+def validar_respostas_interativo(
+    secoes: list[dict], respostas: dict, *, acao: str | None = None,
+) -> str | None:
+    """Retorna erro ou None se o paciente pode registrar a manifestação.
+
+    `acao` = "duvidas" ou "recusa": o paciente não está consentindo, então não exige
+    SIM/CONSINTO (o termo continua pendente). Sem `acao` (ou "consinto") vale a regra completa.
+    """
+    if acao in (ACAO_DUVIDAS, ACAO_RECUSA):
+        return None
     respostas = respostas if isinstance(respostas, dict) else {}
     for secao in secoes:
         sid = secao["id"]
@@ -217,7 +305,7 @@ def validar_respostas_interativo(secoes: list[dict], respostas: dict) -> str | N
             if tipo == SECAO_SIM_NAO and valor != "sim":
                 return (
                     f"Marque SIM em “{secao.get('titulo') or 'esta seção'}” "
-                    "para confirmar que entendeu. Se restar dúvida, fale com a clínica."
+                    "para confirmar que entendeu. Se restar dúvida, escolha TENHO DÚVIDAS no final."
                 )
         if tipo == SECAO_GRAVIDEZ:
             valor = (resp.get("sim_nao") or "").strip().lower()
@@ -235,3 +323,98 @@ def template_do_procedimento(procedure) -> TermoConsentimentoTemplate | None:
     if tpl and getattr(tpl, "is_active", True):
         return tpl
     return None
+
+
+# ---------------------------------------------------------------------------
+# Versionamento do template (Fase D)
+# ---------------------------------------------------------------------------
+
+CAMPOS_VERSIONADOS = (
+    "nome",
+    "tipo",
+    "introducao",
+    "conteudo",
+    "secoes",
+    "obrigatorio",
+    "exige_assinatura_paciente",
+    "exige_assinatura_profissional",
+    "momento_bloqueio",
+)
+
+
+def snapshot_template(template) -> dict:
+    """Valores do template que entram numa versão (cópia, não referência)."""
+    snap = {campo: getattr(template, campo, None) for campo in CAMPOS_VERSIONADOS}
+    snap["secoes"] = json.loads(json.dumps(snap.get("secoes") or []))
+    for campo in ("introducao", "conteudo"):
+        snap[campo] = snap.get(campo) or ""
+    return snap
+
+
+def ultima_versao_template(template) -> TermoConsentimentoTemplateVersion | None:
+    return (
+        TermoConsentimentoTemplateVersion.objects.filter(template_id=template.pk)
+        .order_by("-versao")
+        .first()
+    )
+
+
+def _snapshot_da_versao(versao) -> dict:
+    snap = {campo: getattr(versao, campo, None) for campo in CAMPOS_VERSIONADOS}
+    snap["secoes"] = snap.get("secoes") or []
+    for campo in ("introducao", "conteudo"):
+        snap[campo] = snap.get(campo) or ""
+    return snap
+
+
+def criar_versao_template(
+    template, created_by_id: int | None = None, *, forcar: bool = False,
+) -> TermoConsentimentoTemplateVersion:
+    """Grava uma nova versão (vN+1) do template.
+
+    Sem `forcar`, não cria versão nova se nada mudou desde a última (idempotente):
+    editar só vínculos de procedimento ou `is_active` não gera versão.
+    """
+    from django.db import IntegrityError
+
+    from .estoque_service import tenant_atomic
+
+    snap = snapshot_template(template)
+    for _tentativa in range(3):
+        ultima = ultima_versao_template(template)
+        if ultima is not None and not forcar and _snapshot_da_versao(ultima) == snap:
+            return ultima
+        proxima = (ultima.versao if ultima else 0) + 1
+        try:
+            with tenant_atomic():
+                return TermoConsentimentoTemplateVersion.objects.create(
+                    loja_id=template.loja_id,
+                    template=template,
+                    versao=proxima,
+                    created_by_id=created_by_id,
+                    **snap,
+                )
+        except IntegrityError:
+            # Outro worker gravou a mesma versão; recalcula.
+            continue
+    raise RuntimeError("Não foi possível gravar a versão do termo.")
+
+
+def garantir_versao_template(template) -> TermoConsentimentoTemplateVersion:
+    """Última versão do template; cria a v1 (ou a nova, se o template mudou) quando preciso."""
+    return criar_versao_template(template)
+
+
+def template_efetivo_do_termo(termo_proc, procedure=None):
+    """Template que vale para o termo: snapshot do documento, ou template atual do procedimento.
+
+    Documento com `template_version` renderiza sempre a versão congelada — editar o template
+    depois não altera termos já criados/enviados. Termo legado sem versão cai no template atual.
+    """
+    documento = getattr(termo_proc, "documento", None)
+    versao = getattr(documento, "template_version", None) if documento is not None else None
+    if versao is not None:
+        return versao
+    if procedure is None:
+        procedure = getattr(termo_proc, "procedure", None)
+    return template_do_procedimento(procedure) if procedure is not None else None

@@ -7,6 +7,7 @@ import { ClinicaBelezaStandardPageHeader } from "@/components/clinica-beleza/Cli
 import { CLINICA_BELEZA_PRIMARY } from "@/components/clinica-beleza/clinica-beleza-nav";
 import { useLojaTheme } from "@/hooks/useLojaTheme";
 import { FORM_INPUT_CLASS, FORM_LABEL_CLASS } from "@/components/clinica-beleza/procedimentos-page/procedimentos-page-types";
+import { ProcedimentosVinculadosField } from "./ProcedimentosVinculadosField";
 import { TERMO_SECAO_TIPO_OPTIONS, TERMO_TIPO_OPTIONS } from "./termos-consentimento-utils";
 import { useTermoConsentimentoForm } from "./useTermoConsentimentoForm";
 
@@ -41,25 +42,88 @@ export function TermoConsentimentoFormPageContent() {
                 value={page.form.nome}
                 onChange={(e) => page.set("nome", e.target.value)}
                 className={FORM_INPUT_CLASS}
-                placeholder="Ex.: TCLE Interativo — Microagulhamento"
+                placeholder="Ex.: TCLE Interativo — Depilação a Laser"
               />
             </div>
-            <div>
-              <label className={FORM_LABEL_CLASS}>Procedimento *</label>
-              <select
-                value={page.form.procedimentoId ?? ""}
-                onChange={(e) => page.set("procedimentoId", e.target.value ? Number(e.target.value) : null)}
-                className={FORM_INPUT_CLASS}
-              >
-                <option value="">Selecione o procedimento</option>
-                {page.procedimentosDisponiveis.map((p) => (
-                  <option key={p.id} value={p.id}>{p.nome}</option>
-                ))}
-              </select>
-              <p className="text-xs text-gray-500 mt-1">
-                Cada procedimento usa um único termo. Cadastre o procedimento antes, se ainda não existir.
-              </p>
+
+            <ProcedimentosVinculadosField
+              procedimentos={page.procedimentosDisponiveis}
+              selecionados={page.form.procedimentoIds}
+              onChange={(ids) => page.set("procedimentoIds", ids)}
+              accentColor={accentColor}
+            />
+
+            <div className="rounded-lg border border-gray-200 dark:border-neutral-700 p-3 space-y-3">
+              <p className="text-sm font-semibold text-gray-800 dark:text-gray-200">Configurações</p>
+              <div className="flex flex-wrap gap-4 text-sm">
+                <label className="inline-flex items-center gap-2">
+                  <input
+                    type="radio"
+                    name="obrigatorio"
+                    checked={!page.form.obrigatorio}
+                    onChange={() => {
+                      page.set("obrigatorio", false);
+                      page.set("momentoBloqueio", "nenhum");
+                    }}
+                  />
+                  Informativo
+                </label>
+                <label className="inline-flex items-center gap-2">
+                  <input
+                    type="radio"
+                    name="obrigatorio"
+                    checked={page.form.obrigatorio}
+                    onChange={() => {
+                      page.set("obrigatorio", true);
+                      page.set("momentoBloqueio", "realizar_procedimento");
+                    }}
+                  />
+                  Obrigatório
+                </label>
+              </div>
+              <div className="flex flex-wrap gap-4 text-sm">
+                <label className="inline-flex items-center gap-2">
+                  <input
+                    type="checkbox"
+                    checked={page.form.exigeAssinaturaPaciente}
+                    onChange={(e) => page.set("exigeAssinaturaPaciente", e.target.checked)}
+                  />
+                  Exigir assinatura do paciente
+                </label>
+                <label className="inline-flex items-center gap-2">
+                  <input
+                    type="checkbox"
+                    checked={page.form.exigeAssinaturaProfissional}
+                    onChange={(e) => page.set("exigeAssinaturaProfissional", e.target.checked)}
+                  />
+                  Exigir assinatura do profissional
+                </label>
+              </div>
+              {page.form.obrigatorio ? (
+                <div>
+                  <label className={FORM_LABEL_CLASS}>Momento do bloqueio</label>
+                  <select
+                    value={page.form.momentoBloqueio}
+                    onChange={(e) =>
+                      page.set(
+                        "momentoBloqueio",
+                        e.target.value === "realizar_procedimento"
+                          ? "realizar_procedimento"
+                          : "nenhum",
+                      )
+                    }
+                    className={FORM_INPUT_CLASS}
+                  >
+                    <option value="realizar_procedimento">Ao realizar o procedimento</option>
+                    <option value="nenhum">Não bloqueia</option>
+                  </select>
+                  <p className="text-xs text-gray-500 mt-1">
+                    Avaliação pode iniciar sem assinatura; procedimento obrigatório fica bloqueado até o consentimento.
+                  </p>
+                </div>
+              ) : null}
             </div>
+
             <div>
               <label className={FORM_LABEL_CLASS}>Tipo *</label>
               <select

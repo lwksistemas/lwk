@@ -47,6 +47,10 @@ def enviar_um_termo(
     from core.assinatura_service import criar_assinatura, enviar_email_parte1
     from whatsapp.assinatura_whatsapp import enviar_whatsapp_link_assinatura
 
+    from .consentimento_service import fixar_versao_vigente_no_envio
+
+    # No envio, documento em rascunho congela a versão mais recente do template.
+    fixar_versao_vigente_no_envio(getattr(termo_proc, "documento", None))
     preencher_termo_se_vazio(termo_proc)
     nome_proc = termo_proc.procedure.nome
 

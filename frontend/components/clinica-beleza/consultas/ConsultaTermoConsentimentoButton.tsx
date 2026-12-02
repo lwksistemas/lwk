@@ -22,8 +22,18 @@ export function ConsultaTermoConsentimentoButton({
   const { aberto, toggle, containerRef } = useTermoDropdown();
   const { termo: termoWhatsappHabilitado } = useWhatsappEnvioFlags();
 
-  const { loading, termos, pendentesEnvio, badgeCount, enviar, reenviar, baixarPdf, enviarPdfWhatsapp, assinarProfissional } =
-    useTermoConsentimento({
+  const {
+    loading,
+    termos,
+    pendentesEnvio,
+    badgeCount,
+    enviar,
+    reenviar,
+    baixarPdf,
+    enviarPdfWhatsapp,
+    assinarProfissional,
+    esclarecer,
+  } = useTermoConsentimento({
       consultaId,
       onUpdated,
       aberto,
@@ -70,6 +80,7 @@ export function ConsultaTermoConsentimentoButton({
           onBaixarPdf={(id, nome) => void baixarPdf(id, nome)}
           onEnviarPdfWhatsapp={(id, nome) => void enviarPdfWhatsapp(id, nome)}
           onAssinarProfissional={(id) => void assinarProfissional(id)}
+          onEsclarecer={(id, texto, canal) => void esclarecer(id, texto, canal)}
           onEnviarTodos={(canal) => void enviar(undefined, canal)}
           ancora={compacto ? "direita" : "esquerda"}
           permitirAssinaturaProfissional={permitirAssinaturaProfissional}

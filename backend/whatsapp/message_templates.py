@@ -245,6 +245,29 @@ def msg_termo_profissional(
     ])
 
 
+def msg_termo_duvida_paciente(
+    *,
+    nome: str,
+    paciente: str,
+    procedimento: str,
+    duvida: str,
+    loja_nome: str,
+) -> str:
+    """O paciente respondeu TENHO DÚVIDAS no termo: avisa a profissional."""
+    return "\n".join([
+        "❓ *Dúvida no Termo de Consentimento*",
+        SEPARADOR,
+        f"Olá *{nome}*!",
+        "",
+        f"*{paciente}* tem dúvidas sobre o termo de *{procedimento}*:",
+        f"_{duvida}_",
+        "",
+        "Responda na área de Termos de consentimento da consulta.",
+        "",
+        f"_{loja_nome}_",
+    ])
+
+
 def msg_termo_consentimento(
     *,
     nome: str,

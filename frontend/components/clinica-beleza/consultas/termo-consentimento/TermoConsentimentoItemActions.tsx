@@ -123,6 +123,7 @@ export function TermoConsentimentoItemRow({
   onBaixarPdf,
   onEnviarPdfWhatsapp,
   onAssinarProfissional,
+  onEsclarecer,
   permitirAssinaturaProfissional = true,
   consultaFinalizada = false,
 }: {
@@ -134,9 +135,12 @@ export function TermoConsentimentoItemRow({
   onBaixarPdf: (procedureId: number, nome: string) => void;
   onEnviarPdfWhatsapp: (procedureId: number, nome: string) => void;
   onAssinarProfissional: (procedureId: number) => void;
+  onEsclarecer?: (procedureId: number, texto: string, canal?: TermoConsentimentoCanal) => void;
   permitirAssinaturaProfissional?: boolean;
   consultaFinalizada?: boolean;
 }) {
+  const precisaEsclarecer =
+    !consultaFinalizada && (termo.status === "duvidas" || termo.status === "recusado");
   return (
     <li className="px-4 py-3">
       <div className="flex items-start justify-between gap-2 mb-2">
@@ -151,6 +155,44 @@ export function TermoConsentimentoItemRow({
           {termo.status_display}
         </span>
       </div>
+      {(termo.interacoes || []).length > 0 ? (
+        <ul className="mb-2 space-y-1 text-[11px] text-gray-600 dark:text-gray-300">
+          {(termo.interacoes || []).slice(-3).map((i) => (
+            <li key={i.id} className="rounded-md bg-gray-50 dark:bg-neutral-800/70 px-2 py-1">
+              <span className="font-semibold">{i.tipo_display}</span>
+              {i.autor_nome ? ` · ${i.autor_nome}` : ""}: {i.texto}
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      {precisaEsclarecer && onEsclarecer ? (
+        <form
+          className="mb-2 space-y-1.5"
+          onSubmit={(e) => {
+            e.preventDefault();
+            const fd = new FormData(e.currentTarget);
+            const texto = String(fd.get("texto") || "");
+            onEsclarecer(termo.procedure_id, texto, termoWhatsappHabilitado ? "whatsapp" : "email");
+            e.currentTarget.reset();
+          }}
+        >
+          <textarea
+            name="texto"
+            rows={2}
+            required
+            placeholder="Esclarecimento para o paciente…"
+            className="w-full rounded-md border border-gray-200 dark:border-neutral-600 bg-white dark:bg-neutral-900 px-2 py-1.5 text-xs"
+          />
+          <button
+            type="submit"
+            disabled={loading}
+            className="inline-flex items-center px-2.5 py-1 rounded-md text-white text-xs font-medium disabled:opacity-50"
+            style={{ backgroundColor: "var(--cb-primary, #8B3D52)" }}
+          >
+            Registrar esclarecimento e reenviar
+          </button>
+        </form>
+      ) : null}
       <TermoConsentimentoItemActions
         termo={termo}
         loading={loading}

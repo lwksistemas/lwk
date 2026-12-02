@@ -13,6 +13,7 @@ export function TermoConsentimentoPanel({
   onBaixarPdf,
   onEnviarPdfWhatsapp,
   onAssinarProfissional,
+  onEsclarecer,
   onEnviarTodos,
   ancora = "esquerda",
   permitirAssinaturaProfissional = true,
@@ -27,6 +28,7 @@ export function TermoConsentimentoPanel({
   onBaixarPdf: (procedureId: number, nome: string) => void;
   onEnviarPdfWhatsapp: (procedureId: number, nome: string) => void;
   onAssinarProfissional: (procedureId: number) => void;
+  onEsclarecer?: (procedureId: number, texto: string, canal?: TermoConsentimentoCanal) => void;
   onEnviarTodos: (canal: TermoConsentimentoCanal) => void;
   ancora?: "esquerda" | "direita";
   permitirAssinaturaProfissional?: boolean;
@@ -39,7 +41,7 @@ export function TermoConsentimentoPanel({
         <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
           {consultaFinalizada
             ? "Consulta finalizada. O termo não pode mais ser enviado para assinatura."
-            : "Cada procedimento exige leitura e assinatura separadas."}
+            : "Procedimentos com o mesmo modelo compartilham um único documento."}
         </p>
       </div>
 
@@ -63,6 +65,7 @@ export function TermoConsentimentoPanel({
                 onBaixarPdf={onBaixarPdf}
                 onEnviarPdfWhatsapp={onEnviarPdfWhatsapp}
                 onAssinarProfissional={onAssinarProfissional}
+                onEsclarecer={onEsclarecer}
                 permitirAssinaturaProfissional={permitirAssinaturaProfissional}
                 consultaFinalizada={consultaFinalizada}
               />

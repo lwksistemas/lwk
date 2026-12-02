@@ -7,7 +7,13 @@ Uso:
 from django.core.management.base import BaseCommand
 from django.db import connections
 
-from clinica_beleza.schema_ensure import column_exists, queryset_lojas_clinica_beleza, table_exists
+from clinica_beleza.schema_ensure import (
+    column_exists,
+    ensure_termo_interacao_versao,
+    ensure_termo_multi_proc,
+    queryset_lojas_clinica_beleza,
+    table_exists,
+)
 from core.db_config import ensure_loja_database_config
 
 MIGRATION_NAMES = (
@@ -157,12 +163,6 @@ class Command(BaseCommand):
                             "ADD COLUMN termo_template_id BIGINT NULL "
                             "REFERENCES clinica_beleza_termo_template(id) ON DELETE SET NULL",
                         )
-                    cursor.execute(
-                        """
-                        CREATE UNIQUE INDEX IF NOT EXISTS clin_cb_proc_termo_tpl_uniq
-                        ON clinica_beleza_procedure (termo_template_id)
-                        """,
-                    )
                     if table_exists(cursor, "clinica_beleza_consulta_termo_procedimento") and not column_exists(
                         cursor, "clinica_beleza_consulta_termo_procedimento", "respostas_interativo",
                     ):
@@ -170,6 +170,8 @@ class Command(BaseCommand):
                             "ALTER TABLE clinica_beleza_consulta_termo_procedimento "
                             "ADD COLUMN respostas_interativo JSONB NOT NULL DEFAULT '{}'::jsonb",
                         )
+                    ensure_termo_multi_proc(cursor)
+                    ensure_termo_interacao_versao(cursor)
                     for mig_name in MIGRATION_NAMES:
                         cursor.execute(
                             """

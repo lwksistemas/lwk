@@ -723,6 +723,229 @@ def _ensure_protocolo_personalizado(cursor) -> None:
         )
 
 
+MIGRATION_TERMO_MULTI_PROC = "0123_termo_multi_proc_documento"
+
+
+def ensure_termo_multi_proc(cursor) -> bool:
+    """Fase B dos termos: config do template, documentos multi-procedimento e remoção do unique 1:1.
+
+    Idempotente (IF NOT EXISTS). Não apaga dados. O backfill de documentos a partir de
+    ConsultaTermoProcedimento roda na migration 0123; aqui só a estrutura.
+    """
+    if not table_exists(cursor, "clinica_beleza_termo_template"):
+        return False
+    if not table_exists(cursor, "clinica_beleza_consultas"):
+        return False
+
+    colunas_template = (
+        ("obrigatorio", "BOOLEAN NOT NULL DEFAULT FALSE"),
+        ("exige_assinatura_paciente", "BOOLEAN NOT NULL DEFAULT TRUE"),
+        ("exige_assinatura_profissional", "BOOLEAN NOT NULL DEFAULT TRUE"),
+        ("momento_bloqueio", "VARCHAR(30) NOT NULL DEFAULT 'nenhum'"),
+    )
+    for nome, tipo in colunas_template:
+        if not column_exists(cursor, "clinica_beleza_termo_template", nome):
+            cursor.execute(
+                f"ALTER TABLE clinica_beleza_termo_template ADD COLUMN {nome} {tipo}",
+            )
+
+    if table_exists(cursor, PROCEDURE_TABLE):
+        cursor.execute("DROP INDEX IF EXISTS clin_cb_proc_termo_tpl_uniq")
+        cursor.execute(
+            "ALTER TABLE clinica_beleza_procedure DROP CONSTRAINT IF EXISTS clin_cb_proc_termo_tpl_uniq",
+        )
+
+    if not table_exists(cursor, "clinica_beleza_consulta_termo_documento"):
+        cursor.execute("""
+            CREATE TABLE clinica_beleza_consulta_termo_documento (
+                id BIGSERIAL PRIMARY KEY,
+                loja_id INTEGER NOT NULL,
+                conteudo_termo TEXT NOT NULL DEFAULT '',
+                respostas_interativo JSONB NOT NULL DEFAULT '{}'::jsonb,
+                status_assinatura_termo VARCHAR(30) NOT NULL DEFAULT 'rascunho',
+                created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                consulta_id BIGINT NOT NULL
+                    REFERENCES clinica_beleza_consultas(id) ON DELETE CASCADE,
+                template_id BIGINT NULL
+                    REFERENCES clinica_beleza_termo_template(id) ON DELETE SET NULL
+            )
+        """)
+        cursor.execute(
+            "CREATE INDEX IF NOT EXISTS clinica_beleza_consulta_termo_documento_loja_id_idx "
+            "ON clinica_beleza_consulta_termo_documento (loja_id)",
+        )
+        cursor.execute(
+            "CREATE INDEX IF NOT EXISTS clin_cb_termodoc_cons_st_idx "
+            "ON clinica_beleza_consulta_termo_documento (consulta_id, status_assinatura_termo)",
+        )
+        cursor.execute(
+            "CREATE INDEX IF NOT EXISTS clinica_beleza_consulta_termo_documento_template_id_idx "
+            "ON clinica_beleza_consulta_termo_documento (template_id)",
+        )
+
+    if not table_exists(cursor, "clinica_beleza_consulta_termo_doc_proc"):
+        cursor.execute("""
+            CREATE TABLE clinica_beleza_consulta_termo_doc_proc (
+                id BIGSERIAL PRIMARY KEY,
+                loja_id INTEGER NOT NULL,
+                documento_id BIGINT NOT NULL
+                    REFERENCES clinica_beleza_consulta_termo_documento(id) ON DELETE CASCADE,
+                procedure_id BIGINT NOT NULL
+                    REFERENCES clinica_beleza_procedure(id) ON DELETE CASCADE,
+                CONSTRAINT clin_cb_termodoc_proc_uniq UNIQUE (documento_id, procedure_id)
+            )
+        """)
+        cursor.execute(
+            "CREATE INDEX IF NOT EXISTS clinica_beleza_consulta_termo_doc_proc_loja_id_idx "
+            "ON clinica_beleza_consulta_termo_doc_proc (loja_id)",
+        )
+        cursor.execute(
+            "CREATE INDEX IF NOT EXISTS clinica_beleza_consulta_termo_doc_proc_procedure_id_idx "
+            "ON clinica_beleza_consulta_termo_doc_proc (procedure_id)",
+        )
+
+    if table_exists(cursor, "clinica_beleza_consulta_termo_procedimento") and not column_exists(
+        cursor, "clinica_beleza_consulta_termo_procedimento", "documento_id",
+    ):
+        cursor.execute(
+            "ALTER TABLE clinica_beleza_consulta_termo_procedimento "
+            "ADD COLUMN documento_id BIGINT NULL "
+            "REFERENCES clinica_beleza_consulta_termo_documento(id) ON DELETE SET NULL",
+        )
+        cursor.execute(
+            "CREATE INDEX IF NOT EXISTS clinica_beleza_consulta_termo_procedimento_documento_id_idx "
+            "ON clinica_beleza_consulta_termo_procedimento (documento_id)",
+        )
+
+    if table_exists(cursor, "clinica_beleza_consulta_assinaturas_termo") and not column_exists(
+        cursor, "clinica_beleza_consulta_assinaturas_termo", "termo_documento_id",
+    ):
+        cursor.execute(
+            "ALTER TABLE clinica_beleza_consulta_assinaturas_termo "
+            "ADD COLUMN termo_documento_id BIGINT NULL "
+            "REFERENCES clinica_beleza_consulta_termo_documento(id) ON DELETE CASCADE",
+        )
+        cursor.execute(
+            "CREATE INDEX IF NOT EXISTS clinica_beleza_consulta_assinaturas_termo_termo_documento_id_idx "
+            "ON clinica_beleza_consulta_assinaturas_termo (termo_documento_id)",
+        )
+
+    _record_clinica_migration(cursor, MIGRATION_TERMO_MULTI_PROC)
+    return True
+
+
+MIGRATION_TERMO_INTERACAO = "0124_termo_interacao_status"
+MIGRATION_TERMO_VERSAO = "0125_termo_template_version"
+
+
+def ensure_termo_interacao_versao(cursor) -> bool:
+    """Fases C e D dos termos: interações (dúvida/esclarecimento/recusa) e versões do template.
+
+    Idempotente. Os novos status (duvidas/esclarecido/recusado) são só `choices` do Django:
+    as colunas VARCHAR(30) existentes já comportam. Faz o backfill da versão 1 dos templates
+    e liga os documentos que ainda não têm versão.
+    """
+    if not table_exists(cursor, "clinica_beleza_consulta_termo_documento"):
+        return False
+    if not table_exists(cursor, "clinica_beleza_termo_template"):
+        return False
+
+    if not table_exists(cursor, "clinica_beleza_consulta_termo_interacao"):
+        cursor.execute("""
+            CREATE TABLE clinica_beleza_consulta_termo_interacao (
+                id BIGSERIAL PRIMARY KEY,
+                loja_id INTEGER NOT NULL,
+                tipo VARCHAR(30) NOT NULL,
+                texto TEXT NOT NULL DEFAULT '',
+                autor_nome VARCHAR(200) NOT NULL DEFAULT '',
+                created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                documento_id BIGINT NULL
+                    REFERENCES clinica_beleza_consulta_termo_documento(id) ON DELETE CASCADE,
+                termo_procedimento_id BIGINT NULL
+                    REFERENCES clinica_beleza_consulta_termo_procedimento(id) ON DELETE CASCADE
+            )
+        """)
+    for nome, colunas in (
+        ("clinica_beleza_consulta_termo_interacao_loja_id_idx", "loja_id"),
+        ("clin_cb_termoint_doc_idx", "documento_id, created_at"),
+        (
+            "clinica_beleza_consulta_termo_interacao_termo_procedimento_id_idx",
+            "termo_procedimento_id",
+        ),
+    ):
+        cursor.execute(
+            f"CREATE INDEX IF NOT EXISTS {nome} ON clinica_beleza_consulta_termo_interacao ({colunas})",
+        )
+
+    if not table_exists(cursor, "clinica_beleza_termo_template_version"):
+        cursor.execute("""
+            CREATE TABLE clinica_beleza_termo_template_version (
+                id BIGSERIAL PRIMARY KEY,
+                loja_id INTEGER NOT NULL,
+                versao INTEGER NOT NULL CHECK (versao >= 0),
+                nome VARCHAR(200) NOT NULL,
+                tipo VARCHAR(20) NOT NULL DEFAULT 'simples',
+                introducao TEXT NOT NULL DEFAULT '',
+                conteudo TEXT NOT NULL DEFAULT '',
+                secoes JSONB NOT NULL DEFAULT '[]'::jsonb,
+                obrigatorio BOOLEAN NOT NULL DEFAULT FALSE,
+                exige_assinatura_paciente BOOLEAN NOT NULL DEFAULT TRUE,
+                exige_assinatura_profissional BOOLEAN NOT NULL DEFAULT TRUE,
+                momento_bloqueio VARCHAR(30) NOT NULL DEFAULT 'nenhum',
+                created_by_id INTEGER NULL,
+                created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                template_id BIGINT NOT NULL
+                    REFERENCES clinica_beleza_termo_template(id) ON DELETE CASCADE,
+                CONSTRAINT clin_cb_termo_tplver_uniq UNIQUE (template_id, versao)
+            )
+        """)
+        cursor.execute(
+            "CREATE INDEX IF NOT EXISTS clinica_beleza_termo_template_version_loja_id_idx "
+            "ON clinica_beleza_termo_template_version (loja_id)",
+        )
+
+    if not column_exists(cursor, "clinica_beleza_consulta_termo_documento", "template_version_id"):
+        cursor.execute(
+            "ALTER TABLE clinica_beleza_consulta_termo_documento "
+            "ADD COLUMN template_version_id BIGINT NULL "
+            "REFERENCES clinica_beleza_termo_template_version(id) ON DELETE SET NULL",
+        )
+        cursor.execute(
+            "CREATE INDEX IF NOT EXISTS clinica_beleza_consulta_termo_documento_template_version_id_idx "
+            "ON clinica_beleza_consulta_termo_documento (template_version_id)",
+        )
+
+    # Backfill: v1 para cada template sem versão; documentos antigos apontam para ela.
+    cursor.execute("""
+        INSERT INTO clinica_beleza_termo_template_version (
+            loja_id, template_id, versao, nome, tipo, introducao, conteudo, secoes,
+            obrigatorio, exige_assinatura_paciente, exige_assinatura_profissional,
+            momento_bloqueio, created_at
+        )
+        SELECT t.loja_id, t.id, 1, t.nome, t.tipo, t.introducao, t.conteudo, t.secoes,
+               t.obrigatorio, t.exige_assinatura_paciente, t.exige_assinatura_profissional,
+               t.momento_bloqueio, NOW()
+        FROM clinica_beleza_termo_template t
+        WHERE NOT EXISTS (
+            SELECT 1 FROM clinica_beleza_termo_template_version v WHERE v.template_id = t.id
+        )
+    """)
+    cursor.execute("""
+        UPDATE clinica_beleza_consulta_termo_documento d
+        SET template_version_id = v.id
+        FROM clinica_beleza_termo_template_version v
+        WHERE d.template_version_id IS NULL
+          AND d.template_id IS NOT NULL
+          AND v.template_id = d.template_id
+          AND v.versao = 1
+    """)
+
+    _record_clinica_migration(cursor, MIGRATION_TERMO_INTERACAO)
+    _record_clinica_migration(cursor, MIGRATION_TERMO_VERSAO)
+    return True
+
+
 def queryset_lojas_clinica_beleza():
     """Só lojas cujo tipo usa o app clinica_beleza — não Felix/CRM."""
     from superadmin.services.database_schema_service import TIPO_LOJA_EXTRA_APPS

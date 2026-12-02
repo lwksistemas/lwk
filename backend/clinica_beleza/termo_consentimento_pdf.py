@@ -440,6 +440,7 @@ def _build_conteudo_texto_termo(elements: list, termo_proc, consulta, procedure,
         formatar_rotulo_resposta_tcle,
         limpar_conteudo_termo_exibicao,
         montar_conteudo_termo_procedimento,
+        procedimentos_do_termo,
         renderizar_texto_termo,
         texto_termo_assinado,
     )
@@ -447,7 +448,7 @@ def _build_conteudo_texto_termo(elements: list, termo_proc, consulta, procedure,
         DUM_MAX_LEN,
         DUVIDAS_MAX_LEN,
         normalizar_secoes,
-        template_do_procedimento,
+        template_efetivo_do_termo,
     )
 
     if termo_proc.status_assinatura_termo == "concluido":
@@ -460,11 +461,13 @@ def _build_conteudo_texto_termo(elements: list, termo_proc, consulta, procedure,
                 elements.append(Paragraph(_pdf_text(stripped), body_style))
         return
 
-    tpl = template_do_procedimento(procedure)
+    procs_doc = procedimentos_do_termo(termo_proc)
+    # Documento aberto: snapshot da versão do template; concluído usa o texto congelado acima.
+    tpl = template_efetivo_do_termo(termo_proc, procedure)
     if tpl and tpl.is_interativo:
         from .models.termos_consentimento import SECAO_PROFISSIONAL
 
-        intro = renderizar_texto_termo((tpl.introducao or "").strip(), consulta, procedure)
+        intro = renderizar_texto_termo((tpl.introducao or "").strip(), consulta, procedure, procs_doc)
         if intro:
             elements.append(Paragraph(_pdf_multiline(intro), body_style))
         respostas = termo_proc.respostas_interativo if isinstance(
@@ -478,11 +481,11 @@ def _build_conteudo_texto_termo(elements: list, termo_proc, consulta, procedure,
         for secao in normalizar_secoes(tpl.secoes):
             # Título + resposta curta juntos evitam fragmento órfão no topo da página.
             pedacos: list = []
-            cab = renderizar_texto_termo(secao["titulo"], consulta, procedure)
+            cab = renderizar_texto_termo(secao["titulo"], consulta, procedure, procs_doc)
             if secao["codigo"]:
                 cab = f"{secao['codigo']}. {cab}"
             pedacos.append(Paragraph(f"<b>{_pdf_text(cab)}</b>", body_style))
-            texto_secao = renderizar_texto_termo(secao["texto"], consulta, procedure)
+            texto_secao = renderizar_texto_termo(secao["texto"], consulta, procedure, procs_doc)
             if texto_secao:
                 pedacos.append(Paragraph(_pdf_multiline(texto_secao), body_style))
             if secao["tipo"] == SECAO_PROFISSIONAL:
@@ -527,7 +530,7 @@ def _build_conteudo_texto_termo(elements: list, termo_proc, consulta, procedure,
         return
 
     conteudo = limpar_conteudo_termo_exibicao(
-        montar_conteudo_termo_procedimento(consulta, procedure)
+        montar_conteudo_termo_procedimento(consulta, procedure, procs_doc, template=tpl)
         or termo_proc.conteudo_termo
         or "",
     )

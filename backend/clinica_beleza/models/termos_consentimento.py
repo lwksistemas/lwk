@@ -32,6 +32,13 @@ SECAO_TIPO_CHOICES = (
     (SECAO_PROFISSIONAL, "Declaração do profissional"),
 )
 
+MOMENTO_BLOQUEIO_NENHUM = "nenhum"
+MOMENTO_BLOQUEIO_REALIZAR_PROCEDIMENTO = "realizar_procedimento"
+MOMENTO_BLOQUEIO_CHOICES = (
+    (MOMENTO_BLOQUEIO_NENHUM, "Não bloqueia"),
+    (MOMENTO_BLOQUEIO_REALIZAR_PROCEDIMENTO, "Bloqueia ao realizar o procedimento"),
+)
+
 
 class TermoConsentimentoTemplate(LojaIsolationMixin, models.Model):
     """Biblioteca de termos da clínica. Cada procedimento escolhe um template."""
@@ -54,6 +61,19 @@ class TermoConsentimentoTemplate(LojaIsolationMixin, models.Model):
     secoes = models.JSONField(
         default=list, blank=True, verbose_name="Seções do TCLE Interativo",
     )
+    obrigatorio = models.BooleanField(default=False, verbose_name="Obrigatório")
+    exige_assinatura_paciente = models.BooleanField(
+        default=True, verbose_name="Exige assinatura do paciente",
+    )
+    exige_assinatura_profissional = models.BooleanField(
+        default=True, verbose_name="Exige assinatura do profissional",
+    )
+    momento_bloqueio = models.CharField(
+        max_length=30,
+        choices=MOMENTO_BLOQUEIO_CHOICES,
+        default=MOMENTO_BLOQUEIO_NENHUM,
+        verbose_name="Momento do bloqueio",
+    )
     is_active = models.BooleanField(default=True, verbose_name="Ativo")
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
@@ -69,6 +89,47 @@ class TermoConsentimentoTemplate(LojaIsolationMixin, models.Model):
 
     def __str__(self):
         return f"{self.nome} ({self.get_tipo_display()})"
+
+    @property
+    def is_interativo(self) -> bool:
+        return self.tipo == TIPO_INTERATIVO
+
+
+class TermoConsentimentoTemplateVersion(LojaIsolationMixin, models.Model):
+    """Snapshot imutável do template a cada alteração de conteúdo/regras (Fase D)."""
+
+    template = models.ForeignKey(
+        TermoConsentimentoTemplate, on_delete=models.CASCADE, related_name="versoes",
+    )
+    versao = models.PositiveIntegerField(verbose_name="Versão")
+    nome = models.CharField(max_length=200)
+    tipo = models.CharField(max_length=20, choices=TIPO_CHOICES, default=TIPO_SIMPLES)
+    introducao = models.TextField(blank=True, default="")
+    conteudo = models.TextField(blank=True, default="")
+    secoes = models.JSONField(default=list, blank=True)
+    obrigatorio = models.BooleanField(default=False)
+    exige_assinatura_paciente = models.BooleanField(default=True)
+    exige_assinatura_profissional = models.BooleanField(default=True)
+    momento_bloqueio = models.CharField(
+        max_length=30, choices=MOMENTO_BLOQUEIO_CHOICES, default=MOMENTO_BLOQUEIO_NENHUM,
+    )
+    created_by_id = models.IntegerField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    objects = LojaIsolationManager()
+
+    class Meta:
+        app_label = "clinica_beleza"
+        db_table = "clinica_beleza_termo_template_version"
+        ordering = ["-versao"]
+        verbose_name = "Versão do template de termo"
+        verbose_name_plural = "Versões do template de termo"
+        constraints = [
+            models.UniqueConstraint(fields=["template", "versao"], name="clin_cb_termo_tplver_uniq"),
+        ]
+
+    def __str__(self):
+        return f"{self.nome} v{self.versao}"
 
     @property
     def is_interativo(self) -> bool:

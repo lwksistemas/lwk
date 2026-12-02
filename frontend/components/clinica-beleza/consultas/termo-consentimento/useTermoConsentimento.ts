@@ -159,6 +159,34 @@ export function useTermoConsentimento({
     }
   };
 
+  const esclarecer = async (
+    procedureId: number,
+    texto: string,
+    canal?: TermoConsentimentoCanal,
+  ) => {
+    const msg = texto.trim();
+    if (!msg) {
+      toast.error("Informe o esclarecimento para o paciente.");
+      return;
+    }
+    setLoading(true);
+    try {
+      const res = await ClinicaBelezaAPI.consultas.termoConsentimento.esclarecimento(
+        consultaId,
+        procedureId,
+        msg,
+        canal,
+      );
+      toast.success(res.message || "Esclarecimento registrado.");
+      await carregar();
+      onUpdated?.();
+    } catch (e: unknown) {
+      toast.error(extrairErroTermo(e, "Erro ao registrar esclarecimento."));
+    } finally {
+      setLoading(false);
+    }
+  };
+
   return {
     loading,
     termos,
@@ -169,5 +197,6 @@ export function useTermoConsentimento({
     baixarPdf,
     enviarPdfWhatsapp,
     assinarProfissional,
+    esclarecer,
   };
 }

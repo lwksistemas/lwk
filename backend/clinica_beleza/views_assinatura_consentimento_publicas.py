@@ -111,18 +111,20 @@ class ConsultaAssinaturaPublicaView(View):
         nome_proc = termo_proc.procedure.nome
         from .termos_consentimento_service import (
             normalizar_secoes,
-            template_do_procedimento,
+            template_efetivo_do_termo,
         )
-        tpl = template_do_procedimento(termo_proc.procedure)
+        # Versão congelada do documento (ou template atual, se o termo for legado).
+        tpl = template_efetivo_do_termo(termo_proc)
         tipo_termo = "interativo" if tpl and tpl.is_interativo else "simples"
-        from .consentimento_service import renderizar_texto_termo
+        from .consentimento_service import procedimentos_do_termo, renderizar_texto_termo
+        procs_doc = procedimentos_do_termo(termo_proc)
         secoes = []
         introducao = ""
         if tipo_termo == "interativo" and tpl:
-            introducao = renderizar_texto_termo(tpl.introducao or "", consulta, termo_proc.procedure)
+            introducao = renderizar_texto_termo(tpl.introducao or "", consulta, termo_proc.procedure, procs_doc)
             for secao in normalizar_secoes(tpl.secoes):
-                secao["titulo"] = renderizar_texto_termo(secao["titulo"], consulta, termo_proc.procedure)
-                secao["texto"] = renderizar_texto_termo(secao["texto"], consulta, termo_proc.procedure)
+                secao["titulo"] = renderizar_texto_termo(secao["titulo"], consulta, termo_proc.procedure, procs_doc)
+                secao["texto"] = renderizar_texto_termo(secao["texto"], consulta, termo_proc.procedure, procs_doc)
                 secoes.append(secao)
 
         return JsonResponse({
@@ -163,13 +165,23 @@ class ConsultaAssinaturaPublicaView(View):
         import json
 
         from .termos_consentimento_service import (
+            ACAO_CONSINTO,
+            ACAO_DUVIDAS,
+            ACAO_RECUSA,
+            acao_das_respostas,
+            normalizar_acao_paciente,
             normalizar_secoes,
             sanitizar_respostas_interativo,
-            template_do_procedimento,
+            template_efetivo_do_termo,
+            texto_da_manifestacao,
             validar_respostas_interativo,
         )
-        tpl = template_do_procedimento(termo_proc.procedure)
-        if tpl and tpl.is_interativo and assinatura.tipo == "paciente":
+        tpl = template_efetivo_do_termo(termo_proc)
+        interativo_paciente = bool(tpl and tpl.is_interativo and assinatura.tipo == "paciente")
+        acao = ACAO_CONSINTO
+        texto_manifestacao = ""
+        respostas = None
+        if assinatura.tipo == "paciente":
             # Teto defensivo: respostas interativas cabem em poucos KB.
             corpo = request.body or b"{}"
             if len(corpo) > 65_536:
@@ -181,16 +193,46 @@ class ConsultaAssinaturaPublicaView(View):
                 body = json.loads(corpo)
             except json.JSONDecodeError:
                 body = {}
-            secoes = normalizar_secoes(tpl.secoes)
-            # Sem `existentes`: chaves `_` do body e de um JSON já envenenado
-            # não entram. O servidor grava `_texto_assinado` só em congelar_termo_assinado.
-            respostas = sanitizar_respostas_interativo(
-                secoes,
-                body.get("respostas_interativo") or {},
-            )
-            erro_resp = validar_respostas_interativo(secoes, respostas)
-            if erro_resp:
-                return JsonResponse({"error": erro_resp}, status=400)
+            if not isinstance(body, dict):
+                body = {}
+            acao_body = normalizar_acao_paciente(body.get("acao"))
+            if body.get("acao") and acao_body is None:
+                return JsonResponse({"error": "Ação inválida."}, status=400)
+            texto_manifestacao = str(body.get("texto") or "").strip()
+            if interativo_paciente:
+                secoes = normalizar_secoes(tpl.secoes)
+                # Sem `existentes`: chaves `_` do body e de um JSON já envenenado
+                # não entram. O servidor grava `_texto_assinado` só em congelar_termo_assinado.
+                respostas = sanitizar_respostas_interativo(
+                    secoes,
+                    body.get("respostas_interativo") or {},
+                )
+                acao = acao_body or acao_das_respostas(secoes, respostas) or ACAO_CONSINTO
+                if not texto_manifestacao:
+                    texto_manifestacao = texto_da_manifestacao(secoes, respostas)
+                erro_resp = validar_respostas_interativo(secoes, respostas, acao=acao)
+                if erro_resp:
+                    return JsonResponse({"error": erro_resp}, status=400)
+            else:
+                acao = acao_body or ACAO_CONSINTO
+
+        if acao in (ACAO_DUVIDAS, ACAO_RECUSA):
+            # Não é consentimento: não assina, não congela texto, não avança para o profissional.
+            try:
+                novo_status = adapter.registrar_manifestacao_paciente(
+                    termo_proc, acao, texto_manifestacao, loja_id,
+                )
+            except ValueError as exc:
+                return JsonResponse({"error": str(exc)}, status=400)
+            return JsonResponse({
+                "success": True,
+                "acao": acao,
+                "proximo_status": novo_status,
+                "proximo_status_display": STATUS_DISPLAY.get(novo_status, novo_status),
+                "procedimento": termo_proc.procedure.nome,
+            })
+
+        if respostas is not None:
             termo_proc.respostas_interativo = respostas
             termo_proc.save(update_fields=["respostas_interativo", "updated_at"])
 

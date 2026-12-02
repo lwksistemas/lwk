@@ -282,18 +282,37 @@ export const consultasApi = {
         tem_conteudo: boolean;
         termos_procedimentos: Array<{
           id: number;
+          documento_id?: number | null;
           procedure_id: number;
           procedure_nome: string;
           termo_nome?: string;
           status: string;
           status_display: string;
           tem_conteudo: boolean;
+          interacoes?: Array<{
+            id: number;
+            tipo: string;
+            tipo_display: string;
+            texto: string;
+            autor_nome: string;
+            created_at: string | null;
+          }>;
         }>;
       }>(`/consultas/${consultaId}/termo-consentimento/`),
     enviar: (consultaId: number, procedureId?: number, canal: "email" | "whatsapp" = "email") =>
       cbPost<{ message: string; status_assinatura_termo: string; enviados?: string[] }>(
         `/consultas/${consultaId}/termo-consentimento/enviar/`,
         { ...(procedureId ? { procedure_id: procedureId } : {}), canal },
+      ),
+    esclarecimento: (
+      consultaId: number,
+      procedureId: number,
+      texto: string,
+      canal?: "email" | "whatsapp",
+    ) =>
+      cbPost<{ message: string; status?: string }>(
+        `/consultas/${consultaId}/termo-consentimento/esclarecimento/`,
+        { procedure_id: procedureId, texto, ...(canal ? { canal } : {}) },
       ),
     reenviar: (consultaId: number, procedureId: number, canal: "email" | "whatsapp" = "email") =>
       cbPost<{ message: string; procedure_nome?: string }>(

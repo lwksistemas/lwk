@@ -3,10 +3,14 @@ import { getPrimaryApiBaseUrl } from "@/lib/api-base";
 import type { RespostaTcleInterativo, TermoConsentimentoData } from "./assinar-consentimento-types";
 import type { ConfirmacaoAssinatura } from "@/components/assinatura/DocumentoJaAssinado";
 import {
+  acaoDasRespostas,
   buildAssinaturaConsentimentoUrls,
   decodeAssinaturaToken,
   ehTcleInterativoPaciente,
+  manifestacaoPodeEnviar,
   podeAssinarTermo,
+  textoManifestacaoDasRespostas,
+  type AcaoPacienteTermo,
   respostasInterativoValidas,
 } from "./assinar-consentimento-utils";
 
@@ -58,13 +62,28 @@ export function useAssinarConsentimento(tokenRaw: string) {
   const [declarouLeituraCompleta, setDeclarouLeituraCompleta] = useState(false);
   const [pdfReloadKey, setPdfReloadKey] = useState(0);
   const [respostasInterativo, setRespostasInterativo] = useState<Record<string, RespostaTcleInterativo>>({});
+  const [acaoSimples, setAcaoSimples] = useState<AcaoPacienteTermo>("consinto");
+  const [textoSimples, setTextoSimples] = useState("");
+  const [acaoRegistrada, setAcaoRegistrada] = useState<AcaoPacienteTermo>("consinto");
   const pdfBlobUrlRef = useRef<string | null>(null);
 
   const interativoPaciente = ehTcleInterativoPaciente(termo);
   const pdfPronto = Boolean(pdfBlobUrl) && !pdfInlineLoading && !pdfInlineError;
-  const podeAssinar = interativoPaciente
-    ? respostasInterativoValidas(termo?.secoes || [], respostasInterativo)
-    : podeAssinarTermo(pdfPronto, pdfInteracaoFeita, declarouLeituraCompleta);
+  const ehPaciente = termo?.tipo_assinante === "paciente";
+  // CONSINTO / TENHO DÚVIDAS / NÃO CONSINTO: só CONSINTO exige a leitura/respostas completas.
+  const acaoPaciente: AcaoPacienteTermo = !ehPaciente
+    ? "consinto"
+    : interativoPaciente
+      ? acaoDasRespostas(termo?.secoes || [], respostasInterativo) ?? "consinto"
+      : acaoSimples;
+  const textoManifestacao = interativoPaciente
+    ? textoManifestacaoDasRespostas(termo?.secoes || [], respostasInterativo)
+    : textoSimples.trim();
+  const podeAssinar =
+    manifestacaoPodeEnviar(acaoPaciente, textoManifestacao) ??
+    (interativoPaciente
+      ? respostasInterativoValidas(termo?.secoes || [], respostasInterativo)
+      : podeAssinarTermo(pdfPronto, pdfInteracaoFeita, declarouLeituraCompleta));
 
   useEffect(() => {
     pdfBlobUrlRef.current = pdfBlobUrl;
@@ -167,8 +186,12 @@ export function useAssinarConsentimento(tokenRaw: string) {
     setErro("");
     try {
       const url = getPrimaryApiBaseUrl();
-      const payload = ehTcleInterativoPaciente(termo)
-        ? { respostas_interativo: respostasInterativo }
+      const payload = ehPaciente
+        ? {
+            acao: acaoPaciente,
+            texto: textoManifestacao,
+            ...(interativoPaciente ? { respostas_interativo: respostasInterativo } : {}),
+          }
         : {};
       const res = await fetch(`${url}${urls.termo}`, {
         method: "POST",
@@ -180,6 +203,7 @@ export function useAssinarConsentimento(tokenRaw: string) {
         setErro(data.error || "Erro ao assinar");
         return;
       }
+      setAcaoRegistrada(ehPaciente ? acaoPaciente : "consinto");
       setSucesso(true);
       setProximoStatus(data.proximo_status_display || data.proximo_status);
     } catch {
@@ -187,7 +211,7 @@ export function useAssinarConsentimento(tokenRaw: string) {
     } finally {
       setAssinando(false);
     }
-  }, [podeAssinar, respostasInterativo, termo, urls.termo]);
+  }, [podeAssinar, ehPaciente, acaoPaciente, textoManifestacao, interativoPaciente, respostasInterativo, urls.termo]);
 
   const fetchPdf = useCallback(async (): Promise<{ blob: Blob; filename: string } | null> => {
     const url = getPrimaryApiBaseUrl();
@@ -269,6 +293,12 @@ export function useAssinarConsentimento(tokenRaw: string) {
     pdfPronto,
     podeAssinar,
     interativoPaciente,
+    ehPaciente,
+    acaoPaciente,
+    acaoRegistrada,
+    setAcaoSimples,
+    textoSimples,
+    setTextoSimples,
     respostasInterativo,
     patchRespostaInterativo: (id: string, data: Partial<RespostaTcleInterativo>) => {
       setRespostasInterativo((prev) => ({ ...prev, [id]: { ...prev[id], ...data } }));

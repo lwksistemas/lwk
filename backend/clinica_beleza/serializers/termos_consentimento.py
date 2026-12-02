@@ -5,9 +5,10 @@ from ..models import Procedure, TermoConsentimentoConfig, TermoConsentimentoTemp
 from ..models.termos_consentimento import TIPO_INTERATIVO, TIPO_SIMPLES
 from ..termos_consentimento_service import (
     ProcedimentoJaTemTermo,
+    criar_versao_template,
     nome_sem_anadem,
     normalizar_secoes,
-    vincular_procedimento_ao_termo,
+    vincular_procedimentos_ao_termo,
 )
 
 
@@ -15,6 +16,10 @@ class TermoConsentimentoTemplateSerializer(serializers.ModelSerializer):
     tipo_display = serializers.CharField(source="get_tipo_display", read_only=True)
     procedimentos = serializers.SerializerMethodField()
     procedimento_id = serializers.IntegerField(required=False, allow_null=True)
+    procedimento_ids = serializers.ListField(
+        child=serializers.IntegerField(), required=False, allow_null=True, allow_empty=True,
+    )
+    procedimentos_count = serializers.SerializerMethodField()
 
     class Meta:
         model = TermoConsentimentoTemplate
@@ -26,10 +31,14 @@ class TermoConsentimentoTemplateSerializer(serializers.ModelSerializer):
             for p in Procedure.objects.filter(termo_template_id=obj.id, is_active=True).order_by("nome")
         ]
 
+    def get_procedimentos_count(self, obj):
+        return Procedure.objects.filter(termo_template_id=obj.id, is_active=True).count()
+
     def to_representation(self, instance):
         data = super().to_representation(instance)
         procs = data.get("procedimentos") or []
         data["procedimento_id"] = procs[0]["id"] if len(procs) == 1 else None
+        data["procedimento_ids"] = [p["id"] for p in procs]
         return data
 
     def validate_nome(self, value):
@@ -47,32 +56,56 @@ class TermoConsentimentoTemplateSerializer(serializers.ModelSerializer):
                     {"secoes": "Inclua pelo menos uma seção no TCLE Interativo."},
                 )
             attrs["secoes"] = secoes
-        if not self.instance and not attrs.get("procedimento_id"):
+        ids = self._ids_informados(attrs)
+        if not self.instance and not ids:
             raise serializers.ValidationError(
-                {"procedimento_id": "Selecione o procedimento deste termo."},
+                {"procedimento_ids": "Selecione ao menos um procedimento para este termo."},
             )
         return attrs
 
+    @staticmethod
+    def _ids_informados(attrs):
+        """Lista de ids a vincular, ou None se o payload não mexe nos vínculos."""
+        if "procedimento_ids" in attrs and attrs["procedimento_ids"] is not None:
+            return list(attrs["procedimento_ids"])
+        if "procedimento_id" in attrs:
+            pid = attrs["procedimento_id"]
+            return [pid] if pid else []
+        if "procedimento_ids" in attrs:
+            return []
+        return None
+
     def create(self, validated_data):
-        procedure_id = validated_data.pop("procedimento_id", None)
+        ids = self._ids_informados(validated_data)
+        validated_data.pop("procedimento_id", None)
+        validated_data.pop("procedimento_ids", None)
         obj = super().create(validated_data)
-        self._aplicar_vinculo(obj, procedure_id)
+        self._aplicar_vinculo(obj, ids)
+        criar_versao_template(obj, created_by_id=self._usuario_id())
         return obj
 
     def update(self, instance, validated_data):
-        procedure_id = validated_data.pop("procedimento_id", serializers.empty)
+        ids = self._ids_informados(validated_data)
+        validated_data.pop("procedimento_id", None)
+        validated_data.pop("procedimento_ids", None)
         obj = super().update(instance, validated_data)
-        if procedure_id is not serializers.empty:
-            self._aplicar_vinculo(obj, procedure_id)
+        if ids is not None:
+            self._aplicar_vinculo(obj, ids)
+        # Só grava versão nova se conteúdo/regras mudaram (vínculos e is_active não contam).
+        criar_versao_template(obj, created_by_id=self._usuario_id())
         return obj
 
-    def _aplicar_vinculo(self, obj, procedure_id):
+    def _usuario_id(self) -> int | None:
+        request = self.context.get("request")
+        user = getattr(request, "user", None)
+        uid = getattr(user, "id", None) if getattr(user, "is_authenticated", False) else None
+        return int(uid) if uid else None
+
+    def _aplicar_vinculo(self, obj, ids):
         try:
-            vincular_procedimento_ao_termo(obj, procedure_id)
-        except ProcedimentoJaTemTermo as exc:
-            raise serializers.ValidationError({"procedimento_id": str(exc)}) from exc
-        except ValueError as exc:
-            raise serializers.ValidationError({"procedimento_id": str(exc)}) from exc
+            vincular_procedimentos_ao_termo(obj, ids)
+        except (ProcedimentoJaTemTermo, ValueError) as exc:
+            raise serializers.ValidationError({"procedimento_ids": str(exc)}) from exc
 
 
 class TermoConsentimentoConfigSerializer(serializers.ModelSerializer):

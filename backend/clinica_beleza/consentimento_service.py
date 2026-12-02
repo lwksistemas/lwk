@@ -6,7 +6,14 @@ from __future__ import annotations
 
 from django.utils import timezone
 
-from .models import ConsultaTermoProcedimento, Procedure
+from .models import (
+    ConsultaAssinaturaTermo,
+    ConsultaTermoDocumento,
+    ConsultaTermoDocumentoProcedimento,
+    ConsultaTermoProcedimento,
+    Procedure,
+)
+from .models.termos_consentimento import MOMENTO_BLOQUEIO_REALIZAR_PROCEDIMENTO
 from .termo_identificacao import capitalizar_exibicao, normalizar_caixa_termo
 
 # Domínios com erro de digitação frequente — bloqueia envio e orienta correção no cadastro.
@@ -51,7 +58,14 @@ def procedimento_exige_termo(proc) -> bool:
 
 
 def _procedimentos_com_termo_ativo(consulta) -> list[Procedure]:
-    """Procedimentos da consulta com termo de consentimento ativo."""
+    """Procedimentos da consulta com termo de consentimento ativo.
+
+    Composição da sessão: só vale o que está nesta consulta/agendamento. No protocolo
+    personalizado, `agendar_protocolo_personalizado` e o realinhamento de sessões futuras
+    gravam em `appointment_procedures` apenas os itens da sessão (distribuição por sessão),
+    então os procedimentos de outras sessões do contrato NÃO entram aqui — não é preciso
+    consultar ProtocoloContratoSessaoProcedimento.
+    """
     vistos: set[int] = set()
     resultado: list[Procedure] = []
 
@@ -93,31 +107,85 @@ def consulta_exige_termo_listagem(consulta) -> bool:
     return procedimento_exige_termo(getattr(consulta, "procedure", None))
 
 
-def listar_termos_obrigatorios_pendentes(consulta) -> list[dict]:
-    """Termos ativos ainda não concluídos (bloqueiam finalização).
+def _template_do_termo_para_obrigatoriedade(termo):
+    """Template que define a obrigatoriedade: do documento, ou do procedimento (legado)."""
+    doc = getattr(termo, "documento", None)
+    if doc is not None:
+        return getattr(doc, "template", None)
+    proc = getattr(termo, "procedure", None)
+    if proc is not None and getattr(proc, "termo_template_id", None):
+        return getattr(proc, "termo_template", None)
+    return None
 
+
+def termo_e_obrigatorio(termo) -> bool:
+    """Com template vale a flag `obrigatorio`; texto legado sem template é obrigatório."""
+    template = _template_do_termo_para_obrigatoriedade(termo)
+    if template is None:
+        return True
+    return bool(getattr(template, "obrigatorio", False))
+
+
+def listar_termos_obrigatorios_pendentes(consulta) -> list[dict]:
+    """Termos obrigatórios ainda não concluídos.
+
+    Um documento que cobre vários procedimentos aparece uma única vez.
     Não altera registros históricos — só lê status atual.
     """
     if not consulta_exige_termo_consentimento(consulta):
         return []
     termos = garantir_termos_procedimento(consulta)
     pendentes: list[dict] = []
+    por_documento: dict[int, dict] = {}
     for termo in termos:
         status = (getattr(termo, "status_assinatura_termo", None) or "rascunho").strip()
         if status == "concluido":
             continue
+        if not termo_e_obrigatorio(termo):
+            continue
         proc = getattr(termo, "procedure", None)
         nome = (getattr(proc, "nome", None) or "Procedimento").strip()
-        pendentes.append(
-            {
-                "id": termo.id,
-                "procedure_id": getattr(termo, "procedure_id", None),
-                "procedure_nome": nome,
-                "status": status,
-                "status_display": STATUS_TERMO_DISPLAY.get(status, status),
-            }
-        )
+        documento_id = getattr(termo, "documento_id", None)
+        if documento_id and documento_id in por_documento:
+            existente = por_documento[documento_id]
+            existente["procedure_nome"] = f'{existente["procedure_nome"]}, {nome}'
+            continue
+        item = {
+            "id": termo.id,
+            "documento_id": documento_id,
+            "procedure_id": getattr(termo, "procedure_id", None),
+            "procedure_nome": nome,
+            "status": status,
+            "status_display": STATUS_TERMO_DISPLAY.get(status, status),
+        }
+        if documento_id:
+            por_documento[documento_id] = item
+        pendentes.append(item)
     return pendentes
+
+
+def procedimentos_bloqueados_por_termo(consulta) -> set[int]:
+    """Procedimentos que não podem ser realizados: termo obrigatório não concluído
+    em template com momento_bloqueio = realizar_procedimento."""
+    atuais = {p.id for p in _procedimentos_com_termo_ativo(consulta)}
+    if not atuais:
+        return set()
+    garantir_termos_procedimento(consulta)
+    bloqueados: set[int] = set()
+    docs = (
+        ConsultaTermoDocumento.objects.filter(consulta=consulta, template__isnull=False)
+        .exclude(status_assinatura_termo="concluido")
+        .select_related("template")
+    )
+    for doc in docs:
+        tpl = doc.template
+        if not tpl.obrigatorio or tpl.momento_bloqueio != MOMENTO_BLOQUEIO_REALIZAR_PROCEDIMENTO:
+            continue
+        ids = ConsultaTermoDocumentoProcedimento.objects.filter(documento=doc).values_list(
+            "procedure_id", flat=True,
+        )
+        bloqueados.update(set(ids) & atuais)
+    return bloqueados
 
 
 def mensagem_bloqueio_termos_pendentes(pendentes: list[dict]) -> str:
@@ -172,6 +240,8 @@ def formatar_rotulo_resposta_tcle(valor: str) -> str:
         "SIM": "SIM",
         "CONSINTO": "CONSINTO",
         "NAO CONSINTO": "NÃO CONSINTO",
+        "TENHO DUVIDAS": "TENHO DÚVIDAS",
+        "DUVIDAS": "TENHO DÚVIDAS",
         "RECUSO": "RECUSO",
     }
     return mapa.get(chave, bruto.upper())
@@ -221,13 +291,24 @@ def _renderizar_bloco_termo(template: str, ctx: dict) -> str:
     return normalizar_caixa_termo(texto)
 
 
-def renderizar_texto_termo(template: str, consulta, procedure=None) -> str:
+def nomes_procedimentos_juntos(procedimentos) -> str:
+    """Nomes dos procedimentos do documento: 'A, B e C'."""
+    nomes = [capitalizar_exibicao(getattr(p, "nome", "") or "") for p in procedimentos or []]
+    nomes = [n for n in nomes if n]
+    if len(nomes) <= 1:
+        return "".join(nomes)
+    return ", ".join(nomes[:-1]) + " e " + nomes[-1]
+
+
+def renderizar_texto_termo(template: str, consulta, procedure=None, procedimentos=None) -> str:
     """Substitui {paciente_nome}, {data}, {clinica_nome}, etc. no texto do termo."""
     ctx = _ctx_base_termo(consulta)
     if procedure is not None:
         nome = capitalizar_exibicao(getattr(procedure, "nome", "") or "")
         ctx["procedimento"] = nome
         ctx["procedimentos"] = nome
+    if procedimentos:
+        ctx["procedimentos"] = nomes_procedimentos_juntos(procedimentos)
     return _renderizar_bloco_termo(template or "", ctx)
 
 
@@ -263,31 +344,43 @@ def _respostas_do_termo(termo_proc) -> dict:
     return dict(respostas) if isinstance(respostas, dict) else {}
 
 
+def procedimentos_do_termo(termo_proc) -> list:
+    """Procedimentos cobertos pelo documento do termo (vazio se for termo legado sem documento)."""
+    documento_id = getattr(termo_proc, "documento_id", None)
+    if not documento_id:
+        return []
+    vinculos = ConsultaTermoDocumentoProcedimento.objects.filter(
+        documento_id=documento_id,
+    ).select_related("procedure")
+    return sorted((v.procedure for v in vinculos), key=lambda p: (p.nome or "").lower())
+
+
 def texto_termo_com_respostas(termo_proc) -> str:
     """Texto que as duas partes leram, com as respostas do paciente."""
     from .termos_consentimento_service import (
         DUM_MAX_LEN,
         DUVIDAS_MAX_LEN,
         normalizar_secoes,
-        template_do_procedimento,
+        template_efetivo_do_termo,
     )
 
     consulta = termo_proc.consulta
     procedure = termo_proc.procedure
-    tpl = template_do_procedimento(procedure) if procedure is not None else None
+    tpl = template_efetivo_do_termo(termo_proc)
     respostas = _respostas_do_termo(termo_proc)
+    procs_doc = procedimentos_do_termo(termo_proc)
     if tpl and tpl.is_interativo:
         linhas = []
-        intro = renderizar_texto_termo((tpl.introducao or "").strip(), consulta, procedure)
+        intro = renderizar_texto_termo((tpl.introducao or "").strip(), consulta, procedure, procs_doc)
         if intro:
             linhas.append(intro)
         for secao in normalizar_secoes(tpl.secoes):
-            cab = renderizar_texto_termo(secao["titulo"], consulta, procedure)
+            cab = renderizar_texto_termo(secao["titulo"], consulta, procedure, procs_doc)
             if secao["codigo"]:
                 cab = f"{secao['codigo']}. {cab}"
             if cab:
                 linhas.append(cab)
-            texto_secao = renderizar_texto_termo(secao["texto"], consulta, procedure)
+            texto_secao = renderizar_texto_termo(secao["texto"], consulta, procedure, procs_doc)
             if texto_secao:
                 linhas.append(texto_secao)
             resp = respostas.get(secao["id"]) or {}
@@ -312,7 +405,7 @@ def texto_termo_com_respostas(termo_proc) -> str:
 
     return limpar_conteudo_termo_exibicao(
         (termo_proc.conteudo_termo or "")
-        or montar_conteudo_termo_procedimento(consulta, procedure)
+        or montar_conteudo_termo_procedimento(consulta, procedure, procs_doc, template=tpl)
         or "",
     )
 
@@ -368,11 +461,21 @@ def limpar_conteudo_termo_exibicao(conteudo: str) -> str:
     return normalizar_caixa_termo(texto)
 
 
-def montar_conteudo_termo_procedimento(consulta, procedure: Procedure) -> str:
-    """Gera o texto jurídico do procedimento (metadados ficam no layout do PDF)."""
+def montar_conteudo_termo_procedimento(
+    consulta, procedure: Procedure, procedimentos=None, template=None,
+) -> str:
+    """Gera o texto jurídico do termo (metadados ficam no layout do PDF).
+
+    `procedimentos`: todos os procedimentos do documento — alimenta {procedimentos}.
+    `template`: snapshot (TermoConsentimentoTemplateVersion) ou template; se None usa o atual.
+    """
     from .termos_consentimento_service import template_do_procedimento, texto_plano_interativo
 
-    tpl = template_do_procedimento(procedure)
+    nome_proc = (
+        nomes_procedimentos_juntos(procedimentos) if procedimentos else procedure.nome
+    )
+
+    tpl = template if template is not None else template_do_procedimento(procedure)
     if tpl:
         if tpl.is_interativo:
             tpl_texto = texto_plano_interativo(tpl)
@@ -380,7 +483,7 @@ def montar_conteudo_termo_procedimento(consulta, procedure: Procedure) -> str:
             tpl_texto = (tpl.conteudo or "").strip()
         if tpl_texto:
             ctx_base = _ctx_base_termo(consulta)
-            ctx = {**ctx_base, "procedimento": procedure.nome, "procedimentos": procedure.nome}
+            ctx = {**ctx_base, "procedimento": procedure.nome, "procedimentos": nome_proc}
             return _renderizar_bloco_termo(tpl_texto, ctx)
 
     tpl = (procedure.termo_consentimento or "").strip()
@@ -388,7 +491,7 @@ def montar_conteudo_termo_procedimento(consulta, procedure: Procedure) -> str:
         return ""
 
     ctx_base = _ctx_base_termo(consulta)
-    ctx = {**ctx_base, "procedimento": procedure.nome, "procedimentos": procedure.nome}
+    ctx = {**ctx_base, "procedimento": procedure.nome, "procedimentos": nome_proc}
     return _renderizar_bloco_termo(tpl, ctx)
 
 
@@ -403,10 +506,16 @@ def sincronizar_status_consulta(consulta) -> None:
         return
     if all(s == "concluido" for s in termos):
         novo = "concluido"
+    elif any(s == "duvidas" for s in termos):
+        novo = "duvidas"
     elif any(s == "aguardando_profissional" for s in termos):
         novo = "aguardando_profissional"
+    elif any(s == "esclarecido" for s in termos):
+        novo = "esclarecido"
     elif any(s == "aguardando_paciente" for s in termos):
         novo = "aguardando_paciente"
+    elif any(s == "recusado" for s in termos):
+        novo = "recusado"
     else:
         novo = "rascunho"
     if consulta.status_assinatura_termo != novo:
@@ -414,37 +523,268 @@ def sincronizar_status_consulta(consulta) -> None:
         consulta.save(update_fields=["status_assinatura_termo", "updated_at"])
 
 
-def garantir_termos_procedimento(consulta) -> list[ConsultaTermoProcedimento]:
-    """Cria/atualiza um registro de termo por procedimento com termo ativo."""
-    procs = _procedimentos_com_termo_ativo(consulta)
-    resultado: list[ConsultaTermoProcedimento] = []
+_STATUS_RANK = {
+    "rascunho": 0,
+    "aguardando_paciente": 1,
+    # Dúvida/esclarecimento/recusa são desvios da etapa do paciente: mesmo peso dela.
+    "duvidas": 1,
+    "esclarecido": 1,
+    "recusado": 1,
+    "aguardando_profissional": 2,
+    "concluido": 3,
+}
+
+
+def _rank_status(status: str | None) -> int:
+    return _STATUS_RANK.get((status or "rascunho").strip(), 0)
+
+
+def _template_ativo_do_proc(proc):
+    """Template ligado e ativo do procedimento; None quando o termo é texto legado."""
+    if getattr(proc, "termo_template_id", None):
+        tpl = getattr(proc, "termo_template", None)
+        if tpl is not None and getattr(tpl, "is_active", True):
+            return tpl
+    return None
+
+
+def agrupar_procedimentos_por_template(procs) -> list[tuple[object | None, list]]:
+    """Agrupa procedimentos que compartilham o mesmo template ativo.
+
+    Texto legado (sem template) fica sozinho: um grupo por procedimento.
+    Retorna [(template | None, [procedimentos])] na ordem em que aparecem.
+    """
+    grupos: dict[tuple[str, int], tuple[object | None, list]] = {}
     for proc in procs:
-        termo, _created = ConsultaTermoProcedimento.objects.get_or_create(
+        tpl = _template_ativo_do_proc(proc)
+        chave = ("tpl", tpl.id) if tpl is not None else ("proc", proc.id)
+        if chave not in grupos:
+            grupos[chave] = (tpl, [])
+        grupos[chave][1].append(proc)
+    return list(grupos.values())
+
+
+def _vincular_proc_ao_documento(documento, procedure) -> None:
+    ConsultaTermoDocumentoProcedimento.objects.get_or_create(
+        documento=documento,
+        procedure=procedure,
+        defaults={"loja_id": documento.loja_id},
+    )
+
+
+def _versao_vigente(template):
+    """Última versão do template (cria v1 se o template nunca foi versionado)."""
+    if template is None:
+        return None
+    from .termos_consentimento_service import garantir_versao_template
+
+    return garantir_versao_template(template)
+
+
+def _criar_documento(consulta, template) -> ConsultaTermoDocumento:
+    return ConsultaTermoDocumento.objects.create(
+        loja_id=consulta.loja_id,
+        consulta=consulta,
+        template=template,
+        template_version=_versao_vigente(template),
+        conteudo_termo="",
+        status_assinatura_termo="rascunho",
+    )
+
+
+def fixar_versao_vigente_no_envio(documento) -> None:
+    """No envio ao paciente, documento ainda em rascunho passa a usar a versão mais recente.
+
+    Depois do envio a versão fica congelada: editar o template não muda o que o paciente
+    recebeu nem o que será assinado. Documento concluído nunca é alterado.
+    """
+    if documento is None or getattr(documento, "template_id", None) is None:
+        return
+    if documento.status_assinatura_termo != "rascunho":
+        return
+    vigente = _versao_vigente(documento.template)
+    if vigente is not None and documento.template_version_id != vigente.pk:
+        documento.template_version = vigente
+        documento.save(update_fields=["template_version", "updated_at"])
+
+
+def _migrar_termos_legados_sem_documento(consulta) -> None:
+    """Ponte: termo por procedimento sem documento (schema ensure sem backfill) ganha um."""
+    legados = ConsultaTermoProcedimento.objects.filter(
+        consulta=consulta, documento__isnull=True,
+    ).select_related("procedure")
+    for termo in legados:
+        doc = ConsultaTermoDocumento.objects.create(
+            loja_id=termo.loja_id,
+            consulta=consulta,
+            template_id=getattr(termo.procedure, "termo_template_id", None),
+            conteudo_termo=termo.conteudo_termo,
+            respostas_interativo=termo.respostas_interativo or {},
+            status_assinatura_termo=termo.status_assinatura_termo,
+        )
+        _vincular_proc_ao_documento(doc, termo.procedure)
+        termo.documento = doc
+        termo.save(update_fields=["documento", "updated_at"])
+
+
+def _limpar_vinculos_obsoletos(consulta, ids_atuais: set[int]) -> None:
+    """Procedimento removido da consulta sai dos documentos ainda não enviados ao profissional."""
+    abertos = ConsultaTermoDocumento.objects.filter(
+        consulta=consulta,
+        status_assinatura_termo__in=("rascunho", "aguardando_paciente"),
+    )
+    for doc in abertos:
+        doc.procedimentos_vinculos.exclude(procedure_id__in=ids_atuais).delete()
+        if not doc.procedimentos_vinculos.exists():
+            ConsultaTermoProcedimento.objects.filter(documento=doc).update(documento=None)
+            doc.delete()
+
+
+def _documentos_do_grupo(consulta, template, grupo) -> list[ConsultaTermoDocumento]:
+    """Documentos que cobrem o grupo; cria/anexa só para procedimentos ainda sem documento."""
+    ids = [p.id for p in grupo]
+    vinculos = ConsultaTermoDocumentoProcedimento.objects.filter(
+        documento__consulta=consulta, procedure_id__in=ids,
+    ).select_related("documento")
+    if template is not None:
+        vinculos = vinculos.filter(documento__template_id=template.id)
+    else:
+        vinculos = vinculos.filter(documento__template__isnull=True)
+
+    por_proc: dict[int, list[ConsultaTermoDocumento]] = {}
+    for v in vinculos:
+        por_proc.setdefault(v.procedure_id, []).append(v.documento)
+
+    documentos: list[ConsultaTermoDocumento] = []
+    sem_documento = []
+    for proc in grupo:
+        docs = por_proc.get(proc.id)
+        if not docs:
+            sem_documento.append(proc)
+            continue
+        aberto = next((d for d in docs if d.status_assinatura_termo != "concluido"), None)
+        documentos.append(aberto or docs[0])
+
+    if sem_documento:
+        alvo = None
+        if template is not None:
+            alvo = (
+                ConsultaTermoDocumento.objects.filter(consulta=consulta, template_id=template.id)
+                .exclude(status_assinatura_termo="concluido")
+                .order_by("id")
+                .first()
+            )
+        if alvo is None:
+            alvo = _criar_documento(consulta, template)
+        for proc in sem_documento:
+            _vincular_proc_ao_documento(alvo, proc)
+        documentos.append(alvo)
+
+    unicos: dict[int, ConsultaTermoDocumento] = {}
+    for doc in documentos:
+        unicos.setdefault(doc.id, doc)
+    return list(unicos.values())
+
+
+def _sincronizar_documento(consulta, doc: ConsultaTermoDocumento) -> list[ConsultaTermoProcedimento]:
+    """Mantém as linhas legadas por procedimento alinhadas ao documento."""
+    procs_doc = sorted(
+        (v.procedure for v in doc.procedimentos_vinculos.select_related("procedure")),
+        key=lambda p: (p.nome or "").lower(),
+    )
+    if not procs_doc:
+        return []
+
+    linhas: list[ConsultaTermoProcedimento] = []
+    for proc in procs_doc:
+        linha, _created = ConsultaTermoProcedimento.objects.get_or_create(
             consulta=consulta,
             procedure=proc,
             defaults={
                 "loja_id": consulta.loja_id,
-                "conteudo_termo": "",
-                "status_assinatura_termo": "rascunho",
+                "documento": doc,
+                "conteudo_termo": doc.conteudo_termo,
+                "respostas_interativo": doc.respostas_interativo or {},
+                "status_assinatura_termo": doc.status_assinatura_termo,
             },
         )
-        if termo.status_assinatura_termo == "concluido":
-            pass
-        elif termo.status_assinatura_termo == "aguardando_profissional":
-            limpo = limpar_conteudo_termo_exibicao(termo.conteudo_termo)
-            if limpo and limpo != termo.conteudo_termo:
-                termo.conteudo_termo = limpo
-                termo.save(update_fields=["conteudo_termo", "updated_at"])
-        else:
-            conteudo = montar_conteudo_termo_procedimento(consulta, proc)
-            if conteudo and termo.conteudo_termo != conteudo:
-                termo.conteudo_termo = conteudo
-                termo.save(update_fields=["conteudo_termo", "updated_at"])
-        resultado.append(termo)
+        if linha.documento_id != doc.id:
+            linha.documento = doc
+            linha.save(update_fields=["documento", "updated_at"])
+        linhas.append(linha)
+
+    # O fluxo de assinatura ainda grava na linha por procedimento: o documento acompanha o mais avançado.
+    melhor = max(linhas, key=lambda r: _rank_status(r.status_assinatura_termo))
+    if _rank_status(melhor.status_assinatura_termo) > _rank_status(doc.status_assinatura_termo):
+        doc.status_assinatura_termo = melhor.status_assinatura_termo
+        doc.conteudo_termo = melhor.conteudo_termo
+        doc.respostas_interativo = melhor.respostas_interativo or {}
+        doc.save(update_fields=[
+            "status_assinatura_termo", "conteudo_termo", "respostas_interativo", "updated_at",
+        ])
+
+    # Rascunho ainda não foi enviado: acompanha a versão mais recente do template.
+    fixar_versao_vigente_no_envio(doc)
+
+    status = doc.status_assinatura_termo
+    if status == "concluido":
+        pass
+    elif status == "aguardando_profissional":
+        limpo = limpar_conteudo_termo_exibicao(doc.conteudo_termo)
+        if limpo and limpo != doc.conteudo_termo:
+            doc.conteudo_termo = limpo
+            doc.save(update_fields=["conteudo_termo", "updated_at"])
+    else:
+        conteudo = montar_conteudo_termo_procedimento(
+            consulta, procs_doc[0], procs_doc, template=doc.template_version,
+        )
+        if conteudo and doc.conteudo_termo != conteudo:
+            doc.conteudo_termo = conteudo
+            doc.save(update_fields=["conteudo_termo", "updated_at"])
+
+    for linha in linhas:
+        campos = []
+        if linha.status_assinatura_termo != doc.status_assinatura_termo:
+            linha.status_assinatura_termo = doc.status_assinatura_termo
+            campos.append("status_assinatura_termo")
+        if linha.conteudo_termo != doc.conteudo_termo and (
+            doc.conteudo_termo or doc.status_assinatura_termo == "concluido"
+        ):
+            linha.conteudo_termo = doc.conteudo_termo
+            campos.append("conteudo_termo")
+        if (
+            doc.status_assinatura_termo == "concluido"
+            and (linha.respostas_interativo or {}) != (doc.respostas_interativo or {})
+        ):
+            linha.respostas_interativo = doc.respostas_interativo or {}
+            campos.append("respostas_interativo")
+        if campos:
+            linha.save(update_fields=[*campos, "updated_at"])
+        ConsultaAssinaturaTermo.objects.filter(
+            termo_procedimento=linha, termo_documento__isnull=True,
+        ).update(termo_documento=doc)
+    return linhas
+
+
+def garantir_termos_procedimento(consulta) -> list[ConsultaTermoProcedimento]:
+    """Cria/atualiza os documentos de termo da consulta.
+
+    Procedimentos com o mesmo template ativo dividem um único documento (uma assinatura).
+    Texto legado (sem template) mantém um documento por procedimento. Continua gravando
+    uma linha ConsultaTermoProcedimento por procedimento, ligada ao documento.
+    """
+    procs = _procedimentos_com_termo_ativo(consulta)
+    _migrar_termos_legados_sem_documento(consulta)
+    _limpar_vinculos_obsoletos(consulta, {p.id for p in procs})
+    for template, grupo in agrupar_procedimentos_por_template(procs):
+        for doc in _documentos_do_grupo(consulta, template, grupo):
+            _sincronizar_documento(consulta, doc)
     sincronizar_status_consulta(consulta)
     return list(
         ConsultaTermoProcedimento.objects.filter(consulta=consulta)
-        .select_related("procedure", "procedure__termo_template")
+        .select_related(
+            "procedure", "procedure__termo_template", "documento", "documento__template",
+        )
         .order_by("procedure__nome"),
     )
 
@@ -453,6 +793,9 @@ STATUS_TERMO_DISPLAY = {
     "rascunho": "Não enviado",
     "aguardando_paciente": "Aguardando paciente",
     "aguardando_profissional": "Aguardando profissional",
+    "duvidas": "Paciente com dúvidas",
+    "esclarecido": "Dúvida esclarecida",
+    "recusado": "Recusado pelo paciente",
     "concluido": "Assinado",
 }
 
@@ -466,11 +809,14 @@ def _nome_termo_do_procedimento(procedure) -> str:
 
 
 def serializar_termos_procedimento(consulta) -> list[dict]:
-    """Lista termos por procedimento para a API."""
+    """Lista termos por procedimento para a API (inclui histórico de dúvidas/esclarecimentos)."""
+    from .consentimento_interacao_service import listar_interacoes
+
     termos = garantir_termos_procedimento(consulta)
     return [
         {
             "id": t.id,
+            "documento_id": t.documento_id,
             "procedure_id": t.procedure_id,
             "procedure_nome": t.procedure.nome,
             "termo_nome": _nome_termo_do_procedimento(t.procedure),
@@ -479,6 +825,9 @@ def serializar_termos_procedimento(consulta) -> list[dict]:
                 t.status_assinatura_termo, t.status_assinatura_termo,
             ),
             "tem_conteudo": bool((t.conteudo_termo or "").strip()),
+            "interacoes": (
+                listar_interacoes(t) if t.status_assinatura_termo != "rascunho" else []
+            ),
         }
         for t in termos
     ]

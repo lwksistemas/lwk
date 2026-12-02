@@ -78,6 +78,7 @@ from .views_assinatura_consentimento import (
     ConsultaDownloadTermoPdfView,
     ConsultaEnviarTermoAssinaturaView,
     ConsultaEnviarTermoPdfWhatsappView,
+    ConsultaEsclarecimentoTermoView,
     ConsultaLinkAssinaturaProfissionalView,
     ConsultaReenviarTermoAssinaturaView,
     ConsultaTermoConsentimentoStatusView,
@@ -347,6 +348,11 @@ urlpatterns = [
     path("consultas/<int:pk>/termo-consentimento/", ConsultaTermoConsentimentoStatusView.as_view(), name="consultas-termo-status"),
     path("consultas/<int:pk>/termo-consentimento/enviar/", ConsultaEnviarTermoAssinaturaView.as_view(), name="consultas-termo-enviar"),
     path("consultas/<int:pk>/termo-consentimento/reenviar/", ConsultaReenviarTermoAssinaturaView.as_view(), name="consultas-termo-reenviar"),
+    path(
+        "consultas/<int:pk>/termo-consentimento/esclarecimento/",
+        ConsultaEsclarecimentoTermoView.as_view(),
+        name="consultas-termo-esclarecimento",
+    ),
     path(
         "consultas/<int:pk>/termo-consentimento/link-profissional/",
         ConsultaLinkAssinaturaProfissionalView.as_view(),

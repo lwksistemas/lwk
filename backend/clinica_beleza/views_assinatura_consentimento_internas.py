@@ -21,6 +21,14 @@ from .consentimento_assinatura_publica_service import (
     preencher_termo_se_vazio,
     resolver_termo_procedimento,
 )
+from .consentimento_interacao_service import (
+    STATUS_ESCLARECIDO,
+    STATUS_REABRIVEIS,
+    definir_status_termo,
+    registrar_esclarecimento_profissional,
+    retomar_aguardando_paciente,
+    serializar_interacao,
+)
 from .consentimento_service import (
     aviso_email_paciente_suspeito,
     consulta_exige_termo_consentimento,
@@ -196,12 +204,27 @@ class ConsultaReenviarTermoAssinaturaView(GetObjectMixin, APIView):
         if not termo_proc:
             return Response({"detail": "Procedimento não encontrado nesta consulta."}, status=400)
 
+        # Dúvida/esclarecimento/recusa: reenviar o link reabre o termo para o paciente assinar.
+        status_anterior = termo_proc.status_assinatura_termo
+        reaberto = status_anterior in STATUS_REABRIVEIS
+
         paciente = consulta.patient
         email_paciente = (getattr(paciente, "email", "") or "").strip() if paciente else ""
-        if termo_proc.status_assinatura_termo == "aguardando_paciente" and canal == "email" and email_paciente:
+        if (
+            (status_anterior == "aguardando_paciente" or reaberto)
+            and canal == "email"
+            and email_paciente
+        ):
             aviso_email = aviso_email_paciente_suspeito(email_paciente)
             if aviso_email:
                 return Response({"detail": aviso_email}, status=status.HTTP_400_BAD_REQUEST)
+
+        if reaberto:
+            retomar_aguardando_paciente(termo_proc)
+
+        def _desfazer_reabertura():
+            if reaberto:
+                definir_status_termo(termo_proc, status_anterior)
 
         loja_id = get_current_loja_id()
         adapter = ConsultaTermoAssinaturaAdapter()
@@ -240,13 +263,106 @@ class ConsultaReenviarTermoAssinaturaView(GetObjectMixin, APIView):
                     "procedure_nome": termo_proc.procedure.nome,
                     "canal": canal,
                 })
+            _desfazer_reabertura()
             return Response({"detail": err or "Erro ao reenviar."}, status=status.HTTP_400_BAD_REQUEST)
 
         ok, msg, email_err = reenviar_link(adapter, termo_proc, loja_id)
         sincronizar_status_consulta(consulta)
         if ok:
             return Response({"message": msg, "procedure_nome": termo_proc.procedure.nome})
+        _desfazer_reabertura()
         return Response({"detail": email_err or "Erro ao reenviar."}, status=status.HTTP_400_BAD_REQUEST)
+
+
+class ConsultaEsclarecimentoTermoView(GetObjectMixin, APIView):
+    """POST — profissional responde a dúvida (ou recusa) do paciente no termo.
+
+    Body: procedure_id, texto, canal (opcional: email|whatsapp).
+    Grava o esclarecimento e deixa o termo `esclarecido`. Com `canal`, já reenvia o link e o
+    termo volta para `aguardando_paciente`; sem `canal`, use "reenviar" depois.
+    """
+
+    permission_classes = CLINICA_CLINICAL
+    model_class = Consulta
+    not_found_message = "Consulta não encontrada"
+    select_related_fields = ("patient", "professional")
+
+    def post(self, request, pk):
+        from core.assinatura_service import reenviar_link
+        from tenants.middleware import get_current_loja_id
+
+        consulta, err = self.object_or_404(pk)
+        if err:
+            return err
+
+        encerrada = mensagem_envio_termo_encerrado(consulta.status)
+        if encerrada:
+            return Response({"detail": encerrada}, status=status.HTTP_400_BAD_REQUEST)
+
+        procedure_id = request.data.get("procedure_id")
+        if not procedure_id:
+            return Response({"detail": "Informe procedure_id do procedimento."}, status=400)
+        texto = str(request.data.get("texto") or "").strip()
+        if not texto:
+            return Response({"detail": "Informe o esclarecimento para o paciente."}, status=400)
+
+        canal_raw = request.data.get("canal")
+        canal = normalizar_canal_envio(canal_raw) if canal_raw else None
+        if canal_raw and not canal:
+            return Response({"detail": "Canal inválido: use email ou whatsapp."}, status=400)
+
+        termo_proc = resolver_termo_procedimento(consulta, procedure_id)
+        if not termo_proc:
+            return Response({"detail": "Procedimento não encontrado nesta consulta."}, status=400)
+
+        loja_id = get_current_loja_id()
+        autor = (
+            getattr(consulta.professional, "nome", "")
+            or getattr(request.user, "get_full_name", lambda: "")()
+            or getattr(request.user, "username", "")
+            or "Profissional"
+        )
+        try:
+            interacao = registrar_esclarecimento_profissional(termo_proc, texto, autor, loja_id)
+        except ValueError as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+
+        reenviado = False
+        aviso = ""
+        if canal:
+            adapter = ConsultaTermoAssinaturaAdapter()
+            erro_destino = validar_destino_envio_termo(
+                termo_proc=termo_proc, consulta=consulta, adapter=adapter, canal=canal, loja_id=loja_id,
+            )
+            if erro_destino:
+                aviso = erro_destino
+            else:
+                retomar_aguardando_paciente(termo_proc)
+                if canal == "whatsapp":
+                    reenviado, _tel, erro_envio = reenviar_termo_whatsapp(
+                        termo_proc=termo_proc, adapter=adapter, loja_id=loja_id, request=request,
+                    )
+                else:
+                    reenviado, _msg, erro_envio = reenviar_link(adapter, termo_proc, loja_id)
+                if not reenviado:
+                    definir_status_termo(termo_proc, STATUS_ESCLARECIDO)
+                    aviso = erro_envio or "Não foi possível reenviar o link."
+        sincronizar_status_consulta(consulta)
+        consulta.refresh_from_db(fields=["status_assinatura_termo"])
+
+        return Response({
+            "message": (
+                "Esclarecimento registrado e link reenviado ao paciente."
+                if reenviado
+                else "Esclarecimento registrado. Reenvie o link para o paciente assinar."
+            ),
+            "aviso": aviso,
+            "reenviado": reenviado,
+            "status": termo_proc.status_assinatura_termo,
+            "status_assinatura_termo": consulta.status_assinatura_termo,
+            "procedure_nome": termo_proc.procedure.nome,
+            "interacao": serializar_interacao(interacao),
+        })
 
 
 class ConsultaLinkAssinaturaProfissionalView(GetObjectMixin, APIView):

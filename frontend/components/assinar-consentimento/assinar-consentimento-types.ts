@@ -5,6 +5,7 @@ export interface RespostaTcleInterativo {
   duvidas?: string;
   dum?: string;
   nao_me_recordo?: boolean;
+  /** "consinto" | "duvidas" | "nao_consinto" (legado: "recuso"). */
   consinto?: string;
 }
 

@@ -9,6 +9,7 @@ import type {
   ProcedimentoConvenioPrecosMatrix,
   TermoConsentimentoConfigItem,
   TermoConsentimentoTemplateItem,
+  TermoConsentimentoVersaoItem,
 } from "./types-entities";
 import type { Anamnese } from "@/components/clinica-beleza/consultas/consultas-types";
 import type { ClinicaPatient, HorarioTrabalhoRow } from "@/lib/clinica-beleza-entities";
@@ -222,6 +223,29 @@ export const termosConsentimentoApi = {
   getConfig: () => cbGet<TermoConsentimentoConfigItem>("/termos-consentimento/config/"),
   saveConfig: (data: Partial<TermoConsentimentoConfigItem>) =>
     cbPut<TermoConsentimentoConfigItem>("/termos-consentimento/config/", data),
+  listVersoes: (id: number) =>
+    cbGet<{ versao_atual: number | null; results: TermoConsentimentoVersaoItem[] }>(
+      `/termos-consentimento/${id}/versoes/`,
+    ),
+  previewPdf: async (data: {
+    nome?: string;
+    tipo?: string;
+    introducao?: string;
+    conteudo?: string;
+    secoes?: unknown[];
+    procedimento_nomes?: string[];
+  }) => {
+    const { clinicaBelezaFetch } = await import("./fetch");
+    const res = await clinicaBelezaFetch("/termos-consentimento/preview-pdf/", {
+      method: "POST",
+      body: JSON.stringify(data),
+    });
+    if (!res.ok) {
+      const body = await res.json().catch(() => ({}));
+      throw body;
+    }
+    return res.blob();
+  },
 };
 
 export const conveniosApi = {

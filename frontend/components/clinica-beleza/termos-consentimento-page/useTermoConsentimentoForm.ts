@@ -1,6 +1,11 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
-import { ClinicaBelezaAPI, type TermoConsentimentoSecao, type TermoConsentimentoTipo } from "@/lib/clinica-beleza-api";
+import {
+  ClinicaBelezaAPI,
+  type TermoConsentimentoSecao,
+  type TermoConsentimentoTipo,
+  type TermoConsentimentoVersaoItem,
+} from "@/lib/clinica-beleza-api";
 import { buildTermoListaPath, novaSecao } from "./termos-consentimento-utils";
 
 export interface ProcedimentoOpcaoTermo {
@@ -65,6 +70,10 @@ export function useTermoConsentimentoForm() {
   const [saving, setSaving] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const [versaoAtual, setVersaoAtual] = useState<number | null>(null);
+  const [versoes, setVersoes] = useState<TermoConsentimentoVersaoItem[]>([]);
+  const [showHistorico, setShowHistorico] = useState(false);
+  const [previewing, setPreviewing] = useState(false);
 
   useEffect(() => {
     ClinicaBelezaAPI.procedures
@@ -105,6 +114,7 @@ export function useTermoConsentimentoForm() {
           momentoBloqueio:
             t.momento_bloqueio === "realizar_procedimento" ? "realizar_procedimento" : "nenhum",
         });
+        setVersaoAtual(t.versao_atual?.versao ?? null);
       })
       .catch(() => setError("Não foi possível carregar o termo."))
       .finally(() => setLoading(false));
@@ -118,6 +128,14 @@ export function useTermoConsentimentoForm() {
         (p) => !p.termo_template || p.termo_template === editId || selecionadosSet.has(p.id),
       ),
     [procedimentos, editId, selecionadosSet],
+  );
+
+  const nomesSelecionados = useMemo(
+    () =>
+      procedimentos
+        .filter((p) => selecionadosSet.has(p.id))
+        .map((p) => p.nome),
+    [procedimentos, selecionadosSet],
   );
 
   const set = useCallback(<K extends keyof TermoFormState>(field: K, value: TermoFormState[K]) => {
@@ -142,6 +160,45 @@ export function useTermoConsentimentoForm() {
   const voltarLista = useCallback(() => {
     router.push(buildTermoListaPath(slug));
   }, [router, slug]);
+
+  const payloadPreview = useCallback(() => ({
+    nome: form.nome.trim() || "Pré-visualização",
+    tipo: form.tipo,
+    introducao: form.introducao,
+    conteudo: form.conteudo,
+    secoes: form.tipo === "interativo" ? form.secoes : [],
+    procedimento_nomes: nomesSelecionados.length
+      ? nomesSelecionados
+      : ["Procedimento exemplo A", "Procedimento exemplo B"],
+  }), [form, nomesSelecionados]);
+
+  const visualizarPdf = useCallback(async () => {
+    setPreviewing(true);
+    setError("");
+    try {
+      const blob = await ClinicaBelezaAPI.termosConsentimento.previewPdf(payloadPreview());
+      const url = URL.createObjectURL(blob);
+      window.open(url, "_blank", "noopener,noreferrer");
+      setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    } catch {
+      setError("Não foi possível gerar a pré-visualização do PDF.");
+    } finally {
+      setPreviewing(false);
+    }
+  }, [payloadPreview]);
+
+  const abrirHistorico = useCallback(async () => {
+    if (!editId) return;
+    setError("");
+    try {
+      const data = await ClinicaBelezaAPI.termosConsentimento.listVersoes(editId);
+      setVersoes(data.results || []);
+      setVersaoAtual(data.versao_atual ?? null);
+      setShowHistorico(true);
+    } catch {
+      setError("Não foi possível carregar o histórico de versões.");
+    }
+  }, [editId]);
 
   const salvar = useCallback(async () => {
     if (!form.nome.trim()) {
@@ -173,11 +230,13 @@ export function useTermoConsentimentoForm() {
     };
     try {
       if (isEditing && editId) {
-        await ClinicaBelezaAPI.termosConsentimento.update(editId, payload);
+        const updated = await ClinicaBelezaAPI.termosConsentimento.update(editId, payload);
+        setVersaoAtual(updated.versao_atual?.versao ?? null);
+        voltarLista();
       } else {
         await ClinicaBelezaAPI.termosConsentimento.create(payload);
+        voltarLista();
       }
-      voltarLista();
     } catch (err) {
       setError(mensagemErroApi(err));
     } finally {
@@ -187,16 +246,25 @@ export function useTermoConsentimentoForm() {
 
   return {
     isEditing,
+    editId,
     form,
     set,
     procedimentosDisponiveis,
     saving,
     loading,
     error,
+    setError,
     voltarLista,
     salvar,
     patchSecao,
     addSecao,
     removeSecao,
+    versaoAtual,
+    versoes,
+    showHistorico,
+    setShowHistorico,
+    abrirHistorico,
+    visualizarPdf,
+    previewing,
   };
 }

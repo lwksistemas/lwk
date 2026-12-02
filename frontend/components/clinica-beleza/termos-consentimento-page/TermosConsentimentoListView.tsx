@@ -51,6 +51,7 @@ export function TermosConsentimentoListView({
                     <p className="text-xs text-gray-500">
                       {t.tipo === "interativo" ? "TCLE Interativo" : "Termo simples"}
                       {t.obrigatorio ? " · Obrigatório" : " · Informativo"}
+                      {t.versao_atual?.versao ? ` · v${t.versao_atual.versao}` : ""}
                       {" · "}
                       <button
                         type="button"

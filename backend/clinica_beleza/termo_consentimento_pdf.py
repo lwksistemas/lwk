@@ -31,8 +31,32 @@ def _pdf_text(texto: str) -> str:
     return escape(texto or "")
 
 
+def _pdf_marcar_formatacao(escaped: str) -> str:
+    """Aplica marcadores leves (**negrito**, *itálico*) após escape — texto legado intacto."""
+    import re
+
+    out = re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", escaped)
+    out = re.sub(r"(?<!\*)\*(?!\*)(.+?)(?<!\*)\*(?!\*)", r"<i>\1</i>", out)
+    return out
+
+
+def _pdf_linha_conteudo(texto: str) -> str:
+    """Linha do termo simples: listas/títulos em markdown leve + formatação inline."""
+    raw = (texto or "").rstrip()
+    if raw.startswith("## "):
+        return f"<b>{_pdf_marcar_formatacao(_pdf_text(raw[3:].strip()))}</b>"
+    if raw.startswith("# "):
+        return f"<b>{_pdf_marcar_formatacao(_pdf_text(raw[2:].strip()))}</b>"
+    if raw.startswith("- ") or raw.startswith("* "):
+        corpo = _pdf_marcar_formatacao(_pdf_text(raw[2:].strip()))
+        return f"• {corpo}"
+    return _pdf_marcar_formatacao(_pdf_text(raw))
+
+
 def _pdf_multiline(texto: str) -> str:
-    return _pdf_text(texto).replace("\n", "<br/>")
+    """Multilinha com formatação leve; termos antigos (sem marcadores) ficam iguais."""
+    linhas = (texto or "").split("\n")
+    return "<br/>".join(_pdf_linha_conteudo(linha) for linha in linhas)
 
 
 def _ts_local(dt):
@@ -535,11 +559,10 @@ def _build_conteudo_texto_termo(elements: list, termo_proc, consulta, procedure,
         or "",
     )
     for line in conteudo.split("\n"):
-        stripped = line.strip()
-        if not stripped:
+        if not line.strip():
             elements.append(Spacer(1, 0.06 * cm))
         else:
-            elements.append(Paragraph(_pdf_text(stripped), body_style))
+            elements.append(Paragraph(_pdf_linha_conteudo(line), body_style))
 
 
 def gerar_pdf_termo_consentimento(termo_proc, incluir_assinaturas: bool = False) -> BytesIO:

@@ -20,6 +20,7 @@ class TermoConsentimentoTemplateSerializer(serializers.ModelSerializer):
         child=serializers.IntegerField(), required=False, allow_null=True, allow_empty=True,
     )
     procedimentos_count = serializers.SerializerMethodField()
+    versao_atual = serializers.SerializerMethodField()
 
     class Meta:
         model = TermoConsentimentoTemplate
@@ -33,6 +34,19 @@ class TermoConsentimentoTemplateSerializer(serializers.ModelSerializer):
 
     def get_procedimentos_count(self, obj):
         return Procedure.objects.filter(termo_template_id=obj.id, is_active=True).count()
+
+    def get_versao_atual(self, obj):
+        from ..termos_consentimento_service import ultima_versao_template
+
+        versao = ultima_versao_template(obj)
+        if not versao:
+            return None
+        return {
+            "id": versao.id,
+            "versao": versao.versao,
+            "created_at": versao.created_at,
+            "created_by_id": versao.created_by_id,
+        }
 
     def to_representation(self, instance):
         data = super().to_representation(instance)

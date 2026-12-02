@@ -146,7 +146,7 @@ function filenameFromContentDisposition(header: string | null | undefined): stri
   return plain?.[1]?.trim() || null;
 }
 
-/** Abre PDF: baixar = <a download> com nome estável; visualizar/imprimir = viewer nativo do PDF. */
+/** Abre PDF: baixar = <a download> com nome estável; visualizar = página limpa + download com nome certo. */
 export async function abrirPdfBlobNomeado(
   blob: Blob,
   nomeArquivo: string,
@@ -165,16 +165,31 @@ export async function abrirPdfBlobNomeado(
     return;
   }
 
-  // Visualizar/imprimir: abre o PDF direto (sem barra “Baixar…”).
-  // Nome ao salvar no Chrome pode vir UUID — use o botão Baixar da consulta para o nome certo.
+  // Visualizar/imprimir: página limpa (sem faixa vermelha). O botão Baixar usa <a download>
+  // para o Chrome não gravar o UUID do blob:.
   const arquivo = new File([blob], nome, { type: "application/pdf" });
   const url = window.URL.createObjectURL(arquivo);
+  const nomeSafe = nome.replace(/</g, "").replace(/"/g, "");
+  const html = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>${nomeSafe}</title>
+<style>
+  html,body{margin:0;height:100%;background:#525659}
+  .dl{position:fixed;top:10px;right:12px;z-index:5;color:#fff;background:#8B3D52;padding:8px 14px;border-radius:8px;text-decoration:none;font:600 13px system-ui,sans-serif;box-shadow:0 2px 8px rgba(0,0,0,.25)}
+  iframe{border:0;width:100%;height:100%;background:#525659}
+</style></head><body>
+<a class="dl" download="${nomeSafe}" href="${url}">Baixar</a>
+<iframe title="${nomeSafe}" src="${url}"></iframe>
+</body></html>`;
+
   try {
-    if (janela !== undefined) {
-      direcionarJanelaPdf(janela, url, modo);
-    } else {
-      abrirPdfUrl(url, modo);
+    const alvo = janela && !janela.closed ? janela : window.open("", "_blank");
+    if (!alvo) {
+      downloadBlobFile(blob, nome);
+      return;
     }
+    alvo.document.open();
+    alvo.document.write(html);
+    alvo.document.close();
   } catch {
     downloadBlobFile(blob, nome);
     fecharJanelaPdf(janela ?? null);

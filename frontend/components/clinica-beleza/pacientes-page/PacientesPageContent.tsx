@@ -32,8 +32,16 @@ import type { ConvenioItem } from "@/lib/clinica-beleza-api";
 import { conveniosAtivos, ordenarConveniosComParticularPrimeiro } from "@/lib/convenio-precos";
 
 type SituacaoClientes = "com_consulta" | "ativos" | "inativos" | "todos";
+type IndicadorFiltro = "total" | "novos" | "aniversariantes" | "incompletos" | null;
 
 const DEBOUNCE_MS = 250;
+
+const INDICADOR_LABEL: Record<Exclude<IndicadorFiltro, null>, string> = {
+  total: "Total de clientes",
+  novos: "Novos no mês",
+  aniversariantes: "Aniversariantes do mês",
+  incompletos: "Cadastros incompletos",
+};
 
 export function PacientesPageContent() {
   const params = useParams();
@@ -51,6 +59,8 @@ export function PacientesPageContent() {
   const [filtroConvenio, setFiltroConvenio] = useState("");
   const [filtroAniversariantes, setFiltroAniversariantes] = useState(false);
   const [filtroIncompletos, setFiltroIncompletos] = useState(false);
+  const [filtroNovosMes, setFiltroNovosMes] = useState(false);
+  const [indicadorAtivo, setIndicadorAtivo] = useState<IndicadorFiltro>(null);
   const [pageSize, setPageSize] = useState(20);
   const [resumo, setResumo] = useState<PacientesResumo | null>(null);
   const [convenios, setConvenios] = useState<ConvenioItem[]>([]);
@@ -88,19 +98,40 @@ export function PacientesPageContent() {
       convenio: filtroConvenio || undefined,
       aniversariantes: filtroAniversariantes ? 1 : undefined,
       incompletos: filtroIncompletos ? 1 : undefined,
+      novos_mes: filtroNovosMes ? 1 : undefined,
     };
     return q;
-  }, [situacao, buscaDebounced, filtroConvenio, filtroAniversariantes, filtroIncompletos]);
+  }, [
+    situacao,
+    buscaDebounced,
+    filtroConvenio,
+    filtroAniversariantes,
+    filtroIncompletos,
+    filtroNovosMes,
+  ]);
 
   const filtrosAvancadosCount =
-    (filtroConvenio ? 1 : 0) + (filtroAniversariantes ? 1 : 0) + (filtroIncompletos ? 1 : 0);
+    (filtroConvenio ? 1 : 0) +
+    (filtroAniversariantes ? 1 : 0) +
+    (filtroIncompletos ? 1 : 0) +
+    (filtroNovosMes ? 1 : 0);
   const filtrosAvancadosAtivos = filtrosAvancadosCount > 0;
+  const temFiltroIndicador = indicadorAtivo != null || filtrosAvancadosAtivos;
 
   const limparFiltrosAvancados = useCallback(() => {
     setFiltroConvenio("");
     setFiltroAniversariantes(false);
     setFiltroIncompletos(false);
+    setFiltroNovosMes(false);
+    setIndicadorAtivo(null);
   }, []);
+
+  const limparFiltroIndicador = useCallback(() => {
+    setSituacao("ativos");
+    setBusca("");
+    setBuscaDebounced("");
+    limparFiltrosAvancados();
+  }, [limparFiltrosAvancados]);
 
   const { isNovo, editIdParam, isFormView, voltarLista, abrirNovo, abrirEditar } =
     useClinicaBelezaFormRouting(basePath);
@@ -112,7 +143,15 @@ export function PacientesPageContent() {
       saveOffline: salvarPacientesOffline,
       queryParams,
       pageSize,
-      reloadDeps: [situacao, buscaDebounced, filtroConvenio, filtroAniversariantes, filtroIncompletos, pageSize],
+      reloadDeps: [
+        situacao,
+        buscaDebounced,
+        filtroConvenio,
+        filtroAniversariantes,
+        filtroIncompletos,
+        filtroNovosMes,
+        pageSize,
+      ],
     });
 
   const refreshResumo = useCallback(() => {
@@ -135,18 +174,20 @@ export function PacientesPageContent() {
   const patientId = formState.editing?.id ?? (editIdParam ? Number(editIdParam) : null);
   const podeAbrirProntuario = Boolean(meLoaded && podeVerConsulta && patientId && patientId > 0);
 
-  const aplicarIndicador = (tipo: "total" | "novos" | "aniversariantes" | "incompletos") => {
+  const aplicarIndicador = (tipo: Exclude<IndicadorFiltro, null>) => {
+    if (indicadorAtivo === tipo) {
+      limparFiltroIndicador();
+      return;
+    }
     setSituacao("ativos");
     setBusca("");
     setBuscaDebounced("");
-    limparFiltrosAvancados();
-    if (tipo === "aniversariantes") {
-      setFiltroAniversariantes(true);
-      setFiltrosAbertos(true);
-    } else if (tipo === "incompletos") {
-      setFiltroIncompletos(true);
-      setFiltrosAbertos(true);
-    }
+    setFiltroConvenio("");
+    setFiltroAniversariantes(tipo === "aniversariantes");
+    setFiltroIncompletos(tipo === "incompletos");
+    setFiltroNovosMes(tipo === "novos");
+    setIndicadorAtivo(tipo);
+    setFiltrosAbertos(tipo !== "total");
   };
 
   const handleAction = async (action: PacienteListAction, patient: Patient) => {
@@ -287,20 +328,44 @@ export function PacientesPageContent() {
               value: resumo?.aniversariantes_mes,
             },
             { key: "incompletos" as const, label: "Cadastros incompletos", value: resumo?.incompletos },
-          ].map((card) => (
-            <button
-              key={card.key}
-              type="button"
-              onClick={() => aplicarIndicador(card.key)}
-              className="rounded-xl border border-gray-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 px-3 py-2.5 text-left hover:border-gray-300 dark:hover:border-neutral-500 transition-colors"
-            >
-              <p className="text-[11px] uppercase tracking-wide text-gray-500">{card.label}</p>
-              <p className="text-xl font-semibold text-gray-900 dark:text-gray-100 tabular-nums">
-                {card.value ?? "—"}
-              </p>
-            </button>
-          ))}
+          ].map((card) => {
+            const ativo = indicadorAtivo === card.key;
+            return (
+              <button
+                key={card.key}
+                type="button"
+                onClick={() => aplicarIndicador(card.key)}
+                aria-pressed={ativo}
+                className={`rounded-xl border bg-white dark:bg-neutral-900 px-3 py-2.5 text-left transition-colors ${
+                  ativo
+                    ? "border-gray-900 dark:border-gray-100 shadow-sm"
+                    : "border-gray-200 dark:border-neutral-700 hover:border-gray-300 dark:hover:border-neutral-500"
+                }`}
+              >
+                <p className="text-[11px] uppercase tracking-wide text-gray-500">{card.label}</p>
+                <p className="text-xl font-semibold text-gray-900 dark:text-gray-100 tabular-nums">
+                  {card.value ?? "—"}
+                </p>
+              </button>
+            );
+          })}
         </div>
+
+        {indicadorAtivo ? (
+          <div className="mb-3 flex flex-wrap items-center gap-2 text-sm text-gray-600 dark:text-gray-300">
+            <span>
+              Filtro: <strong className="font-medium text-gray-900 dark:text-gray-100">{INDICADOR_LABEL[indicadorAtivo]}</strong>
+            </span>
+            <button
+              type="button"
+              onClick={limparFiltroIndicador}
+              className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-gray-300 dark:border-neutral-600 text-xs font-medium hover:bg-gray-50 dark:hover:bg-neutral-800"
+            >
+              <X size={12} />
+              Limpar filtro
+            </button>
+          </div>
+        ) : null}
 
         <div className="mb-3 rounded-xl border border-gray-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 px-3 py-2.5 space-y-2">
           <div className="flex flex-wrap items-center gap-2">
@@ -308,13 +373,17 @@ export function PacientesPageContent() {
               value={busca}
               onChange={(e) => {
                 setBusca(e.target.value);
+                setIndicadorAtivo(null);
               }}
               className={`${FORM_INPUT_CLASS} flex-1 min-w-[12rem] sm:min-w-[18rem]`}
               placeholder="Pesquisar por nome, CPF ou telefone…"
             />
             <select
               value={situacao}
-              onChange={(e) => setSituacao(e.target.value as SituacaoClientes)}
+              onChange={(e) => {
+                setSituacao(e.target.value as SituacaoClientes);
+                setIndicadorAtivo(null);
+              }}
               className={`${FORM_INPUT_CLASS} w-full sm:w-auto sm:min-w-[9.5rem]`}
             >
               <option value="ativos">Ativos</option>
@@ -340,10 +409,10 @@ export function PacientesPageContent() {
                 </span>
               ) : null}
             </button>
-            {filtrosAvancadosAtivos ? (
+            {temFiltroIndicador ? (
               <button
                 type="button"
-                onClick={limparFiltrosAvancados}
+                onClick={limparFiltroIndicador}
                 className="inline-flex items-center gap-1 px-2.5 py-2 text-xs font-medium text-gray-600 dark:text-gray-300 hover:text-gray-900 dark:hover:text-white"
               >
                 <X size={13} />
@@ -353,10 +422,13 @@ export function PacientesPageContent() {
           </div>
 
           {filtrosAbertos ? (
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-2 border-t border-gray-100 dark:border-neutral-800">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2 pt-2 border-t border-gray-100 dark:border-neutral-800">
               <select
                 value={filtroConvenio}
-                onChange={(e) => setFiltroConvenio(e.target.value)}
+                onChange={(e) => {
+                  setFiltroConvenio(e.target.value);
+                  setIndicadorAtivo(null);
+                }}
                 className={FORM_INPUT_CLASS}
               >
                 <option value="">Todos os convênios</option>
@@ -370,8 +442,23 @@ export function PacientesPageContent() {
               <label className="inline-flex items-center gap-2 text-sm text-gray-700 dark:text-gray-200 px-1">
                 <input
                   type="checkbox"
+                  checked={filtroNovosMes}
+                  onChange={(e) => {
+                    setFiltroNovosMes(e.target.checked);
+                    setIndicadorAtivo(e.target.checked ? "novos" : null);
+                  }}
+                  style={{ accentColor: accent }}
+                />
+                Novos no mês
+              </label>
+              <label className="inline-flex items-center gap-2 text-sm text-gray-700 dark:text-gray-200 px-1">
+                <input
+                  type="checkbox"
                   checked={filtroAniversariantes}
-                  onChange={(e) => setFiltroAniversariantes(e.target.checked)}
+                  onChange={(e) => {
+                    setFiltroAniversariantes(e.target.checked);
+                    setIndicadorAtivo(e.target.checked ? "aniversariantes" : null);
+                  }}
                   style={{ accentColor: accent }}
                 />
                 Aniversariantes do mês
@@ -380,7 +467,10 @@ export function PacientesPageContent() {
                 <input
                   type="checkbox"
                   checked={filtroIncompletos}
-                  onChange={(e) => setFiltroIncompletos(e.target.checked)}
+                  onChange={(e) => {
+                    setFiltroIncompletos(e.target.checked);
+                    setIndicadorAtivo(e.target.checked ? "incompletos" : null);
+                  }}
                   style={{ accentColor: accent }}
                 />
                 Cadastros incompletos

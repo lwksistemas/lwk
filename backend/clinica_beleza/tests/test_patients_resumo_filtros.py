@@ -72,6 +72,13 @@ class PatientsResumoFiltrosTest(ClinicaBelezaIntegrationTestCase):
         self.assertIn(self.completo.id, ids)
         self.assertNotIn(self.incompleto.id, ids)
 
+    def test_filtro_novos_mes(self):
+        qs = aplicar_filtros_extras_pacientes(Patient.objects.all(), {"novos_mes": "1"})
+        ids = set(qs.values_list("id", flat=True))
+        self.assertIn(self.completo.id, ids)
+        self.assertIn(self.incompleto.id, ids)
+        self.assertIn(self.aniversariante.id, ids)
+
     def test_arquivar_e_reativar_preserva_registro(self):
         pid = self.completo.id
         out = arquivar_paciente(self.completo)

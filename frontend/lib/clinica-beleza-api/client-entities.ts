@@ -81,6 +81,7 @@ export const patientsApi = {
     convenio?: string | number;
     aniversariantes?: number | string | boolean;
     incompletos?: number | string | boolean;
+    novos_mes?: number | string | boolean;
   }) => cbGetList<ClinicaPatient>("/patients/", params),
   resumo: () => cbGet<PacientesResumo>("/patients/resumo/"),
   get: (id: number) => cbGet<ClinicaPatient>(`/patients/${id}/`),

@@ -17,7 +17,7 @@ def q_cadastro_incompleto() -> Q:
 
 
 def aplicar_filtros_extras_pacientes(queryset: QuerySet, params) -> QuerySet:
-    """Filtros avançados: convenio, aniversariantes, incompletos."""
+    """Filtros avançados: convenio, aniversariantes, incompletos, novos_mes."""
     incompletos = (params.get("incompletos") or "").strip().lower()
     if incompletos in ("1", "true", "sim", "yes"):
         queryset = queryset.filter(q_cadastro_incompleto())
@@ -26,6 +26,20 @@ def aplicar_filtros_extras_pacientes(queryset: QuerySet, params) -> QuerySet:
     if aniversariantes in ("1", "true", "sim", "yes"):
         mes = timezone.localdate().month
         queryset = queryset.filter(data_nascimento__isnull=False, data_nascimento__month=mes)
+
+    novos_mes = (params.get("novos_mes") or "").strip().lower()
+    if novos_mes in ("1", "true", "sim", "yes"):
+        from datetime import datetime, time
+
+        hoje = timezone.localdate()
+        tz = timezone.get_current_timezone()
+        inicio_mes = timezone.make_aware(datetime.combine(hoje.replace(day=1), time.min), tz)
+        if hoje.month == 12:
+            proximo = hoje.replace(year=hoje.year + 1, month=1, day=1)
+        else:
+            proximo = hoje.replace(month=hoje.month + 1, day=1)
+        fim_mes = timezone.make_aware(datetime.combine(proximo, time.min), tz)
+        queryset = queryset.filter(created_at__gte=inicio_mes, created_at__lt=fim_mes)
 
     convenio_raw = (params.get("convenio") or "").strip().lower()
     if convenio_raw in ("particular", "null", "none", "0"):

@@ -8,6 +8,7 @@ import type {
   ProcedimentoCategoriaItem,
   ProcedimentoConvenioPrecosMatrix,
   TermoConsentimentoConfigItem,
+  TermoConsentimentoResumo,
   TermoConsentimentoTemplateItem,
   TermoConsentimentoVersaoItem,
 } from "./types-entities";
@@ -212,14 +213,29 @@ export const proceduresApi = {
 };
 
 export const termosConsentimentoApi = {
-  list: (params?: { tipo?: string; active?: boolean; page?: number; page_size?: number; all?: boolean | number | string }) =>
-    cbGetList<TermoConsentimentoTemplateItem>("/termos-consentimento/", params),
+  list: (params?: {
+    tipo?: string;
+    active?: boolean | string;
+    q?: string;
+    obrigatorio?: boolean | string;
+    vinculo?: string;
+    page?: number;
+    page_size?: number;
+    all?: boolean | number | string;
+  }) => cbGetList<TermoConsentimentoTemplateItem>("/termos-consentimento/", params),
+  resumo: () => cbGet<TermoConsentimentoResumo>("/termos-consentimento/resumo/"),
   get: (id: number) => cbGet<TermoConsentimentoTemplateItem>(`/termos-consentimento/${id}/`),
   create: (data: Partial<TermoConsentimentoTemplateItem>) =>
     cbPost<TermoConsentimentoTemplateItem>("/termos-consentimento/", data),
   update: (id: number, data: Partial<TermoConsentimentoTemplateItem>) =>
     cbPut<TermoConsentimentoTemplateItem>(`/termos-consentimento/${id}/`, data),
   delete: (id: number) => cbDelete(`/termos-consentimento/${id}/`),
+  arquivar: (id: number, data: { confirmar_revisao_vinculos?: boolean; desvincular?: boolean }) =>
+    cbPost<TermoConsentimentoTemplateItem>(`/termos-consentimento/${id}/arquivar/`, data),
+  reativar: (id: number) =>
+    cbPost<TermoConsentimentoTemplateItem>(`/termos-consentimento/${id}/reativar/`, {}),
+  duplicar: (id: number) =>
+    cbPost<TermoConsentimentoTemplateItem>(`/termos-consentimento/${id}/duplicar/`, {}),
   getConfig: () => cbGet<TermoConsentimentoConfigItem>("/termos-consentimento/config/"),
   saveConfig: (data: Partial<TermoConsentimentoConfigItem>) =>
     cbPut<TermoConsentimentoConfigItem>("/termos-consentimento/config/", data),

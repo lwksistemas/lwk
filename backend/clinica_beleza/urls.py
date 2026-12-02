@@ -264,8 +264,12 @@ from .views_retorno import (
     RetornoVerificarView,
 )
 from .views_termos_consentimento import (
+    TermoConsentimentoArquivarView,
     TermoConsentimentoConfigView,
+    TermoConsentimentoDuplicarView,
     TermoConsentimentoPreviewPdfView,
+    TermoConsentimentoReativarView,
+    TermoConsentimentoResumoView,
     TermoConsentimentoTemplateDetailView,
     TermoConsentimentoTemplateListView,
     TermoConsentimentoVersaoDetailView,
@@ -614,6 +618,7 @@ urlpatterns = [
     path("templates/<int:pk>/", DocumentTemplateDetailView.as_view(), name="templates-detail"),
     path("termos-consentimento/", TermoConsentimentoTemplateListView.as_view(), name="termos-consentimento-list"),
     path("termos-consentimento/config/", TermoConsentimentoConfigView.as_view(), name="termos-consentimento-config"),
+    path("termos-consentimento/resumo/", TermoConsentimentoResumoView.as_view(), name="termos-consentimento-resumo"),
     path("termos-consentimento/preview-pdf/", TermoConsentimentoPreviewPdfView.as_view(), name="termos-consentimento-preview-pdf"),
     path("termos-consentimento/<int:pk>/versoes/", TermoConsentimentoVersoesView.as_view(), name="termos-consentimento-versoes"),
     path(
@@ -626,6 +631,9 @@ urlpatterns = [
         TermoConsentimentoVersaoPdfView.as_view(),
         name="termos-consentimento-versao-pdf",
     ),
+    path("termos-consentimento/<int:pk>/arquivar/", TermoConsentimentoArquivarView.as_view(), name="termos-consentimento-arquivar"),
+    path("termos-consentimento/<int:pk>/reativar/", TermoConsentimentoReativarView.as_view(), name="termos-consentimento-reativar"),
+    path("termos-consentimento/<int:pk>/duplicar/", TermoConsentimentoDuplicarView.as_view(), name="termos-consentimento-duplicar"),
     path("termos-consentimento/<int:pk>/", TermoConsentimentoTemplateDetailView.as_view(), name="termos-consentimento-detail"),
     # Documentos da consulta
     path("consultas/<int:consulta_id>/documentos/", ConsultaDocumentoListView.as_view(), name="consulta-documentos-list"),

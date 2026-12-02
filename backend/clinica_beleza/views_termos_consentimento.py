@@ -1,4 +1,5 @@
 """API — biblioteca de Termos de Consentimento (simples e TCLE Interativo)."""
+from django.db.models import Count, Q
 from rest_framework import status
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -11,8 +12,30 @@ from .serializers.termos_consentimento import (
     TermoConsentimentoConfigSerializer,
     TermoConsentimentoTemplateSerializer,
 )
-from .termos_consentimento_service import obter_config_termo
+from .termos_consentimento_service import (
+    TermoComDocumentosError,
+    TermoComVinculosPendentesError,
+    arquivar_termo_template,
+    contar_documentos_do_template,
+    descrever_alteracao_versao,
+    duplicar_termo_template,
+    excluir_termo_template_definitivo,
+    nomes_usuarios_por_ids,
+    obter_config_termo,
+    obter_versao_template,
+    reativar_termo_template,
+    resumo_biblioteca_termos,
+    serializar_versao_template,
+    template_tem_documentos_atendimento,
+    ultima_versao_template,
+)
 from .views_base import GetObjectMixin, resolve_loja_id_from_request
+
+
+def _usuario_id(request) -> int | None:
+    user = getattr(request, "user", None)
+    uid = getattr(user, "id", None) if getattr(user, "is_authenticated", False) else None
+    return int(uid) if uid else None
 
 
 class TermoConsentimentoTemplateListView(APIView):
@@ -28,6 +51,28 @@ class TermoConsentimentoTemplateListView(APIView):
             qs = qs.filter(is_active=True)
         elif active == "false":
             qs = qs.filter(is_active=False)
+        # active=all → não filtra
+
+        q = (request.query_params.get("q") or "").strip()
+        if q:
+            qs = qs.filter(nome__icontains=q)
+
+        obr = (request.query_params.get("obrigatorio") or "").strip().lower()
+        if obr in ("true", "1", "sim"):
+            qs = qs.filter(obrigatorio=True)
+        elif obr in ("false", "0", "nao", "não"):
+            qs = qs.filter(obrigatorio=False)
+
+        vinculo = (request.query_params.get("vinculo") or "").strip().lower()
+        if vinculo in ("com", "com_vinculo", "vinculados"):
+            qs = qs.annotate(
+                nproc=Count("procedimentos", filter=Q(procedimentos__is_active=True)),
+            ).filter(nproc__gt=0)
+        elif vinculo in ("sem", "sem_vinculo", "sem_procedimentos"):
+            qs = qs.annotate(
+                nproc=Count("procedimentos", filter=Q(procedimentos__is_active=True)),
+            ).filter(nproc=0)
+
         return paginate_queryset(qs, request, TermoConsentimentoTemplateSerializer)
 
     def post(self, request):
@@ -41,6 +86,15 @@ class TermoConsentimentoTemplateListView(APIView):
         )
 
 
+class TermoConsentimentoResumoView(APIView):
+    """GET — indicadores da biblioteca (total / obrigatórios / informativos / sem vínculo)."""
+
+    permission_classes = CLINICA_RECEPCAO
+
+    def get(self, request):
+        return Response(resumo_biblioteca_termos())
+
+
 class TermoConsentimentoTemplateDetailView(GetObjectMixin, APIView):
     permission_classes = CLINICA_RECEPCAO
     model_class = TermoConsentimentoTemplate
@@ -49,7 +103,11 @@ class TermoConsentimentoTemplateDetailView(GetObjectMixin, APIView):
         obj = self.get_object(pk)
         if not obj:
             return Response({"error": "Termo não encontrado."}, status=status.HTTP_404_NOT_FOUND)
-        return Response(TermoConsentimentoTemplateSerializer(obj).data)
+        data = TermoConsentimentoTemplateSerializer(obj).data
+        docs = contar_documentos_do_template(obj)
+        data["pode_excluir"] = docs == 0
+        data["documentos_count"] = docs
+        return Response(data)
 
     def put(self, request, pk):
         obj = self.get_object(pk)
@@ -64,14 +122,86 @@ class TermoConsentimentoTemplateDetailView(GetObjectMixin, APIView):
         return Response(TermoConsentimentoTemplateSerializer(obj).data)
 
     def delete(self, request, pk):
+        """Exclusão definitiva (só sem documentos). Prefira POST …/arquivar/."""
         obj = self.get_object(pk)
         if not obj:
             return Response({"error": "Termo não encontrado."}, status=status.HTTP_404_NOT_FOUND)
-        obj.is_active = False
-        obj.save(update_fields=["is_active", "updated_at"])
-        from .termos_consentimento_service import vincular_procedimento_ao_termo
-        vincular_procedimento_ao_termo(obj, None)
+        try:
+            excluir_termo_template_definitivo(obj)
+        except TermoComDocumentosError as exc:
+            return Response(
+                {"error": str(exc), "pode_arquivar": True, "pode_excluir": False},
+                status=status.HTTP_409_CONFLICT,
+            )
+        except TermoComVinculosPendentesError as exc:
+            return Response(
+                {
+                    "error": str(exc),
+                    "procedimentos": exc.procedimentos,
+                    "pode_arquivar": True,
+                    "pode_excluir": False,
+                },
+                status=status.HTTP_409_CONFLICT,
+            )
         return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class TermoConsentimentoArquivarView(GetObjectMixin, APIView):
+    """POST — arquiva o modelo. Exige revisão/desvinculação se houver procedimentos."""
+
+    permission_classes = CLINICA_RECEPCAO
+    model_class = TermoConsentimentoTemplate
+
+    def post(self, request, pk):
+        obj = self.get_object(pk)
+        if not obj:
+            return Response({"error": "Termo não encontrado."}, status=status.HTTP_404_NOT_FOUND)
+        body = request.data if isinstance(request.data, dict) else {}
+        try:
+            arquivar_termo_template(
+                obj,
+                confirmar_revisao_vinculos=bool(body.get("confirmar_revisao_vinculos")),
+                desvincular=bool(body.get("desvincular")),
+            )
+        except TermoComVinculosPendentesError as exc:
+            return Response(
+                {
+                    "error": str(exc),
+                    "precisa_revisao_vinculos": True,
+                    "procedimentos": exc.procedimentos,
+                },
+                status=status.HTTP_409_CONFLICT,
+            )
+        return Response(TermoConsentimentoTemplateSerializer(obj).data)
+
+
+class TermoConsentimentoReativarView(GetObjectMixin, APIView):
+    permission_classes = CLINICA_RECEPCAO
+    model_class = TermoConsentimentoTemplate
+
+    def post(self, request, pk):
+        obj = self.get_object(pk)
+        if not obj:
+            return Response({"error": "Termo não encontrado."}, status=status.HTTP_404_NOT_FOUND)
+        reativar_termo_template(obj)
+        return Response(TermoConsentimentoTemplateSerializer(obj).data)
+
+
+class TermoConsentimentoDuplicarView(GetObjectMixin, APIView):
+    """POST — copia conteúdo/config; sem vínculos, docs, assinaturas ou histórico."""
+
+    permission_classes = CLINICA_RECEPCAO
+    model_class = TermoConsentimentoTemplate
+
+    def post(self, request, pk):
+        obj = self.get_object(pk)
+        if not obj:
+            return Response({"error": "Termo não encontrado."}, status=status.HTTP_404_NOT_FOUND)
+        novo = duplicar_termo_template(obj, created_by_id=_usuario_id(request))
+        return Response(
+            TermoConsentimentoTemplateSerializer(novo).data,
+            status=status.HTTP_201_CREATED,
+        )
 
 
 class TermoConsentimentoConfigView(APIView):
@@ -113,12 +243,6 @@ class TermoConsentimentoVersoesView(GetObjectMixin, APIView):
     model_class = TermoConsentimentoTemplate
 
     def get(self, request, pk):
-        from .termos_consentimento_service import (
-            descrever_alteracao_versao,
-            nomes_usuarios_por_ids,
-            serializar_versao_template,
-        )
-
         obj = self.get_object(pk)
         if not obj:
             return Response({"error": "Termo não encontrado."}, status=status.HTTP_404_NOT_FOUND)
@@ -151,14 +275,6 @@ class TermoConsentimentoVersaoDetailView(GetObjectMixin, APIView):
     model_class = TermoConsentimentoTemplate
 
     def get(self, request, pk, versao):
-        from .termos_consentimento_service import (
-            descrever_alteracao_versao,
-            nomes_usuarios_por_ids,
-            obter_versao_template,
-            serializar_versao_template,
-            ultima_versao_template,
-        )
-
         obj = self.get_object(pk)
         if not obj:
             return Response({"error": "Termo não encontrado."}, status=status.HTTP_404_NOT_FOUND)
@@ -185,8 +301,8 @@ class TermoConsentimentoVersaoPdfView(GetObjectMixin, APIView):
     model_class = TermoConsentimentoTemplate
 
     def get(self, request, pk, versao):
+        from .models import Procedure
         from .termo_consentimento_preview import resposta_pdf_preview
-        from .termos_consentimento_service import obter_versao_template
 
         obj = self.get_object(pk)
         if not obj:
@@ -197,8 +313,6 @@ class TermoConsentimentoVersaoPdfView(GetObjectMixin, APIView):
         snap = obter_versao_template(obj.id, int(versao))
         if not snap:
             return Response({"error": "Versão não encontrada."}, status=status.HTTP_404_NOT_FOUND)
-        from .models import Procedure
-
         nomes_proc = list(
             Procedure.objects.filter(termo_template_id=obj.id, is_active=True)
             .order_by("nome")

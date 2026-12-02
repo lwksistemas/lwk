@@ -21,6 +21,8 @@ class TermoConsentimentoTemplateSerializer(serializers.ModelSerializer):
     )
     procedimentos_count = serializers.SerializerMethodField()
     versao_atual = serializers.SerializerMethodField()
+    pode_excluir = serializers.SerializerMethodField()
+    documentos_count = serializers.SerializerMethodField()
 
     class Meta:
         model = TermoConsentimentoTemplate
@@ -47,6 +49,14 @@ class TermoConsentimentoTemplateSerializer(serializers.ModelSerializer):
             "created_at": versao.created_at,
             "created_by_id": versao.created_by_id,
         }
+
+    def get_documentos_count(self, obj):
+        from ..termos_consentimento_service import contar_documentos_do_template
+
+        return contar_documentos_do_template(obj)
+
+    def get_pode_excluir(self, obj):
+        return self.get_documentos_count(obj) == 0
 
     def to_representation(self, instance):
         data = super().to_representation(instance)

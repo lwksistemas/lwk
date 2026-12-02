@@ -177,6 +177,133 @@ def vincular_procedimento_ao_termo(template: TermoConsentimentoTemplate, procedu
     vincular_procedimentos_ao_termo(template, [procedure_id] if procedure_id else None)
 
 
+class TermoComDocumentosError(ValueError):
+    """Modelo possui documentos de atendimento — exclusão definitiva bloqueada."""
+
+
+class TermoComVinculosPendentesError(ValueError):
+    """Arquivar exige revisão dos procedimentos ainda vinculados."""
+
+    def __init__(self, message: str, procedimentos: list[dict]):
+        super().__init__(message)
+        self.procedimentos = procedimentos
+
+
+def procedimentos_vinculados_do_template(template) -> list:
+    from .models import Procedure
+
+    return list(Procedure.objects.filter(termo_template_id=template.id).order_by("nome"))
+
+
+def contar_documentos_do_template(template) -> int:
+    from .models import ConsultaTermoDocumento
+
+    return ConsultaTermoDocumento.objects.filter(template_id=template.id).count()
+
+
+def template_tem_documentos_atendimento(template) -> bool:
+    """True se já houve documento de atendimento ligado a este modelo (histórico a preservar)."""
+    return contar_documentos_do_template(template) > 0
+
+
+def resumo_biblioteca_termos() -> dict:
+    """Indicadores da biblioteca (dados reais da loja)."""
+    from .models import Procedure
+
+    qs = TermoConsentimentoTemplate.objects.all()
+    ativos = qs.filter(is_active=True)
+    ids_com_vinculo = set(
+        Procedure.objects.filter(
+            termo_template_id__isnull=False,
+            termo_template__is_active=True,
+            is_active=True,
+        ).values_list("termo_template_id", flat=True)
+    )
+    return {
+        "total": ativos.count(),
+        "obrigatorios": ativos.filter(obrigatorio=True).count(),
+        "informativos": ativos.filter(obrigatorio=False).count(),
+        "sem_procedimentos": sum(1 for t in ativos if t.id not in ids_com_vinculo),
+        "arquivados": qs.filter(is_active=False).count(),
+    }
+
+def arquivar_termo_template(
+    template,
+    *,
+    confirmar_revisao_vinculos: bool = False,
+    desvincular: bool = False,
+) -> TermoConsentimentoTemplate:
+    """Arquiva (is_active=False) sem apagar histórico.
+
+    Se ainda houver procedimentos vinculados, exige revisão explícita e desvinculação
+    consciente — arquivar sem desvincular faria o requisito sumir em silêncio (template inativo).
+    """
+    procs = procedimentos_vinculados_do_template(template)
+    if procs and not (confirmar_revisao_vinculos and desvincular):
+        raise TermoComVinculosPendentesError(
+            "Revise os procedimentos vinculados antes de arquivar. "
+            "O arquivamento não remove automaticamente as exigências de consentimento — "
+            "é preciso desvinculá-los ou transferi-los a outro termo.",
+            [
+                {"id": p.id, "nome": p.nome, "is_active": bool(getattr(p, "is_active", True))}
+                for p in procs
+            ],
+        )
+    if procs and desvincular:
+        vincular_procedimentos_ao_termo(template, [])
+    template.is_active = False
+    template.save(update_fields=["is_active", "updated_at"])
+    return template
+
+
+def reativar_termo_template(template) -> TermoConsentimentoTemplate:
+    template.is_active = True
+    template.save(update_fields=["is_active", "updated_at"])
+    return template
+
+
+def excluir_termo_template_definitivo(template) -> None:
+    """Exclusão definitiva só quando não há documentos de atendimento."""
+    if template_tem_documentos_atendimento(template):
+        raise TermoComDocumentosError(
+            "Este modelo possui documentos enviados ou vinculados a atendimentos. "
+            "Não é possível excluir — arquive para preservar o histórico.",
+        )
+    procs = procedimentos_vinculados_do_template(template)
+    if procs:
+        raise TermoComVinculosPendentesError(
+            "Desvincule ou transfira os procedimentos antes de excluir o modelo.",
+            [{"id": p.id, "nome": p.nome, "is_active": bool(getattr(p, "is_active", True))} for p in procs],
+        )
+    template.delete()
+
+
+def duplicar_termo_template(template, *, created_by_id: int | None = None) -> TermoConsentimentoTemplate:
+    """Copia conteúdo e configurações; não copia vínculos, docs, assinaturas nem versões antigas."""
+    from .estoque_service import tenant_atomic
+
+    nome_base = (template.nome or "Termo").strip()
+    novo_nome = f"{nome_base} (cópia)"
+    if len(novo_nome) > 200:
+        novo_nome = novo_nome[:197] + "…"
+    with tenant_atomic():
+        novo = TermoConsentimentoTemplate.objects.create(
+            loja_id=template.loja_id,
+            nome=novo_nome,
+            tipo=template.tipo,
+            introducao=template.introducao or "",
+            conteudo=template.conteudo or "",
+            secoes=json.loads(json.dumps(template.secoes or [])),
+            is_active=True,
+            obrigatorio=bool(template.obrigatorio),
+            exige_assinatura_paciente=bool(template.exige_assinatura_paciente),
+            exige_assinatura_profissional=bool(template.exige_assinatura_profissional),
+            momento_bloqueio=template.momento_bloqueio,
+        )
+        criar_versao_template(novo, created_by_id=created_by_id, forcar=True)
+    return novo
+
+
 def _desvincular_termo_procedimento(proc) -> None:
     proc.termo_template = None
     if not (proc.termo_consentimento or "").strip():

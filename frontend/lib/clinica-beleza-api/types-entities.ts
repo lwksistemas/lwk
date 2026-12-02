@@ -251,8 +251,18 @@ export interface TermoConsentimentoTemplateItem {
   exige_assinatura_profissional?: boolean;
   momento_bloqueio?: TermoMomentoBloqueio;
   versao_atual?: { id: number; versao: number; created_at?: string; created_by_id?: number | null } | null;
+  pode_excluir?: boolean;
+  documentos_count?: number;
   created_at?: string;
   updated_at?: string;
+}
+
+export interface TermoConsentimentoResumo {
+  total: number;
+  obrigatorios: number;
+  informativos: number;
+  sem_procedimentos: number;
+  arquivados?: number;
 }
 
 export interface TermoConsentimentoConfigItem {

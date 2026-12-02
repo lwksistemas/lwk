@@ -61,7 +61,7 @@ export function ConsultaPrintButton({
           void run("visualizar");
         }}
         disabled={Boolean(loading)}
-        title="Visualizar PDF — use Baixar na barra para gravar com o nome correto"
+        title="Visualizar PDF"
         className="inline-flex items-center gap-1.5 text-xs px-2.5 py-1.5 rounded-lg border border-gray-300 dark:border-neutral-600 text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-neutral-700 disabled:opacity-50 transition-colors"
       >
         <Eye size={13} />

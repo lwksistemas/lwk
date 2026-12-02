@@ -146,7 +146,7 @@ function filenameFromContentDisposition(header: string | null | undefined): stri
   return plain?.[1]?.trim() || null;
 }
 
-/** Abre PDF com nome estável: baixar = só <a download>; visualizar = página com botão Baixar. */
+/** Abre PDF: baixar = <a download> com nome estável; visualizar/imprimir = viewer nativo do PDF. */
 export async function abrirPdfBlobNomeado(
   blob: Blob,
   nomeArquivo: string,
@@ -165,44 +165,19 @@ export async function abrirPdfBlobNomeado(
     return;
   }
 
-  // Visualizar/imprimir: NÃO dispara download automático (evita arquivo duplicado).
-  // Chrome/PWA: "Salvar" no viewer de blob: gera UUID — a página oferece um <a download> com o nome certo.
+  // Visualizar/imprimir: abre o PDF direto (sem barra “Baixar…”).
+  // Nome ao salvar no Chrome pode vir UUID — use o botão Baixar da consulta para o nome certo.
   const arquivo = new File([blob], nome, { type: "application/pdf" });
   const url = window.URL.createObjectURL(arquivo);
-  const html = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>${nome.replace(/</g, "")}</title>
-<style>
-  html,body{margin:0;height:100%;background:#1a1a1a;font-family:system-ui,sans-serif}
-  .bar{display:flex;gap:12px;align-items:center;padding:10px 14px;background:#111;color:#eee;flex-wrap:wrap}
-  .bar a{color:#fff;background:#8B3D52;padding:8px 14px;border-radius:8px;text-decoration:none;font-weight:600;font-size:14px}
-  .bar span{font-size:13px;opacity:.85;word-break:break-all}
-  iframe{border:0;width:100%;height:calc(100% - 52px);background:#333}
-</style></head><body>
-<div class="bar"><a id="dl" download="${nome.replace(/"/g, "")}" href="${url}">Baixar ${nome.replace(/</g, "")}</a>
-<span>Use o botão Baixar para gravar com o nome correto (Chrome/PWA).</span></div>
-<iframe title="${nome.replace(/"/g, "")}" src="${url}"></iframe>
-</body></html>`;
-
   try {
-    const alvo = janela && !janela.closed ? janela : window.open("", "_blank");
-    if (!alvo) {
-      downloadBlobFile(blob, nome);
-      return;
-    }
-    alvo.document.open();
-    alvo.document.write(html);
-    alvo.document.close();
-  } catch {
-    downloadBlobFile(blob, nome);
     if (janela !== undefined) {
-      try {
-        direcionarJanelaPdf(janela, url, modo);
-      } catch {
-        fecharJanelaPdf(janela ?? null);
-      }
+      direcionarJanelaPdf(janela, url, modo);
     } else {
       abrirPdfUrl(url, modo);
     }
+  } catch {
+    downloadBlobFile(blob, nome);
+    fecharJanelaPdf(janela ?? null);
   }
   setTimeout(() => window.URL.revokeObjectURL(url), 120_000);
 }

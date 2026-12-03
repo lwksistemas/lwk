@@ -133,6 +133,9 @@ def baixar_produtos_consulta(consulta) -> None:
     with tenant_atomic():
         for item in itens:
             if not deve_baixar_quantidade(item.produto):
+                from .estoque_equipamento_service import registrar_uso_da_consulta
+
+                registrar_uso_da_consulta(item.produto, consulta)
                 item.estoque_baixado = True
                 item.save(update_fields=["estoque_baixado"])
                 continue

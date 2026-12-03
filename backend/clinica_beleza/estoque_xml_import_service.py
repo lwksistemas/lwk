@@ -296,6 +296,8 @@ def confirmar_importacao_xml(
     *,
     loja_id: int | None = None,
     usuario: str = "",
+    operacao: str = "mercadoria",
+    propriedade: str = "",
 ) -> dict:
     """Lança a nota inteira ou não lança nada.
 
@@ -312,8 +314,18 @@ def confirmar_importacao_xml(
         quantidade_estoque,
         rastreio_obrigatorio_faltando,
     )
+    from .estoque_equipamento_service import operacao_normalizada, propriedade_da_operacao, registrar_bens_da_nota
     from .models import MovimentacaoEstoque, ProdutoEstoque
     from .serializers import ProdutoEstoqueSerializer
+
+    operacao_nota = operacao_normalizada(operacao)
+    if operacao_nota in ("equipamento", "remessa"):
+        return registrar_bens_da_nota(
+            produtos_para_importar,
+            loja_id=loja_id,
+            operacao=operacao_nota,
+            propriedade=propriedade_da_operacao(operacao_nota, propriedade),
+        )
 
     criados = 0
     atualizados = 0

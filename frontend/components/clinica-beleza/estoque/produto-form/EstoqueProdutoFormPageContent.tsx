@@ -482,14 +482,18 @@ export function EstoqueProdutoFormPageContent() {
                         <span>
                           Equipamento / bem durável
                           <span className="block text-xs text-gray-500">
-                            O atendimento registra o uso e não baixa a quantidade. Propriedade (próprio, alugado, comodato ou emprestado) fica para a próxima etapa.
+                            O atendimento registra o uso e não baixa a quantidade.
                           </span>
                         </span>
                       </label>
                     </fieldset>
                     {form.tipo_item === "equipamento" ? (
                       <p className="text-xs text-gray-600 dark:text-gray-300 rounded-lg border border-gray-200 dark:border-neutral-700 px-3 py-2">
-                        Neste atendimento o equipamento não perde quantidade. A tela de equipamentos, com próprio, alugado, comodato e emprestado, ainda não faz parte desta etapa.
+                        Neste atendimento o equipamento não perde quantidade. A propriedade, a série e a devolução ficam na{" "}
+                        <a className="underline" href={`${basePath}/equipamentos`}>
+                          ficha de equipamentos
+                        </a>
+                        .
                       </p>
                     ) : null}
                     <p className="text-sm font-medium text-gray-800 dark:text-gray-100 pt-1">

@@ -27,6 +27,9 @@ export function useEstoqueImportarXml(
   const [pendentes, setPendentes] = useState<NotaPendente[]>([]);
   const [notaId, setNotaId] = useState<number | null>(null);
   const [sincronizando, setSincronizando] = useState(false);
+  const [operacao, setOperacao] = useState("");
+  const [propriedade, setPropriedade] = useState("");
+  const [lancarDespesa, setLancarDespesa] = useState(false);
 
   useEffect(() => {
     setCategoria(defaultCat);
@@ -39,6 +42,9 @@ export function useEstoqueImportarXml(
     setPreview(null);
     setResultado(null);
     setNotaId(null);
+    setOperacao("");
+    setPropriedade("");
+    setLancarDespesa(false);
   }, [defaultCat]);
 
   const carregarPendentes = useCallback(async () => {
@@ -122,6 +128,9 @@ export function useEstoqueImportarXml(
           body: buildEstoqueImportFormData(arquivo, categoria, confirmar, {
             categoriaId: catId,
             produtos: confirmar && preview ? preview.produtos : undefined,
+            operacao,
+            propriedade,
+            lancarDespesa,
           }),
         });
 
@@ -144,7 +153,7 @@ export function useEstoqueImportarXml(
         setLoading(false);
       }
     },
-    [arquivo, categoria, opts?.categorias, preview, carregarPendentes],
+    [arquivo, categoria, lancarDespesa, operacao, opts?.categorias, preview, propriedade, carregarPendentes],
   );
 
   const abrirPendente = useCallback(async (id: number) => {
@@ -177,6 +186,9 @@ export function useEstoqueImportarXml(
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           produtos: preview.produtos.map((p) => produtoParaConfirmacao(p)),
+          operacao,
+          propriedade,
+          lancar_despesa: lancarDespesa,
         }),
       });
       const data = await res.json();
@@ -192,7 +204,7 @@ export function useEstoqueImportarXml(
     } finally {
       setLoading(false);
     }
-  }, [carregarPendentes, notaId, preview]);
+  }, [carregarPendentes, lancarDespesa, notaId, operacao, preview, propriedade]);
 
   const ignorarPendente = useCallback(async (id: number) => {
     setError("");
@@ -270,6 +282,12 @@ export function useEstoqueImportarXml(
     pendentes,
     notaId,
     sincronizando,
+    operacao,
+    setOperacao,
+    propriedade,
+    setPropriedade,
+    lancarDespesa,
+    setLancarDespesa,
     handleClose,
     handleFileChange,
     voltarPreview,

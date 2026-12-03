@@ -133,6 +133,13 @@ from .views_documentos import (
     DocumentTemplatePreviewView,
     PatientDocumentosView,
 )
+from .views_equipamentos import (
+    EquipamentoAnexoView,
+    EquipamentoDetailView,
+    EquipamentoDevolverView,
+    EquipamentoListView,
+    EquipamentoLocacaoView,
+)
 from .views_estoque import (
     CategoriaEstoqueDetailView,
     CategoriaEstoqueListView,
@@ -588,6 +595,11 @@ urlpatterns = [
     path("estoque/categorias/<int:pk>/", CategoriaEstoqueDetailView.as_view(), name="estoque-categorias-detail"),
     path("estoque/mover/", ProdutoEstoqueMoverView.as_view(), name="estoque-mover"),
     path("estoque/importar-xml/", EstoqueImportarXmlView.as_view(), name="estoque-importar-xml"),
+    path("estoque/equipamentos/", EquipamentoListView.as_view(), name="estoque-equipamentos"),
+    path("estoque/equipamentos/<int:pk>/", EquipamentoDetailView.as_view(), name="estoque-equipamentos-detail"),
+    path("estoque/equipamentos/<int:pk>/devolver/", EquipamentoDevolverView.as_view(), name="estoque-equipamentos-devolver"),
+    path("estoque/equipamentos/<int:pk>/locacao/", EquipamentoLocacaoView.as_view(), name="estoque-equipamentos-locacao"),
+    path("estoque/equipamentos/<int:pk>/anexos/", EquipamentoAnexoView.as_view(), name="estoque-equipamentos-anexos"),
     path("estoque/nfe-financeiro/", EstoqueNfeFinanceiroView.as_view(), name="estoque-nfe-financeiro"),
     path("estoque/nfe-pendentes/", EstoqueNfePendentesView.as_view(), name="estoque-nfe-pendentes"),
     path("estoque/nfe-pendentes/sincronizar/", EstoqueNfeSincronizarView.as_view(), name="estoque-nfe-sincronizar"),

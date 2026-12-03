@@ -26,6 +26,12 @@ export function EstoqueImportarXmlModal({
     pendentes,
     notaId,
     sincronizando,
+    operacao,
+    setOperacao,
+    propriedade,
+    setPropriedade,
+    lancarDespesa,
+    setLancarDespesa,
     handleClose,
     handleFileChange,
     voltarPreview,
@@ -165,6 +171,45 @@ export function EstoqueImportarXmlModal({
           )}
         </div>
 
+        {preview && !resultado ? (
+          <div className="px-6 py-3 border-t border-gray-200 dark:border-neutral-700 space-y-2 text-sm">
+            <p className="font-medium text-gray-800 dark:text-gray-100">Qual é esta nota?</p>
+            <div className="flex flex-wrap gap-3">
+              {[
+                ["mercadoria", "Compra de mercadoria"],
+                ["equipamento", "Compra de equipamento"],
+                ["remessa", "Remessa temporária"],
+              ].map(([valor, rotulo]) => (
+                <label key={valor} className="inline-flex items-center gap-1.5">
+                  <input type="radio" name="operacao-nota" checked={operacao === valor} onChange={() => setOperacao(valor)} />
+                  {rotulo}
+                </label>
+              ))}
+            </div>
+            {operacao === "remessa" ? (
+              <label className="block text-xs text-gray-600 dark:text-gray-300">
+                Propriedade do bem de terceiro
+                <select
+                  className="mt-1 block rounded-lg border border-gray-300 dark:border-neutral-600 bg-white dark:bg-neutral-800 px-2 py-1"
+                  value={propriedade}
+                  onChange={(e) => setPropriedade(e.target.value)}
+                >
+                  <option value="">Escolha</option>
+                  <option value="alugado">Alugado</option>
+                  <option value="comodato">Comodato</option>
+                  <option value="emprestado">Emprestado</option>
+                </select>
+                <span className="block mt-1">A remessa não entra no estoque de consumo e não gera conta a pagar.</span>
+              </label>
+            ) : null}
+            {operacao === "equipamento" ? (
+              <label className="inline-flex items-center gap-2 text-xs text-gray-600 dark:text-gray-300">
+                <input type="checkbox" checked={lancarDespesa} onChange={(e) => setLancarDespesa(e.target.checked)} />
+                Lançar a compra em contas a pagar
+              </label>
+            ) : null}
+          </div>
+        ) : null}
         <div className="px-6 py-4 border-t border-gray-200 dark:border-neutral-700 flex justify-between gap-3 shrink-0">
           {resultado ? (
             <button
@@ -187,7 +232,12 @@ export function EstoqueImportarXmlModal({
               <button
                 type="button"
                 onClick={() => void (notaId ? confirmarPendente() : enviarXml(true))}
-                disabled={loading || preview.produtos.some(itemPrecisaConfirmacao)}
+                disabled={
+                  loading
+                  || preview.produtos.some(itemPrecisaConfirmacao)
+                  || !operacao
+                  || (operacao === "remessa" && !propriedade)
+                }
                 className="flex items-center gap-2 px-4 py-2 text-sm font-medium text-white rounded-lg disabled:opacity-50"
                 style={{ backgroundColor: "var(--cb-primary, #8B3D52)" }}
               >

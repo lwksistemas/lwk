@@ -81,6 +81,14 @@ export function EstoquePageContent({
             </button>
             <button
               type="button"
+              onClick={() => router.push(`${page.basePath}/equipamentos`)}
+              className={headerBtn}
+            >
+              <Package size={16} />
+              <span className="hidden sm:inline">Equipamentos</span>
+            </button>
+            <button
+              type="button"
               onClick={() => router.push(`${page.basePath}/fornecedores`)}
               className={headerBtn}
             >

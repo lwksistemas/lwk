@@ -211,11 +211,17 @@ export function buildEstoqueImportFormData(
   opts?: {
     categoriaId?: number | null;
     produtos?: ProdutoPreview[];
+    operacao?: string;
+    propriedade?: string;
+    lancarDespesa?: boolean;
   },
 ): FormData {
   const formData = new FormData();
   formData.append("arquivo", arquivo);
   formData.append("categoria", categoria);
+  if (opts?.operacao) formData.append("operacao", opts.operacao);
+  if (opts?.propriedade) formData.append("propriedade", opts.propriedade);
+  if (opts?.lancarDespesa) formData.append("lancar_despesa", "true");
   if (opts?.categoriaId) formData.append("categoria_id", String(opts.categoriaId));
   if (confirmar) {
     formData.append("confirmar", "true");

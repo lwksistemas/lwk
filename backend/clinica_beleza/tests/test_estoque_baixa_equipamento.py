@@ -31,10 +31,11 @@ class BaixaConsultaEquipamentoTests(SimpleTestCase):
         qs.__iter__.return_value = iter([item])
         return qs
 
+    @patch("clinica_beleza.estoque_equipamento_service.registrar_uso_da_consulta")
     @patch("clinica_beleza.estoque_service.tenant_atomic", return_value=MagicMock())
     @patch("clinica_beleza.estoque_service.movimentar_saida")
     @patch("clinica_beleza.estoque_service.ConsultaProdutoUtilizado")
-    def test_equipamento_fica_registrado_sem_movimento(self, model, movimentar, _atomic):
+    def test_equipamento_fica_registrado_sem_movimento(self, model, movimentar, _atomic, registrar):
         item = MagicMock()
         item.produto.tipo_item = "equipamento"
         item.finalidade = "uso"

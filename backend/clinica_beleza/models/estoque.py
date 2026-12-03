@@ -323,6 +323,13 @@ class NotaEntradaNfe(LojaIsolationMixin, models.Model):
     valor = models.DecimalField(max_digits=14, decimal_places=2, null=True, blank=True)
     xml = models.TextField(blank=True, default="")
     status = models.CharField(max_length=20, choices=STATUS_CHOICES, default=STATUS_PENDENTE)
+    operacao_confirmada = models.CharField(
+        max_length=20,
+        blank=True,
+        default="",
+        verbose_name="Operação confirmada",
+        help_text="mercadoria, equipamento ou remessa. Vazio nas notas antigas.",
+    )
     origem = models.CharField(max_length=20, default=ORIGEM_ARQUIVO)
     nsu = models.CharField(max_length=20, blank=True, default="")
     ultimo_erro = models.TextField(blank=True, default="")
@@ -564,3 +571,130 @@ class VendaBalcaoItem(LojaIsolationMixin, models.Model):
 
     class Meta:
         app_label = "clinica_beleza"
+
+
+class EquipamentoClinica(LojaIsolationMixin, models.Model):
+    """Unidade física. Não altera saldo nem custo do produto de consumo."""
+
+    PROPRIEDADE = [
+        ("proprio", "Próprio da clínica"),
+        ("alugado", "Alugado / locado"),
+        ("comodato", "Comodato"),
+        ("emprestado", "Emprestado"),
+    ]
+    SITUACAO = [
+        ("em_uso", "Em uso"),
+        ("manutencao", "Em manutenção"),
+        ("a_devolver", "A devolver"),
+        ("devolvido", "Devolvido"),
+        ("baixado", "Baixado"),
+    ]
+    MODALIDADE = [
+        ("", "—"),
+        ("mensal", "Mensal"),
+        ("periodo", "Por período"),
+        ("por_uso", "Por uso"),
+    ]
+    TERCEIROS = ("alugado", "comodato", "emprestado")
+
+    produto = models.ForeignKey(
+        ProdutoEstoque,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="equipamentos",
+    )
+    fornecedor = models.ForeignKey(
+        "clinica_beleza.Fornecedor",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="equipamentos",
+    )
+    nome = models.CharField(max_length=200, verbose_name="Nome")
+    propriedade = models.CharField(max_length=20, choices=PROPRIEDADE)
+    marca = models.CharField(max_length=100, blank=True, default="")
+    modelo = models.CharField(max_length=100, blank=True, default="")
+    numero_serie = models.CharField(max_length=80, blank=True, default="")
+    proprietario_nome = models.CharField(max_length=200, blank=True, default="")
+    proprietario_documento = models.CharField(max_length=20, blank=True, default="")
+    data_entrada = models.DateField(null=True, blank=True)
+    previsao_devolucao = models.DateField(null=True, blank=True)
+    data_devolucao = models.DateField(null=True, blank=True)
+    valor = models.DecimalField(max_digits=12, decimal_places=2, default=0)
+    modalidade_locacao = models.CharField(max_length=20, blank=True, default="", choices=MODALIDADE)
+    situacao = models.CharField(max_length=20, choices=SITUACAO, default="em_uso")
+    documento_tipo = models.CharField(max_length=20, blank=True, default="")
+    chave_nfe = models.CharField(max_length=44, blank=True, default="")
+    numero_nota = models.CharField(max_length=20, blank=True, default="")
+    observacoes = models.TextField(blank=True, default="")
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    objects = LojaIsolationManager()
+
+    class Meta:
+        app_label = "clinica_beleza"
+        ordering = ["nome", "numero_serie"]
+
+    def __str__(self):
+        return self.nome
+
+    @property
+    def de_terceiro(self) -> bool:
+        return self.propriedade in self.TERCEIROS
+
+
+class EquipamentoAnexo(LojaIsolationMixin, models.Model):
+    equipamento = models.ForeignKey(EquipamentoClinica, on_delete=models.CASCADE, related_name="anexos")
+    nome = models.CharField(max_length=200)
+    tipo = models.CharField(max_length=20, default="outro")
+    arquivo = models.FileField(upload_to="clinica/equipamentos/%Y/%m/")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    objects = LojaIsolationManager()
+
+    class Meta:
+        app_label = "clinica_beleza"
+
+
+class UsoEquipamento(LojaIsolationMixin, models.Model):
+    """Uso no atendimento. Não gera movimentação de estoque."""
+
+    equipamento = models.ForeignKey(EquipamentoClinica, on_delete=models.CASCADE, related_name="usos")
+    consulta = models.ForeignKey(
+        "Consulta",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="usos_equipamento",
+    )
+    appointment = models.ForeignKey(
+        Appointment,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="usos_equipamento",
+    )
+    profissional = models.ForeignKey(
+        Professional,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="usos_equipamento",
+    )
+    inicio = models.DateTimeField(auto_now_add=True)
+    observacao = models.CharField(max_length=200, blank=True, default="")
+
+    objects = LojaIsolationManager()
+
+    class Meta:
+        app_label = "clinica_beleza"
+        ordering = ["-inicio"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["equipamento", "consulta"],
+                condition=models.Q(consulta__isnull=False),
+                name="cb_uso_equip_consulta_uniq",
+            ),
+        ]

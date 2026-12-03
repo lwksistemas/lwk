@@ -92,6 +92,67 @@ describe("regressão da coluna de ações", () => {
   });
 });
 
+function filtrarComoAListagem(
+  produtos: EstoqueProduto[],
+  filtro: { tipo?: string; validade?: boolean; categoria?: number; busca?: string },
+) {
+  const busca = (filtro.busca || "").trim().toLowerCase();
+  return produtos.filter((produto) => {
+    if (filtro.tipo && produto.tipo_item !== filtro.tipo) return false;
+    if (filtro.validade && !produto.validade_proxima) return false;
+    if (filtro.categoria && produto.categoria !== filtro.categoria) return false;
+    if (busca) {
+      const texto = `${produto.nome} ${produto.ultimo_fornecedor || ""}`.toLowerCase();
+      if (!texto.includes(busca)) return false;
+    }
+    return true;
+  });
+}
+
+function htmlDaLista(produtos: EstoqueProduto[]) {
+  return renderToStaticMarkup(
+    createElement(EstoqueProdutosTable, {
+      produtos,
+      resumo: null,
+      onAction: () => undefined,
+    }),
+  );
+}
+
+describe("regressão do menu com filtros", () => {
+  const base = Array.from({ length: 37 }, (_, indice) => produtoDeTeste(indice));
+  const casos = [
+    { nome: "tipo equipamento", filtro: { tipo: "equipamento" }, quantidade: 6 },
+    { nome: "validade próxima", filtro: { validade: true }, quantidade: 8 },
+    { nome: "categoria Toxina", filtro: { categoria: 1 }, quantidade: 13 },
+    { nome: "pesquisa da última linha", filtro: { busca: "longa 37" }, quantidade: 1 },
+  ];
+
+  it.each(casos)("mantém o menu na última linha com $nome", ({ filtro, quantidade }) => {
+    const lista = filtrarComoAListagem(base, filtro);
+    const html = htmlDaLista(lista);
+    const ultimo = lista[lista.length - 1];
+    expect(lista).toHaveLength(quantidade);
+    expect(html.match(/aria-label="Ações do produto"/g)).toHaveLength(quantidade);
+    expect(html).toContain(ultimo.nome);
+    expect(html).toContain(ESTOQUE_ACOES_WIDTH);
+    expect(html).not.toContain("table-fixed");
+  });
+
+  it("abre o menu da última linha filtrada dentro da tela", () => {
+    const posicao = calcularPosicaoMenuAcoes(
+      { top: 690, bottom: 722, right: 1288 },
+      { width: 1366, height: 768 },
+      420,
+    );
+    expect(posicao.flipUp).toBe(true);
+    expect(posicao.top - posicao.maxHeight).toBeGreaterThanOrEqual(72);
+    expect(posicao.top).toBeLessThanOrEqual(722);
+    expect(posicao.left).toBeGreaterThanOrEqual(8);
+    expect(posicao.left + 240).toBeLessThanOrEqual(1366);
+  });
+});
+
 describe("menu de ações da listagem", () => {
   it("abre para cima na última linha e permanece dentro da tela", () => {
     const posicao = calcularPosicaoMenuAcoes(

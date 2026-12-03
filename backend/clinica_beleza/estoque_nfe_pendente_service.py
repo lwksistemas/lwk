@@ -146,7 +146,16 @@ def preview_da_nota(nota_id: int, *, loja_id: int | None) -> dict:
     return {"id": nota.id, "preview": True, "status": nota.status, **resultado}
 
 
-def confirmar_nota(nota_id: int, produtos: list | None, *, loja_id: int | None, usuario: str = "") -> dict:
+def confirmar_nota(
+    nota_id: int,
+    produtos: list | None,
+    *,
+    loja_id: int | None,
+    usuario: str = "",
+    operacao: str = "mercadoria",
+    propriedade: str = "",
+    lancar_despesa: bool = False,
+) -> dict:
     from .estoque_xml_import_service import importar_produtos_xml
     from .models import NotaEntradaNfe
 
@@ -164,11 +173,27 @@ def confirmar_nota(nota_id: int, produtos: list | None, *, loja_id: int | None, 
 
         _mesclar_overrides_categoria(preparados, produtos, loja_id)
     return _aplicar_estoque(
-        nota, preparados, loja_id, usuario=usuario, pagamento=importado.get("pagamento") or {},
+        nota,
+        preparados,
+        loja_id,
+        usuario=usuario,
+        pagamento=importado.get("pagamento") or {},
+        operacao=operacao,
+        propriedade=propriedade,
+        lancar_despesa=lancar_despesa,
     )
 
 
-def confirmar_arquivo(xml_content: bytes, produtos: list, *, loja_id: int | None, usuario: str = "") -> dict:
+def confirmar_arquivo(
+    xml_content: bytes,
+    produtos: list,
+    *,
+    loja_id: int | None,
+    usuario: str = "",
+    operacao: str = "mercadoria",
+    propriedade: str = "",
+    lancar_despesa: bool = False,
+) -> dict:
     """Confirma um XML enviado na mão e trava a chave para não somar o estoque de novo."""
     from .estoque_xml_import_service import parse_nfe_xml
     from .models import NotaEntradaNfe
@@ -183,12 +208,29 @@ def confirmar_arquivo(xml_content: bytes, produtos: list, *, loja_id: int | None
     elif chave:
         nota = NotaEntradaNfe.objects.filter(chave=chave).first()
     return _aplicar_estoque(
-        nota, produtos, loja_id, chave=chave, usuario=usuario, pagamento=parsed.get("pagamento") or {},
+        nota,
+        produtos,
+        loja_id,
+        chave=chave,
+        usuario=usuario,
+        pagamento=parsed.get("pagamento") or {},
+        operacao=operacao,
+        propriedade=propriedade,
+        lancar_despesa=lancar_despesa,
     )
 
 
 def _aplicar_estoque(
-    nota, produtos: list, loja_id: int | None, *, chave: str = "", usuario: str = "", pagamento: dict | None = None,
+    nota,
+    produtos: list,
+    loja_id: int | None,
+    *,
+    chave: str = "",
+    usuario: str = "",
+    pagamento: dict | None = None,
+    operacao: str = "mercadoria",
+    propriedade: str = "",
+    lancar_despesa: bool = False,
 ) -> dict:
     from .estoque_service import tenant_atomic
     from .estoque_xml_import_service import confirmar_importacao_xml, nome_do_cadastro
@@ -203,8 +245,22 @@ def _aplicar_estoque(
                 raise ValueError(MSG_JA_IMPORTADA)
         elif chave and nota_importada(chave):
             raise ValueError(MSG_JA_IMPORTADA)
-        resultado = confirmar_importacao_xml(produtos, loja_id=loja_id, usuario=usuario)
-        if resultado["criados"] + resultado["atualizados"] + resultado.get("consumos", 0) > 0:
+        resultado = confirmar_importacao_xml(
+            produtos,
+            loja_id=loja_id,
+            usuario=usuario,
+            operacao=operacao,
+            propriedade=propriedade,
+        )
+        from .estoque_equipamento_service import operacao_normalizada
+
+        operacao_nota = operacao_normalizada(operacao)
+        if nota is not None:
+            nota.operacao_confirmada = operacao_nota
+        lanca_financeiro = operacao_nota == "mercadoria" or (operacao_nota == "equipamento" and lancar_despesa)
+        if operacao_nota == "remessa":
+            resultado["financeiro"] = {"lancado": False, "situacao": "remessa"}
+        elif lanca_financeiro and resultado["criados"] + resultado["atualizados"] + resultado.get("consumos", 0) > 0:
             from .estoque_nfe_pagamento import publicar_despesa_nfe
 
             primeiro = produtos[0] if produtos else {}
@@ -243,13 +299,14 @@ def _aplicar_estoque(
             nota.status = NotaEntradaNfe.STATUS_IMPORTADA
             nota.importada_em = timezone.now()
             nota.ultimo_erro = ""
-            nota.save(update_fields=["status", "importada_em", "ultimo_erro", "updated_at"])
+            nota.save(update_fields=["status", "operacao_confirmada", "importada_em", "ultimo_erro", "updated_at"])
         elif chave:
             NotaEntradaNfe.objects.create(
                 loja_id=loja_id,
                 chave=chave,
                 numero=numero_da_chave(chave),
                 status=NotaEntradaNfe.STATUS_IMPORTADA,
+                operacao_confirmada=operacao_nota,
                 origem=NotaEntradaNfe.ORIGEM_ARQUIVO,
                 importada_em=timezone.now(),
             )

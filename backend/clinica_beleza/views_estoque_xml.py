@@ -60,6 +60,15 @@ def _usuario_da_requisicao(request) -> str:
     return (nome or getattr(user, "username", "") or "")[:80]
 
 
+def _opcoes_da_nota(data) -> dict:
+    bruto = data.get("lancar_despesa")
+    return {
+        "operacao": data.get("operacao") or "mercadoria",
+        "propriedade": data.get("propriedade") or "",
+        "lancar_despesa": bruto is True or str(bruto).strip().lower() in {"1", "true", "sim"},
+    }
+
+
 def _nota_teve_lancamento(result: dict) -> bool:
     return (
         result.get("criados", 0) + result.get("atualizados", 0) + result.get("ignorados", 0) + result.get("consumos", 0)
@@ -197,8 +206,13 @@ class EstoqueImportarXmlView(APIView):
             _mesclar_overrides_categoria(resultado["produtos"], produtos_override, loja_id)
 
         try:
+            opcoes = _opcoes_da_nota(request.data)
             result = confirmar_arquivo(
-                xml_bytes, resultado["produtos"], loja_id=loja_id, usuario=_usuario_da_requisicao(request),
+                xml_bytes,
+                resultado["produtos"],
+                loja_id=loja_id,
+                usuario=_usuario_da_requisicao(request),
+                **opcoes,
             )
         except ValueError as exc:
             return Response({"error": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
@@ -280,6 +294,7 @@ class EstoqueNfePendenteConfirmarView(APIView):
                 _parsear_override_produtos(request.data.get("produtos")),
                 loja_id=loja_id,
                 usuario=_usuario_da_requisicao(request),
+                **_opcoes_da_nota(request.data),
             )
         except LookupError:
             return Response({"error": "Nota não encontrada."}, status=status.HTTP_404_NOT_FOUND)
@@ -326,6 +341,12 @@ class EstoqueNfeFinanceiroView(APIView):
             foi_pago = str(pago).strip().lower() in {"1", "true", "sim", "pago"}
         if pago in (None, ""):
             return Response({"error": "Informe se a nota foi paga."}, status=status.HTTP_400_BAD_REQUEST)
+        from .models import NotaEntradaNfe
+
+        chave_nota = str(request.data.get("chave") or "")
+        nota = NotaEntradaNfe.objects.filter(chave=chave_nota).first() if chave_nota else None
+        if str(request.data.get("operacao") or "") == "remessa" or (nota and nota.operacao_confirmada == "remessa"):
+            return Response({"error": "Nota de remessa não gera conta a pagar."}, status=status.HTTP_400_BAD_REQUEST)
         pagamento = {
             "situacao": "indefinido",
             "valor": request.data.get("valor") or "0",

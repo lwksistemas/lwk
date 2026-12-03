@@ -3,12 +3,14 @@
 from datetime import date
 from decimal import Decimal
 
-from .models import Despesa, EquipamentoClinica, ProdutoEstoque, UsoEquipamento
+from .models import Despesa, EquipamentoClinica, Fornecedor, ProdutoEstoque, UsoEquipamento
 
 OPERACOES = ("mercadoria", "equipamento", "remessa")
 PROPRIEDADES = ("proprio", "alugado", "comodato", "emprestado")
 TERCEIROS = ("alugado", "comodato", "emprestado")
-SITUACOES = ("em_uso", "manutencao", "a_devolver", "devolvido", "baixado")
+SITUACOES_PROPRIO = ("disponivel", "em_uso", "manutencao", "indisponivel", "baixado")
+SITUACOES_TERCEIRO = ("disponivel", "em_uso", "manutencao", "indisponivel", "a_devolver", "devolvido")
+SITUACOES_ATENDIMENTO = ("disponivel", "em_uso")
 
 
 def operacao_normalizada(valor) -> str:
@@ -53,12 +55,28 @@ def chave_locacao(equipamento_id: int, competencia: str) -> str:
     return f"LOC{int(equipamento_id):010d}{str(competencia or '').replace('-', '')}"[:44]
 
 
+def situacoes_da_propriedade(propriedade: str) -> tuple[str, ...]:
+    if propriedade == "proprio":
+        return SITUACOES_PROPRIO
+    return SITUACOES_TERCEIRO
+
+
+def normalizar_situacao(propriedade: str, situacao, atual: str = "") -> str:
+    """Aceita a situação da propriedade. Valor já gravado e não reenviado permanece."""
+    escolha = (situacao or "disponivel").strip().lower()
+    if escolha in situacoes_da_propriedade(propriedade):
+        return escolha
+    if atual and escolha == atual:
+        return escolha
+    raise ValueError("Essa situação não vale para a propriedade do equipamento.")
+
+
 def disponibilidade_por_situacoes(situacoes) -> bool:
-    """Sem ficha, o produto antigo continua utilizável. Com ficha, só em uso."""
+    """Sem ficha, o produto antigo continua utilizável. Com ficha, só disponível ou em uso."""
     lista = list(situacoes)
     if not lista:
         return True
-    return "em_uso" in lista
+    return any(item in SITUACOES_ATENDIMENTO for item in lista)
 
 
 def produto_equipamento_disponivel(produto_id: int) -> bool:
@@ -73,9 +91,11 @@ def salvar_equipamento(dados: dict, *, loja_id: int, equipamento_id: int | None 
     nome = (dados.get("nome") or "").strip()
     if not nome:
         raise ValueError("Informe o nome do equipamento.")
-    situacao = (dados.get("situacao") or "em_uso").strip().lower()
-    if situacao not in SITUACOES:
-        raise ValueError("Situação do equipamento inválida.")
+    atual = ""
+    if equipamento_id:
+        gravado = EquipamentoClinica.objects.filter(pk=equipamento_id).only("situacao").first()
+        atual = gravado.situacao if gravado else ""
+    situacao = normalizar_situacao(propriedade, dados.get("situacao"), atual)
     modalidade = (dados.get("modalidade_locacao") or "").strip().lower()
     if propriedade != "alugado":
         modalidade = ""
@@ -89,17 +109,26 @@ def salvar_equipamento(dados: dict, *, loja_id: int, equipamento_id: int | None 
             raise ValueError("Produto não encontrado.")
         if produto.tipo_item != "equipamento":
             raise ValueError("Produto de consumo não vira equipamento. O saldo dele permanece como está.")
+    fornecedor = None
+    if propriedade == "proprio" and dados.get("fornecedor_id"):
+        fornecedor = Fornecedor.objects.filter(pk=dados.get("fornecedor_id")).first()
+        if fornecedor is None:
+            raise ValueError("Fornecedor não encontrado.")
+    proprietario = (dados.get("proprietario_nome") or "")[:200]
+    if propriedade == "proprio" and fornecedor is not None and not proprietario:
+        proprietario = (fornecedor.nome_fantasia or fornecedor.razao_social or "")[:200]
     campos = {
         "loja_id": loja_id,
         "produto": produto,
+        "fornecedor": fornecedor,
         "nome": nome[:200],
         "propriedade": propriedade,
         "marca": (dados.get("marca") or "")[:100],
         "modelo": (dados.get("modelo") or "")[:100],
         "numero_serie": (dados.get("numero_serie") or "")[:80],
         "registro_anvisa": (dados.get("registro_anvisa") or "")[:40],
-        "proprietario_nome": (dados.get("proprietario_nome") or "")[:200],
-        "proprietario_documento": (dados.get("proprietario_documento") or "")[:20],
+        "proprietario_nome": proprietario if propriedade in TERCEIROS or fornecedor is not None else "",
+        "proprietario_documento": (dados.get("proprietario_documento") or "")[:20] if propriedade in TERCEIROS else "",
         "data_entrada": _data(dados.get("data_entrada")),
         "previsao_devolucao": _data(dados.get("previsao_devolucao")) if propriedade in TERCEIROS else None,
         "valor": _decimal(dados.get("valor")) if propriedade in ("proprio", "alugado") else Decimal("0"),
@@ -108,8 +137,8 @@ def salvar_equipamento(dados: dict, *, loja_id: int, equipamento_id: int | None 
         "documento_tipo": (dados.get("documento_tipo") or "")[:20],
         "chave_nfe": (dados.get("chave_nfe") or "")[:44],
         "numero_nota": (dados.get("numero_nota") or "")[:20],
-        "numero_remessa": (dados.get("numero_remessa") or "")[:40],
-        "numero_contrato": (dados.get("numero_contrato") or "")[:40],
+        "numero_remessa": (dados.get("numero_remessa") or "")[:40] if propriedade in TERCEIROS else "",
+        "numero_contrato": (dados.get("numero_contrato") or "")[:40] if propriedade in TERCEIROS else "",
         "observacoes": dados.get("observacoes") or "",
     }
     serie = campos["numero_serie"].strip()
@@ -150,7 +179,7 @@ def registrar_uso_da_consulta(produto, consulta):
     if not produto_id or getattr(produto, "tipo_item", "consumo") != "equipamento":
         return None
     equipamento = (
-        EquipamentoClinica.objects.filter(produto_id=produto_id, situacao="em_uso")
+        EquipamentoClinica.objects.filter(produto_id=produto_id, situacao__in=SITUACOES_ATENDIMENTO)
         .order_by("id")
         .first()
     )
@@ -278,7 +307,7 @@ def registrar_bens_da_nota(itens: list[dict], *, loja_id: int, operacao: str, pr
             nome=nome,
             propriedade=propriedade,
             valor=valor if propriedade in ("proprio", "alugado") else Decimal("0"),
-            situacao="em_uso",
+            situacao="disponivel",
             documento_tipo="remessa" if operacao == "remessa" else "compra",
             chave_nfe=(item.get("chave") or "")[:44],
             numero_nota=(item.get("numero_nota") or "")[:20],

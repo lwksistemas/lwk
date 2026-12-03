@@ -5,6 +5,7 @@ from django.test import SimpleTestCase
 from clinica_beleza.estoque_equipamento_service import (
     chave_locacao,
     disponibilidade_por_situacoes,
+    normalizar_situacao,
     operacao_normalizada,
     propriedade_da_operacao,
 )
@@ -46,3 +47,21 @@ class RegrasEquipamentoTests(SimpleTestCase):
 
     def test_uma_unidade_em_uso_mantem_o_produto_disponivel(self):
         self.assertTrue(disponibilidade_por_situacoes(["manutencao", "em_uso"]))
+
+    def test_disponivel_entra_no_atendimento_e_indisponivel_nao(self):
+        self.assertTrue(disponibilidade_por_situacoes(["disponivel"]))
+        self.assertFalse(disponibilidade_por_situacoes(["indisponivel"]))
+
+    def test_proprio_nao_aceita_devolvido(self):
+        with self.assertRaisesMessage(ValueError, "não vale para a propriedade"):
+            normalizar_situacao("proprio", "devolvido")
+
+    def test_terceiro_nao_aceita_baixado(self):
+        with self.assertRaisesMessage(ValueError, "não vale para a propriedade"):
+            normalizar_situacao("comodato", "baixado")
+
+    def test_novo_equipamento_comeca_disponivel(self):
+        self.assertEqual(normalizar_situacao("proprio", ""), "disponivel")
+
+    def test_situacao_ja_gravada_permanece_se_for_reenviada(self):
+        self.assertEqual(normalizar_situacao("proprio", "em_uso", "em_uso"), "em_uso")

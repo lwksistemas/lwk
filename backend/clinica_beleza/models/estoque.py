@@ -583,11 +583,13 @@ class EquipamentoClinica(LojaIsolationMixin, models.Model):
         ("emprestado", "Emprestado"),
     ]
     SITUACAO = [
+        ("disponivel", "Disponível"),
         ("em_uso", "Em uso"),
         ("manutencao", "Em manutenção"),
+        ("indisponivel", "Indisponível"),
+        ("baixado", "Baixado"),
         ("a_devolver", "A devolver"),
         ("devolvido", "Devolvido"),
-        ("baixado", "Baixado"),
     ]
     MODALIDADE = [
         ("", "—"),
@@ -624,7 +626,7 @@ class EquipamentoClinica(LojaIsolationMixin, models.Model):
     data_devolucao = models.DateField(null=True, blank=True)
     valor = models.DecimalField(max_digits=12, decimal_places=2, default=0)
     modalidade_locacao = models.CharField(max_length=20, blank=True, default="", choices=MODALIDADE)
-    situacao = models.CharField(max_length=20, choices=SITUACAO, default="em_uso")
+    situacao = models.CharField(max_length=20, choices=SITUACAO, default="disponivel")
     documento_tipo = models.CharField(max_length=20, blank=True, default="")
     chave_nfe = models.CharField(max_length=44, blank=True, default="")
     numero_nota = models.CharField(max_length=20, blank=True, default="")

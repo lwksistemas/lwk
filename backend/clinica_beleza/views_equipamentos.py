@@ -42,6 +42,12 @@ def _ficha(equipamento: EquipamentoClinica) -> dict:
     return {
         "id": equipamento.id,
         "produto_id": equipamento.produto_id,
+        "fornecedor_id": equipamento.fornecedor_id,
+        "fornecedor_nome": (
+            (equipamento.fornecedor.nome_fantasia or equipamento.fornecedor.razao_social)
+            if equipamento.fornecedor_id and equipamento.fornecedor
+            else ""
+        ),
         "nome": equipamento.nome,
         "propriedade": equipamento.propriedade,
         "marca": equipamento.marca,
@@ -85,7 +91,7 @@ class EquipamentoListView(APIView):
 
     def get(self, request):
         ensure_loja_context(request)
-        qs = EquipamentoClinica.objects.all().order_by("nome", "numero_serie")
+        qs = EquipamentoClinica.objects.select_related("fornecedor").order_by("nome", "numero_serie")
         propriedade = (request.query_params.get("propriedade") or "").strip()
         if propriedade:
             qs = qs.filter(propriedade=propriedade)

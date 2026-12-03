@@ -489,11 +489,11 @@ export function EstoqueProdutoFormPageContent() {
                     </fieldset>
                     {form.tipo_item === "equipamento" ? (
                       <p className="text-xs text-gray-600 dark:text-gray-300 rounded-lg border border-gray-200 dark:border-neutral-700 px-3 py-2">
-                        Neste atendimento o equipamento não perde quantidade. A propriedade, a série e a devolução ficam na{" "}
-                        <a className="underline" href={`${basePath}/equipamentos`}>
-                          ficha de equipamentos
+                        Neste atendimento o equipamento não perde quantidade. A ficha, com propriedade e série, é cadastrada direto em{" "}
+                        <a className="underline" href={`${basePath}/equipamentos${isEditing && produtoId ? `?produto=${produtoId}` : ""}`}>
+                          equipamentos
                         </a>
-                        .
+                        , sem criar outro produto.
                       </p>
                     ) : null}
                     <p className="text-sm font-medium text-gray-800 dark:text-gray-100 pt-1">

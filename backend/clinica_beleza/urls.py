@@ -211,6 +211,7 @@ from .views_orcamento import (
     OrcamentoImagemPublicView,
     OrcamentoPDFPublicView,
     OrcamentoPDFView,
+    OrcamentoResumoView,
 )
 from .views_pedido_compra import (
     PedidoCompraAssinantesView,
@@ -680,6 +681,7 @@ urlpatterns = [
 
     # Orçamentos
     path("orcamentos/", OrcamentoConsultaView.as_view(), name="orcamentos"),
+    path("orcamentos/resumo/", OrcamentoResumoView.as_view(), name="orcamentos-resumo"),
     path("orcamentos/<int:orcamento_id>/", OrcamentoDetalheView.as_view(), name="orcamento-detalhe"),
     path("orcamentos/<int:orcamento_id>/pdf/", OrcamentoPDFView.as_view(), name="orcamento-pdf"),
     path("orcamentos/<int:orcamento_id>/pdf-public/<str:token>/", OrcamentoPDFPublicView.as_view(), name="orcamento-pdf-public"),

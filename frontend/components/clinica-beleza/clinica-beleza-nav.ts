@@ -45,7 +45,7 @@ export const CLINICA_BELEZA_NAV_ITEMS: ClinicaBelezaNavItem[] = [
   { label: 'Clientes', icon: Users, path: 'clinica-beleza/pacientes' },
   { label: 'Atendimentos', icon: BookOpen, path: 'clinica-beleza/consultas' },
   { label: 'PDV / Caixa', icon: ShoppingCart, path: 'clinica-beleza/pdv' },
-  { label: 'Criar orçamento', icon: DollarSign, path: 'clinica-beleza/orcamentos' },
+  { label: 'Orçamentos', icon: DollarSign, path: 'clinica-beleza/orcamentos' },
   { label: 'Procedimentos', icon: ListChecks, path: 'clinica-beleza/procedimentos' },
   { label: 'TCLE Interativo', icon: ScrollText, path: 'clinica-beleza/termos-consentimento' },
   { label: 'Protocolos', icon: ClipboardList, path: 'clinica-beleza/protocolos' },

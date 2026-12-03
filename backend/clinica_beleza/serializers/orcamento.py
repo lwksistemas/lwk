@@ -17,6 +17,7 @@ class OrcamentoItemInputSerializer(serializers.Serializer):
 class OrcamentoCreateSerializer(serializers.Serializer):
     consulta_id = serializers.IntegerField(required=False, allow_null=True)
     patient_id = serializers.IntegerField(required=False, allow_null=True)
+    professional_id = serializers.IntegerField(required=False, allow_null=True)
     itens = OrcamentoItemInputSerializer(many=True)
     observacoes = serializers.CharField(required=False, allow_blank=True, default="")
     validade_dias = serializers.IntegerField(min_value=1, max_value=365, default=30)

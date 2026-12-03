@@ -32,9 +32,11 @@ class _OrcamentoObjectMixin(GetObjectMixin):
 
 
 class OrcamentoConsultaView(APIView):
-    """CRUD de orçamentos vinculados a uma consulta.
+    """Lista, busca de clientes e criação de orçamentos.
 
-    GET  /api/clinica-beleza/orcamentos/?consulta_id=X
+    GET  /api/clinica-beleza/orcamentos/?lista=1 — listagem global (paginada)
+    GET  /api/clinica-beleza/orcamentos/?patient_id=X — orçamentos do cliente
+    GET  /api/clinica-beleza/orcamentos/?search= — busca de clientes (compat)
     POST /api/clinica-beleza/orcamentos/
     """
 
@@ -42,23 +44,40 @@ class OrcamentoConsultaView(APIView):
 
     def get(self, request):
         from core.search_utils import sanitize_search_term
+        from clinica_beleza.orcamento.lista_service import (
+            _serializar_orcamento_lista,
+            filtrar_orcamentos_lista,
+        )
+        from clinica_beleza.pagination import paginate_queryset
 
         busca = sanitize_search_term(request.query_params.get("search"))
         patient_id = request.query_params.get("patient_id")
         consulta_id = request.query_params.get("consulta_id")
-        if busca and not patient_id and not consulta_id:
+        quer_lista = (request.query_params.get("lista") or "").strip() in ("1", "true", "yes")
+        quer_lista = quer_lista or bool(
+            request.query_params.get("page")
+            or request.query_params.get("vista")
+            or request.query_params.get("status")
+            or request.query_params.get("professional")
+            or request.query_params.get("data_inicio")
+        )
+
+        if busca and not patient_id and not consulta_id and not quer_lista:
             return Response(buscar_clientes_orcamento(busca))
         try:
             if patient_id:
                 dados = listar_orcamentos_paciente(int(patient_id))
-            elif consulta_id:
+                return Response(dados)
+            if consulta_id:
                 dados = listar_orcamentos_consulta(int(consulta_id))
-            else:
-                return Response(
-                    {"error": "Informe o cliente ou o atendimento."},
-                    status=status.HTTP_400_BAD_REQUEST,
-                )
-            return Response(dados)
+                return Response(dados)
+            if quer_lista:
+                qs = filtrar_orcamentos_lista(OrcamentoConsulta.objects.all(), request.query_params)
+                return paginate_queryset(qs, request, to_representation=_serializar_orcamento_lista)
+            return Response(
+                {"error": "Informe o cliente ou o atendimento."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
         except (TypeError, ValueError):
             return Response({"error": "Identificador inválido"}, status=status.HTTP_400_BAD_REQUEST)
         except Exception as e:
@@ -69,8 +88,8 @@ class OrcamentoConsultaView(APIView):
         if not serializer.is_valid():
             return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
         data = serializer.validated_data
-        professional_id = None
-        if not data.get("consulta_id"):
+        professional_id = data.get("professional_id")
+        if not professional_id and not data.get("consulta_id"):
             _loja, prof = _loja_and_profissional(request)
             if prof and prof != "superuser":
                 professional_id = getattr(prof, "professional_id", None)
@@ -226,3 +245,17 @@ class OrcamentoEnviarView(_OrcamentoObjectMixin, APIView):
             return Response({"error": "Orçamento não encontrado"}, status=status.HTTP_404_NOT_FOUND)
         except Exception as e:
             return resposta_erro_interno(logger, "Erro ao enviar orçamento", e)
+
+
+class OrcamentoResumoView(APIView):
+    """GET /api/clinica-beleza/orcamentos/resumo/ — indicadores da listagem."""
+
+    permission_classes = CLINICA_CLINICAL
+
+    def get(self, request):
+        from clinica_beleza.orcamento.lista_service import resumo_orcamentos
+
+        try:
+            return Response(resumo_orcamentos(request.query_params))
+        except Exception as e:
+            return resposta_erro_interno(logger, "Erro ao montar resumo de orçamentos", e)

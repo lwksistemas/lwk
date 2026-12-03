@@ -1,0 +1,197 @@
+import {
+  intervaloPeriodoConsultas,
+  type ConsultasPeriodo,
+} from "../consultas-page/consultas-page-utils";
+import type { ItemForm } from "../consultas/tab-panels/orcamento-tab/types";
+
+export type OrcamentosPeriodo = ConsultasPeriodo;
+export type OrcamentosVista = "pendentes" | "aceitos" | "recusados" | null;
+export type OrcamentosIndicador = OrcamentosVista;
+
+/** Mesmo recorte de período da listagem de Atendimentos. */
+export const intervaloPeriodoOrcamentos = intervaloPeriodoConsultas;
+
+export interface OrcamentoLista {
+  id: number;
+  consulta_id: number | null;
+  patient_id: number;
+  patient_name: string;
+  patient_foto_url?: string | null;
+  professional_id: number | null;
+  professional_name: string;
+  valor_total: string;
+  validade_dias: number;
+  data_validade: string;
+  vencido: boolean;
+  status: "RASCUNHO" | "ENVIADO" | "ACEITO" | "RECUSADO" | string;
+  observacoes: string;
+  created_at: string;
+  enviado_email: boolean;
+  enviado_whatsapp: boolean;
+}
+
+export interface OrcamentosResumo {
+  pendentes: number;
+  aceitos: number;
+  recusados: number;
+  total_em_aberto: number;
+  total_aceito: number;
+}
+
+export type OrcamentoListAction =
+  | "visualizar"
+  | "pdf"
+  | "email"
+  | "whatsapp"
+  | "aceitar"
+  | "recusar"
+  | "editar"
+  | "excluir"
+  | "prontuario";
+
+export const PAGE_SIZE_OPTIONS = [20, 50, 100];
+
+export const VALIDADE_PADRAO_DIAS = 30;
+export const VALIDADE_MAX_DIAS = 365;
+
+export function buildOrcamentosResumoParams(opts: {
+  professionalId?: number | null;
+  dataInicio?: string | null;
+  dataFim?: string | null;
+  search?: string | null;
+}): Record<string, string | number> {
+  const params: Record<string, string | number> = {};
+  if (opts.search?.trim()) params.search = opts.search.trim();
+  if (opts.professionalId) params.professional = opts.professionalId;
+  if (opts.dataInicio) params.data_inicio = opts.dataInicio;
+  if (opts.dataFim) params.data_fim = opts.dataFim;
+  return params;
+}
+
+/** Query da lista paginada. Vista null = sem filtro de situação. */
+export function buildOrcamentosListQueryParams(opts: {
+  professionalId?: number | null;
+  vista?: OrcamentosVista;
+  dataInicio?: string | null;
+  dataFim?: string | null;
+  search?: string | null;
+}): Record<string, string | number> {
+  const params = buildOrcamentosResumoParams(opts);
+  params.lista = 1;
+  if (opts.vista) params.vista = opts.vista;
+  return params;
+}
+
+export function emptyMessageOrcamentos(opts: {
+  vista: OrcamentosVista;
+  search?: string;
+  profissionalId?: number | null;
+}): string {
+  if (opts.search?.trim()) return "Nenhum orçamento encontrado para a pesquisa.";
+  if (opts.vista === "pendentes") return "Nenhum orçamento pendente no período.";
+  if (opts.vista === "aceitos") return "Nenhum orçamento aceito no período.";
+  if (opts.vista === "recusados") return "Nenhum orçamento recusado no período.";
+  if (opts.profissionalId) return "Nenhum orçamento deste profissional no período.";
+  return "Nenhum orçamento no período selecionado.";
+}
+
+function isoDataLocal(d: Date): string {
+  const mes = String(d.getMonth() + 1).padStart(2, "0");
+  const dia = String(d.getDate()).padStart(2, "0");
+  return `${d.getFullYear()}-${mes}-${dia}`;
+}
+
+/** AAAA-MM-DD → DD/MM/AAAA sem passar por fuso horário. */
+export function formatDataValidade(iso?: string | null): string {
+  if (!iso) return "—";
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso);
+  if (!m) return "—";
+  return `${m[3]}/${m[2]}/${m[1]}`;
+}
+
+/** Data (AAAA-MM-DD) daqui a N dias a partir de hoje. */
+export function dataValidadeDesdeHoje(dias: number, hoje: Date = new Date()): string {
+  const d = new Date(hoje.getFullYear(), hoje.getMonth(), hoje.getDate() + dias);
+  return isoDataLocal(d);
+}
+
+/** Dias corridos de hoje até a data informada, limitado a 1..365 (regra da API). */
+export function validadeDiasAteData(dataIso: string, hoje: Date = new Date()): number {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dataIso);
+  if (!m) return VALIDADE_PADRAO_DIAS;
+  const alvo = Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  const base = Date.UTC(hoje.getFullYear(), hoje.getMonth(), hoje.getDate());
+  const dias = Math.round((alvo - base) / 86_400_000);
+  return Math.min(VALIDADE_MAX_DIAS, Math.max(1, dias));
+}
+
+const PREFIXO_CONDICOES = "Condições: ";
+
+/** "Condições: ..." + observações, separados por linha em branco. */
+export function montarObservacoesOrcamento(condicoes: string, observacoes: string): string {
+  const c = condicoes.trim();
+  const o = observacoes.trim();
+  if (c && o) return `${PREFIXO_CONDICOES}${c}\n\n${o}`;
+  if (c) return `${PREFIXO_CONDICOES}${c}`;
+  return o;
+}
+
+/** Inverso de `montarObservacoesOrcamento` (usado ao editar). */
+export function separarObservacoesOrcamento(texto: string): { condicoes: string; observacoes: string } {
+  const t = (texto || "").trim();
+  if (!t.startsWith(PREFIXO_CONDICOES)) return { condicoes: "", observacoes: t };
+  const resto = t.slice(PREFIXO_CONDICOES.length);
+  const idx = resto.indexOf("\n\n");
+  if (idx === -1) return { condicoes: resto.trim(), observacoes: "" };
+  return {
+    condicoes: resto.slice(0, idx).trim(),
+    observacoes: resto.slice(idx + 2).trim(),
+  };
+}
+
+function paraCentavos(valor: string | number): number {
+  const n = typeof valor === "number" ? valor : parseFloat(String(valor).replace(",", "."));
+  return Number.isFinite(n) ? Math.round(n * 100) : 0;
+}
+
+export function subtotalItensCentavos(itens: ItemForm[]): number {
+  return itens.reduce((acc, it) => acc + paraCentavos(it.valor) * it.qtd, 0);
+}
+
+export function descontoParaCentavos(desconto: string): number {
+  return Math.max(0, paraCentavos(desconto || "0"));
+}
+
+/**
+ * Aplica o desconto reduzindo proporcionalmente o valor unitário de cada item,
+ * para que a soma enviada à API (qtd × valor) feche com subtotal − desconto.
+ */
+export function aplicarDescontoNosItens(
+  itens: ItemForm[],
+  descontoCentavos: number,
+): Array<{ procedure_id: number; valor_customizado: string; quantidade: number }> {
+  const subtotal = subtotalItensCentavos(itens);
+  const desconto = Math.min(Math.max(0, descontoCentavos), subtotal);
+  const alvoTotal = subtotal - desconto;
+
+  const unidades = itens.map((it) => {
+    const cents = paraCentavos(it.valor);
+    if (desconto === 0 || subtotal === 0) return cents;
+    return Math.max(0, Math.round((cents * alvoTotal) / subtotal));
+  });
+
+  if (desconto > 0 && subtotal > 0) {
+    const atual = unidades.reduce((acc, u, i) => acc + u * itens[i].qtd, 0);
+    const diff = alvoTotal - atual;
+    if (diff !== 0) {
+      const idx = itens.findIndex((it, i) => it.qtd === 1 && unidades[i] + diff >= 0);
+      if (idx >= 0) unidades[idx] += diff;
+    }
+  }
+
+  return itens.map((it, i) => ({
+    procedure_id: it.procedure_id,
+    valor_customizado: (unidades[i] / 100).toFixed(2),
+    quantidade: it.qtd,
+  }));
+}

@@ -14,6 +14,7 @@ export interface Orcamento {
   consulta_id: number | null;
   patient_id?: number;
   patient_name: string;
+  professional_id?: number | null;
   professional_name: string;
   observacoes: string;
   valor_total: string;

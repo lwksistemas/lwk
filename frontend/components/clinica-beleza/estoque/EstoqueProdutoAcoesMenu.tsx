@@ -167,12 +167,12 @@ export function EstoqueProdutoAcoesMenu({ produto, onAction, podeExcluir = true 
       : null;
 
   return (
-    <div className="relative" onClick={(e) => e.stopPropagation()}>
+    <div className="relative inline-flex shrink-0" onClick={(e) => e.stopPropagation()}>
       <button
         ref={btnRef}
         type="button"
         onClick={() => setOpen((v) => !v)}
-        className="p-1.5 rounded-lg text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-neutral-800"
+        className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-neutral-700"
         aria-label="Ações do produto"
         aria-expanded={open}
         aria-haspopup="menu"

@@ -98,7 +98,8 @@ export function EntityListTable<T>({
             ))}
             {trailingCell && (
               <th
-                className={`${dense ? "px-1" : "px-2"} ${headPad} text-right`}
+                className={`${dense ? "px-0.5" : "px-2"} ${headPad} text-right overflow-visible`}
+                style={{ width: trailingWidth, minWidth: trailingWidth, maxWidth: trailingWidth }}
                 aria-label="Ações"
               />
             )}
@@ -124,7 +125,10 @@ export function EntityListTable<T>({
                 </td>
               ))}
               {trailingCell && (
-                <td className={`${cellPad} text-gray-400 align-middle text-right whitespace-nowrap`}>
+                <td
+                  className={`${dense ? "px-0.5 py-1.5" : cellPad} text-gray-400 align-middle text-right whitespace-nowrap overflow-visible`}
+                  style={{ width: trailingWidth, minWidth: trailingWidth, maxWidth: trailingWidth }}
+                >
                   {trailingCell(row)}
                 </td>
               )}

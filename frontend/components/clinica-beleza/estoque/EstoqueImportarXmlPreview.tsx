@@ -164,6 +164,13 @@ export function EstoqueImportarXmlPreview({
                 )}
                 <AcaoItem produto={p} onChange={(patch) => onProdutoChange?.(i, patch)} />
               </div>
+              {p.acao === "novo" ? (
+                <ClassificacaoNovo
+                  nomeGrupo={`tipo-item-${numero}`}
+                  produto={p}
+                  onChange={(patch) => onProdutoChange?.(i, patch)}
+                />
+              ) : null}
               {p.acao === "consumo" && (
                 <p className="text-[11px] text-gray-500 dark:text-gray-400">Não entra no estoque. O valor fica na despesa.</p>
               )}
@@ -184,6 +191,63 @@ export function EstoqueImportarXmlPreview({
             );
           })}
         </div>
+      </div>
+    </div>
+  );
+}
+
+function ClassificacaoNovo({
+  nomeGrupo,
+  produto,
+  onChange,
+}: {
+  nomeGrupo: string;
+  produto: ProdutoPreview;
+  onChange: (patch: Partial<ProdutoPreview>) => void;
+}) {
+  const marcar = (campo: "uso_em_procedimentos" | "uso_interno" | "vende_ao_cliente", ligado: boolean) => {
+    const proximo = { ...produto, [campo]: ligado };
+    onChange({
+      [campo]: ligado,
+      finalidade_revisada: !!(proximo.uso_em_procedimentos || proximo.uso_interno || proximo.vende_ao_cliente),
+    });
+  };
+  return (
+    <div className="space-y-1 text-xs text-gray-700 dark:text-gray-300">
+      <p className="text-[11px] text-gray-500">
+        Classificação do produto novo. Nenhuma finalidade vem marcada. O produto já cadastrado não muda.
+      </p>
+      <div className="flex flex-wrap gap-x-4 gap-y-1">
+        <label className="inline-flex items-center gap-1.5">
+          <input
+            type="radio"
+            name={nomeGrupo}
+            checked={(produto.tipo_item || "consumo") !== "equipamento"}
+            onChange={() => onChange({ tipo_item: "consumo" })}
+          />
+          Consumo
+        </label>
+        <label className="inline-flex items-center gap-1.5">
+          <input
+            type="radio"
+            name={nomeGrupo}
+            checked={produto.tipo_item === "equipamento"}
+            onChange={() => onChange({ tipo_item: "equipamento" })}
+          />
+          Equipamento
+        </label>
+        <label className="inline-flex items-center gap-1.5">
+          <input type="checkbox" checked={!!produto.uso_em_procedimentos} onChange={(e) => marcar("uso_em_procedimentos", e.target.checked)} />
+          Uso em procedimentos
+        </label>
+        <label className="inline-flex items-center gap-1.5">
+          <input type="checkbox" checked={!!produto.uso_interno} onChange={(e) => marcar("uso_interno", e.target.checked)} />
+          Uso interno
+        </label>
+        <label className="inline-flex items-center gap-1.5">
+          <input type="checkbox" checked={!!produto.vende_ao_cliente} onChange={(e) => marcar("vende_ao_cliente", e.target.checked)} />
+          Venda ao cliente
+        </label>
       </div>
     </div>
   );

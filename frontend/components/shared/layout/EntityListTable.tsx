@@ -12,6 +12,8 @@ export interface EntityListColumn<T> {
   /** Largura mínima (ex.: "6.75rem") — evita corte de custo/data/lote em table-fixed. */
   minWidth?: string;
   render: (row: T) => ReactNode;
+  /** Texto completo no hover da célula, quando o conteúdo visível é abreviado. */
+  cellTitle?: (row: T) => string | undefined;
 }
 
 interface Props<T> {
@@ -101,6 +103,7 @@ export function EntityListTable<T>({
               <th
                 key={col.key}
                 className={`text-left ${headPad} font-semibold ${col.headerClassName || "whitespace-nowrap"} ${col.className || ""}`}
+                style={col.width || col.minWidth ? { width: col.width, minWidth: col.minWidth } : undefined}
                 title={col.header}
               >
                 {col.header}
@@ -130,6 +133,8 @@ export function EntityListTable<T>({
                 <td
                   key={col.key}
                   className={`${cellPad} align-middle ${col.className || ""}`}
+                  style={col.width || col.minWidth ? { width: col.width, minWidth: col.minWidth } : undefined}
+                  title={col.cellTitle?.(row)}
                 >
                   {col.render(row)}
                 </td>

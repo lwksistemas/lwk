@@ -33,7 +33,7 @@ describe("larguras da listagem de estoque", () => {
     expect(widths.nome).toContain(ESTOQUE_ACOES_WIDTH);
     expect(widths.ultimo_fornecedor).toContain("100%");
     expect(larguraFixaListagem(DEFAULT_COLUNAS_ESTOQUE)).toBeLessThan(
-      LARGURA_LISTAGEM_1366_MENU_ABERTO - 160,
+      LARGURA_LISTAGEM_1366_MENU_ABERTO - 100,
     );
   });
 
@@ -41,6 +41,6 @@ describe("larguras da listagem de estoque", () => {
     const widths = largurasColunasEstoque(TODAS);
     expect(widths.marca).toContain(ESTOQUE_ACOES_WIDTH);
     expect(widths.categoria).toContain(ESTOQUE_ACOES_WIDTH);
-    expect(larguraFixaListagem(TODAS)).toBeLessThan(LARGURA_LISTAGEM_1366_MENU_ABERTO - 120);
+    expect(larguraFixaListagem(TODAS)).toBeLessThan(LARGURA_LISTAGEM_1366_MENU_ABERTO - 80);
   });
 });

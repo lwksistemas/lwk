@@ -14,7 +14,11 @@ import {
 } from "@/components/clinica-beleza/estoque/estoque-types";
 import { DEFAULT_COLUNAS_ESTOQUE } from "@/lib/clinica-estoque-colunas-config";
 import { formatClinicaDataCurta } from "@/lib/clinica-beleza-datetime";
-import { ESTOQUE_ACOES_WIDTH, largurasColunasEstoque } from "@/lib/estoque-listagem-colunas";
+import {
+  ESTOQUE_ACOES_WIDTH,
+  ESTOQUE_COLUNA_RIGIDA,
+  largurasColunasEstoque,
+} from "@/lib/estoque-listagem-colunas";
 import { formatCurrency } from "@/lib/financeiro-helpers";
 import { EstoqueProdutoAcoesMenu, type EstoqueProdutoAction } from "./EstoqueProdutoAcoesMenu";
 
@@ -98,6 +102,7 @@ export function EstoqueProdutosTable({
         width: widths.nome,
         className: "min-w-0 overflow-hidden",
         headerClassName: "min-w-0 overflow-hidden whitespace-normal",
+        cellTitle: (p) => p.nome,
         render: (p) => (
           <span
             className="block font-medium text-gray-900 dark:text-gray-100 truncate"
@@ -113,6 +118,7 @@ export function EstoqueProdutosTable({
         width: widths.ultimo_fornecedor,
         className: "min-w-0 overflow-hidden",
         headerClassName: "min-w-0 overflow-hidden whitespace-normal",
+        cellTitle: (p) => (p.ultimo_fornecedor || "").trim() || undefined,
         render: (p) => {
           const txt = (p.ultimo_fornecedor || "").trim();
           return (
@@ -201,6 +207,7 @@ export function EstoqueProdutosTable({
         key: "preco_custo",
         header: "Custo",
         width: widths.preco_custo,
+        minWidth: ESTOQUE_COLUNA_RIGIDA.preco_custo,
         className: "text-right whitespace-nowrap",
         headerClassName: "text-right whitespace-nowrap",
         render: (p) => {
@@ -216,6 +223,7 @@ export function EstoqueProdutosTable({
         key: "lote",
         header: "Lote",
         width: widths.lote,
+        minWidth: ESTOQUE_COLUNA_RIGIDA.lote,
         className: "whitespace-nowrap",
         render: (p) => (
           <span className="whitespace-nowrap tabular-nums" title={p.lote || undefined}>

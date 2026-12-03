@@ -174,6 +174,9 @@ class ProdutoEstoqueListView(APIView):
             qs = qs.filter(vende_ao_cliente=True)
         elif finalidade in ("nao_definida", "nao-definida", "pendente"):
             qs = qs.filter(finalidade_revisada=False)
+        tipo_item = (request.query_params.get("tipo_item") or "").strip().lower()
+        if tipo_item in ("consumo", "equipamento"):
+            qs = qs.filter(tipo_item=tipo_item)
         # "todas" / vazio → sem filtro extra
         apenas_ativos = request.query_params.get("active", "true").lower() == "true"
         if apenas_ativos:

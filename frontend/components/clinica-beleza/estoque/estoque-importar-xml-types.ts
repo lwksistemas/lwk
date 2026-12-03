@@ -31,6 +31,11 @@ export interface ProdutoPreview {
   codigo_produto?: string;
   gtin?: string;
   acao?: AcaoImportacaoXml;
+  tipo_item?: "consumo" | "equipamento";
+  uso_em_procedimentos?: boolean;
+  uso_interno?: boolean;
+  vende_ao_cliente?: boolean;
+  finalidade_revisada?: boolean;
   nome_comercial?: string;
   confianca?: string;
   produto_id?: number | null;

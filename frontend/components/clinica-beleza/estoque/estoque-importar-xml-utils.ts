@@ -112,6 +112,11 @@ export function aplicarDecisaoAosIguais(produtos: ProdutoPreview[], indice: numb
       produto_nome: origem.produto_nome,
       nome_comercial: origem.nome_comercial,
       exige_lote: origem.exige_lote,
+      tipo_item: origem.tipo_item,
+      uso_em_procedimentos: origem.uso_em_procedimentos,
+      uso_interno: origem.uso_interno,
+      vende_ao_cliente: origem.vende_ao_cliente,
+      finalidade_revisada: origem.finalidade_revisada,
       candidatos: origem.candidatos,
     };
   });
@@ -178,6 +183,15 @@ export function produtoParaConfirmacao(p: ProdutoPreview) {
     fator: p.fator || "1",
     validade: p.validade || undefined,
     lote: p.lote || undefined,
+    ...(p.acao === "novo"
+      ? {
+          tipo_item: p.tipo_item === "equipamento" ? "equipamento" : "consumo",
+          uso_em_procedimentos: !!p.uso_em_procedimentos,
+          uso_interno: !!p.uso_interno,
+          vende_ao_cliente: !!p.vende_ao_cliente,
+          finalidade_revisada: !!(p.uso_em_procedimentos || p.uso_interno || p.vende_ao_cliente),
+        }
+      : {}),
   };
 }
 

@@ -127,8 +127,6 @@ class ProdutoEstoqueSerializer(serializers.ModelSerializer):
 
     def create(self, validated_data):
         self._marcar_finalidade_revisada(validated_data)
-        if "uso_em_procedimentos" not in validated_data:
-            validated_data["uso_em_procedimentos"] = True
         return super().create(validated_data)
 
     def update(self, instance, validated_data):

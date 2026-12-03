@@ -130,6 +130,8 @@ export function EstoquePageContent({
                   onCategoriaChange={page.setCategoriaFilterAndUrl}
                   finalidadeFilter={page.finalidadeFilter}
                   onFinalidadeChange={page.setFinalidadeFilter}
+                  tipoItemFilter={page.tipoItemFilter}
+                  onTipoItemChange={page.setTipoItemFilter}
                   categorias={page.categorias}
                   filtrosAbertos={page.filtrosAbertos}
                   onToggleFiltros={() => page.setFiltrosAbertos((v) => !v)}

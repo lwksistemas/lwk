@@ -36,6 +36,7 @@ type FormState = {
   vende_ao_cliente: boolean;
   uso_em_procedimentos: boolean;
   uso_interno: boolean;
+  finalidade_revisada: boolean;
   ncm: string;
   validade: string;
   lote: string;
@@ -94,8 +95,9 @@ export function EstoqueProdutoFormPageContent() {
     preco_venda: 0,
     tipo_item: "consumo",
     vende_ao_cliente: false,
-    uso_em_procedimentos: true,
+    uso_em_procedimentos: false,
     uso_interno: false,
+    finalidade_revisada: false,
     ncm: "",
     validade: "",
     lote: "",
@@ -145,6 +147,7 @@ export function EstoqueProdutoFormPageContent() {
           vende_ao_cliente: p.vende_ao_cliente ?? false,
           uso_em_procedimentos: p.uso_em_procedimentos ?? true,
           uso_interno: p.uso_interno ?? false,
+          finalidade_revisada: p.finalidade_revisada ?? false,
           ncm: p.ncm ?? "",
           validade: p.validade ? String(p.validade).slice(0, 10) : "",
           lote: p.lote ?? "",
@@ -184,6 +187,11 @@ export function EstoqueProdutoFormPageContent() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (somenteLeitura) return;
+    const semFinalidade = !form.uso_em_procedimentos && !form.uso_interno && !form.vende_ao_cliente;
+    if (!isEditing && semFinalidade) {
+      setError("Marque ao menos uma finalidade do produto.");
+      return;
+    }
     setSaving(true);
     setError(null);
     const payload: Record<string, unknown> = {
@@ -197,7 +205,7 @@ export function EstoqueProdutoFormPageContent() {
       vende_ao_cliente: form.vende_ao_cliente,
       uso_em_procedimentos: form.uso_em_procedimentos,
       uso_interno: form.uso_interno,
-      finalidade_revisada: true,
+      finalidade_revisada: form.finalidade_revisada,
       ncm: form.ncm.replace(/\D/g, ""),
       validade: form.validade || null,
       lote: form.lote,
@@ -253,7 +261,7 @@ export function EstoqueProdutoFormPageContent() {
                 ) : null}
 
                 <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-                  <ClinicaBelezaPanel className="p-4 sm:p-5 space-y-3 !bg-white dark:!bg-neutral-900">
+                  <ClinicaBelezaPanel className="order-1 p-4 sm:p-5 space-y-3 !bg-white dark:!bg-neutral-900">
                     <p className={SECTION}>Identificação</p>
                     <div>
                       <label className={LABEL}>Nome do produto *</label>
@@ -315,7 +323,7 @@ export function EstoqueProdutoFormPageContent() {
                     </div>
                   </ClinicaBelezaPanel>
 
-                  <ClinicaBelezaPanel className="p-4 sm:p-5 space-y-3 !bg-white dark:!bg-neutral-900">
+                  <ClinicaBelezaPanel className="order-3 p-4 sm:p-5 space-y-3 !bg-white dark:!bg-neutral-900">
                     <p className={SECTION}>Controle de estoque</p>
                     <div>
                       <label className={LABEL}>Unidade de medida *</label>
@@ -387,7 +395,7 @@ export function EstoqueProdutoFormPageContent() {
                     </div>
                   </ClinicaBelezaPanel>
 
-                  <ClinicaBelezaPanel className="p-4 sm:p-5 space-y-3 !bg-white dark:!bg-neutral-900">
+                  <ClinicaBelezaPanel className="order-4 p-4 sm:p-5 space-y-3 !bg-white dark:!bg-neutral-900">
                     <p className={SECTION}>Lote e rastreabilidade</p>
                     <div className="grid grid-cols-2 gap-3">
                       <div>
@@ -447,7 +455,7 @@ export function EstoqueProdutoFormPageContent() {
                     </label>
                   </ClinicaBelezaPanel>
 
-                  <ClinicaBelezaPanel className="p-4 sm:p-5 space-y-3 !bg-white dark:!bg-neutral-900">
+                  <ClinicaBelezaPanel className="order-2 p-4 sm:p-5 space-y-3 !bg-white dark:!bg-neutral-900">
                     <p className={SECTION}>Classificação do produto</p>
                     <fieldset className="space-y-2" disabled={disabled}>
                       <legend className="text-sm font-medium text-gray-800 dark:text-gray-100">
@@ -474,16 +482,22 @@ export function EstoqueProdutoFormPageContent() {
                         <span>
                           Equipamento / bem durável
                           <span className="block text-xs text-gray-500">
-                            Não entra no valor do estoque de consumo e não sofre baixa a cada atendimento.
+                            O atendimento registra o uso e não baixa a quantidade. Propriedade (próprio, alugado, comodato ou emprestado) fica para a próxima etapa.
                           </span>
                         </span>
                       </label>
                     </fieldset>
+                    {form.tipo_item === "equipamento" ? (
+                      <p className="text-xs text-gray-600 dark:text-gray-300 rounded-lg border border-gray-200 dark:border-neutral-700 px-3 py-2">
+                        Neste atendimento o equipamento não perde quantidade. A tela de equipamentos, com próprio, alugado, comodato e emprestado, ainda não faz parte desta etapa.
+                      </p>
+                    ) : null}
                     <p className="text-sm font-medium text-gray-800 dark:text-gray-100 pt-1">
                       Finalidade do produto
                     </p>
                     <p className="text-xs text-gray-500 dark:text-gray-400 -mt-1">
-                      A categoria continua à parte. Marque todas as finalidades que se aplicam ao mesmo produto.
+                      A categoria continua à parte. Pode marcar mais de uma finalidade no mesmo produto.
+                      {!isEditing ? " Nenhuma vem selecionada." : ""}
                     </p>
                     <label className="flex items-start gap-2 text-sm text-gray-700 dark:text-gray-300">
                       <input
@@ -491,7 +505,13 @@ export function EstoqueProdutoFormPageContent() {
                         className="mt-1"
                         disabled={disabled}
                         checked={form.uso_em_procedimentos}
-                        onChange={(e) => set("uso_em_procedimentos", e.target.checked)}
+                        onChange={(e) =>
+                          setForm((prev) => ({
+                            ...prev,
+                            uso_em_procedimentos: e.target.checked,
+                            finalidade_revisada: true,
+                          }))
+                        }
                       />
                       <span>
                         Uso em procedimentos
@@ -506,7 +526,13 @@ export function EstoqueProdutoFormPageContent() {
                         className="mt-1"
                         disabled={disabled}
                         checked={form.uso_interno}
-                        onChange={(e) => set("uso_interno", e.target.checked)}
+                        onChange={(e) =>
+                          setForm((prev) => ({
+                            ...prev,
+                            uso_interno: e.target.checked,
+                            finalidade_revisada: true,
+                          }))
+                        }
                       />
                       <span>
                         Uso interno da clínica
@@ -521,7 +547,13 @@ export function EstoqueProdutoFormPageContent() {
                         className="mt-1"
                         disabled={disabled}
                         checked={form.vende_ao_cliente}
-                        onChange={(e) => set("vende_ao_cliente", e.target.checked)}
+                        onChange={(e) =>
+                          setForm((prev) => ({
+                            ...prev,
+                            vende_ao_cliente: e.target.checked,
+                            finalidade_revisada: true,
+                          }))
+                        }
                       />
                       <span>
                         Venda ao cliente
@@ -532,7 +564,7 @@ export function EstoqueProdutoFormPageContent() {
                     </label>
                   </ClinicaBelezaPanel>
 
-                  <ClinicaBelezaPanel className="p-4 sm:p-5 space-y-3 !bg-white dark:!bg-neutral-900">
+                  <ClinicaBelezaPanel className="order-5 lg:col-span-2 p-4 sm:p-5 space-y-3 !bg-white dark:!bg-neutral-900">
                     <p className={SECTION}>Informações fiscais e preço</p>
                     {form.vende_ao_cliente ? (
                       <div className="grid grid-cols-2 gap-3">

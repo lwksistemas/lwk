@@ -109,9 +109,9 @@ class ProdutoEstoque(LojaIsolationMixin, models.Model):
         help_text="Insumo de procedimento continua só baixando o estoque. Só o marcado aqui entra no recibo.",
     )
     uso_em_procedimentos = models.BooleanField(
-        default=True,
+        default=False,
         verbose_name="Uso em procedimentos",
-        help_text="Disponível para protocolos e consumo de materiais no atendimento.",
+        help_text="Disponível para protocolos e consumo de materiais no atendimento. Produtos antigos permanecem como foram revisados.",
     )
     uso_interno = models.BooleanField(
         default=False,

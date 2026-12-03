@@ -160,6 +160,7 @@ export const estoqueApi = {
       page_size?: number;
       vende_ao_cliente?: 1 | "1" | "true";
       finalidade?: "todas" | "procedimento" | "interno" | "venda" | "nao_definida" | string;
+      tipo_item?: "consumo" | "equipamento";
       estoque_baixo?: "true" | "false";
       validade_proxima?: "true" | "false";
       active?: "true" | "false";

@@ -8,12 +8,12 @@ import { ClinicaBelezaStandardPageHeader } from "@/components/clinica-beleza/Cli
 import {
   ESTOQUE_CATEGORIAS,
   ESTOQUE_INPUT_CLASS,
-  ESTOQUE_UNIDADES_MEDIDA,
   extractEstoqueApiError,
   type EstoqueCategoria,
   type EstoqueProduto,
 } from "@/components/clinica-beleza/estoque/estoque-types";
 import { EstoqueProdutoCompras } from "@/components/clinica-beleza/estoque/EstoqueProdutoCompras";
+import { EstoqueUnidadeMedidaSelect } from "@/components/clinica-beleza/estoque/EstoqueUnidadeMedidaSelect";
 import { ClinicaBelezaAPI } from "@/lib/clinica-beleza-api";
 import { formatCurrency } from "@/lib/financeiro-helpers";
 import { toUpperCase } from "@/lib/format-br";
@@ -79,6 +79,7 @@ export function EstoqueProdutoFormPageContent() {
   const [loading, setLoading] = useState(isEditing);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [temMovimentacao, setTemMovimentacao] = useState(false);
   const [form, setForm] = useState<FormState>({
     nome: "",
     marca: "",
@@ -123,11 +124,13 @@ export function EstoqueProdutoFormPageContent() {
       .then((data) => {
         if (!ativo) return;
         const p = data as EstoqueProduto;
+        const und = (p.unidade_medida || "unidade").trim() || "unidade";
+        setTemMovimentacao(Number(p.quantidade_atual ?? 0) !== 0);
         setForm({
           nome: p.nome ?? "",
           marca: p.marca ?? "",
           categoria_id: resolveCategoriaId(p, categorias, defaultCategoria || undefined),
-          unidade_medida: (p.unidade_medida || "unidade").trim() || "unidade",
+          unidade_medida: und,
           quantidade_atual: p.quantidade_atual ?? 0,
           quantidade_minima: p.quantidade_minima ?? 0,
           preco_custo: Number(p.preco_custo || 0),
@@ -140,6 +143,13 @@ export function EstoqueProdutoFormPageContent() {
           dias_alerta_validade: p.dias_alerta_validade ?? 90,
           exige_lote: p.exige_lote ?? false,
         });
+        void ClinicaBelezaAPI.estoque
+          .historicoMovimentacoes(produtoId)
+          .then((h: unknown) => {
+            if (!ativo) return;
+            if (Array.isArray(h) && h.length > 0) setTemMovimentacao(true);
+          })
+          .catch(() => {});
       })
       .catch((err) => {
         if (ativo) setError(extractEstoqueApiError(err, "Não foi possível carregar o produto."));
@@ -296,23 +306,18 @@ export function EstoqueProdutoFormPageContent() {
                     <p className={SECTION}>Controle de estoque</p>
                     <div>
                       <label className={LABEL}>Unidade de medida *</label>
-                      <input
+                      <EstoqueUnidadeMedidaSelect
                         required
                         disabled={disabled}
-                        list="estoque-unidades-form"
                         value={form.unidade_medida}
-                        onChange={(e) => set("unidade_medida", e.target.value.toLowerCase())}
-                        className={ESTOQUE_INPUT_CLASS}
-                        maxLength={30}
+                        onChange={(u) => set("unidade_medida", u)}
+                        bloqueado={isEditing && temMovimentacao}
+                        hintBloqueio={
+                          isEditing && temMovimentacao
+                            ? "Há saldo ou movimentações: a API aceita só aliases equivalentes (ex.: un ↔ unidade). Troca para outra unidade exige conversão controlada."
+                            : undefined
+                        }
                       />
-                      <datalist id="estoque-unidades-form">
-                        {ESTOQUE_UNIDADES_MEDIDA.map((u) => (
-                          <option key={u} value={u} />
-                        ))}
-                      </datalist>
-                      <p className="text-[11px] text-gray-500 mt-1">
-                        Unidade utilizada nas entradas e baixas do estoque.
-                      </p>
                     </div>
                     <div className="grid grid-cols-2 gap-3">
                       <div>
@@ -322,6 +327,7 @@ export function EstoqueProdutoFormPageContent() {
                         <input
                           type="number"
                           min={0}
+                          step="0.01"
                           disabled={disabled || isEditing}
                           value={form.quantidade_atual}
                           onChange={(e) => set("quantidade_atual", Number(e.target.value))}
@@ -343,6 +349,7 @@ export function EstoqueProdutoFormPageContent() {
                         <input
                           type="number"
                           min={0}
+                          step="0.01"
                           disabled={disabled}
                           value={form.quantidade_minima}
                           onChange={(e) => set("quantidade_minima", Number(e.target.value))}

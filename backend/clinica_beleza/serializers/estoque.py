@@ -106,9 +106,34 @@ class ProdutoEstoqueSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError("Categoria não pertence a esta loja.")
         return value
 
+    def validate_unidade_medida(self, value):
+        texto = (value or "").strip()
+        if not texto:
+            raise serializers.ValidationError("Informe a unidade de medida.")
+        return texto[:30]
+
     def update(self, instance, validated_data):
         # Saldo só muda por entrada/saída/ajuste/lote — nunca pelo formulário de edição.
         validated_data.pop("quantidade_atual", None)
+
+        nova = validated_data.get("unidade_medida")
+        if nova is not None:
+            from ..estoque_unidades import produto_tem_movimentacao_ou_saldo, unidades_equivalentes
+
+            if not unidades_equivalentes(nova, instance.unidade_medida):
+                if produto_tem_movimentacao_ou_saldo(instance):
+                    raise serializers.ValidationError(
+                        {
+                            "unidade_medida": (
+                                "Não é possível trocar a unidade de medida enquanto houver "
+                                "saldo ou movimentações. Use um processo controlado de conversão."
+                            ),
+                        },
+                    )
+            else:
+                # Alias equivalente (ex.: un → unidade): preserva o texto já cadastrado.
+                validated_data.pop("unidade_medida", None)
+
         return super().update(instance, validated_data)
 
     def to_representation(self, instance):

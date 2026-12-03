@@ -70,22 +70,23 @@ function StatusBadge({ produto }: { produto: EstoqueProduto }) {
 }
 
 /**
- * 1366×768: colunas críticas em rem; Produto/Fornecedor sem width
- * fixa (dividem o espaço restante) com truncate — a coluna ⋮ fica reservada.
+ * 1366×768 menu aberto (~1050px úteis): rem críticos com minWidth
+ * (não encolher custo/lote); Produto/Fornecedor dividem o resto + truncate;
+ * ⋮ reservado à direita.
  */
 const WIDTHS: Record<string, { width?: string; minWidth?: string }> = {
   nome: {},
   ultimo_fornecedor: {},
   marca: {},
   categoria: {},
-  quantidade_atual: { width: "3.25rem" },
-  quantidade_utilizavel: { width: "3.4rem" },
-  quantidade_minima: { width: "2.9rem" },
-  preco_custo: { width: "6.75rem" },
-  lote: { width: "7rem" },
-  numero_nota: { width: "4rem" },
-  validade: { width: "5.5rem" },
-  status: { width: "5.75rem" },
+  quantidade_atual: { width: "3.1rem", minWidth: "3.1rem" },
+  quantidade_utilizavel: { width: "3.25rem", minWidth: "3.25rem" },
+  quantidade_minima: { width: "2.75rem", minWidth: "2.75rem" },
+  preco_custo: { width: "8.25rem", minWidth: "8.25rem" },
+  lote: { width: "7.5rem", minWidth: "7.5rem" },
+  numero_nota: { width: "4rem", minWidth: "4rem" },
+  validade: { width: "5.5rem", minWidth: "5.5rem" },
+  status: { width: "5.5rem", minWidth: "5.5rem" },
 };
 
 const ACOES_WIDTH = "2.75rem";
@@ -177,6 +178,7 @@ export function EstoqueProdutosTable({
         key: "quantidade_atual",
         header: "Qtd.",
         width: WIDTHS.quantidade_atual.width,
+        minWidth: WIDTHS.quantidade_atual.minWidth,
         className: "text-right whitespace-nowrap",
         headerClassName: "text-right whitespace-nowrap",
         render: (p) => (
@@ -192,6 +194,7 @@ export function EstoqueProdutosTable({
         key: "quantidade_utilizavel",
         header: "Utiliz.",
         width: WIDTHS.quantidade_utilizavel.width,
+        minWidth: WIDTHS.quantidade_utilizavel.minWidth,
         className: "text-right whitespace-nowrap",
         headerClassName: "text-right whitespace-nowrap",
         render: (p) => (
@@ -207,6 +210,7 @@ export function EstoqueProdutosTable({
         key: "quantidade_minima",
         header: "Mín.",
         width: WIDTHS.quantidade_minima.width,
+        minWidth: WIDTHS.quantidade_minima.minWidth,
         className: "text-right whitespace-nowrap",
         headerClassName: "text-right whitespace-nowrap",
         render: (p) => (
@@ -219,6 +223,7 @@ export function EstoqueProdutosTable({
         key: "preco_custo",
         header: "Custo",
         width: WIDTHS.preco_custo.width,
+        minWidth: WIDTHS.preco_custo.minWidth,
         className: "text-right whitespace-nowrap",
         headerClassName: "text-right whitespace-nowrap",
         render: (p) => {
@@ -234,6 +239,7 @@ export function EstoqueProdutosTable({
         key: "lote",
         header: "Lote",
         width: WIDTHS.lote.width,
+        minWidth: WIDTHS.lote.minWidth,
         className: "whitespace-nowrap",
         render: (p) => (
           <span className="whitespace-nowrap tabular-nums" title={p.lote || undefined}>
@@ -245,6 +251,7 @@ export function EstoqueProdutosTable({
         key: "numero_nota",
         header: "Nota",
         width: WIDTHS.numero_nota.width,
+        minWidth: WIDTHS.numero_nota.minWidth,
         className: "whitespace-nowrap",
         render: (p) => (
           <span className="whitespace-nowrap" title={p.numero_nota || undefined}>
@@ -256,6 +263,7 @@ export function EstoqueProdutosTable({
         key: "validade",
         header: "Validade",
         width: WIDTHS.validade.width,
+        minWidth: WIDTHS.validade.minWidth,
         className: "whitespace-nowrap",
         render: (p) => {
           const txt = p.validade
@@ -272,6 +280,7 @@ export function EstoqueProdutosTable({
         key: "status",
         header: "Status",
         width: WIDTHS.status.width,
+        minWidth: WIDTHS.status.minWidth,
         className: "whitespace-nowrap",
         render: (p) => <StatusBadge produto={p} />,
       },

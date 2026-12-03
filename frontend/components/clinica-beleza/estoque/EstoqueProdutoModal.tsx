@@ -5,12 +5,12 @@ import { X } from "lucide-react";
 import {
   ESTOQUE_CATEGORIAS,
   ESTOQUE_INPUT_CLASS,
-  ESTOQUE_UNIDADES_MEDIDA,
   type EstoqueCategoria,
   type EstoqueProduto,
 } from "@/components/clinica-beleza/estoque/estoque-types";
 import { toUpperCase } from "@/lib/format-br";
 import { EstoqueProdutoCompras } from "./EstoqueProdutoCompras";
+import { EstoqueUnidadeMedidaSelect } from "./EstoqueUnidadeMedidaSelect";
 
 interface Props {
   produto: EstoqueProduto | null;
@@ -233,21 +233,11 @@ export function EstoqueProdutoModal({
                   <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
                     Unidade de medida (estoque)
                   </label>
-                  <input
-                    type="text"
-                    list="estoque-unidades-medida"
-                    value={form.unidade_medida}
-                    onChange={(e) => setForm({ ...form, unidade_medida: e.target.value.toLowerCase() })}
-                    className={ESTOQUE_INPUT_CLASS}
-                    placeholder="unidade, ampola, frasco, dose, ml…"
-                    maxLength={30}
+                  <EstoqueUnidadeMedidaSelect
                     required
+                    value={form.unidade_medida}
+                    onChange={(u) => setForm({ ...form, unidade_medida: u })}
                   />
-                  <datalist id="estoque-unidades-medida">
-                    {ESTOQUE_UNIDADES_MEDIDA.map((u) => (
-                      <option key={u} value={u} />
-                    ))}
-                  </datalist>
                 </div>
                 <div className="grid grid-cols-2 gap-3">
                   <div>
@@ -257,6 +247,7 @@ export function EstoqueProdutoModal({
                     <input
                       type="number"
                       min={0}
+                      step="0.01"
                       value={form.quantidade_atual}
                       onChange={(e) => setForm({ ...form, quantidade_atual: Number(e.target.value) })}
                       className={ESTOQUE_INPUT_CLASS}
@@ -269,6 +260,7 @@ export function EstoqueProdutoModal({
                     <input
                       type="number"
                       min={0}
+                      step="0.01"
                       value={form.quantidade_minima}
                       onChange={(e) => setForm({ ...form, quantidade_minima: Number(e.target.value) })}
                       className={ESTOQUE_INPUT_CLASS}

@@ -43,7 +43,8 @@ export function EstoqueMovimentacaoModal({ produto, tipo, saving, onClose, onSub
             <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Quantidade</label>
             <input
               type="number"
-              min={1}
+              min={0.01}
+              step="0.01"
               required
               value={quantidade}
               onChange={(e) => setQuantidade(Number(e.target.value))}

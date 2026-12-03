@@ -43,21 +43,8 @@ export interface EstoqueProduto {
   validade_proxima?: boolean;
 }
 
-/** Unidades comuns no estoque clínico / NF-e. */
-export const ESTOQUE_UNIDADES_MEDIDA = [
-  "unidade",
-  "ampola",
-  "frasco",
-  "dose",
-  "seringa",
-  "ml",
-  "mg",
-  "comprimido",
-  "cápsula",
-  "sachê",
-  "cx",
-  "un",
-] as const;
+/** @deprecated Use ESTOQUE_UNIDADES_PADRAO em @/lib/estoque-unidades. */
+export { ESTOQUE_UNIDADES_MEDIDA, ESTOQUE_UNIDADES_PADRAO } from "@/lib/estoque-unidades";
 
 export interface EstoqueResumo {
   total_produtos: number;

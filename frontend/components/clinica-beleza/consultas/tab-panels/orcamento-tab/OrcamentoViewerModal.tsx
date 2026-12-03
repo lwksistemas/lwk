@@ -141,7 +141,11 @@ export function OrcamentoViewerModal({
 
           {(aceito || recusado) && (visualizando.decisao_por || visualizando.decisao_em) ? (
             <p className="text-xs text-gray-500 rounded-lg bg-gray-50 dark:bg-neutral-900/50 px-3 py-2">
-              {aceito ? "Aceito" : "Recusado"}
+              {aceito
+                ? visualizando.decisao_origem === "CLIENTE"
+                  ? "Aceito"
+                  : "Aceitação registrada"
+                : "Recusado"}
               {visualizando.decisao_por ? ` por ${visualizando.decisao_por}` : ""}
               {visualizando.decisao_em ? ` em ${formatarDataHora(visualizando.decisao_em)}` : ""}
               {decisaoOrigem ? ` · ${decisaoOrigem}` : ""}

@@ -16,6 +16,10 @@ import {
   ShoppingBag,
   Trash2,
 } from "lucide-react";
+import {
+  calcularPosicaoMenuAcoes,
+  MENU_ACOES_LARGURA,
+} from "@/lib/estoque-menu-posicao";
 import type { EstoqueProduto } from "./estoque-types";
 
 export type EstoqueProdutoAction =
@@ -38,14 +42,11 @@ interface Props {
   podeExcluir?: boolean;
 }
 
-const MENU_WIDTH = 240;
 const MENU_ESTIMATED_HEIGHT = 420;
-/** Evita o menu sob o cabeçalho fixo da clínica. */
-const HEADER_SAFE_TOP = 72;
 
 export function EstoqueProdutoAcoesMenu({ produto, onAction, podeExcluir = true }: Props) {
   const [open, setOpen] = useState(false);
-  const [coords, setCoords] = useState<{ top: number; left: number; flipUp: boolean } | null>(null);
+  const [coords, setCoords] = useState<{ top: number; left: number; flipUp: boolean; maxHeight: number } | null>(null);
   const btnRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const ativo = produto.is_active !== false;
@@ -54,39 +55,14 @@ export function EstoqueProdutoAcoesMenu({ produto, onAction, podeExcluir = true 
     const btn = btnRef.current;
     if (!btn) return;
     const rect = btn.getBoundingClientRect();
-    const menuH = menuRef.current?.offsetHeight || MENU_ESTIMATED_HEIGHT;
-    const spaceBelow = window.innerHeight - rect.bottom - 8;
-    const spaceAbove = rect.top - HEADER_SAFE_TOP - 8;
-
-    let flipUp = spaceBelow < menuH && spaceAbove > spaceBelow;
-    let top = flipUp ? rect.top - 4 : rect.bottom + 4;
-
-    if (!flipUp && top + menuH > window.innerHeight - 8) {
-      if (spaceAbove >= Math.min(menuH, spaceBelow + 40)) {
-        flipUp = true;
-        top = rect.top - 4;
-      } else {
-        top = Math.max(HEADER_SAFE_TOP, window.innerHeight - menuH - 8);
-        flipUp = false;
-      }
-    }
-
-    if (flipUp) {
-      const menuTop = top - menuH;
-      if (menuTop < HEADER_SAFE_TOP) {
-        // Pouco espaço acima do cabeçalho: abre para baixo e limita altura via CSS.
-        flipUp = false;
-        top = Math.max(HEADER_SAFE_TOP, rect.bottom + 4);
-      }
-    } else if (top < HEADER_SAFE_TOP) {
-      top = HEADER_SAFE_TOP;
-    }
-
-    const left = Math.min(
-      Math.max(8, rect.right - MENU_WIDTH),
-      window.innerWidth - MENU_WIDTH - 8,
+    const menuH = menuRef.current?.scrollHeight || MENU_ESTIMATED_HEIGHT;
+    setCoords(
+      calcularPosicaoMenuAcoes(
+        { top: rect.top, bottom: rect.bottom, right: rect.right },
+        { width: window.innerWidth, height: window.innerHeight },
+        menuH,
+      ),
     );
-    setCoords({ top, left, flipUp });
   };
 
   useLayoutEffect(() => {
@@ -142,10 +118,12 @@ export function EstoqueProdutoAcoesMenu({ produto, onAction, podeExcluir = true 
           <div
             ref={menuRef}
             role="menu"
-            className="fixed z-[80] w-60 max-h-[min(26rem,calc(100vh-5.5rem))] overflow-y-auto rounded-lg border border-gray-200 dark:border-neutral-600 bg-white dark:bg-neutral-900 shadow-xl py-1"
+            className="fixed z-[80] overflow-y-auto rounded-lg border border-gray-200 dark:border-neutral-600 bg-white dark:bg-neutral-900 shadow-xl py-1"
             style={{
               top: coords.top,
               left: coords.left,
+              width: MENU_ACOES_LARGURA,
+              maxHeight: coords.maxHeight,
               transform: coords.flipUp ? "translateY(-100%)" : undefined,
             }}
             onClick={(e) => e.stopPropagation()}

@@ -1,11 +1,7 @@
 "use client";
 
-import { useMemo } from "react";
+import { useMemo, type ReactNode } from "react";
 import { AlertTriangle, Clock, Info } from "lucide-react";
-import {
-  EntityListTable,
-  type EntityListColumn,
-} from "@/components/clinica-beleza/EntityListTable";
 import {
   estoqueCategoriaLabel,
   type EstoqueCategoria,
@@ -15,9 +11,8 @@ import {
 import { DEFAULT_COLUNAS_ESTOQUE } from "@/lib/clinica-estoque-colunas-config";
 import { formatClinicaDataCurta } from "@/lib/clinica-beleza-datetime";
 import {
-  ESTOQUE_ACOES_WIDTH,
-  ESTOQUE_COLUNA_RIGIDA,
-  largurasColunasEstoque,
+  colunaEstoqueEncolhe,
+  trilhasListagemEstoque,
 } from "@/lib/estoque-listagem-colunas";
 import { formatCurrency } from "@/lib/financeiro-helpers";
 import { EstoqueProdutoAcoesMenu, type EstoqueProdutoAction } from "./EstoqueProdutoAcoesMenu";
@@ -45,7 +40,7 @@ function StatusBadge({ produto }: { produto: EstoqueProduto }) {
     const dias = produto.dias_alerta_validade ?? 90;
     return (
       <span
-        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium bg-yellow-100 dark:bg-yellow-900/30 text-yellow-900 dark:text-yellow-200"
+        className="inline-flex items-center whitespace-nowrap gap-1 px-2 py-0.5 rounded-full text-xs font-medium bg-yellow-100 dark:bg-yellow-900/30 text-yellow-900 dark:text-yellow-200"
         title={`Validade dentro do alerta de ${dias} dias`}
       >
         <Clock size={12} />
@@ -59,7 +54,7 @@ function StatusBadge({ produto }: { produto: EstoqueProduto }) {
   if (rastreioPendente) {
     return (
       <span
-        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium bg-amber-100 dark:bg-amber-900/30 text-amber-900 dark:text-amber-200"
+        className="inline-flex items-center whitespace-nowrap gap-1 px-2 py-0.5 rounded-full text-xs font-medium bg-amber-100 dark:bg-amber-900/30 text-amber-900 dark:text-amber-200"
         title="Produto exige lote e validade, mas ainda faltam essas informações"
       >
         <Info size={12} />
@@ -72,6 +67,15 @@ function StatusBadge({ produto }: { produto: EstoqueProduto }) {
       OK
     </span>
   );
+}
+
+interface ColunaGrade {
+  key: string;
+  header: string;
+  className?: string;
+  headerClassName?: string;
+  cellTitle?: (row: EstoqueProduto) => string | undefined;
+  render: (row: EstoqueProduto) => ReactNode;
 }
 
 interface Props {
@@ -94,12 +98,10 @@ export function EstoqueProdutosTable({
   const columns = useMemo(() => {
     const keys =
       colunasVisiveis && colunasVisiveis.length > 0 ? colunasVisiveis : DEFAULT_COLUNAS_ESTOQUE;
-    const widths = largurasColunasEstoque(keys);
-    const registry: Record<string, EntityListColumn<EstoqueProduto>> = {
+    const registry: Record<string, ColunaGrade> = {
       nome: {
         key: "nome",
         header: "Produto",
-        width: widths.nome,
         className: "min-w-0 overflow-hidden",
         headerClassName: "min-w-0 overflow-hidden whitespace-normal",
         cellTitle: (p) => p.nome,
@@ -115,7 +117,6 @@ export function EstoqueProdutosTable({
       ultimo_fornecedor: {
         key: "ultimo_fornecedor",
         header: "Último fornecedor",
-        width: widths.ultimo_fornecedor,
         className: "min-w-0 overflow-hidden",
         headerClassName: "min-w-0 overflow-hidden whitespace-normal",
         cellTitle: (p) => (p.ultimo_fornecedor || "").trim() || undefined,
@@ -134,7 +135,6 @@ export function EstoqueProdutosTable({
       marca: {
         key: "marca",
         header: "Marca/fabricante",
-        width: widths.marca,
         className: "min-w-0 overflow-hidden",
         render: (p) => (
           <span
@@ -148,7 +148,6 @@ export function EstoqueProdutosTable({
       categoria: {
         key: "categoria",
         header: "Categoria",
-        width: widths.categoria,
         className: "min-w-0 overflow-hidden",
         render: (p) => {
           const label =
@@ -164,7 +163,6 @@ export function EstoqueProdutosTable({
       quantidade_atual: {
         key: "quantidade_atual",
         header: "Qtd.",
-        width: widths.quantidade_atual,
         className: "text-right whitespace-nowrap",
         headerClassName: "text-right whitespace-nowrap",
         render: (p) => (
@@ -179,7 +177,6 @@ export function EstoqueProdutosTable({
       quantidade_utilizavel: {
         key: "quantidade_utilizavel",
         header: "Utiliz.",
-        width: widths.quantidade_utilizavel,
         className: "text-right whitespace-nowrap",
         headerClassName: "text-right whitespace-nowrap",
         render: (p) => (
@@ -194,7 +191,6 @@ export function EstoqueProdutosTable({
       quantidade_minima: {
         key: "quantidade_minima",
         header: "Mín.",
-        width: widths.quantidade_minima,
         className: "text-right whitespace-nowrap",
         headerClassName: "text-right whitespace-nowrap",
         render: (p) => (
@@ -206,8 +202,6 @@ export function EstoqueProdutosTable({
       preco_custo: {
         key: "preco_custo",
         header: "Custo",
-        width: widths.preco_custo,
-        minWidth: ESTOQUE_COLUNA_RIGIDA.preco_custo,
         className: "text-right whitespace-nowrap",
         headerClassName: "text-right whitespace-nowrap",
         render: (p) => {
@@ -222,8 +216,6 @@ export function EstoqueProdutosTable({
       lote: {
         key: "lote",
         header: "Lote",
-        width: widths.lote,
-        minWidth: ESTOQUE_COLUNA_RIGIDA.lote,
         className: "whitespace-nowrap",
         render: (p) => (
           <span className="whitespace-nowrap tabular-nums" title={p.lote || undefined}>
@@ -234,7 +226,6 @@ export function EstoqueProdutosTable({
       numero_nota: {
         key: "numero_nota",
         header: "Nota",
-        width: widths.numero_nota,
         className: "whitespace-nowrap",
         render: (p) => (
           <span className="whitespace-nowrap" title={p.numero_nota || undefined}>
@@ -245,7 +236,6 @@ export function EstoqueProdutosTable({
       validade: {
         key: "validade",
         header: "Validade",
-        width: widths.validade,
         className: "whitespace-nowrap",
         render: (p) => {
           const txt = p.validade
@@ -261,7 +251,6 @@ export function EstoqueProdutosTable({
       status: {
         key: "status",
         header: "Status",
-        width: widths.status,
         className: "whitespace-nowrap",
         render: (p) => <StatusBadge produto={p} />,
       },
@@ -269,21 +258,60 @@ export function EstoqueProdutosTable({
     return keys.map((key) => registry[key]).filter(Boolean);
   }, [colunasVisiveis, categorias]);
 
+  const trilhas = trilhasListagemEstoque(
+    colunasVisiveis && colunasVisiveis.length > 0 ? colunasVisiveis : DEFAULT_COLUNAS_ESTOQUE,
+  ).join(" ");
+
   return (
     <section className="bg-white dark:bg-neutral-800 rounded-xl border border-gray-200 dark:border-neutral-700 overflow-hidden w-full min-w-0">
-      <EntityListTable
-        dense
-        layoutFixed
-        allowOverflowX={false}
-        trailingWidth={ESTOQUE_ACOES_WIDTH}
-        columns={columns}
-        rows={produtos}
-        rowKey={(p) => p.id}
-        emptyMessage={
-          <div className="py-10 text-center text-sm text-gray-500 dark:text-gray-400">{emptyMessage}</div>
-        }
-        trailingCell={(p) => <EstoqueProdutoAcoesMenu produto={p} onAction={onAction} />}
-      />
+      {produtos.length === 0 ? (
+        <div className="py-10 text-center text-sm text-gray-500 dark:text-gray-400">{emptyMessage}</div>
+      ) : (
+        <div
+          data-testid="estoque-grade"
+          className="grid w-full min-w-0 text-sm"
+          style={{ gridTemplateColumns: trilhas }}
+        >
+          <div
+            className="grid items-center border-b border-gray-200 bg-gray-50 text-gray-600 dark:border-neutral-700 dark:bg-neutral-900 dark:text-gray-300"
+            style={{ gridColumn: "1 / -1", gridTemplateColumns: "subgrid" }}
+          >
+            {columns.map((col) => (
+              <div
+                key={col.key}
+                className={`px-1.5 py-2 font-semibold ${col.headerClassName || "whitespace-nowrap"} ${colunaEstoqueEncolhe(col.key) ? "min-w-0 overflow-hidden" : ""}`}
+                title={col.header}
+              >
+                {col.header}
+              </div>
+            ))}
+            <div
+              className="sticky right-0 z-[2] bg-gray-50 px-0.5 py-2 dark:bg-neutral-900"
+              aria-label="Ações"
+            />
+          </div>
+          {produtos.map((produto) => (
+            <div
+              key={produto.id}
+              className="group grid items-center border-t border-gray-100 hover:bg-[#F5E6EA]/40 dark:border-neutral-700/80 dark:hover:bg-neutral-700/30"
+              style={{ gridColumn: "1 / -1", gridTemplateColumns: "subgrid" }}
+            >
+              {columns.map((col) => (
+                <div
+                  key={col.key}
+                  className={`min-w-0 px-1.5 py-1.5 align-middle ${col.className || ""}`}
+                  title={col.cellTitle?.(produto)}
+                >
+                  {col.render(produto)}
+                </div>
+              ))}
+              <div className="sticky right-0 z-[1] flex items-center justify-center bg-inherit px-0.5 py-1">
+                <EstoqueProdutoAcoesMenu produto={produto} onAction={onAction} />
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
       {produtos.length > 0 && (
         <div className="px-3 py-2 text-sm text-gray-500 dark:text-gray-400 border-t border-gray-100 dark:border-neutral-700">
           {produtos.length} produto{produtos.length !== 1 ? "s" : ""} exibido

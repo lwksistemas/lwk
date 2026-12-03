@@ -107,14 +107,23 @@ def enviar_orcamento(orcamento_id: int, canais: list[str]) -> dict[str, Any]:
         logger.warning("Falha ao salvar orçamento no servidor de mídia: %s", e)
 
     algum_sucesso = any(r.get("sucesso") for r in resultado.values())
+    campos: list[str] = []
     if algum_sucesso:
-        orcamento.status = "ENVIADO"
+        # Reenvio não reabre decisão: ACEITO/RECUSADO e o histórico permanecem.
+        if orcamento.status == "RASCUNHO":
+            orcamento.status = "ENVIADO"
+            campos.append("status")
         orcamento.data_envio = timezone.now()
+        campos.append("data_envio")
     if resultado.get("email", {}).get("sucesso"):
         orcamento.enviado_email = True
+        campos.append("enviado_email")
     if resultado.get("whatsapp", {}).get("sucesso"):
         orcamento.enviado_whatsapp = True
-    orcamento.save()
+        campos.append("enviado_whatsapp")
+    if campos:
+        campos.append("updated_at")
+        orcamento.save(update_fields=list(dict.fromkeys(campos)))
 
     return resultado
 

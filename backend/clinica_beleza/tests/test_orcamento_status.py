@@ -1,8 +1,11 @@
 """Status ACEITO/RECUSADO e mixin das views de orçamento."""
+from datetime import datetime
 from unittest.mock import MagicMock, patch
+from zoneinfo import ZoneInfo
 
 from django.test import SimpleTestCase
 
+from clinica_beleza.orcamento.envio import enviar_orcamento
 from clinica_beleza.orcamento_service import atualizar_status_orcamento, excluir_orcamento
 from clinica_beleza.views_agenda import AgendaUpdateView
 from clinica_beleza.views_base import GetObjectMixin
@@ -61,6 +64,97 @@ class TestAtualizarStatusOrcamento(SimpleTestCase):
         orc = MagicMock(status="RASCUNHO")
         excluir_orcamento(orc)
         orc.delete.assert_called_once()
+
+
+class TestReenvioPreservaDecisao(SimpleTestCase):
+    def _orcamento(self, status: str):
+        return MagicMock(
+            id=50,
+            status=status,
+            decisao_em=datetime(2026, 12, 3, 0, 30, tzinfo=ZoneInfo("America/Sao_Paulo")),
+            decisao_por="Ana Silva",
+            decisao_origem="FUNCIONARIO",
+            enviado_email=False,
+            enviado_whatsapp=False,
+            data_envio=None,
+        )
+
+    def test_reenvio_whatsapp_mantem_aceito(self):
+        orc = self._orcamento("ACEITO")
+        with (
+            patch(
+                "clinica_beleza.orcamento.envio.OrcamentoConsulta.objects.select_related",
+                return_value=MagicMock(get=MagicMock(return_value=orc)),
+            ),
+            patch("clinica_beleza.orcamento.envio.gerar_pdf_orcamento", return_value=b"%PDF"),
+            patch(
+                "clinica_beleza.media_docs_service.salvar_orcamento_no_servidor_midia",
+            ),
+            patch(
+                "clinica_beleza.orcamento.envio._enviar_whatsapp",
+                return_value={"sucesso": True, "erro": ""},
+            ),
+        ):
+            enviar_orcamento(50, ["whatsapp"])
+        self.assertEqual(orc.status, "ACEITO")
+        self.assertEqual(orc.decisao_por, "Ana Silva")
+        self.assertEqual(orc.decisao_origem, "FUNCIONARIO")
+        self.assertTrue(orc.enviado_whatsapp)
+        campos = orc.save.call_args.kwargs.get("update_fields") or []
+        self.assertNotIn("status", campos)
+        self.assertNotIn("decisao_por", campos)
+        self.assertNotIn("decisao_em", campos)
+        self.assertNotIn("decisao_origem", campos)
+
+    def test_reenvio_email_mantem_recusado(self):
+        orc = self._orcamento("RECUSADO")
+        with (
+            patch(
+                "clinica_beleza.orcamento.envio.OrcamentoConsulta.objects.select_related",
+                return_value=MagicMock(get=MagicMock(return_value=orc)),
+            ),
+            patch("clinica_beleza.orcamento.envio.gerar_pdf_orcamento", return_value=b"%PDF"),
+            patch(
+                "clinica_beleza.media_docs_service.salvar_orcamento_no_servidor_midia",
+            ),
+            patch(
+                "clinica_beleza.orcamento.envio._enviar_email",
+                return_value={"sucesso": True},
+            ),
+        ):
+            enviar_orcamento(50, ["email"])
+        self.assertEqual(orc.status, "RECUSADO")
+        self.assertEqual(orc.decisao_por, "Ana Silva")
+        self.assertTrue(orc.enviado_email)
+        campos = orc.save.call_args.kwargs.get("update_fields") or []
+        self.assertNotIn("status", campos)
+
+    def test_primeiro_envio_promove_rascunho(self):
+        orc = MagicMock(
+            id=51,
+            status="RASCUNHO",
+            enviado_email=False,
+            enviado_whatsapp=False,
+            data_envio=None,
+        )
+        with (
+            patch(
+                "clinica_beleza.orcamento.envio.OrcamentoConsulta.objects.select_related",
+                return_value=MagicMock(get=MagicMock(return_value=orc)),
+            ),
+            patch("clinica_beleza.orcamento.envio.gerar_pdf_orcamento", return_value=b"%PDF"),
+            patch(
+                "clinica_beleza.media_docs_service.salvar_orcamento_no_servidor_midia",
+            ),
+            patch(
+                "clinica_beleza.orcamento.envio._enviar_whatsapp",
+                return_value={"sucesso": True, "erro": ""},
+            ),
+        ):
+            enviar_orcamento(51, ["whatsapp"])
+        self.assertEqual(orc.status, "ENVIADO")
+        campos = orc.save.call_args.kwargs.get("update_fields") or []
+        self.assertIn("status", campos)
 
 
 class TestOrcamentoViewsMixin(SimpleTestCase):

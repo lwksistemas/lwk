@@ -54,6 +54,7 @@ function OrcamentosPageWorkspace({ slug }: { slug: string }) {
   const [visualizando, setVisualizando] = useState<Orcamento | null>(null);
   const [abrindoPdf, setAbrindoPdf] = useState<number | null>(null);
   const [decidindoStatus, setDecidindoStatus] = useState<number | null>(null);
+  const [enviandoCanal, setEnviandoCanal] = useState<"email" | "whatsapp" | null>(null);
 
   useEffect(() => {
     if (loaded && !podeVerConsulta) {
@@ -182,7 +183,15 @@ function OrcamentosPageWorkspace({ slug }: { slug: string }) {
       });
       const found = (Array.isArray(data) ? data : []).find((x) => x.id === o.id);
       if (!found) return null;
-      return { ...found, professional_id: o.professional_id };
+      return {
+        ...found,
+        professional_id: found.professional_id ?? o.professional_id,
+        data_validade: found.data_validade || o.data_validade,
+        vencido: found.vencido ?? o.vencido,
+        decisao_em: found.decisao_em ?? o.decisao_em,
+        decisao_por: found.decisao_por ?? o.decisao_por,
+        decisao_origem: found.decisao_origem ?? o.decisao_origem,
+      };
     } catch {
       return null;
     }
@@ -220,17 +229,30 @@ function OrcamentosPageWorkspace({ slug }: { slug: string }) {
 
   const enviar = useCallback(
     async (id: number, canal: "email" | "whatsapp") => {
+      setEnviandoCanal(canal);
       try {
         const { data } = await apiClient.post(`/clinica-beleza/orcamentos/${id}/enviar/`, { canais: [canal] });
         const result = data?.[canal];
         if (result?.sucesso) {
           toast.success(`Orçamento enviado por ${canal === "email" ? "e-mail" : "WhatsApp"}!`);
+          setVisualizando((atual) =>
+            atual && atual.id === id
+              ? {
+                  ...atual,
+                  status: atual.status === "RASCUNHO" ? "ENVIADO" : atual.status,
+                  enviado_email: canal === "email" ? true : atual.enviado_email,
+                  enviado_whatsapp: canal === "whatsapp" ? true : atual.enviado_whatsapp,
+                }
+              : atual,
+          );
           await recarregar();
         } else {
           toast.error(result?.erro || `Falha ao enviar por ${canal === "email" ? "e-mail" : "WhatsApp"}.`);
         }
       } catch (e: unknown) {
         toast.error(formatApiErrorBody(e) || `Erro ao enviar por ${canal === "email" ? "e-mail" : "WhatsApp"}.`);
+      } finally {
+        setEnviandoCanal(null);
       }
     },
     [recarregar, toast],
@@ -240,9 +262,19 @@ function OrcamentosPageWorkspace({ slug }: { slug: string }) {
     async (id: number, status: "ACEITO" | "RECUSADO") => {
       setDecidindoStatus(id);
       try {
-        await apiClient.patch(`/clinica-beleza/orcamentos/${id}/`, { status });
+        const { data } = await apiClient.patch(`/clinica-beleza/orcamentos/${id}/`, { status });
         toast.success(status === "ACEITO" ? "Orçamento aceito." : "Orçamento recusado.");
-        setVisualizando((atual) => (atual && atual.id === id ? { ...atual, status } : atual));
+        setVisualizando((atual) =>
+          atual && atual.id === id
+            ? {
+                ...atual,
+                status,
+                decisao_em: data?.decisao_em ?? atual.decisao_em,
+                decisao_por: data?.decisao_por ?? atual.decisao_por,
+                decisao_origem: data?.decisao_origem ?? atual.decisao_origem,
+              }
+            : atual,
+        );
         await recarregar();
       } catch (e: unknown) {
         toast.error(formatApiErrorBody(e) || "Não foi possível atualizar o status.");
@@ -390,8 +422,11 @@ function OrcamentosPageWorkspace({ slug }: { slug: string }) {
           visualizando={visualizando}
           abrindoPdf={abrindoPdf}
           decidindoStatus={decidindoStatus}
+          enviandoCanal={enviandoCanal}
           onClose={() => setVisualizando(null)}
           onPdf={(id) => void abrirPdf(id)}
+          onEmail={(id) => void enviar(id, "email")}
+          onWhatsApp={(id) => void enviar(id, "whatsapp")}
           onAceitar={(id) => void decidirStatus(id, "ACEITO")}
           onRecusar={(id) => void decidirStatus(id, "RECUSADO")}
         />

@@ -1,15 +1,22 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { Plus, Search, Trash2, X } from "lucide-react";
+import { Trash2, X } from "lucide-react";
 import apiClient from "@/lib/api-client";
+import { ClinicaBelezaAPI } from "@/lib/clinica-beleza-api";
 import { useToast } from "@/components/ui/Toast";
 import { formatApiErrorBody } from "@/lib/api-errors";
 import { formatCurrency } from "@/lib/financeiro-helpers";
 import { toUpperCase } from "@/lib/format-br";
 import { entityName } from "@/lib/clinica-beleza-entities";
 import type { ClinicaProfessionalOption } from "@/lib/clinica-beleza-cadastros-api";
-import { procedureCategoriaLabel, procedureItemCategoriaSlug } from "@/lib/clinica-beleza-categories";
+import {
+  formatCategoriaLabelDisplay,
+  procedureCategoriaLabel,
+  procedureItemCategoriaSlug,
+  procedureSelectLabel,
+  type CategoriaCatalogItem,
+} from "@/lib/clinica-beleza-categories";
 import { FORM_INPUT_CLASS, FORM_LABEL_CLASS } from "@/components/clinica-beleza/procedimentos-page/procedimentos-page-types";
 import {
   ProcedimentoCategoriaChips,
@@ -25,7 +32,8 @@ import {
   VALIDADE_PADRAO_DIAS,
   aplicarDescontoNosItens,
   dataValidadeDesdeHoje,
-  descontoParaCentavos,
+  descontoEmCentavos,
+  type DescontoTipo,
   montarObservacoesOrcamento,
   separarObservacoesOrcamento,
   subtotalItensCentavos,
@@ -54,6 +62,7 @@ const INPUT = FORM_INPUT_CLASS;
 export function NovoOrcamentoModal({ open, profissionais, edicao, onClose, onSaved }: Props) {
   const toast = useToast();
   const [procedures, setProcedures] = useState<Procedure[]>([]);
+  const [catalog, setCatalog] = useState<CategoriaCatalogItem[]>([]);
   const [carregandoProcs, setCarregandoProcs] = useState(false);
   const [termoCliente, setTermoCliente] = useState("");
   const [clientes, setClientes] = useState<ClienteBusca[]>([]);
@@ -63,13 +72,18 @@ export function NovoOrcamentoModal({ open, profissionais, edicao, onClose, onSav
   const [dataValidade, setDataValidade] = useState(() => dataValidadeDesdeHoje(VALIDADE_PADRAO_DIAS));
   const [condicoes, setCondicoes] = useState("");
   const [observacoes, setObservacoes] = useState("");
-  const [buscaProc, setBuscaProc] = useState("");
   const [itens, setItens] = useState<ItemForm[]>([]);
   const [desconto, setDesconto] = useState("");
+  const [descontoTipo, setDescontoTipo] = useState<DescontoTipo>("reais");
   const [salvando, setSalvando] = useState(false);
+  const [showProcSelector, setShowProcSelector] = useState(true);
+  const [selectedProc, setSelectedProc] = useState("");
+  const [valorCustom, setValorCustom] = useState("");
+  const [quantidade, setQuantidade] = useState("1");
+  const [podeEditarValor, setPodeEditarValor] = useState(false);
 
   const { categoriaAtiva, setCategoriaAtiva, categoriasDisponiveis, filtrados } =
-    useProcedimentoCategoriaFiltro(procedures);
+    useProcedimentoCategoriaFiltro(procedures, catalog);
 
   const editando = Boolean(edicao);
   const minValidade = dataValidadeDesdeHoje(1);
@@ -80,9 +94,13 @@ export function NovoOrcamentoModal({ open, profissionais, edicao, onClose, onSav
     if (!open) return;
     setTermoCliente("");
     setClientes([]);
-    setBuscaProc("");
     setCategoriaAtiva("");
     setDesconto("");
+    setDescontoTipo("reais");
+    setSelectedProc("");
+    setValorCustom("");
+    setQuantidade("1");
+    setShowProcSelector(true);
     if (edicao) {
       const orc = edicao.orcamento;
       setCliente(orc.patient_id ? { id: orc.patient_id, nome: orc.patient_name } : null);
@@ -93,16 +111,16 @@ export function NovoOrcamentoModal({ open, profissionais, edicao, onClose, onSav
       const partes = separarObservacoesOrcamento(orc.observacoes);
       setCondicoes(partes.condicoes);
       setObservacoes(partes.observacoes);
-      setItens(
-        orc.itens
-          .filter((it) => it.procedure_id)
-          .map((it) => ({
-            procedure_id: it.procedure_id as number,
-            nome: it.nome_procedimento,
-            valor: it.valor_customizado,
-            qtd: it.quantidade,
-          })),
-      );
+      const itensEdit = orc.itens
+        .filter((it) => it.procedure_id)
+        .map((it) => ({
+          procedure_id: it.procedure_id as number,
+          nome: it.nome_procedimento,
+          valor: it.valor_customizado,
+          qtd: it.quantidade,
+        }));
+      setItens(itensEdit);
+      setShowProcSelector(itensEdit.length === 0);
     } else {
       setCliente(null);
       setProfessionalId("");
@@ -118,10 +136,16 @@ export function NovoOrcamentoModal({ open, profissionais, edicao, onClose, onSav
     if (!open) return;
     let ativo = true;
     setCarregandoProcs(true);
-    apiClient
-      .get("/clinica-beleza/procedures/?page_size=200&active=true")
-      .then(({ data }) => {
-        if (ativo) setProcedures(data.results || data || []);
+    Promise.all([
+      apiClient.get("/clinica-beleza/procedures/?page_size=200&active=true"),
+      ClinicaBelezaAPI.procedures.categorias.list().catch(() => []),
+      ClinicaBelezaAPI.me.get().catch(() => null),
+    ])
+      .then(([procsRes, cats, me]) => {
+        if (!ativo) return;
+        setProcedures(procsRes.data.results || procsRes.data || []);
+        setCatalog(Array.isArray(cats) ? cats.map((c) => ({ slug: c.slug, nome: c.nome })) : []);
+        setPodeEditarValor(Boolean(me?.is_administrador));
       })
       .catch(() => {
         if (ativo) toast.error("Não foi possível carregar os procedimentos.");
@@ -177,26 +201,34 @@ export function NovoOrcamentoModal({ open, profissionais, edicao, onClose, onSav
     };
   }, [open, salvando, onClose]);
 
-  const procedimentosVisiveis = useMemo(() => {
-    const q = buscaProc.trim().toLowerCase();
-    if (!q) return filtrados;
-    return filtrados.filter((p) => p.nome.toLowerCase().includes(q));
-  }, [filtrados, buscaProc]);
-
   const subtotalCent = subtotalItensCentavos(itens);
-  const descontoCent = Math.min(descontoParaCentavos(desconto), subtotalCent);
+  const descontoCent = descontoEmCentavos(desconto, descontoTipo, subtotalCent);
   const totalCent = subtotalCent - descontoCent;
+
+  const categoriaLabelAtiva = useMemo(
+    () => formatCategoriaLabelDisplay(procedureCategoriaLabel(categoriaAtiva, catalog) || categoriaAtiva),
+    [categoriaAtiva, catalog],
+  );
 
   if (!open) return null;
 
-  const adicionarProcedimento = (p: Procedure) => {
+  const adicionarItem = () => {
+    if (!selectedProc) return;
+    const proc = procedures.find((p) => p.id === Number(selectedProc));
+    if (!proc) return;
+    const valor = valorCustom || String(proc.preco ?? "0");
+    const qtd = Math.max(1, Math.floor(Number(quantidade)) || 1);
     setItens((prev) => {
-      const idx = prev.findIndex((it) => it.procedure_id === p.id);
+      const idx = prev.findIndex((it) => it.procedure_id === proc.id);
       if (idx >= 0) {
-        return prev.map((it, i) => (i === idx ? { ...it, qtd: it.qtd + 1 } : it));
+        return prev.map((it, i) => (i === idx ? { ...it, qtd: it.qtd + qtd, valor } : it));
       }
-      return [...prev, { procedure_id: p.id, nome: p.nome, valor: String(p.preco ?? "0"), qtd: 1 }];
+      return [...prev, { procedure_id: proc.id, nome: proc.nome, valor, qtd }];
     });
+    setSelectedProc("");
+    setValorCustom("");
+    setQuantidade("1");
+    setShowProcSelector(false);
   };
 
   const atualizarItem = (idx: number, patch: Partial<ItemForm>) =>
@@ -276,7 +308,6 @@ export function NovoOrcamentoModal({ open, profissionais, edicao, onClose, onSav
         </div>
 
         <div className="flex-1 min-h-0 overflow-y-auto lg:overflow-hidden grid grid-cols-1 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
-          {/* Coluna esquerda: cliente, profissional, validade, condições, observações */}
           <div className="p-5 sm:p-6 space-y-4 lg:overflow-y-auto lg:border-r border-gray-100 dark:border-neutral-700">
             <section className="space-y-1.5">
               <label className={FORM_LABEL_CLASS} htmlFor="orc-cliente">
@@ -337,39 +368,44 @@ export function NovoOrcamentoModal({ open, profissionais, edicao, onClose, onSav
               )}
             </section>
 
-            <section className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label className={FORM_LABEL_CLASS} htmlFor="orc-profissional">
-                  Profissional
-                </label>
-                <select
-                  id="orc-profissional"
-                  value={professionalId}
-                  onChange={(e) => setProfessionalId(e.target.value)}
-                  className={INPUT}
-                >
-                  <option value="">Profissional logado / não informado</option>
-                  {profissionais.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {entityName(p)}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div>
-                <label className={FORM_LABEL_CLASS} htmlFor="orc-validade">
-                  Validade até
-                </label>
-                <input
-                  id="orc-validade"
-                  type="date"
-                  value={dataValidade}
-                  min={minValidade}
-                  max={maxValidade}
-                  onChange={(e) => setDataValidade(e.target.value)}
-                  className={INPUT}
-                />
-              </div>
+            <section>
+              <label className={FORM_LABEL_CLASS} htmlFor="orc-profissional">
+                Profissional
+              </label>
+              <select
+                id="orc-profissional"
+                value={professionalId}
+                onChange={(e) => setProfessionalId(e.target.value)}
+                className={`${INPUT} max-w-full`}
+                title={
+                  (() => {
+                    const atual = profissionais.find((p) => String(p.id) === professionalId);
+                    return atual ? entityName(atual) : "Profissional logado / não informado";
+                  })()
+                }
+              >
+                <option value="">Profissional logado / não informado</option>
+                {profissionais.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {entityName(p)}
+                  </option>
+                ))}
+              </select>
+            </section>
+
+            <section>
+              <label className={FORM_LABEL_CLASS} htmlFor="orc-validade">
+                Validade até
+              </label>
+              <input
+                id="orc-validade"
+                type="date"
+                value={dataValidade}
+                min={minValidade}
+                max={maxValidade}
+                onChange={(e) => setDataValidade(e.target.value)}
+                className={INPUT}
+              />
             </section>
 
             <section>
@@ -401,64 +437,122 @@ export function NovoOrcamentoModal({ open, profissionais, edicao, onClose, onSav
             </section>
           </div>
 
-          {/* Coluna direita: procedimentos, itens, desconto e total */}
           <div className="p-5 sm:p-6 space-y-4 flex flex-col min-h-0 lg:overflow-y-auto">
             <section className="space-y-2">
               <p className={FORM_LABEL_CLASS}>Procedimentos</p>
-              <ProcedimentoCategoriaChips
-                categoriasDisponiveis={categoriasDisponiveis}
-                categoriaAtiva={categoriaAtiva}
-                onChange={setCategoriaAtiva}
-              />
-              <div className="relative">
-                <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
-                <input
-                  value={buscaProc}
-                  onChange={(e) => setBuscaProc(e.target.value)}
-                  className={`${INPUT} pl-8`}
-                  placeholder={
-                    categoriaAtiva
-                      ? `Buscar em ${procedureCategoriaLabel(categoriaAtiva)}…`
-                      : "Buscar procedimento…"
-                  }
-                />
-              </div>
-              <div className="max-h-48 overflow-y-auto rounded-lg border border-gray-200 dark:border-neutral-600 divide-y divide-gray-100 dark:divide-neutral-700">
-                {carregandoProcs ? (
-                  <p className="p-3 text-sm text-gray-500">Carregando procedimentos…</p>
-                ) : procedimentosVisiveis.length === 0 ? (
-                  <p className="p-3 text-sm text-gray-500">Nenhum procedimento encontrado.</p>
-                ) : (
-                  procedimentosVisiveis.map((p) => (
-                    <button
-                      key={p.id}
-                      type="button"
-                      onClick={() => adicionarProcedimento(p)}
-                      className="w-full flex items-center justify-between gap-3 px-3 py-2 text-left text-sm hover:bg-gray-50 dark:hover:bg-neutral-700"
-                    >
-                      <span className="min-w-0">
-                        <span className="block truncate text-gray-900 dark:text-gray-100">{p.nome}</span>
-                        {!categoriaAtiva ? (
-                          <span className="block text-[11px] text-gray-500 truncate">
-                            {procedureCategoriaLabel(procedureItemCategoriaSlug(p))}
-                          </span>
-                        ) : null}
-                      </span>
-                      <span className="shrink-0 inline-flex items-center gap-2 tabular-nums text-gray-700 dark:text-gray-300">
-                        {formatCurrency(p.preco)}
-                        <Plus size={14} style={{ color: "var(--cb-primary, #8B3D52)" }} />
-                      </span>
-                    </button>
-                  ))
-                )}
-              </div>
+              {itens.length === 0 || showProcSelector ? (
+                <div className="space-y-2 rounded-lg border border-gray-200 dark:border-neutral-600 p-3 bg-gray-50/70 dark:bg-neutral-900/30">
+                  <ProcedimentoCategoriaChips
+                    categoriasDisponiveis={categoriasDisponiveis}
+                    categoriaAtiva={categoriaAtiva}
+                    onChange={(slug) => {
+                      setCategoriaAtiva(slug);
+                      setSelectedProc("");
+                      setValorCustom("");
+                    }}
+                  />
+                  {carregandoProcs ? (
+                    <p className="text-sm text-gray-500">Carregando procedimentos…</p>
+                  ) : (
+                    <div className="flex flex-wrap gap-2 items-end">
+                      <div className="flex-1 min-w-[200px]">
+                        <select
+                          value={selectedProc}
+                          onChange={(e) => {
+                            setSelectedProc(e.target.value);
+                            const p = procedures.find((pr) => pr.id === Number(e.target.value));
+                            if (p) setValorCustom(String(p.preco ?? "0"));
+                          }}
+                          className={INPUT}
+                        >
+                          <option value="">
+                            {categoriaAtiva
+                              ? `Selecione de ${categoriaLabelAtiva}…`
+                              : "Selecione…"}
+                          </option>
+                          {filtrados.map((p) => (
+                            <option key={p.id} value={p.id}>
+                              {procedureSelectLabel(
+                                toUpperCase(p.nome),
+                                procedureItemCategoriaSlug(p),
+                                { includeCategorySuffix: !categoriaAtiva, catalog },
+                              )}{" "}
+                              — {formatCurrency(p.preco)}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <div className="w-28">
+                        <label className="block text-xs text-gray-500 mb-1" htmlFor="orc-valor-novo">
+                          Valor (R$)
+                        </label>
+                        <input
+                          id="orc-valor-novo"
+                          type="number"
+                          step="0.01"
+                          min="0"
+                          value={valorCustom}
+                          onChange={(e) => setValorCustom(e.target.value)}
+                          disabled={!podeEditarValor}
+                          className={`${INPUT} ${!podeEditarValor ? "opacity-70" : ""}`}
+                          title={
+                            podeEditarValor
+                              ? undefined
+                              : "Somente administradores alteram o valor unitário"
+                          }
+                        />
+                      </div>
+                      <div className="w-16">
+                        <label className="block text-xs text-gray-500 mb-1" htmlFor="orc-qtd-novo">
+                          Qtd
+                        </label>
+                        <input
+                          id="orc-qtd-novo"
+                          type="number"
+                          min="1"
+                          value={quantidade}
+                          onChange={(e) => setQuantidade(e.target.value)}
+                          className={INPUT}
+                        />
+                      </div>
+                      <button
+                        type="button"
+                        onClick={adicionarItem}
+                        disabled={!selectedProc}
+                        className="px-3 py-2 text-sm text-white rounded-lg disabled:opacity-50"
+                        style={{ backgroundColor: "var(--cb-primary, #8B3D52)" }}
+                      >
+                        Adicionar
+                      </button>
+                      {itens.length > 0 ? (
+                        <button
+                          type="button"
+                          onClick={() => setShowProcSelector(false)}
+                          className="px-3 py-2 text-sm text-gray-600 dark:text-gray-300"
+                        >
+                          Recolher
+                        </button>
+                      ) : null}
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setShowProcSelector(true)}
+                  className="text-sm font-medium"
+                  style={{ color: "var(--cb-primary, #8B3D52)" }}
+                >
+                  + Adicionar mais procedimentos
+                </button>
+              )}
             </section>
 
             <section className="space-y-2 flex-1 min-h-0">
               <p className={FORM_LABEL_CLASS}>Itens do orçamento</p>
               {itens.length === 0 ? (
                 <p className="rounded-lg border border-dashed border-gray-300 dark:border-neutral-600 p-4 text-center text-sm text-gray-500">
-                  Clique em um procedimento acima para adicioná-lo.
+                  Inclua um procedimento para montar o orçamento.
                 </p>
               ) : (
                 <div className="rounded-lg border border-gray-200 dark:border-neutral-600 overflow-x-auto">
@@ -477,15 +571,21 @@ export function NovoOrcamentoModal({ open, profissionais, edicao, onClose, onSav
                         <tr key={`${it.procedure_id}-${idx}`} className="border-t border-gray-100 dark:border-neutral-700">
                           <td className="px-3 py-2 text-gray-900 dark:text-gray-100">{it.nome}</td>
                           <td className="px-2 py-1.5">
-                            <input
-                              type="number"
-                              min="0"
-                              step="0.01"
-                              value={it.valor}
-                              onChange={(e) => atualizarItem(idx, { valor: e.target.value })}
-                              className={`${INPUT} text-right`}
-                              aria-label={`Valor de ${it.nome}`}
-                            />
+                            {podeEditarValor ? (
+                              <input
+                                type="number"
+                                min="0"
+                                step="0.01"
+                                value={it.valor}
+                                onChange={(e) => atualizarItem(idx, { valor: e.target.value })}
+                                className={`${INPUT} text-right`}
+                                aria-label={`Valor de ${it.nome}`}
+                              />
+                            ) : (
+                              <span className="block text-right tabular-nums px-1">
+                                {formatCurrency(it.valor)}
+                              </span>
+                            )}
                           </td>
                           <td className="px-2 py-1.5">
                             <input
@@ -493,7 +593,9 @@ export function NovoOrcamentoModal({ open, profissionais, edicao, onClose, onSav
                               min="1"
                               value={it.qtd}
                               onChange={(e) =>
-                                atualizarItem(idx, { qtd: Math.max(1, Math.floor(Number(e.target.value)) || 1) })
+                                atualizarItem(idx, {
+                                  qtd: Math.max(1, Math.floor(Number(e.target.value)) || 1),
+                                })
                               }
                               className={`${INPUT} text-center`}
                               aria-label={`Quantidade de ${it.nome}`}
@@ -526,18 +628,37 @@ export function NovoOrcamentoModal({ open, profissionais, edicao, onClose, onSav
                 <span className="tabular-nums">{formatCurrency(subtotalCent / 100)}</span>
               </div>
               <div className="flex items-center justify-between gap-3 text-sm text-gray-600 dark:text-gray-300">
-                <label htmlFor="orc-desconto">Desconto (R$)</label>
-                <input
-                  id="orc-desconto"
-                  type="number"
-                  min="0"
-                  step="0.01"
-                  value={desconto}
-                  onChange={(e) => setDesconto(e.target.value)}
-                  className={`${INPUT} w-32 text-right`}
-                  placeholder="0,00"
-                />
+                <label htmlFor="orc-desconto" className="shrink-0">
+                  Desconto
+                </label>
+                <div className="flex items-center gap-2">
+                  <select
+                    value={descontoTipo}
+                    onChange={(e) => setDescontoTipo(e.target.value as DescontoTipo)}
+                    className={`${INPUT} w-[4.5rem]`}
+                    aria-label="Tipo de desconto"
+                  >
+                    <option value="reais">R$</option>
+                    <option value="percentual">%</option>
+                  </select>
+                  <input
+                    id="orc-desconto"
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    value={desconto}
+                    onChange={(e) => setDesconto(e.target.value)}
+                    className={`${INPUT} w-28 text-right`}
+                    placeholder={descontoTipo === "percentual" ? "0" : "0,00"}
+                  />
+                </div>
               </div>
+              {descontoCent > 0 ? (
+                <div className="flex items-center justify-between text-xs text-gray-500">
+                  <span>Desconto aplicado</span>
+                  <span className="tabular-nums">− {formatCurrency(descontoCent / 100)}</span>
+                </div>
+              ) : null}
               <div className="flex items-center justify-between pt-2 border-t border-gray-200 dark:border-neutral-600">
                 <span className="font-semibold text-gray-900 dark:text-white">Total</span>
                 <span className="text-lg font-bold tabular-nums text-gray-900 dark:text-white">

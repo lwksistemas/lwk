@@ -1,7 +1,12 @@
 """CRUD de orçamentos de consulta."""
 from decimal import Decimal
 
+from django.utils import timezone
+
 from clinica_beleza.models import Consulta, OrcamentoConsulta, OrcamentoItem, Patient, Procedure, Professional
+
+DECISAO_ORIGEM_FUNCIONARIO = "FUNCIONARIO"
+DECISAO_ORIGEM_CLIENTE = "CLIENTE"
 
 
 def criar_orcamento(
@@ -100,19 +105,29 @@ def listar_orcamentos_consulta(consulta_id: int) -> list[dict]:
 
 
 def _serializar_orcamento(orc: OrcamentoConsulta) -> dict:
+    from clinica_beleza.orcamento.lista_service import data_validade_orcamento, _hoje_clinica
+
+    validade = data_validade_orcamento(orc.created_at, orc.validade_dias)
+    vencido = validade < _hoje_clinica() and orc.status in ("RASCUNHO", "ENVIADO")
     return {
         "id": orc.id,
         "consulta_id": orc.consulta_id,
         "patient_id": orc.patient_id,
         "patient_name": orc.patient.nome if orc.patient else "",
+        "professional_id": orc.professional_id,
         "professional_name": orc.professional.nome if orc.professional else "",
         "observacoes": orc.observacoes,
         "valor_total": str(orc.valor_total),
         "validade_dias": orc.validade_dias,
+        "data_validade": validade.isoformat(),
+        "vencido": vencido,
         "status": orc.status,
         "enviado_email": orc.enviado_email,
         "enviado_whatsapp": orc.enviado_whatsapp,
         "data_envio": orc.data_envio.isoformat() if orc.data_envio else None,
+        "decisao_em": orc.decisao_em.isoformat() if orc.decisao_em else None,
+        "decisao_por": orc.decisao_por or "",
+        "decisao_origem": orc.decisao_origem or "",
         "created_at": orc.created_at.isoformat(),
         "itens": [
             {
@@ -130,8 +145,14 @@ def _serializar_orcamento(orc: OrcamentoConsulta) -> dict:
     }
 
 
-def atualizar_status_orcamento(orcamento: OrcamentoConsulta, novo_status: str) -> OrcamentoConsulta:
-    """Marca orçamento como ACEITO ou RECUSADO (RASCUNHO/ENVIADO ou troca entre os dois)."""
+def atualizar_status_orcamento(
+    orcamento: OrcamentoConsulta,
+    novo_status: str,
+    *,
+    decidido_por: str = "",
+    origem: str = DECISAO_ORIGEM_FUNCIONARIO,
+) -> OrcamentoConsulta:
+    """Marca orçamento como ACEITO ou RECUSADO. Aceito fica protegido contra nova decisão."""
     novo = (novo_status or "").strip().upper()
     if novo not in ("ACEITO", "RECUSADO"):
         raise ValueError("Status deve ser ACEITO ou RECUSADO.")
@@ -139,8 +160,18 @@ def atualizar_status_orcamento(orcamento: OrcamentoConsulta, novo_status: str) -
         raise ValueError(f"Não é possível alterar orçamento com status {orcamento.status}.")
     if orcamento.status == novo:
         return orcamento
+    if orcamento.status == "ACEITO":
+        raise ValueError("Orçamento aceito não pode ser alterado.")
+    origem_norm = (origem or DECISAO_ORIGEM_FUNCIONARIO).strip().upper()
+    if origem_norm not in (DECISAO_ORIGEM_FUNCIONARIO, DECISAO_ORIGEM_CLIENTE):
+        origem_norm = DECISAO_ORIGEM_FUNCIONARIO
     orcamento.status = novo
-    orcamento.save(update_fields=["status", "updated_at"])
+    orcamento.decisao_em = timezone.now()
+    orcamento.decisao_por = (decidido_por or "").strip()[:150]
+    orcamento.decisao_origem = origem_norm
+    orcamento.save(
+        update_fields=["status", "decisao_em", "decisao_por", "decisao_origem", "updated_at"],
+    )
     return orcamento
 
 

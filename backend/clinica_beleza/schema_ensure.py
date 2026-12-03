@@ -20,6 +20,7 @@ MIGRATION_PATIENT_FOTO_URL = "0048_patient_foto_url"
 MIGRATION_PATIENT_ANAMNESE = "0019_consulta_anamnese_evolucao"
 MIGRATION_ORCAMENTO = "0077_orcamento_consulta"
 MIGRATION_ORCAMENTO_ITEM_LOJA = "0078_orcamento_item_loja_id"
+MIGRATION_ORCAMENTO_DECISAO = "0126_orcamento_decisao"
 MIGRATION_PATIENT_PRAZO = "0081_patient_prazo_pagamento"
 MIGRATION_PAYMENT_VENCIMENTO = "0082_payment_data_vencimento"
 MIGRATION_PROTOCOLO_COMERCIAL = "0084_protocolo_comercial"
@@ -341,12 +342,34 @@ def _ensure_orcamento_item_loja_id(cursor) -> None:
     _record_clinica_migration(cursor, MIGRATION_ORCAMENTO_ITEM_LOJA)
 
 
+def _ensure_orcamento_decisao_fields(cursor) -> None:
+    """Colunas de auditoria de aceitação/recusa. Nunca DROP/DELETE."""
+    if not table_exists(cursor, ORCAMENTO_CONSULTA_TABLE):
+        return
+    if not column_exists(cursor, ORCAMENTO_CONSULTA_TABLE, "decisao_em"):
+        cursor.execute(
+            f"ALTER TABLE {ORCAMENTO_CONSULTA_TABLE} ADD COLUMN decisao_em TIMESTAMPTZ NULL",
+        )
+    if not column_exists(cursor, ORCAMENTO_CONSULTA_TABLE, "decisao_por"):
+        cursor.execute(
+            f"ALTER TABLE {ORCAMENTO_CONSULTA_TABLE} "
+            f"ADD COLUMN decisao_por VARCHAR(150) NOT NULL DEFAULT ''",
+        )
+    if not column_exists(cursor, ORCAMENTO_CONSULTA_TABLE, "decisao_origem"):
+        cursor.execute(
+            f"ALTER TABLE {ORCAMENTO_CONSULTA_TABLE} "
+            f"ADD COLUMN decisao_origem VARCHAR(20) NOT NULL DEFAULT ''",
+        )
+    _record_clinica_migration(cursor, MIGRATION_ORCAMENTO_DECISAO)
+
+
 def ensure_orcamento_tables(cursor) -> bool:
     """Cria tabelas de orçamento da consulta se ausentes no schema atual."""
     consulta_ok = table_exists(cursor, ORCAMENTO_CONSULTA_TABLE)
     item_ok = table_exists(cursor, ORCAMENTO_ITEM_TABLE)
     if consulta_ok and item_ok:
         _ensure_orcamento_item_loja_id(cursor)
+        _ensure_orcamento_decisao_fields(cursor)
         _record_clinica_migration(cursor, MIGRATION_ORCAMENTO)
         return True
 
@@ -428,6 +451,7 @@ def ensure_orcamento_tables(cursor) -> bool:
         )
 
     _ensure_orcamento_item_loja_id(cursor)
+    _ensure_orcamento_decisao_fields(cursor)
     _record_clinica_migration(cursor, MIGRATION_ORCAMENTO)
     return True
 

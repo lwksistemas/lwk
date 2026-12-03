@@ -45,6 +45,8 @@ _CNPJ_E_RESTO = re.compile(
     r"^([\d./-]{14,18})\s+(.+)$",
 )
 
+PREFIXO_CONDICOES = "Condições: "
+
 
 def _format_brl(valor) -> str:
     """R$ 3.580,00"""
@@ -58,6 +60,36 @@ def observacoes_para_exibicao(texto: str) -> str:
     if not t or "\n" in t:
         return t
     return _OBS_SPLIT.sub("\n", t).strip()
+
+
+def separar_condicoes_observacoes(texto: str) -> tuple[str, str]:
+    """Separa bloco 'Condições: ...' das observações livres."""
+    t = (texto or "").strip()
+    if not t.startswith(PREFIXO_CONDICOES):
+        return "", t
+    resto = t[len(PREFIXO_CONDICOES):]
+    if "\n\n" in resto:
+        condicoes, obs = resto.split("\n\n", 1)
+        return condicoes.strip(), obs.strip()
+    return resto.strip(), ""
+
+
+def totais_orcamento_exibicao(itens: list, valor_total) -> tuple[Decimal, Decimal, Decimal]:
+    """Subtotal (catálogo), desconto implícito e total final — sem alterar valores gravados."""
+    total = Decimal(str(valor_total or 0)).quantize(Decimal("0.01"))
+    catalogo = sum(
+        (Decimal(str(getattr(it, "valor_original", 0) or 0)) * int(getattr(it, "quantidade", 1) or 1))
+        for it in itens
+    )
+    catalogo = Decimal(catalogo).quantize(Decimal("0.01"))
+    if catalogo > total:
+        return catalogo, (catalogo - total).quantize(Decimal("0.01")), total
+    liquido = sum(
+        (Decimal(str(getattr(it, "valor_customizado", 0) or 0)) * int(getattr(it, "quantidade", 1) or 1))
+        for it in itens
+    )
+    liquido = Decimal(liquido).quantize(Decimal("0.01")) if itens else total
+    return liquido or total, Decimal("0.00"), total
 
 
 def _observacoes_html_pdf(texto: str) -> str:
@@ -96,6 +128,14 @@ def _fmt_hora_orcamento(dt) -> str:
     if timezone.is_aware(dt):
         dt = timezone.localtime(dt)
     return dt.strftime("%d/%m/%Y %H:%M")
+
+
+def _fmt_data(dt) -> str:
+    if not dt:
+        return "—"
+    if hasattr(dt, "strftime"):
+        return dt.strftime("%d/%m/%Y")
+    return str(dt)
 
 
 def _linha_orcamento(story, rotulo: str, valor: str, style) -> None:
@@ -155,7 +195,7 @@ def _build_pdf(
     com_timbrado: bool = False,
     logo_url: str = "",
 ) -> bytes:
-    """PDF do orçamento no visual do pedido de compra (vinho + marca d'água)."""
+    """PDF comercial do orçamento (timbrado preservado; sem marca-d'água no quadro de validade)."""
     from reportlab.lib import colors
     from reportlab.lib.enums import TA_CENTER, TA_LEFT, TA_RIGHT
     from reportlab.lib.pagesizes import A4
@@ -163,7 +203,7 @@ def _build_pdf(
     from reportlab.lib.units import cm, mm
     from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
-    from clinica_beleza.pdf_common import QuadroComMarcaDagua, logo_image, watermark_logo_bytes
+    from clinica_beleza.pdf_common import logo_image
     from core.phone_utils import telefone_exibicao_brasileiro
 
     vinho = colors.HexColor("#8B3D52")
@@ -183,8 +223,8 @@ def _build_pdf(
     story = []
     base = getSampleStyleSheet()
     s_title = ParagraphStyle(
-        "OrcTitle", parent=base["Heading1"], fontSize=16, textColor=vinho,
-        alignment=TA_LEFT, spaceBefore=0, spaceAfter=0, leading=18,
+        "OrcTitle", parent=base["Heading1"], fontSize=18, textColor=vinho,
+        alignment=TA_LEFT, spaceBefore=0, spaceAfter=2, leading=22, fontName="Helvetica-Bold",
     )
     s_section = ParagraphStyle(
         "OrcSection", parent=base["Normal"], fontSize=10, fontName="Helvetica-Bold",
@@ -214,11 +254,23 @@ def _build_pdf(
         "OrcObs", parent=base["Normal"], fontSize=8, leading=11, spaceBefore=1, spaceAfter=1,
     )
     s_box = ParagraphStyle(
-        "OrcBox", parent=base["Normal"], fontSize=8, leading=11, spaceBefore=0, spaceAfter=1,
+        "OrcBox", parent=base["Normal"], fontSize=9, leading=12, spaceBefore=0, spaceAfter=1,
+    )
+    s_box_destaque = ParagraphStyle(
+        "OrcBoxDest", parent=base["Normal"], fontSize=10, leading=13,
+        fontName="Helvetica-Bold", textColor=vinho, spaceBefore=0, spaceAfter=2,
     )
     s_disc = ParagraphStyle(
         "OrcDisc", parent=base["Normal"], fontSize=7, leading=9,
         textColor=colors.HexColor("#666666"), spaceBefore=2, spaceAfter=0,
+    )
+    s_total_label = ParagraphStyle(
+        "OrcTotalL", parent=base["Normal"], fontSize=11, fontName="Helvetica-Bold",
+        textColor=vinho, leading=14,
+    )
+    s_total_valor = ParagraphStyle(
+        "OrcTotalV", parent=base["Normal"], fontSize=12, fontName="Helvetica-Bold",
+        textColor=vinho, alignment=TA_RIGHT, leading=14,
     )
 
     titulo_txt = f"ORÇAMENTO Nº {orcamento.id:02d}"
@@ -260,7 +312,7 @@ def _build_pdf(
             _linha_orcamento(story, "E-mail", ctx_loja["loja_email"], s_line)
 
     story.append(Spacer(1, 3 * mm))
-    story.append(Paragraph("<b>Dados do Paciente</b>", s_section))
+    story.append(Paragraph("<b>Cliente</b>", s_section))
     paciente = orcamento.patient
     _linha_orcamento(story, "Nome", getattr(paciente, "nome", "") or "", s_line)
     _linha_orcamento(
@@ -275,7 +327,7 @@ def _build_pdf(
 
     if orcamento.professional:
         story.append(Spacer(1, 2 * mm))
-        story.append(Paragraph("<b>Profissional</b>", s_section))
+        story.append(Paragraph("<b>Profissional responsável</b>", s_section))
         _linha_orcamento(story, "Nome", orcamento.professional.nome or "", s_line)
 
     story.append(Spacer(1, 3 * mm))
@@ -310,32 +362,50 @@ def _build_pdf(
     tabela.hAlign = "LEFT"
     story.append(tabela)
 
-    resumo = Table([["Valor total", _format_brl(orcamento.valor_total)]], colWidths=[5 * cm, 5 * cm])
-    resumo.setStyle(TableStyle([
-        ("FONTSIZE", (0, 0), (-1, -1), 10),
-        ("FONTNAME", (0, 0), (-1, -1), "Helvetica-Bold"),
-        ("ALIGN", (1, 0), (1, 0), "RIGHT"),
-        ("TOPPADDING", (0, 0), (-1, -1), 5),
-        ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
+    subtotal, desconto, total = totais_orcamento_exibicao(itens, orcamento.valor_total)
+    resumo_rows = [
+        ["Subtotal", _format_brl(subtotal)],
+    ]
+    if desconto > 0:
+        resumo_rows.append(["Desconto", f"- {_format_brl(desconto)}"])
+    resumo_rows.append([
+        Paragraph("Valor total", s_total_label),
+        Paragraph(_format_brl(total), s_total_valor),
+    ])
+    resumo = Table(resumo_rows, colWidths=[5 * cm, 5 * cm])
+    last = len(resumo_rows) - 1
+    style_resumo = [
+        ("FONTSIZE", (0, 0), (-1, max(0, last - 1)), 9),
+        ("ALIGN", (1, 0), (1, -1), "RIGHT"),
+        ("TOPPADDING", (0, 0), (-1, -1), 4),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
         ("LEFTPADDING", (0, 0), (-1, -1), 6),
         ("RIGHTPADDING", (0, 0), (-1, -1), 6),
-        ("BACKGROUND", (0, 0), (-1, -1), fundo),
-        ("BOX", (0, 0), (-1, -1), 0.5, vinho),
-        ("TEXTCOLOR", (1, 0), (1, 0), vinho),
-    ]))
+        ("BACKGROUND", (0, last), (-1, last), fundo),
+        ("BOX", (0, last), (-1, last), 1, vinho),
+        ("TOPPADDING", (0, last), (-1, last), 8),
+        ("BOTTOMPADDING", (0, last), (-1, last), 8),
+    ]
+    resumo.setStyle(TableStyle(style_resumo))
     resumo.hAlign = "LEFT"
     story.append(Spacer(1, 3 * mm))
     story.append(resumo)
 
-    if orcamento.observacoes:
+    condicoes, observacoes = separar_condicoes_observacoes(orcamento.observacoes or "")
+    if condicoes:
+        story.append(Spacer(1, 3 * mm))
+        story.append(Paragraph("<b>Condições de pagamento</b>", s_section))
+        story.append(Paragraph(html.escape(condicoes).replace("\n", "<br/>"), s_obs))
+
+    if observacoes:
         story.append(Spacer(1, 3 * mm))
         story.append(Paragraph("<b>Observações</b>", s_section))
-        story.append(Paragraph(_observacoes_html_pdf(orcamento.observacoes), s_obs))
+        story.append(Paragraph(_observacoes_html_pdf(observacoes), s_obs))
 
     data_validade = orcamento.created_at + timedelta(days=orcamento.validade_dias or 30)
     box_linhas = [
-        Paragraph("<b>Validade e emissão</b>", s_box),
-        Paragraph(f"<b>Válido até:</b> {data_validade:%d/%m/%Y}", s_box),
+        Paragraph("Validade e emissão", s_box_destaque),
+        Paragraph(f"<b>Válido até:</b> {_fmt_data(data_validade)}", s_box),
         Paragraph(f"<b>Emitido em:</b> {_fmt_hora_orcamento(orcamento.created_at)}", s_box),
     ]
     if orcamento.professional and orcamento.professional.nome:
@@ -347,20 +417,21 @@ def _build_pdf(
         "Este orçamento é meramente informativo e não constitui contrato de prestação de serviço.",
         s_disc,
     ))
+    # Sem marca-d'água: o quadro de validade precisa ficar legível.
     quadro = Table([[linha] for linha in box_linhas], colWidths=[17 * cm])
     quadro.setStyle(TableStyle([
         ("VALIGN", (0, 0), (-1, -1), "TOP"),
         ("LEFTPADDING", (0, 0), (-1, -1), 10),
         ("RIGHTPADDING", (0, 0), (-1, -1), 10),
         ("TOPPADDING", (0, 0), (-1, 0), 10),
-        ("BOTTOMPADDING", (0, -1), (-1, -1), 14),
+        ("BOTTOMPADDING", (0, -1), (-1, -1), 12),
         ("TOPPADDING", (0, 1), (-1, -1), 2),
         ("BOTTOMPADDING", (0, 0), (-1, -2), 2),
-        ("BOX", (0, 0), (-1, -1), 0.5, borda),
+        ("BOX", (0, 0), (-1, -1), 1, vinho),
+        ("BACKGROUND", (0, 0), (-1, -1), fundo),
     ]))
-    wm = watermark_logo_bytes(logo_url) if logo_url else None
     story.append(Spacer(1, 6 * mm))
-    story.append(QuadroComMarcaDagua(quadro, wm))
+    story.append(quadro)
 
     doc.build(story)
     buffer.seek(0)

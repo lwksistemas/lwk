@@ -75,9 +75,26 @@ class ObservacoesHtmlPdfTest(SimpleTestCase):
 
 
 class BuildPdfOrcamentoTest(SimpleTestCase):
-    @patch("clinica_beleza.pdf_common.watermark.watermark_logo_bytes", return_value=None)
     @patch("clinica_beleza.pdf_common.logo.logo_image", return_value=None)
-    def test_gera_pdf_no_visual_do_pedido(self, _logo, _wm):
+    def test_gera_pdf_comercial(self, _logo):
+        orc = _orcamento()
+        orc.observacoes = "Condições: Pix em 3x\n\nCliente preferencial"
+        itens = [
+            SimpleNamespace(
+                nome_procedimento="MESOTERAPIA CAPILAR",
+                quantidade=1,
+                valor_original=Decimal("300.00"),
+                valor_customizado=Decimal("280.00"),
+                subtotal=Decimal("280.00"),
+            ),
+            SimpleNamespace(
+                nome_procedimento="DEPILAÇÃO A LASER FAIXA DA BARBA",
+                quantidade=1,
+                valor_original=Decimal("130.00"),
+                valor_customizado=Decimal("130.00"),
+                subtotal=Decimal("130.00"),
+            ),
+        ]
         pdf = _build_pdf(
             {
                 "loja_nome": "Clínica Harmonis",
@@ -87,8 +104,8 @@ class BuildPdfOrcamentoTest(SimpleTestCase):
                 "loja_telefone": "(16) 99962-1823",
                 "loja_email": "contato@harmonis.com",
             },
-            _orcamento(),
-            _itens(),
+            orc,
+            itens,
             com_timbrado=False,
             logo_url="",
         )
@@ -96,11 +113,18 @@ class BuildPdfOrcamentoTest(SimpleTestCase):
         texto = "".join(page.extract_text() or "" for page in PdfReader(BytesIO(pdf)).pages)
         self.assertIn("ORÇAMENTO Nº 07", texto)
         self.assertIn("Dados da Clínica", texto)
-        self.assertIn("Dados do Paciente", texto)
+        self.assertIn("Cliente", texto)
+        self.assertIn("Profissional responsável", texto)
         self.assertIn("Procedimentos", texto)
         self.assertIn("MESOTERAPIA CAPILAR", texto)
         self.assertIn("410,00", texto)
+        self.assertIn("Subtotal", texto)
+        self.assertIn("Desconto", texto)
+        self.assertIn("Condições de pagamento", texto)
+        self.assertIn("Pix em 3x", texto)
+        self.assertIn("Observações", texto)
         self.assertIn("(16) 99962-1823", texto)
         self.assertNotIn("5516999621823", texto)
         self.assertIn("Válido até:", texto)
         self.assertIn("meramente informativo", texto)
+        self.assertIn("não constitui contrato", texto)

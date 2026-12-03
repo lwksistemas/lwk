@@ -28,6 +28,9 @@ export interface OrcamentoLista {
   created_at: string;
   enviado_email: boolean;
   enviado_whatsapp: boolean;
+  decisao_em?: string | null;
+  decisao_por?: string;
+  decisao_origem?: string;
 }
 
 export interface OrcamentosResumo {
@@ -88,7 +91,9 @@ export function emptyMessageOrcamentos(opts: {
   profissionalId?: number | null;
 }): string {
   if (opts.search?.trim()) return "Nenhum orçamento encontrado para a pesquisa.";
-  if (opts.vista === "pendentes") return "Nenhum orçamento pendente no período.";
+  if (opts.vista === "pendentes") {
+    return "Nenhum orçamento pendente (ainda válidos) no período.";
+  }
   if (opts.vista === "aceitos") return "Nenhum orçamento aceito no período.";
   if (opts.vista === "recusados") return "Nenhum orçamento recusado no período.";
   if (opts.profissionalId) return "Nenhum orçamento deste profissional no período.";
@@ -158,8 +163,26 @@ export function subtotalItensCentavos(itens: ItemForm[]): number {
   return itens.reduce((acc, it) => acc + paraCentavos(it.valor) * it.qtd, 0);
 }
 
+export type DescontoTipo = "reais" | "percentual";
+
 export function descontoParaCentavos(desconto: string): number {
   return Math.max(0, paraCentavos(desconto || "0"));
+}
+
+/** Converte o valor informado (R$ ou %) em centavos de desconto sobre o subtotal. */
+export function descontoEmCentavos(
+  desconto: string,
+  tipo: DescontoTipo,
+  subtotalCentavos: number,
+): number {
+  const subtotal = Math.max(0, subtotalCentavos);
+  if (tipo === "percentual") {
+    const pct = parseFloat(String(desconto || "0").replace(",", "."));
+    if (!Number.isFinite(pct) || pct <= 0) return 0;
+    const limitado = Math.min(100, Math.max(0, pct));
+    return Math.min(subtotal, Math.round((subtotal * limitado) / 100));
+  }
+  return Math.min(subtotal, descontoParaCentavos(desconto));
 }
 
 /**
@@ -185,7 +208,25 @@ export function aplicarDescontoNosItens(
     const diff = alvoTotal - atual;
     if (diff !== 0) {
       const idx = itens.findIndex((it, i) => it.qtd === 1 && unidades[i] + diff >= 0);
-      if (idx >= 0) unidades[idx] += diff;
+      if (idx >= 0) {
+        unidades[idx] += diff;
+      } else {
+        // Ajuste no item com maior quantidade quando nenhum tem qtd=1.
+        let melhor = -1;
+        for (let i = 0; i < itens.length; i++) {
+          if (unidades[i] * itens[i].qtd + diff < 0) continue;
+          if (melhor < 0 || itens[i].qtd >= itens[melhor].qtd) melhor = i;
+        }
+        if (melhor >= 0) {
+          const ajusteUnit = Math.trunc(diff / itens[melhor].qtd);
+          unidades[melhor] += ajusteUnit;
+          const resto = diff - ajusteUnit * itens[melhor].qtd;
+          if (resto !== 0) {
+            const idxUnit = itens.findIndex((it, i) => it.qtd === 1 && unidades[i] + resto >= 0);
+            if (idxUnit >= 0) unidades[idxUnit] += resto;
+          }
+        }
+      }
     }
   }
 
@@ -194,4 +235,31 @@ export function aplicarDescontoNosItens(
     valor_customizado: (unidades[i] / 100).toFixed(2),
     quantidade: it.qtd,
   }));
+}
+
+/** Totais de exibição: subtotal de catálogo, desconto implícito e total gravado. */
+export function totaisOrcamentoExibicao(
+  itens: Array<{ valor_original?: string | number; valor_customizado: string | number; quantidade: number }>,
+  valorTotal: string | number,
+): { subtotal: number; desconto: number; total: number } {
+  const total = Math.round(paraCentavos(valorTotal)) / 100;
+  const catalogo =
+    Math.round(
+      itens.reduce(
+        (acc, it) => acc + paraCentavos(it.valor_original ?? it.valor_customizado) * it.quantidade,
+        0,
+      ),
+    ) / 100;
+  if (catalogo > total + 0.009) {
+    return {
+      subtotal: catalogo,
+      desconto: Math.round((catalogo - total) * 100) / 100,
+      total,
+    };
+  }
+  const liquido =
+    Math.round(
+      itens.reduce((acc, it) => acc + paraCentavos(it.valor_customizado) * it.quantidade, 0),
+    ) / 100;
+  return { subtotal: liquido || total, desconto: 0, total };
 }

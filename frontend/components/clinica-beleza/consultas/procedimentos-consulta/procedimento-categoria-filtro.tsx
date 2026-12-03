@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import {
   PROCEDURE_CATEGORIA_OPTIONS,
   type CategoriaCatalogItem,
+  formatCategoriaLabelDisplay,
   procedureCategoriaLabel,
   procedureItemCategoriaSlug,
 } from "@/lib/clinica-beleza-categories";
@@ -24,7 +25,7 @@ export function listarCategoriasProcedimento<T extends ComCategoria>(
   const cards: CategoriaChip[] = PROCEDURE_CATEGORIA_OPTIONS.filter((o) => (counts.get(o.value) || 0) > 0).map(
     (o) => ({
       value: o.value,
-      label: procedureCategoriaLabel(o.value, catalog) || o.label,
+      label: formatCategoriaLabelDisplay(procedureCategoriaLabel(o.value, catalog) || o.label),
       count: counts.get(o.value) || 0,
     }),
   );
@@ -32,7 +33,7 @@ export function listarCategoriasProcedimento<T extends ComCategoria>(
     if (!cards.some((c) => c.value === slug)) {
       cards.push({
         value: slug,
-        label: procedureCategoriaLabel(slug, catalog) || slug,
+        label: formatCategoriaLabelDisplay(procedureCategoriaLabel(slug, catalog) || slug),
         count,
       });
     }

@@ -2,9 +2,11 @@ import { describe, expect, it } from "vitest";
 import {
   aplicarDescontoNosItens,
   buildOrcamentosListQueryParams,
+  descontoEmCentavos,
   formatDataValidade,
   montarObservacoesOrcamento,
   separarObservacoesOrcamento,
+  totaisOrcamentoExibicao,
   validadeDiasAteData,
 } from "@/components/clinica-beleza/orcamentos-page/orcamentos-page-utils";
 
@@ -53,5 +55,22 @@ describe("observações e desconto", () => {
     const out = aplicarDescontoNosItens(itens, 5000);
     const soma = out.reduce((acc, it) => acc + Number(it.valor_customizado) * it.quantidade, 0);
     expect(soma).toBeCloseTo(150, 2);
+  });
+
+  it("converte desconto percentual em centavos", () => {
+    expect(descontoEmCentavos("10", "percentual", 20000)).toBe(2000);
+    expect(descontoEmCentavos("50", "reais", 20000)).toBe(5000);
+  });
+
+  it("calcula totais de exibição com desconto implícito", () => {
+    expect(
+      totaisOrcamentoExibicao(
+        [
+          { valor_original: "100", valor_customizado: "90", quantidade: 1 },
+          { valor_original: "100", valor_customizado: "90", quantidade: 1 },
+        ],
+        "180",
+      ),
+    ).toEqual({ subtotal: 200, desconto: 20, total: 180 });
   });
 });

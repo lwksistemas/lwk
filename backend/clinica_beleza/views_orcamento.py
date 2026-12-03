@@ -129,10 +129,26 @@ class OrcamentoDetalheView(_OrcamentoObjectMixin, APIView):
         if not serializer.is_valid():
             return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
         try:
-            atualizar_status_orcamento(orcamento, serializer.validated_data["status"])
+            from clinica_beleza.me_service import resolve_user_display_name
+            from clinica_beleza.orcamento.service import DECISAO_ORIGEM_FUNCIONARIO
+
+            origem = (request.data.get("origem") or DECISAO_ORIGEM_FUNCIONARIO).strip().upper()
+            decidido_por = resolve_user_display_name(request.user)
+            atualizar_status_orcamento(
+                orcamento,
+                serializer.validated_data["status"],
+                decidido_por=decidido_por,
+                origem=origem,
+            )
         except ValueError as e:
             return Response({"error": str(e)}, status=status.HTTP_400_BAD_REQUEST)
-        return Response({"id": orcamento.id, "status": orcamento.status})
+        return Response({
+            "id": orcamento.id,
+            "status": orcamento.status,
+            "decisao_em": orcamento.decisao_em.isoformat() if orcamento.decisao_em else None,
+            "decisao_por": orcamento.decisao_por or "",
+            "decisao_origem": orcamento.decisao_origem or "",
+        })
 
     def delete(self, request, orcamento_id):
         orcamento, err = self.object_or_404(orcamento_id)

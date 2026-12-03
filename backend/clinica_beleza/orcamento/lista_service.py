@@ -5,7 +5,8 @@ from datetime import date, datetime, timedelta
 from decimal import Decimal
 from zoneinfo import ZoneInfo
 
-from django.db.models import Count, Q, Sum, Value
+from django.db.models import Count, DateField, Q, Sum, Value
+from django.db.models.expressions import RawSQL
 from django.db.models.functions import Coalesce
 from django.utils.dateparse import parse_date
 
@@ -13,6 +14,7 @@ from clinica_beleza.models.orcamento import OrcamentoConsulta
 from clinica_beleza.patient_search import digits_only, sanitize_search_term
 
 TZ_CLINICA = ZoneInfo("America/Sao_Paulo")
+TZ_CLINICA_NAME = "America/Sao_Paulo"
 
 STATUS_PENDENTES = ("RASCUNHO", "ENVIADO")
 
@@ -30,6 +32,23 @@ def data_validade_orcamento(created_at, validade_dias: int) -> date:
 
 def _hoje_clinica() -> date:
     return datetime.now(TZ_CLINICA).date()
+
+
+def annotate_data_validade(qs):
+    """Data de validade calculada no banco (fuso da clínica)."""
+    return qs.annotate(
+        _data_validade=RawSQL(
+            "(timezone(%s, created_at))::date + GREATEST(COALESCE(validade_dias, 30), 1)",
+            [TZ_CLINICA_NAME],
+            output_field=DateField(),
+        ),
+    )
+
+
+def filtrar_nao_vencidos(qs, *, hoje: date | None = None):
+    """Mantém só orçamentos ainda dentro da validade."""
+    ref = hoje or _hoje_clinica()
+    return annotate_data_validade(qs).filter(_data_validade__gte=ref)
 
 
 def _serializar_orcamento_lista(orc: OrcamentoConsulta, *, hoje: date | None = None) -> dict:
@@ -53,6 +72,9 @@ def _serializar_orcamento_lista(orc: OrcamentoConsulta, *, hoje: date | None = N
         "enviado_email": orc.enviado_email,
         "enviado_whatsapp": orc.enviado_whatsapp,
         "data_envio": orc.data_envio.isoformat() if orc.data_envio else None,
+        "decisao_em": orc.decisao_em.isoformat() if getattr(orc, "decisao_em", None) else None,
+        "decisao_por": getattr(orc, "decisao_por", "") or "",
+        "decisao_origem": getattr(orc, "decisao_origem", "") or "",
         "created_at": orc.created_at.isoformat() if orc.created_at else None,
     }
 
@@ -88,7 +110,8 @@ def filtrar_orcamentos_lista(qs, params):
     vista = (params.get("vista") or "").strip().lower()
     status = (params.get("status") or "").strip().upper()
     if vista == "pendentes":
-        qs = qs.filter(status__in=STATUS_PENDENTES)
+        # Pendentes = rascunho/enviado ainda dentro da validade (vencidos saem do indicador).
+        qs = filtrar_nao_vencidos(qs.filter(status__in=STATUS_PENDENTES))
     elif vista == "aceitos" or status == "ACEITO":
         qs = qs.filter(status="ACEITO")
     elif vista == "recusados" or status == "RECUSADO":
@@ -113,30 +136,38 @@ def filtrar_orcamentos_lista(qs, params):
 
 
 def resumo_orcamentos(params) -> dict:
-    """Indicadores: pendentes/aceitos/recusados + totais (ignoram vista/status da lista)."""
+    """Indicadores: pendentes/aceitos/recusados + totais (ignoram vista/status da lista).
+
+    Pendentes e total em aberto consideram só orçamentos ainda válidos
+    (vencidos não entram no indicador).
+    """
     params_base = {}
     for key in params.keys():
         if key in ("vista", "status", "page", "page_size", "lista"):
             continue
         params_base[key] = params.get(key)
     qs = filtrar_orcamentos_lista(OrcamentoConsulta.objects.all(), params_base)
+    pendentes_qs = filtrar_nao_vencidos(qs.filter(status__in=STATUS_PENDENTES))
+    pendentes_ids = list(pendentes_qs.values_list("id", flat=True))
     agg = qs.aggregate(
-        pendentes=Count("id", filter=Q(status__in=STATUS_PENDENTES)),
         aceitos=Count("id", filter=Q(status="ACEITO")),
         recusados=Count("id", filter=Q(status="RECUSADO")),
-        total_em_aberto=Coalesce(
-            Sum("valor_total", filter=Q(status__in=STATUS_PENDENTES)),
-            Value(Decimal("0")),
-        ),
         total_aceito=Coalesce(
             Sum("valor_total", filter=Q(status="ACEITO")),
             Value(Decimal("0")),
         ),
     )
+    total_em_aberto = (
+        qs.filter(id__in=pendentes_ids).aggregate(
+            total=Coalesce(Sum("valor_total"), Value(Decimal("0"))),
+        )["total"]
+        if pendentes_ids
+        else Decimal("0")
+    )
     return {
-        "pendentes": int(agg["pendentes"] or 0),
+        "pendentes": len(pendentes_ids),
         "aceitos": int(agg["aceitos"] or 0),
         "recusados": int(agg["recusados"] or 0),
-        "total_em_aberto": float(agg["total_em_aberto"] or 0),
+        "total_em_aberto": float(total_em_aberto or 0),
         "total_aceito": float(agg["total_aceito"] or 0),
     }

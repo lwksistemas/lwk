@@ -19,10 +19,15 @@ export interface Orcamento {
   observacoes: string;
   valor_total: string;
   validade_dias: number;
+  data_validade?: string | null;
+  vencido?: boolean;
   status: string;
   enviado_email: boolean;
   enviado_whatsapp: boolean;
   data_envio: string | null;
+  decisao_em?: string | null;
+  decisao_por?: string;
+  decisao_origem?: string;
   created_at: string;
   itens: OrcamentoItem[];
 }

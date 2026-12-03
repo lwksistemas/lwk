@@ -111,10 +111,10 @@ export function OrcamentoAcoesMenu({ orcamento, acessoClinico = false, onAction 
             {item("email", "Enviar por e-mail", <Mail size={14} />)}
             {item("whatsapp", "Enviar por WhatsApp", <MessageCircle size={14} />)}
             {!aceito ? item("aceitar", "Aceitar", <Check size={14} />) : null}
-            {!recusado ? item("recusar", "Recusar", <Ban size={14} />) : null}
+            {!aceito && !recusado ? item("recusar", "Recusar", <Ban size={14} />) : null}
             {!aceito ? item("editar", "Editar", <Pencil size={14} />) : null}
             {acessoClinico ? item("prontuario", "Ver prontuário", <BookOpen size={14} />) : null}
-            {item("excluir", "Excluir", <Trash2 size={14} />, true)}
+            {!aceito ? item("excluir", "Excluir", <Trash2 size={14} />, true) : null}
           </div>,
           document.body,
         )

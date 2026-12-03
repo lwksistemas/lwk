@@ -15,6 +15,11 @@ class OrcamentoConsulta(LojaIsolationMixin, models.Model):
         ("ACEITO", "Aceito"),
         ("RECUSADO", "Recusado"),
     )
+    DECISAO_ORIGEM_CHOICES = (
+        ("", "—"),
+        ("FUNCIONARIO", "Funcionário"),
+        ("CLIENTE", "Cliente"),
+    )
 
     consulta = models.ForeignKey(
         "clinica_beleza.Consulta",
@@ -47,6 +52,17 @@ class OrcamentoConsulta(LojaIsolationMixin, models.Model):
     enviado_email = models.BooleanField(default=False)
     enviado_whatsapp = models.BooleanField(default=False)
     data_envio = models.DateTimeField(null=True, blank=True)
+    decisao_em = models.DateTimeField(null=True, blank=True, verbose_name="Decisão em")
+    decisao_por = models.CharField(
+        max_length=150, blank=True, default="", verbose_name="Decisão por",
+    )
+    decisao_origem = models.CharField(
+        max_length=20,
+        choices=DECISAO_ORIGEM_CHOICES,
+        blank=True,
+        default="",
+        verbose_name="Origem da decisão",
+    )
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 

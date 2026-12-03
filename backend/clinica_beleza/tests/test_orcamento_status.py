@@ -18,20 +18,28 @@ from clinica_beleza.views_orcamento import (
 
 class TestAtualizarStatusOrcamento(SimpleTestCase):
     def test_rascunho_para_aceito(self):
-        orc = MagicMock(status="RASCUNHO")
-        atualizar_status_orcamento(orc, "ACEITO")
+        orc = MagicMock(status="RASCUNHO", decisao_em=None, decisao_por="", decisao_origem="")
+        atualizar_status_orcamento(orc, "ACEITO", decidido_por="Ana", origem="FUNCIONARIO")
         self.assertEqual(orc.status, "ACEITO")
-        orc.save.assert_called_once_with(update_fields=["status", "updated_at"])
+        self.assertEqual(orc.decisao_por, "Ana")
+        self.assertEqual(orc.decisao_origem, "FUNCIONARIO")
+        orc.save.assert_called_once()
+        campos = orc.save.call_args.kwargs.get("update_fields") or orc.save.call_args[1].get("update_fields")
+        self.assertIn("status", campos)
+        self.assertIn("decisao_em", campos)
+        self.assertIn("decisao_por", campos)
+        self.assertIn("decisao_origem", campos)
 
     def test_enviado_para_recusado(self):
-        orc = MagicMock(status="ENVIADO")
+        orc = MagicMock(status="ENVIADO", decisao_em=None, decisao_por="", decisao_origem="")
         atualizar_status_orcamento(orc, "recusado")
         self.assertEqual(orc.status, "RECUSADO")
 
-    def test_aceito_para_recusado(self):
+    def test_aceito_protegido_contra_recusa(self):
         orc = MagicMock(status="ACEITO")
-        atualizar_status_orcamento(orc, "RECUSADO")
-        self.assertEqual(orc.status, "RECUSADO")
+        with self.assertRaises(ValueError):
+            atualizar_status_orcamento(orc, "RECUSADO")
+        orc.save.assert_not_called()
 
     def test_idempotente(self):
         orc = MagicMock(status="ACEITO")
@@ -68,21 +76,27 @@ class TestOrcamentoViewsMixin(SimpleTestCase):
         self.assertTrue(issubclass(ConsultaPrescricaoDeleteView, GetObjectMixin))
 
     def test_patch_aceita_status(self):
-        orc = MagicMock(id=9, status="ENVIADO")
+        orc = MagicMock(id=9, status="ENVIADO", decisao_em=None, decisao_por="", decisao_origem="")
         view = OrcamentoDetalheView()
-        view.get_object = MagicMock(return_value=orc)
+        view.object_or_404 = MagicMock(return_value=(orc, None))
         request = MagicMock()
         request.data = {"status": "ACEITO"}
-        resp = view.patch(request, orcamento_id=9)
+        request.user = MagicMock()
+        with patch(
+            "clinica_beleza.me_service.resolve_user_display_name",
+            return_value="Ana Silva",
+        ):
+            resp = view.patch(request, orcamento_id=9)
         self.assertEqual(resp.status_code, 200)
         self.assertEqual(resp.data["status"], "ACEITO")
 
     def test_patch_enviado_retorna_400_do_serializer(self):
         orc = MagicMock(id=9, status="RASCUNHO")
         view = OrcamentoDetalheView()
-        view.get_object = MagicMock(return_value=orc)
+        view.object_or_404 = MagicMock(return_value=(orc, None))
         request = MagicMock()
         request.data = {"status": "ENVIADO"}
+        request.user = MagicMock()
         resp = view.patch(request, orcamento_id=9)
         self.assertEqual(resp.status_code, 400)
         orc.save.assert_not_called()

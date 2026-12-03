@@ -276,35 +276,37 @@ export function EstoquePedidoModal({
 
   if (!open) return null;
 
-  const SECTION = "rounded-xl border border-gray-200 dark:border-neutral-700 bg-white dark:bg-neutral-900/40 p-4 space-y-3";
+  const SECTION =
+    "rounded-xl border border-gray-200 dark:border-neutral-700 bg-white dark:bg-neutral-900/40 px-3 py-2.5 space-y-2";
   const SECTION_TITLE = "text-sm font-semibold text-[var(--cb-primary,#8B3D52)]";
   const podeExcluir =
     !!pedido && !["assinado", "enviado"].includes((pedido.status || "").toLowerCase());
+  const qtdItens = itens.filter((i) => i.codigo || i.nome).length;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-      <div className="bg-white dark:bg-neutral-900 rounded-xl shadow-xl w-full max-w-4xl max-h-[92vh] flex flex-col">
-        <div className="flex items-center justify-between px-6 py-4 border-b border-gray-200 dark:border-neutral-700">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-3 sm:p-4">
+      <div className="bg-white dark:bg-neutral-900 rounded-xl shadow-xl w-full max-w-[1000px] max-h-[92vh] flex flex-col">
+        <div className="flex items-center justify-between px-4 sm:px-5 py-3 border-b border-gray-200 dark:border-neutral-700 shrink-0">
           <div>
             <h2 className="text-lg font-semibold">
               {pedido ? `Pedido nº ${numeroPedidoLabel(pedido.numero)}` : "Criar pedido"}
             </h2>
             <p className="text-xs text-gray-500 mt-0.5">
-              {pedido ? pedido.status_display : "Rascunho — não movimenta o estoque."}
+              {pedido ? pedido.status_display : "Rascunho"}
             </p>
           </div>
           <button type="button" onClick={onClose} className="p-1.5 rounded-lg hover:bg-gray-100 dark:hover:bg-neutral-800">
             <X size={20} className="text-gray-500" />
           </button>
         </div>
-        <div className="flex-1 overflow-y-auto px-6 py-4 space-y-4">
+        <div className="flex-1 overflow-y-auto px-4 sm:px-5 py-3 space-y-2.5 min-h-0">
           {error && (
-            <div className="p-3 rounded-lg bg-red-50 text-red-600 text-sm flex gap-2">
+            <div className="p-2.5 rounded-lg bg-red-50 text-red-600 text-sm flex gap-2">
               <AlertCircle size={16} className="shrink-0 mt-0.5" />
               {error}
             </div>
           )}
-          {ok && <div className="p-3 rounded-lg bg-green-50 text-green-700 text-sm">{ok}</div>}
+          {ok && <div className="p-2.5 rounded-lg bg-green-50 text-green-700 text-sm">{ok}</div>}
 
           <section className={SECTION}>
             <h3 className={SECTION_TITLE}>Fornecedor</h3>
@@ -330,17 +332,13 @@ export function EstoquePedidoModal({
                 <button
                   type="button"
                   onClick={() => setMostrarPacientes(true)}
-                  className="text-xs px-2.5 py-1.5 rounded-lg border border-gray-300 dark:border-neutral-600"
+                  className="text-xs px-2 py-1 rounded-lg border border-gray-300 dark:border-neutral-600"
                 >
                   Incluir pacientes
                 </button>
               ) : null}
             </div>
-            {!mostrarPacientes ? (
-              <p className="text-xs text-gray-500">
-                Disponível quando o fornecedor precisar dos nomes. O rascunho não movimenta estoque.
-              </p>
-            ) : (
+            {mostrarPacientes ? (
               <div className="space-y-2">
                 <p className="text-[11px] text-gray-500">
                   Busque no cadastro ou informe nome e CPF.
@@ -421,7 +419,7 @@ export function EstoquePedidoModal({
                   </div>
                 )}
               </div>
-            )}
+            ) : null}
           </section>
 
           <section className={SECTION}>
@@ -553,18 +551,6 @@ export function EstoquePedidoModal({
             />
           </section>
 
-          <section className={SECTION}>
-            <h3 className={SECTION_TITLE}>Resumo financeiro</h3>
-            <div className="flex justify-between items-center text-sm">
-              <span className="text-gray-600 dark:text-gray-400">
-                {itens.filter((i) => i.codigo || i.nome).length} item(ns)
-              </span>
-              <span className="text-base font-semibold" style={{ color: "var(--cb-primary, #8B3D52)" }}>
-                Total {formatCurrency(totalPedido)}
-              </span>
-            </div>
-          </section>
-
           {pedido && (
             <div className="text-xs text-gray-600 dark:text-gray-400 space-y-1">
               <p>
@@ -636,7 +622,7 @@ export function EstoquePedidoModal({
             </div>
           )}
         </div>
-        <div className="px-6 py-3 border-t flex justify-between gap-2">
+        <div className="px-4 sm:px-5 py-3 border-t flex flex-wrap items-center justify-between gap-2 shrink-0 bg-white dark:bg-neutral-900">
           <div className="flex gap-2">
             <button type="button" onClick={onClose} className="px-3 py-2 text-sm rounded-lg border">Fechar</button>
             {pedido && podeExcluir && (
@@ -651,18 +637,26 @@ export function EstoquePedidoModal({
               </button>
             )}
           </div>
-          {rascunho && (
-            <button
-              type="button"
-              disabled={saving || !fornecedorId}
-              onClick={() => void salvar()}
-              className="inline-flex items-center gap-1.5 px-3 py-2 text-sm font-medium rounded-lg text-white disabled:opacity-50"
-              style={{ background: "var(--cb-primary, #8B3D52)" }}
-            >
-              {saving && <Loader2 size={16} className="animate-spin" />}
-              Salvar rascunho
-            </button>
-          )}
+          <div className="flex items-center gap-3 ml-auto">
+            <div className="text-sm text-right">
+              <span className="text-gray-500 dark:text-gray-400 mr-2">{qtdItens} item(ns)</span>
+              <span className="font-semibold tabular-nums" style={{ color: "var(--cb-primary, #8B3D52)" }}>
+                Total {formatCurrency(totalPedido)}
+              </span>
+            </div>
+            {rascunho ? (
+              <button
+                type="button"
+                disabled={saving || !fornecedorId}
+                onClick={() => void salvar()}
+                className="inline-flex items-center gap-1.5 px-3 py-2 text-sm font-medium rounded-lg text-white disabled:opacity-50"
+                style={{ background: "var(--cb-primary, #8B3D52)" }}
+              >
+                {saving && <Loader2 size={16} className="animate-spin" />}
+                Salvar rascunho
+              </button>
+            ) : null}
+          </div>
         </div>
       </div>
     </div>

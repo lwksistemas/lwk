@@ -36,10 +36,24 @@ function StatusBadge({ produto }: { produto: EstoqueProduto }) {
       }`}
     >
       {baixo && <AlertTriangle size={12} />}
-      {baixo ? "Estoque baixo" : "OK"}
+      {baixo ? "Baixo" : "OK"}
     </span>
   );
 }
+
+const WIDTHS: Record<string, string> = {
+  nome: "22%",
+  marca: "14%",
+  categoria: "10%",
+  quantidade_atual: "8%",
+  quantidade_utilizavel: "8%",
+  quantidade_minima: "7%",
+  preco_custo: "10%",
+  lote: "10%",
+  numero_nota: "7%",
+  validade: "9%",
+  status: "8%",
+};
 
 interface Props {
   produtos: EstoqueProduto[];
@@ -64,10 +78,14 @@ export function EstoqueProdutosTable({
     const registry: Record<string, EntityListColumn<EstoqueProduto>> = {
       nome: {
         key: "nome",
-        header: "Nome",
-        className: "min-w-[12rem] w-[28%]",
+        header: "Produto",
+        width: WIDTHS.nome,
+        className: "min-w-0",
         render: (p) => (
-          <span className="font-medium text-gray-900 dark:text-gray-100" title={p.nome}>
+          <span
+            className="block font-medium text-gray-900 dark:text-gray-100 truncate"
+            title={p.nome}
+          >
             {p.nome}
           </span>
         ),
@@ -75,9 +93,10 @@ export function EstoqueProdutosTable({
       marca: {
         key: "marca",
         header: "Fornecedor",
-        className: "hidden md:table-cell min-w-[8rem]",
+        width: WIDTHS.marca,
+        className: "min-w-0",
         render: (p) => (
-          <span className="text-gray-600 dark:text-gray-300" title={p.marca || undefined}>
+          <span className="block truncate text-gray-600 dark:text-gray-300" title={p.marca || undefined}>
             {p.marca || "—"}
           </span>
         ),
@@ -85,27 +104,40 @@ export function EstoqueProdutosTable({
       categoria: {
         key: "categoria",
         header: "Categoria",
-        className: "whitespace-nowrap",
-        render: (p) =>
-          p.categoria_display ||
-          estoqueCategoriaLabel(p.categoria_slug ?? p.categoria, categorias),
+        width: WIDTHS.categoria,
+        className: "min-w-0",
+        render: (p) => {
+          const label =
+            p.categoria_display ||
+            estoqueCategoriaLabel(p.categoria_slug ?? p.categoria, categorias);
+          return (
+            <span className="block truncate" title={label}>
+              {label}
+            </span>
+          );
+        },
       },
       quantidade_atual: {
         key: "quantidade_atual",
-        header: "Quantidade total",
+        header: "Qtd. total",
+        width: WIDTHS.quantidade_atual,
         className: "text-right whitespace-nowrap",
         render: (p) => (
-          <span className="tabular-nums font-medium text-gray-900 dark:text-gray-100">
+          <span className="tabular-nums font-semibold text-gray-900 dark:text-gray-100" title="Quantidade total">
             {p.quantidade_atual}
           </span>
         ),
       },
       quantidade_utilizavel: {
         key: "quantidade_utilizavel",
-        header: "Quantidade utilizável",
-        className: "text-right whitespace-nowrap hidden sm:table-cell",
+        header: "Utilizável",
+        width: WIDTHS.quantidade_utilizavel,
+        className: "text-right whitespace-nowrap",
         render: (p) => (
-          <span className="tabular-nums text-gray-700 dark:text-gray-200">
+          <span
+            className="tabular-nums text-gray-600 dark:text-gray-300"
+            title="Quantidade utilizável (saldo disponível)"
+          >
             {p.quantidade_utilizavel ?? p.quantidade_atual}
           </span>
         ),
@@ -113,39 +145,59 @@ export function EstoqueProdutosTable({
       quantidade_minima: {
         key: "quantidade_minima",
         header: "Mínimo",
-        className: "text-right whitespace-nowrap hidden sm:table-cell",
-        render: (p) => p.quantidade_minima,
+        width: WIDTHS.quantidade_minima,
+        className: "text-right whitespace-nowrap",
+        render: (p) => <span className="tabular-nums">{p.quantidade_minima}</span>,
       },
       preco_custo: {
         key: "preco_custo",
-        header: "Preço de custo",
+        header: "Custo unit.",
+        width: WIDTHS.preco_custo,
         className: "text-right whitespace-nowrap",
         render: (p) => (
-          <span className="tabular-nums whitespace-nowrap">{formatCurrency(p.preco_custo)}</span>
+          <span className="tabular-nums whitespace-nowrap" title={formatCurrency(p.preco_custo)}>
+            {formatCurrency(p.preco_custo)}
+          </span>
         ),
       },
       lote: {
         key: "lote",
         header: "Lote",
-        className: "hidden lg:table-cell whitespace-nowrap",
-        render: (p) => p.lote || "—",
+        width: WIDTHS.lote,
+        className: "whitespace-nowrap",
+        render: (p) => (
+          <span className="whitespace-nowrap tabular-nums" title={p.lote || undefined}>
+            {p.lote || "—"}
+          </span>
+        ),
       },
       numero_nota: {
         key: "numero_nota",
         header: "Nota",
-        className: "hidden xl:table-cell whitespace-nowrap",
+        width: WIDTHS.numero_nota,
+        className: "whitespace-nowrap",
         render: (p) => p.numero_nota || "—",
       },
       validade: {
         key: "validade",
         header: "Validade",
-        className: "hidden lg:table-cell whitespace-nowrap",
-        render: (p) =>
-          p.validade ? formatClinicaDataCurta(new Date(p.validade + "T00:00:00")) : "—",
+        width: WIDTHS.validade,
+        className: "whitespace-nowrap",
+        render: (p) => {
+          const txt = p.validade
+            ? formatClinicaDataCurta(new Date(p.validade + "T00:00:00"))
+            : "—";
+          return (
+            <span className="whitespace-nowrap tabular-nums" title={txt}>
+              {txt}
+            </span>
+          );
+        },
       },
       status: {
         key: "status",
         header: "Status",
+        width: WIDTHS.status,
         className: "whitespace-nowrap",
         render: (p) => <StatusBadge produto={p} />,
       },
@@ -154,9 +206,12 @@ export function EstoqueProdutosTable({
   }, [colunasVisiveis, categorias]);
 
   return (
-    <section className="bg-white dark:bg-neutral-800 rounded-xl border border-gray-200 dark:border-neutral-700 overflow-hidden w-full">
+    <section className="bg-white dark:bg-neutral-800 rounded-xl border border-gray-200 dark:border-neutral-700 overflow-hidden w-full min-w-0">
       <EntityListTable
         dense
+        layoutFixed
+        allowOverflowX={false}
+        trailingWidth="2.5rem"
         columns={columns}
         rows={produtos}
         rowKey={(p) => p.id}

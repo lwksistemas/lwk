@@ -52,9 +52,15 @@ export function EstoquePageContent({
         extraActions={
           <div className="flex items-center gap-1.5 flex-wrap justify-end">
             {emLista && (
-              <button type="button" onClick={page.voltarCategorias} className={headerBtn}>
+              <button
+                type="button"
+                onClick={page.voltarCategorias}
+                className={headerBtn}
+                title="Voltar às categorias"
+                aria-label="Voltar às categorias"
+              >
                 <ArrowLeft size={16} />
-                <span className="hidden sm:inline">Voltar às categorias</span>
+                <span className="hidden xl:inline">Categorias</span>
               </button>
             )}
             <button

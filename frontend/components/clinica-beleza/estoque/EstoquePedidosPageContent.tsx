@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import {
   CheckCircle2,
@@ -26,6 +26,7 @@ import {
   podeExcluirPedido,
   type PedidoListAction,
 } from "./EstoquePedidoAcoesMenu";
+import { EstoqueIndicadorChip } from "./EstoqueIndicadorChip";
 
 function formatData(iso: string | null) {
   if (!iso) return "—";
@@ -170,6 +171,7 @@ export function EstoquePedidosPageContent() {
     {
       key: "numero",
       header: "Número",
+      width: "12%",
       className: "whitespace-nowrap",
       render: (p) => (
         <span className="font-medium text-gray-900 dark:text-gray-100">
@@ -180,52 +182,39 @@ export function EstoquePedidosPageContent() {
     {
       key: "fornecedor",
       header: "Fornecedor",
-      className: "min-w-[10rem]",
-      render: (p) => (
-        <span title={p.fornecedor.nome_fantasia || p.fornecedor.razao_social}>
-          {p.fornecedor.nome_fantasia || p.fornecedor.razao_social}
-        </span>
-      ),
+      width: "36%",
+      className: "min-w-0",
+      render: (p) => {
+        const nome = p.fornecedor.nome_fantasia || p.fornecedor.razao_social;
+        return (
+          <span className="block truncate" title={nome}>
+            {nome}
+          </span>
+        );
+      },
     },
     {
       key: "data",
       header: "Data",
-      className: "hidden sm:table-cell whitespace-nowrap",
+      width: "12%",
+      className: "whitespace-nowrap",
       render: (p) => formatData(p.created_at),
     },
     {
       key: "valor",
       header: "Valor",
+      width: "14%",
       className: "text-right whitespace-nowrap",
       render: (p) => formatCurrency(p.valor_total),
     },
     {
       key: "status",
       header: "Situação",
+      width: "16%",
       className: "whitespace-nowrap",
       render: (p) => <StatusBadge pedido={p} />,
     },
   ];
-
-  const chip = (
-    key: IndicadorPedido,
-    label: string,
-    value: number,
-    icon: ReactNode,
-    activeClass: string,
-  ) => (
-    <button
-      type="button"
-      key={key}
-      onClick={() => setIndicador(key)}
-      className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-sm transition-colors ${
-        indicador === key ? activeClass : "border-gray-200 dark:border-neutral-700 bg-white dark:bg-neutral-900"
-      }`}
-    >
-      {icon}
-      {label} <strong>{value}</strong>
-    </button>
-  );
 
   return (
     <>
@@ -242,39 +231,42 @@ export function EstoquePedidosPageContent() {
       />
       <ClinicaBelezaPageContent>
         <div className="flex flex-wrap gap-2 mb-3">
-          {chip(
-            "todos",
-            "Total",
-            indicadores.total,
-            <ClipboardList size={14} />,
-            "border-[var(--cb-primary,#8B3D52)] bg-[var(--cb-primary,#8B3D52)]/10",
-          )}
-          {chip(
-            "rascunho",
-            "Rascunhos",
-            indicadores.rascunho,
-            <PenLine size={14} className="text-amber-600" />,
-            "border-amber-400 bg-amber-50 dark:bg-amber-950/40",
-          )}
-          {chip(
-            "assinado",
-            "Assinados",
-            indicadores.assinados,
-            <CheckCircle2 size={14} className="text-violet-600" />,
-            "border-violet-400 bg-violet-50 dark:bg-violet-950/40",
-          )}
-          {chip(
-            "enviado",
-            "Enviados",
-            indicadores.enviados,
-            <Send size={14} className="text-sky-600" />,
-            "border-sky-400 bg-sky-50 dark:bg-sky-950/40",
-          )}
+          <EstoqueIndicadorChip
+            label="Total"
+            value={indicadores.total}
+            icon={<ClipboardList size={15} />}
+            ativo={indicador === "todos"}
+            onClick={() => setIndicador("todos")}
+          />
+          <EstoqueIndicadorChip
+            label="Rascunhos"
+            value={indicadores.rascunho}
+            icon={<PenLine size={15} />}
+            toneClassName="text-amber-700 bg-amber-50 dark:text-amber-300 dark:bg-amber-950/40"
+            ativo={indicador === "rascunho"}
+            onClick={() => setIndicador("rascunho")}
+          />
+          <EstoqueIndicadorChip
+            label="Assinados"
+            value={indicadores.assinados}
+            icon={<CheckCircle2 size={15} />}
+            toneClassName="text-violet-700 bg-violet-50 dark:text-violet-300 dark:bg-violet-950/40"
+            ativo={indicador === "assinado"}
+            onClick={() => setIndicador("assinado")}
+          />
+          <EstoqueIndicadorChip
+            label="Enviados"
+            value={indicadores.enviados}
+            icon={<Send size={15} />}
+            toneClassName="text-sky-700 bg-sky-50 dark:text-sky-300 dark:bg-sky-950/40"
+            ativo={indicador === "enviado"}
+            onClick={() => setIndicador("enviado")}
+          />
         </div>
 
         <div className="space-y-2 mb-4">
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="relative flex-1 min-w-[200px] max-w-xl">
+          <div className="flex items-center gap-2 w-full">
+            <div className="relative flex-1 min-w-0">
               <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
               <input
                 type="search"
@@ -287,7 +279,7 @@ export function EstoquePedidosPageContent() {
             <button
               type="button"
               onClick={() => setFiltrosAbertos((v) => !v)}
-              className="inline-flex items-center gap-1.5 px-3 py-2 text-sm rounded-lg border border-gray-300 dark:border-neutral-600 bg-white dark:bg-neutral-800"
+              className="inline-flex items-center gap-1.5 px-3 py-2 text-sm rounded-lg border border-gray-300 dark:border-neutral-600 bg-white dark:bg-neutral-800 shrink-0"
               aria-expanded={filtrosAbertos}
             >
               <Filter size={16} />
@@ -297,7 +289,7 @@ export function EstoquePedidosPageContent() {
               <button
                 type="button"
                 onClick={limparFiltros}
-                className="inline-flex items-center gap-1.5 px-3 py-2 text-sm rounded-lg border border-gray-300 dark:border-neutral-600"
+                className="inline-flex items-center gap-1.5 px-3 py-2 text-sm rounded-lg border border-gray-300 dark:border-neutral-600 shrink-0"
               >
                 <X size={14} />
                 Limpar filtros
@@ -305,7 +297,7 @@ export function EstoquePedidosPageContent() {
             ) : null}
           </div>
           {filtrosAbertos ? (
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2 justify-end">
               <label htmlFor="pedido-filtro-status" className="text-xs font-medium text-gray-600 dark:text-gray-400">
                 Situação
               </label>
@@ -334,9 +326,12 @@ export function EstoquePedidosPageContent() {
             <Loader2 className="animate-spin text-gray-400" />
           </div>
         ) : (
-          <div className="bg-white dark:bg-neutral-800 rounded-xl border border-gray-200 dark:border-neutral-700 overflow-hidden w-full">
+          <div className="bg-white dark:bg-neutral-800 rounded-xl border border-gray-200 dark:border-neutral-700 overflow-hidden w-full min-w-0">
             <EntityListTable
               dense
+              layoutFixed
+              allowOverflowX={false}
+              trailingWidth="2.5rem"
               columns={columns}
               rows={filtrados}
               rowKey={(p) => p.id}

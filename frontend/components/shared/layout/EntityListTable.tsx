@@ -6,6 +6,9 @@ export interface EntityListColumn<T> {
   key: string;
   header: string;
   className?: string;
+  headerClassName?: string;
+  /** Largura CSS da coluna (ex.: "18%", "7rem"). Usada com table-layout: fixed. */
+  width?: string;
   render: (row: T) => ReactNode;
 }
 
@@ -16,10 +19,19 @@ interface Props<T> {
   rowKey: (row: T) => string | number;
   emptyMessage?: ReactNode;
   trailingCell?: (row: T) => ReactNode;
+  /** Largura da coluna de ações (table-layout fixed). */
+  trailingWidth?: string;
   /** Mantém o cabeçalho visível na rolagem vertical do container. */
   stickyHeader?: boolean;
   /** Linhas e paddings mais compactos (listagens densas). */
   dense?: boolean;
+  /**
+   * Distribui as colunas pela largura do container (evita espaço vazio à direita
+   * e truncamento indevido de células numéricas).
+   */
+  layoutFixed?: boolean;
+  /** Evita barra horizontal quando as colunas cabem na tela. */
+  allowOverflowX?: boolean;
 }
 
 export function EntityListTable<T>({
@@ -29,19 +41,36 @@ export function EntityListTable<T>({
   rowKey,
   emptyMessage,
   trailingCell,
+  trailingWidth = "2.75rem",
   stickyHeader = false,
   dense = false,
+  layoutFixed = false,
+  allowOverflowX = true,
 }: Props<T>) {
   if (rows.length === 0 && emptyMessage) {
     return <>{emptyMessage}</>;
   }
 
-  const cellPad = dense ? "px-2 sm:px-3 py-1.5" : "px-3 sm:px-4 md:px-6 py-3 sm:py-4";
-  const headPad = dense ? "px-2 sm:px-3 py-2" : "px-3 sm:px-4 md:px-6 py-2.5";
+  const cellPad = dense ? "px-2 py-1.5" : "px-3 sm:px-4 md:px-6 py-3 sm:py-4";
+  const headPad = dense ? "px-2 py-2" : "px-3 sm:px-4 md:px-6 py-2.5";
 
   return (
-    <div className="overflow-x-auto max-w-full min-w-0 overscroll-x-contain">
-      <table className="w-full min-w-full text-sm table-auto">
+    <div
+      className={`max-w-full min-w-0 w-full ${
+        allowOverflowX ? "overflow-x-auto overscroll-x-contain" : "overflow-x-hidden"
+      }`}
+    >
+      <table
+        className={`w-full text-sm ${layoutFixed ? "table-fixed" : "table-auto min-w-full"}`}
+      >
+        {layoutFixed ? (
+          <colgroup>
+            {columns.map((col) => (
+              <col key={col.key} style={col.width ? { width: col.width } : undefined} />
+            ))}
+            {trailingCell ? <col style={{ width: trailingWidth }} /> : null}
+          </colgroup>
+        ) : null}
         <thead
           className={`bg-gray-50 dark:bg-neutral-900/80 text-gray-600 dark:text-gray-400 border-b border-gray-200 dark:border-neutral-700 ${
             stickyHeader ? "sticky top-0 z-10 shadow-sm" : ""
@@ -51,13 +80,17 @@ export function EntityListTable<T>({
             {columns.map((col) => (
               <th
                 key={col.key}
-                className={`text-left ${headPad} font-semibold whitespace-nowrap ${col.className || ""}`}
+                className={`text-left ${headPad} font-semibold ${col.headerClassName || "whitespace-nowrap"} ${col.className || ""}`}
+                title={col.header}
               >
                 {col.header}
               </th>
             ))}
             {trailingCell && (
-              <th className={`w-10 ${dense ? "px-1" : "px-2"} text-right`} aria-label="Ações" />
+              <th
+                className={`${dense ? "px-1" : "px-2"} ${headPad} text-right`}
+                aria-label="Ações"
+              />
             )}
           </tr>
         </thead>
@@ -81,7 +114,7 @@ export function EntityListTable<T>({
                 </td>
               ))}
               {trailingCell && (
-                <td className={`${cellPad} text-gray-400 align-middle text-right`}>
+                <td className={`${cellPad} text-gray-400 align-middle text-right whitespace-nowrap`}>
                   {trailingCell(row)}
                 </td>
               )}

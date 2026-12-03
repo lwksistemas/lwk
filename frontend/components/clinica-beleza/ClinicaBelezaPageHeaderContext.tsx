@@ -195,8 +195,8 @@ export function ClinicaBelezaStandardPageHeader({
 
   return (
     <ClinicaBelezaPageHeader>
-      <div className="flex flex-col gap-2 w-full min-w-0 sm:flex-row sm:items-center sm:gap-3">
-        <div className="flex items-center gap-2 min-w-0 w-full sm:w-auto sm:flex-1">
+      <div className="flex flex-col gap-2 w-full min-w-0 lg:flex-row lg:items-center lg:gap-3">
+        <div className="flex items-center gap-2 min-w-0 w-full lg:w-auto lg:shrink-0 lg:max-w-[min(100%,14rem)]">
           {showBack && (
             <button
               type="button"
@@ -209,25 +209,25 @@ export function ClinicaBelezaStandardPageHeader({
           )}
           {Icon && (
             <div
-              className="hidden sm:flex w-9 h-9 rounded-lg items-center justify-center shrink-0"
+              className="hidden sm:flex w-8 h-8 rounded-lg items-center justify-center shrink-0"
               style={{ backgroundColor: `${primary}18` }}
             >
               <Icon className="w-4 h-4" style={{ color: primary }} />
             </div>
           )}
           {leadingContent}
-          <div className="min-w-0 flex-1">
-            <h1 className="text-sm font-semibold text-gray-900 dark:text-gray-100 leading-tight truncate">
+          <div className="min-w-[6.5rem] shrink-0">
+            <h1 className="text-sm font-semibold text-gray-900 dark:text-gray-100 leading-tight whitespace-nowrap">
               {title}
             </h1>
             {subtitle && (
-              <p className="text-xs text-gray-500 dark:text-gray-400 truncate hidden sm:block leading-snug">
+              <p className="text-xs text-gray-500 dark:text-gray-400 truncate hidden xl:block leading-snug max-w-[14rem]">
                 {subtitle}
               </p>
             )}
           </div>
         </div>
-        <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 w-full sm:w-auto sm:ml-auto sm:justify-end flex-wrap shrink-0">
+        <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 w-full lg:flex-1 lg:justify-end flex-wrap">
           {rightActions}
           {beforeLogout}
           {logoutButton}

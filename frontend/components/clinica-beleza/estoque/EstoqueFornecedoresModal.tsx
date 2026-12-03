@@ -21,6 +21,7 @@ import {
   EstoqueFornecedorAcoesMenu,
   type FornecedorListAction,
 } from "./EstoqueFornecedorAcoesMenu";
+import { EstoqueIndicadorChip } from "./EstoqueIndicadorChip";
 
 const EMPTY: Omit<FornecedorItem, "id" | "is_active"> & { is_active: boolean } = {
   cnpj: "",
@@ -43,7 +44,7 @@ const SECTION_TITLE =
   "text-sm font-semibold text-[var(--cb-primary,#8B3D52)] mb-3";
 const LABEL = "block text-xs font-medium text-gray-600 dark:text-gray-400 mb-1";
 const CARD =
-  "rounded-xl border border-gray-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 p-4 sm:p-5";
+  "rounded-xl border border-gray-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 p-3 sm:p-4";
 
 export function EstoqueFornecedoresModal({
   open,
@@ -292,8 +293,12 @@ export function EstoqueFornecedoresModal({
     {
       key: "contato",
       header: "Contato",
-      className: "hidden md:table-cell",
-      render: (f) => f.email || f.telefone || "—",
+      className: "min-w-0",
+      render: (f) => (
+        <span className="block truncate" title={f.email || f.telefone || undefined}>
+          {f.email || f.telefone || "—"}
+        </span>
+      ),
     },
     {
       key: "catalogo",
@@ -306,13 +311,13 @@ export function EstoqueFornecedoresModal({
   if (!open) return null;
 
   const formUi = (
-    <form onSubmit={salvar} className="space-y-4 pb-20 sm:pb-4">
-      <div className={CARD}>
-        <h3 className={SECTION_TITLE}>Dados da empresa</h3>
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <div className="sm:col-span-2 flex flex-col sm:flex-row gap-2">
-            <div className="flex-1">
-              <label className={LABEL}>CNPJ</label>
+    <form onSubmit={salvar} className="flex flex-col flex-1 min-h-0">
+      <div className="flex-1 min-h-0 overflow-y-auto space-y-3 pb-3">
+        <div className={CARD}>
+          <h3 className={SECTION_TITLE}>Dados da empresa</h3>
+          <div className="grid grid-cols-1 md:grid-cols-12 gap-2.5">
+            <div className="md:col-span-4">
+              <label className={LABEL}>CNPJ *</label>
               <input
                 className={ESTOQUE_INPUT_CLASS}
                 value={form.cnpj}
@@ -320,149 +325,147 @@ export function EstoqueFornecedoresModal({
                 required
               />
             </div>
-            <div className="sm:pt-[1.35rem]">
+            <div className="md:col-span-3 md:pt-[1.35rem]">
               <button
                 type="button"
                 onClick={() => void buscarCnpj()}
                 disabled={buscandoCnpj}
-                className="w-full sm:w-auto px-3 py-2 text-sm rounded-lg border border-gray-300 dark:border-neutral-600 whitespace-nowrap"
+                className="w-full px-3 py-2 text-sm rounded-lg border border-gray-300 dark:border-neutral-600 whitespace-nowrap"
               >
                 {buscandoCnpj ? <Loader2 size={16} className="animate-spin inline" /> : "Buscar CNPJ"}
               </button>
             </div>
+            <div className="md:col-span-5">
+              <label className={LABEL}>Inscrição estadual</label>
+              <input
+                className={ESTOQUE_INPUT_CLASS}
+                value={form.inscricao_estadual}
+                onChange={(e) => set("inscricao_estadual", e.target.value)}
+              />
+            </div>
+            <div className="md:col-span-6">
+              <label className={LABEL}>Razão social *</label>
+              <input
+                className={ESTOQUE_INPUT_CLASS}
+                value={form.razao_social}
+                onChange={(e) => set("razao_social", e.target.value)}
+                required
+              />
+            </div>
+            <div className="md:col-span-6">
+              <label className={LABEL}>Nome fantasia</label>
+              <input
+                className={ESTOQUE_INPUT_CLASS}
+                value={form.nome_fantasia}
+                onChange={(e) => set("nome_fantasia", e.target.value)}
+              />
+            </div>
           </div>
-          <div className="sm:col-span-2">
-            <label className={LABEL}>Razão social</label>
-            <input
-              className={ESTOQUE_INPUT_CLASS}
-              value={form.razao_social}
-              onChange={(e) => set("razao_social", e.target.value)}
-              required
-            />
+        </div>
+
+        <div className={CARD}>
+          <h3 className={SECTION_TITLE}>Contato</h3>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+            <div>
+              <label className={LABEL}>E-mail</label>
+              <input
+                className={ESTOQUE_INPUT_CLASS}
+                value={form.email}
+                onChange={(e) => set("email", e.target.value)}
+              />
+            </div>
+            <div>
+              <label className={LABEL}>Telefone/WhatsApp</label>
+              <input
+                className={ESTOQUE_INPUT_CLASS}
+                value={form.telefone}
+                onChange={(e) => set("telefone", e.target.value)}
+              />
+            </div>
           </div>
-          <div>
-            <label className={LABEL}>Nome fantasia</label>
-            <input
-              className={ESTOQUE_INPUT_CLASS}
-              value={form.nome_fantasia}
-              onChange={(e) => set("nome_fantasia", e.target.value)}
-            />
-          </div>
-          <div>
-            <label className={LABEL}>Inscrição estadual</label>
-            <input
-              className={ESTOQUE_INPUT_CLASS}
-              value={form.inscricao_estadual}
-              onChange={(e) => set("inscricao_estadual", e.target.value)}
-            />
+        </div>
+
+        <div className={CARD}>
+          <h3 className={SECTION_TITLE}>Endereço</h3>
+          <div className="grid grid-cols-1 md:grid-cols-12 gap-2.5">
+            <div className="md:col-span-2">
+              <label className={LABEL}>CEP</label>
+              <input
+                className={ESTOQUE_INPUT_CLASS}
+                value={form.cep}
+                onChange={(e) => set("cep", e.target.value)}
+              />
+            </div>
+            <div className="md:col-span-8">
+              <label className={LABEL}>Logradouro</label>
+              <input
+                className={ESTOQUE_INPUT_CLASS}
+                value={form.logradouro}
+                onChange={(e) => set("logradouro", e.target.value)}
+              />
+            </div>
+            <div className="md:col-span-2">
+              <label className={LABEL}>Número</label>
+              <input
+                className={ESTOQUE_INPUT_CLASS}
+                value={form.numero}
+                onChange={(e) => set("numero", e.target.value)}
+              />
+            </div>
+            <div className="md:col-span-3">
+              <label className={LABEL}>Complemento</label>
+              <input
+                className={ESTOQUE_INPUT_CLASS}
+                value={form.complemento}
+                onChange={(e) => set("complemento", e.target.value)}
+              />
+            </div>
+            <div className="md:col-span-3">
+              <label className={LABEL}>Bairro</label>
+              <input
+                className={ESTOQUE_INPUT_CLASS}
+                value={form.bairro}
+                onChange={(e) => set("bairro", e.target.value)}
+              />
+            </div>
+            <div className="md:col-span-4">
+              <label className={LABEL}>Município</label>
+              <input
+                className={ESTOQUE_INPUT_CLASS}
+                value={form.municipio}
+                onChange={(e) => set("municipio", e.target.value)}
+              />
+            </div>
+            <div className="md:col-span-2">
+              <label className={LABEL}>UF</label>
+              <input
+                className={ESTOQUE_INPUT_CLASS}
+                value={form.uf}
+                maxLength={2}
+                onChange={(e) => set("uf", e.target.value.toUpperCase())}
+              />
+            </div>
           </div>
         </div>
       </div>
 
-      <div className={CARD}>
-        <h3 className={SECTION_TITLE}>Contato</h3>
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <div>
-            <label className={LABEL}>E-mail</label>
-            <input
-              className={ESTOQUE_INPUT_CLASS}
-              value={form.email}
-              onChange={(e) => set("email", e.target.value)}
-            />
-          </div>
-          <div>
-            <label className={LABEL}>Telefone/WhatsApp</label>
-            <input
-              className={ESTOQUE_INPUT_CLASS}
-              value={form.telefone}
-              onChange={(e) => set("telefone", e.target.value)}
-            />
-          </div>
-        </div>
-      </div>
-
-      <div className={CARD}>
-        <h3 className={SECTION_TITLE}>Endereço</h3>
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <div>
-            <label className={LABEL}>CEP</label>
-            <input
-              className={ESTOQUE_INPUT_CLASS}
-              value={form.cep}
-              onChange={(e) => set("cep", e.target.value)}
-            />
-          </div>
-          <div className="sm:col-span-2">
-            <label className={LABEL}>Logradouro</label>
-            <input
-              className={ESTOQUE_INPUT_CLASS}
-              value={form.logradouro}
-              onChange={(e) => set("logradouro", e.target.value)}
-            />
-          </div>
-          <div>
-            <label className={LABEL}>Número</label>
-            <input
-              className={ESTOQUE_INPUT_CLASS}
-              value={form.numero}
-              onChange={(e) => set("numero", e.target.value)}
-            />
-          </div>
-          <div>
-            <label className={LABEL}>Complemento</label>
-            <input
-              className={ESTOQUE_INPUT_CLASS}
-              value={form.complemento}
-              onChange={(e) => set("complemento", e.target.value)}
-            />
-          </div>
-          <div>
-            <label className={LABEL}>Bairro</label>
-            <input
-              className={ESTOQUE_INPUT_CLASS}
-              value={form.bairro}
-              onChange={(e) => set("bairro", e.target.value)}
-            />
-          </div>
-          <div>
-            <label className={LABEL}>Município</label>
-            <input
-              className={ESTOQUE_INPUT_CLASS}
-              value={form.municipio}
-              onChange={(e) => set("municipio", e.target.value)}
-            />
-          </div>
-          <div>
-            <label className={LABEL}>UF</label>
-            <input
-              className={`${ESTOQUE_INPUT_CLASS} max-w-[5rem]`}
-              value={form.uf}
-              maxLength={2}
-              onChange={(e) => set("uf", e.target.value.toUpperCase())}
-            />
-          </div>
-        </div>
-      </div>
-
-      <div className="fixed bottom-0 inset-x-0 z-20 border-t border-gray-200 dark:border-neutral-700 bg-white/95 dark:bg-neutral-900/95 backdrop-blur px-4 py-3 sm:static sm:border-0 sm:bg-transparent sm:p-0 sm:backdrop-blur-none">
-        <div className="flex justify-end gap-2 max-w-5xl mx-auto">
-          <button
-            type="button"
-            onClick={cancelarForm}
-            className="px-3 py-2 text-sm rounded-lg border border-gray-300 dark:border-neutral-600"
-          >
-            Cancelar
-          </button>
-          <button
-            type="submit"
-            disabled={saving}
-            className="inline-flex items-center gap-1.5 px-3 py-2 text-sm font-medium rounded-lg text-white disabled:opacity-50"
-            style={{ background: "var(--cb-primary, #8B3D52)" }}
-          >
-            {saving ? <Loader2 size={16} className="animate-spin" /> : <Plus size={16} />}
-            {editingId ? "Salvar alterações" : "Salvar fornecedor"}
-          </button>
-        </div>
+      <div className="shrink-0 border-t border-gray-200 dark:border-neutral-700 px-0 py-3 flex flex-wrap items-center justify-end gap-3 bg-white dark:bg-neutral-900">
+        <button
+          type="button"
+          onClick={cancelarForm}
+          className="px-4 py-2 text-sm rounded-lg border border-gray-300 dark:border-neutral-600 text-gray-700 dark:text-gray-200"
+        >
+          Cancelar
+        </button>
+        <button
+          type="submit"
+          disabled={saving}
+          className="inline-flex items-center gap-1.5 px-5 py-2 text-sm font-medium rounded-lg text-white disabled:opacity-50"
+          style={{ background: "var(--cb-primary, #8B3D52)" }}
+        >
+          {saving ? <Loader2 size={16} className="animate-spin" /> : <Plus size={16} />}
+          {editingId ? "Salvar alterações" : "Salvar fornecedor"}
+        </button>
       </div>
     </form>
   );
@@ -470,33 +473,23 @@ export function EstoqueFornecedoresModal({
   const listUi = (
     <div className="space-y-3">
       <div className="flex flex-wrap gap-2">
-        <button
-          type="button"
+        <EstoqueIndicadorChip
+          label="Fornecedores"
+          value={indicadores.total}
+          icon={<Truck size={15} />}
+          ativo={indicador === "todos"}
           onClick={() => setIndicador("todos")}
-          className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-sm transition-colors ${
-            indicador === "todos"
-              ? "border-[var(--cb-primary,#8B3D52)] bg-[var(--cb-primary,#8B3D52)]/10"
-              : "border-gray-200 dark:border-neutral-700 bg-white dark:bg-neutral-900"
-          }`}
-        >
-          <Truck size={14} />
-          Fornecedores <strong>{indicadores.total}</strong>
-        </button>
-        <button
-          type="button"
+        />
+        <EstoqueIndicadorChip
+          label="Com catálogo"
+          value={indicadores.comCatalogo}
+          icon={<FileStack size={15} />}
+          ativo={indicador === "catalogo"}
           onClick={() => setIndicador("catalogo")}
-          className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-sm transition-colors ${
-            indicador === "catalogo"
-              ? "border-[var(--cb-primary,#8B3D52)] bg-[var(--cb-primary,#8B3D52)]/10"
-              : "border-gray-200 dark:border-neutral-700 bg-white dark:bg-neutral-900"
-          }`}
-        >
-          <FileStack size={14} />
-          Com catálogo <strong>{indicadores.comCatalogo}</strong>
-        </button>
+        />
       </div>
 
-      <div className="relative max-w-xl">
+      <div className="relative w-full">
         <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
         <input
           type="search"
@@ -512,10 +505,21 @@ export function EstoqueFornecedoresModal({
           <Loader2 className="animate-spin text-gray-400" />
         </div>
       ) : (
-        <div className="bg-white dark:bg-neutral-800 rounded-xl border border-gray-200 dark:border-neutral-700 overflow-hidden w-full">
+        <div className="bg-white dark:bg-neutral-800 rounded-xl border border-gray-200 dark:border-neutral-700 overflow-hidden w-full min-w-0">
           <EntityListTable
             dense
-            columns={columns}
+            layoutFixed
+            allowOverflowX={false}
+            trailingWidth="2.5rem"
+            columns={columns.map((c) =>
+              c.key === "nome"
+                ? { ...c, width: "34%" }
+                : c.key === "cnpj"
+                  ? { ...c, width: "18%" }
+                  : c.key === "contato"
+                    ? { ...c, width: "30%", className: "min-w-0" }
+                    : { ...c, width: "14%" },
+            )}
             rows={filtrados}
             rowKey={(f) => f.id}
             emptyMessage={
@@ -552,15 +556,19 @@ export function EstoqueFornecedoresModal({
   );
 
   const body = (
-    <div className={`flex-1 overflow-y-auto space-y-4 ${asPage ? "px-0 py-0" : "px-6 py-4"}`}>
+    <div
+      className={`flex-1 min-h-0 ${showForm ? "flex flex-col" : "overflow-y-auto space-y-4"} ${
+        asPage ? "px-0 py-0" : "px-6 py-4"
+      }`}
+    >
       {error && (
-        <div className="p-3 rounded-lg bg-red-50 dark:bg-red-900/20 text-red-600 text-sm flex gap-2">
+        <div className="p-3 rounded-lg bg-red-50 dark:bg-red-900/20 text-red-600 text-sm flex gap-2 mb-3">
           <AlertCircle size={16} className="shrink-0 mt-0.5" />
           {error}
         </div>
       )}
       {success && (
-        <div className="p-3 rounded-lg bg-emerald-50 dark:bg-emerald-900/20 text-emerald-800 dark:text-emerald-200 text-sm flex gap-2">
+        <div className="p-3 rounded-lg bg-emerald-50 dark:bg-emerald-900/20 text-emerald-800 dark:text-emerald-200 text-sm flex gap-2 mb-3">
           <CheckCircle2 size={16} className="shrink-0 mt-0.5" />
           {success}
         </div>

@@ -239,6 +239,9 @@ export function ConsultasListTable({
                 todas={consultas}
                 acessoClinico={acessoClinico}
                 podeVerFinanceiro={podeVerFinanceiro}
+                esconderProntuario={Boolean(
+                  acessoClinico && finalizada && onVerProntuario,
+                )}
                 onAction={onMenuAction}
               />
             ) : null}

@@ -27,6 +27,8 @@ interface Props {
   todas: Consulta[];
   acessoClinico?: boolean;
   podeVerFinanceiro?: boolean;
+  /** Quando true, omite “Ver prontuário” (já há botão principal na linha). */
+  esconderProntuario?: boolean;
   onAction: (action: ConsultaListAction, consulta: Consulta) => void;
 }
 
@@ -38,6 +40,7 @@ export function ConsultaAcoesMenu({
   todas,
   acessoClinico = false,
   podeVerFinanceiro = false,
+  esconderProntuario = false,
   onAction,
 }: Props) {
   const [open, setOpen] = useState(false);
@@ -128,7 +131,9 @@ export function ConsultaAcoesMenu({
             {podeAbrirAtendimento && !finalizadaOuCancelada
               ? item("editar", "Editar atendimento", <Pencil size={14} />)
               : null}
-            {acessoClinico ? item("prontuario", "Ver prontuário", <BookOpen size={14} />) : null}
+            {acessoClinico && !esconderProntuario
+              ? item("prontuario", "Ver prontuário", <BookOpen size={14} />)
+              : null}
             {podeVerFinanceiro
               ? item("financeiro", "Ver financeiro", <Wallet size={14} />)
               : null}

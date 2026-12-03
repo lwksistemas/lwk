@@ -5,11 +5,11 @@ import { useParams, useRouter } from "next/navigation";
 import {
   CheckCircle2,
   ClipboardList,
-  FileSend,
   Filter,
   Loader2,
   PenLine,
   Search,
+  Send,
   X,
 } from "lucide-react";
 import { ClinicaBelezaPageContent } from "@/components/clinica-beleza/ClinicaBelezaPageContent";
@@ -267,7 +267,7 @@ export function EstoquePedidosPageContent() {
             "enviado",
             "Enviados",
             indicadores.enviados,
-            <FileSend size={14} className="text-sky-600" />,
+            <Send size={14} className="text-sky-600" />,
             "border-sky-400 bg-sky-50 dark:bg-sky-950/40",
           )}
         </div>

@@ -76,11 +76,35 @@ class PlaceholdersNovosTest(TestCase):
         self.assertIn("[Exemplo]", rendered)
 
     def test_residuais_detecta_tokens(self):
+        from clinica_beleza.documento_service import placeholders_invalidos
+
+        # Na emissão, qualquer {{...}} remanescente bloqueia.
         self.assertEqual(
             placeholders_residuais("Oi {{paciente_nome}} e {{foo_bar}}"),
             ["{{foo_bar}}", "{{paciente_nome}}"],
         )
         self.assertEqual(placeholders_residuais("sem tokens"), [])
+        # No cadastro, só desconhecidos/malformados geram aviso.
+        self.assertEqual(
+            placeholders_invalidos("Oi {{paciente_nome}} e {{foo_bar}}"),
+            ["{{foo_bar}}"],
+        )
+        self.assertEqual(placeholders_invalidos("{{paciente_nome}}"), [])
+
+    def test_detecta_placeholder_malformado_conselho(self):
+        """Modelos antigos com `{profissional_conselho}}` devem gerar aviso."""
+        from clinica_beleza.documento_service import placeholders_invalidos
+
+        texto = (
+            "{{profissional_nome}} {profissional_conselho}} "
+            "texto.{{data_atual}}"
+        )
+        self.assertEqual(placeholders_invalidos(texto), ["{profissional_conselho}}"])
+        rendered = render_template(texto, self._ctx())
+        self.assertNotIn("{{profissional_nome}}", rendered)
+        self.assertNotIn("{{data_atual}}", rendered)
+        self.assertIn("{profissional_conselho}}", rendered)
+        self.assertEqual(placeholders_residuais(rendered), ["{profissional_conselho}}"])
 
 
 class CriarDocumentoResiduaisTest(TestCase):

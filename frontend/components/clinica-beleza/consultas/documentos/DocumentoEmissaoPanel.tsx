@@ -91,7 +91,10 @@ export function DocumentoEmissaoPanel({
       setConteudo(data.conteudo);
       setConteudoOriginal(data.conteudo);
       if (data.residuais?.length) {
-        setErro(`Campos sem valor: ${data.residuais.join(", ")}`);
+        setErro(
+          `Campos inválidos ou não preenchidos: ${data.residuais.join(", ")}. ` +
+            "Corrija antes de emitir (ex.: {{profissional_conselho}}).",
+        );
       }
     } catch (e) {
       logger.warn("Erro no preview do modelo:", e);
@@ -105,6 +108,14 @@ export function DocumentoEmissaoPanel({
 
   const emitir = async () => {
     if (!conteudo.trim() || emitindo) return;
+    const residualLocal = conteudo.match(/\{+[a-z0-9_]+\}+/gi) ?? [];
+    if (residualLocal.length) {
+      setErro(
+        `Campos inválidos ou não preenchidos: ${[...new Set(residualLocal)].join(", ")}. ` +
+          "Corrija antes de emitir.",
+      );
+      return;
+    }
     setEmitindo(true);
     setErro("");
     try {

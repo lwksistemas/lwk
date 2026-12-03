@@ -33,6 +33,7 @@ export function useTemplateFormPage() {
   const [error, setError] = useState("");
   const [previewOpen, setPreviewOpen] = useState(false);
   const [previewTexto, setPreviewTexto] = useState("");
+  const [previewResiduais, setPreviewResiduais] = useState<string[]>([]);
   const [previewLoading, setPreviewLoading] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const selectionRef = useRef<{ start: number; end: number }>({ start: 0, end: 0 });
@@ -112,11 +113,14 @@ export function useTemplateFormPage() {
   const abrirPreview = useCallback(async () => {
     setPreviewOpen(true);
     setPreviewLoading(true);
+    setPreviewResiduais([]);
     try {
       const data = await ClinicaBelezaAPI.templates.preview({ conteudo: form.conteudo });
       setPreviewTexto(data.conteudo);
+      setPreviewResiduais(data.residuais ?? []);
     } catch {
       setPreviewTexto(form.conteudo);
+      setPreviewResiduais([]);
       setError("Não foi possível gerar a prévia. Exibindo o texto bruto.");
     } finally {
       setPreviewLoading(false);
@@ -132,6 +136,22 @@ export function useTemplateFormPage() {
     setSaving(true);
     setError("");
     try {
+      try {
+        const preview = await ClinicaBelezaAPI.templates.preview({ conteudo: form.conteudo });
+        const residuais = preview.residuais ?? [];
+        if (residuais.length > 0) {
+          const ok = window.confirm(
+            `Há campos inválidos ou desconhecidos: ${residuais.join(", ")}.\n\n` +
+              "Eles não serão preenchidos automaticamente. Deseja salvar mesmo assim?",
+          );
+          if (!ok) {
+            setSaving(false);
+            return;
+          }
+        }
+      } catch {
+        // prévia indisponível não bloqueia o salvamento
+      }
       const payload = {
         nome: form.nome.trim(),
         tipo: form.tipo,
@@ -167,8 +187,12 @@ export function useTemplateFormPage() {
     rememberSelection,
     previewOpen,
     previewTexto,
+    previewResiduais,
     previewLoading,
     abrirPreview,
-    fecharPreview: () => setPreviewOpen(false),
+    fecharPreview: () => {
+      setPreviewOpen(false);
+      setPreviewResiduais([]);
+    },
   };
 }

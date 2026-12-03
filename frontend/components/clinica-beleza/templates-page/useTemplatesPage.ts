@@ -37,6 +37,7 @@ export function useTemplatesPage() {
   const [deleting, setDeleting] = useState(false);
   const [previewTarget, setPreviewTarget] = useState<DocumentTemplateItem | null>(null);
   const [previewTexto, setPreviewTexto] = useState("");
+  const [previewResiduais, setPreviewResiduais] = useState<string[]>([]);
   const [previewLoading, setPreviewLoading] = useState(false);
 
   useEffect(() => {
@@ -116,12 +117,15 @@ export function useTemplatesPage() {
     async (t: DocumentTemplateItem) => {
       setPreviewTarget(t);
       setPreviewTexto("");
+      setPreviewResiduais([]);
       setPreviewLoading(true);
       try {
         const data = await ClinicaBelezaAPI.templates.preview({ template_id: t.id });
         setPreviewTexto(data.conteudo || t.conteudo);
+        setPreviewResiduais(data.residuais ?? []);
       } catch {
         setPreviewTexto(t.conteudo);
+        setPreviewResiduais([]);
         toast.error("Não foi possível gerar a prévia com dados de exemplo.");
       } finally {
         setPreviewLoading(false);
@@ -235,8 +239,12 @@ export function useTemplatesPage() {
     onAction,
     previewTarget,
     previewTexto,
+    previewResiduais,
     previewLoading,
     abrirPreview,
-    fecharPreview: () => setPreviewTarget(null),
+    fecharPreview: () => {
+      setPreviewTarget(null);
+      setPreviewResiduais([]);
+    },
   };
 }

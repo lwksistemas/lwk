@@ -22,7 +22,9 @@ from .models import (
     ResultadoExamePaciente,
 )
 
-_PLACEHOLDER_RESIDUAL = re.compile(r"\{\{[a-z0-9_]+\}\}", re.IGNORECASE)
+_PLACEHOLDER_WELL_FORMED = re.compile(r"\{\{[a-z0-9_]+\}\}", re.IGNORECASE)
+# Inclui tentativas malformadas comuns em modelos antigos: {nome}}, {{nome}, {nome}
+_PLACEHOLDER_ATTEMPT = re.compile(r"\{+[a-z0-9_]+\}+", re.IGNORECASE)
 
 
 def _loja_do_contexto(ctx):
@@ -136,11 +138,33 @@ PLACEHOLDERS = {
 }
 
 
-def placeholders_residuais(conteudo: str) -> list[str]:
-    """Lista tokens {{...}} ainda presentes no texto."""
+def placeholders_conhecidos() -> set[str]:
+    return set(PLACEHOLDERS.keys())
+
+
+def placeholders_invalidos(conteudo: str) -> list[str]:
+    """No cadastro do modelo: tokens desconhecidos ou malformados.
+
+    Placeholders conhecidos (``{{paciente_nome}}`` etc.) são permitidos no modelo.
+    Exemplo inválido: ``{profissional_conselho}}``.
+    """
     if not conteudo:
         return []
-    return sorted(set(_PLACEHOLDER_RESIDUAL.findall(conteudo)))
+    conhecidos = placeholders_conhecidos()
+    return sorted(
+        {
+            match.group(0)
+            for match in _PLACEHOLDER_ATTEMPT.finditer(conteudo)
+            if match.group(0) not in conhecidos
+        },
+    )
+
+
+def placeholders_residuais(conteudo: str) -> list[str]:
+    """No texto final (prévia renderizada / emissão): qualquer placeholder ainda presente."""
+    if not conteudo:
+        return []
+    return sorted({match.group(0) for match in _PLACEHOLDER_ATTEMPT.finditer(conteudo)})
 
 
 def contexto_preview_ficticio() -> dict:
@@ -290,7 +314,8 @@ def criar_documento(
     residuais = placeholders_residuais(conteudo)
     if residuais:
         raise ValueError(
-            "O documento ainda contém campos não preenchidos: " + ", ".join(residuais),
+            "O documento ainda contém campos não preenchidos ou inválidos: "
+            + ", ".join(residuais),
         )
 
     from tenants.middleware import get_current_tenant_db

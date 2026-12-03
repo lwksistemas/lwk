@@ -77,16 +77,25 @@ export function TemplatesPageContent() {
                 <X size={18} />
               </button>
             </div>
-            <div className="flex-1 min-h-0 overflow-y-auto p-5">
+            <div className="flex-1 min-h-0 overflow-y-auto p-5 space-y-3">
               {page.previewLoading ? (
                 <div className="flex items-center justify-center py-16 text-gray-500">
                   <Loader2 size={22} className="animate-spin mr-2" />
                   Gerando prévia…
                 </div>
               ) : (
-                <pre className="whitespace-pre-wrap text-sm text-gray-800 dark:text-gray-100 font-sans leading-relaxed">
-                  {page.previewTexto}
-                </pre>
+                <>
+                  {page.previewResiduais.length > 0 ? (
+                    <p className="text-sm text-amber-800 dark:text-amber-200 bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 rounded-lg px-3 py-2">
+                      Campos inválidos ou desconhecidos neste modelo:{" "}
+                      <span className="font-mono">{page.previewResiduais.join(", ")}</span>.
+                      Corrija a sintaxe (ex.: {"{{profissional_conselho}}"}) antes de emitir.
+                    </p>
+                  ) : null}
+                  <pre className="whitespace-pre-wrap text-sm text-gray-800 dark:text-gray-100 font-sans leading-relaxed">
+                    {page.previewTexto}
+                  </pre>
+                </>
               )}
             </div>
           </div>

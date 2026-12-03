@@ -72,7 +72,7 @@ export function EntityListTable<T>({
           </colgroup>
         ) : null}
         <thead
-          className={`bg-gray-50 dark:bg-neutral-900/80 text-gray-600 dark:text-gray-400 border-b border-gray-200 dark:border-neutral-700 ${
+          className={`bg-gray-50 dark:bg-neutral-900 text-gray-600 dark:text-gray-300 border-b border-gray-200 dark:border-neutral-700 ${
             stickyHeader ? "sticky top-0 z-10 shadow-sm" : ""
           }`}
         >

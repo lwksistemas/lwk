@@ -271,7 +271,7 @@ export function CategoriasCadastroModal({
               <button
                 type="button"
                 onClick={() => void handleDelete(cat)}
-                className="p-1.5 rounded hover:bg-red-50 dark:hover:bg-red-900/20 text-red-500 disabled:opacity-40 disabled:hover:bg-transparent"
+                className="p-1.5 rounded hover:bg-red-50 dark:hover:bg-red-900/30 text-red-600 dark:text-red-400 disabled:opacity-40 disabled:hover:bg-transparent"
                 title={
                   cat.quantidade > 0
                     ? `Não é possível excluir: ${rotuloQuantidade(cat.quantidade)} vinculado(s)`

@@ -15,6 +15,7 @@ import {
 } from "@/components/clinica-beleza/estoque/estoque-types";
 import { EstoqueProdutoCompras } from "@/components/clinica-beleza/estoque/EstoqueProdutoCompras";
 import { ClinicaBelezaAPI } from "@/lib/clinica-beleza-api";
+import { formatCurrency } from "@/lib/financeiro-helpers";
 import { toUpperCase } from "@/lib/format-br";
 import { useToast } from "@/components/ui/Toast";
 
@@ -170,7 +171,6 @@ export function EstoqueProdutoFormPageContent() {
       nome: form.nome,
       marca: form.marca,
       unidade_medida: unidadeAtual.slice(0, 30),
-      quantidade_atual: form.quantidade_atual,
       quantidade_minima: form.quantidade_minima,
       preco_custo: Number(form.preco_custo),
       preco_venda: Number(form.preco_venda),
@@ -182,6 +182,8 @@ export function EstoqueProdutoFormPageContent() {
       dias_alerta_validade: form.dias_alerta_validade,
       exige_lote: form.exige_lote,
     };
+    // Quantidade só no cadastro inicial; edição usa Entrada/Saída (movimentação).
+    if (!isEditing) payload.quantidade_atual = form.quantidade_atual;
     if (form.categoria_id !== "") payload.categoria = form.categoria_id;
     try {
       if (isEditing && produtoId) {
@@ -228,7 +230,7 @@ export function EstoqueProdutoFormPageContent() {
                 ) : null}
 
                 <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-                  <ClinicaBelezaPanel className="p-4 sm:p-5 space-y-3">
+                  <ClinicaBelezaPanel className="p-4 sm:p-5 space-y-3 !bg-white dark:!bg-neutral-900">
                     <p className={SECTION}>Identificação</p>
                     <div>
                       <label className={LABEL}>Nome do produto *</label>
@@ -263,14 +265,18 @@ export function EstoqueProdutoFormPageContent() {
                       </select>
                     </div>
                     <div>
-                      <label className={LABEL}>Fornecedor</label>
+                      <label className={LABEL}>Marca / fabricante</label>
                       <input
                         disabled={disabled}
                         value={form.marca}
                         onChange={(e) => set("marca", toUpperCase(e.target.value))}
                         className={ESTOQUE_INPUT_CLASS}
-                        placeholder="Selecione ou pesquise o fornecedor"
+                        placeholder="Ex.: laboratório ou marca comercial"
                       />
+                      <p className="text-[11px] text-gray-500 mt-1">
+                        A empresa da NF-e fica no histórico de compras e no vínculo do fornecedor.
+                        A importação XML não preenche este campo automaticamente.
+                      </p>
                     </div>
                     <div>
                       <label className={LABEL}>Código de barras / GTIN</label>
@@ -286,7 +292,7 @@ export function EstoqueProdutoFormPageContent() {
                     </div>
                   </ClinicaBelezaPanel>
 
-                  <ClinicaBelezaPanel className="p-4 sm:p-5 space-y-3">
+                  <ClinicaBelezaPanel className="p-4 sm:p-5 space-y-3 !bg-white dark:!bg-neutral-900">
                     <p className={SECTION}>Controle de estoque</p>
                     <div>
                       <label className={LABEL}>Unidade de medida *</label>
@@ -310,16 +316,27 @@ export function EstoqueProdutoFormPageContent() {
                     </div>
                     <div className="grid grid-cols-2 gap-3">
                       <div>
-                        <label className={LABEL}>Quantidade inicial</label>
+                        <label className={LABEL}>
+                          {isEditing ? "Quantidade atual" : "Quantidade inicial"}
+                        </label>
                         <input
                           type="number"
                           min={0}
                           disabled={disabled || isEditing}
                           value={form.quantidade_atual}
                           onChange={(e) => set("quantidade_atual", Number(e.target.value))}
-                          className={ESTOQUE_INPUT_CLASS}
-                          title={isEditing ? "Altere via Entrada/Saída no estoque" : undefined}
+                          className={`${ESTOQUE_INPUT_CLASS} ${isEditing ? "opacity-80" : ""}`}
+                          title={
+                            isEditing
+                              ? "Saldo somente via Entrada/Saída no estoque"
+                              : undefined
+                          }
                         />
+                        {isEditing ? (
+                          <p className="text-[11px] text-gray-500 mt-1">
+                            O saldo não é alterado neste formulário. Use Entrada ou Saída no estoque.
+                          </p>
+                        ) : null}
                       </div>
                       <div>
                         <label className={LABEL}>Estoque mínimo</label>
@@ -344,10 +361,13 @@ export function EstoqueProdutoFormPageContent() {
                         onChange={(e) => set("preco_custo", Number(e.target.value))}
                         className={ESTOQUE_INPUT_CLASS}
                       />
+                      <p className="text-[11px] text-gray-500 mt-1">
+                        {formatCurrency(form.preco_custo)}
+                      </p>
                     </div>
                   </ClinicaBelezaPanel>
 
-                  <ClinicaBelezaPanel className="p-4 sm:p-5 space-y-3">
+                  <ClinicaBelezaPanel className="p-4 sm:p-5 space-y-3 !bg-white dark:!bg-neutral-900">
                     <p className={SECTION}>Lote e rastreabilidade</p>
                     <div className="grid grid-cols-2 gap-3">
                       <div>
@@ -407,7 +427,7 @@ export function EstoqueProdutoFormPageContent() {
                     </label>
                   </ClinicaBelezaPanel>
 
-                  <ClinicaBelezaPanel className="p-4 sm:p-5 space-y-3">
+                  <ClinicaBelezaPanel className="p-4 sm:p-5 space-y-3 !bg-white dark:!bg-neutral-900">
                     <p className={SECTION}>Venda e informações fiscais</p>
                     <label className="flex items-start gap-2 text-sm text-gray-700 dark:text-gray-300">
                       <input
@@ -432,6 +452,9 @@ export function EstoqueProdutoFormPageContent() {
                             onChange={(e) => set("preco_venda", Number(e.target.value))}
                             className={ESTOQUE_INPUT_CLASS}
                           />
+                          <p className="text-[11px] text-gray-500 mt-1">
+                            {formatCurrency(form.preco_venda)}
+                          </p>
                         </div>
                         <div>
                           <label className={LABEL}>NCM</label>

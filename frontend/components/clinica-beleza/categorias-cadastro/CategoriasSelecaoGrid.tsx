@@ -85,10 +85,10 @@ export function CategoriasSelecaoGrid({
             >
               <div className="flex items-start gap-3">
                 <span
-                  className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg"
-                  style={{ backgroundColor: `${cor}22`, color: cor }}
+                  className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ring-1 ring-black/5 dark:ring-white/20 bg-[color-mix(in_srgb,var(--cat-cor)_20%,white)] dark:bg-[color-mix(in_srgb,var(--cat-cor)_38%,transparent)]"
+                  style={{ ["--cat-cor" as string]: cor, color: cor }}
                 >
-                  <FolderOpen size={18} />
+                  <FolderOpen size={18} strokeWidth={2.25} />
                 </span>
                 <span className="min-w-0">
                   <span className="block font-semibold text-gray-900 dark:text-gray-100 truncate group-hover:text-[var(--cb-primary,#8B3D52)]">

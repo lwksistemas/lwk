@@ -39,6 +39,8 @@ interface Props {
 
 const MENU_WIDTH = 240;
 const MENU_ESTIMATED_HEIGHT = 420;
+/** Evita o menu sob o cabeçalho fixo da clínica. */
+const HEADER_SAFE_TOP = 72;
 
 export function EstoqueProdutoAcoesMenu({ produto, onAction, podeExcluir = true }: Props) {
   const [open, setOpen] = useState(false);
@@ -51,22 +53,47 @@ export function EstoqueProdutoAcoesMenu({ produto, onAction, podeExcluir = true 
     const btn = btnRef.current;
     if (!btn) return;
     const rect = btn.getBoundingClientRect();
-    const spaceBelow = window.innerHeight - rect.bottom;
-    const flipUp = spaceBelow < MENU_ESTIMATED_HEIGHT && rect.top > spaceBelow;
+    const menuH = menuRef.current?.offsetHeight || MENU_ESTIMATED_HEIGHT;
+    const spaceBelow = window.innerHeight - rect.bottom - 8;
+    const spaceAbove = rect.top - HEADER_SAFE_TOP - 8;
+
+    let flipUp = spaceBelow < menuH && spaceAbove > spaceBelow;
+    let top = flipUp ? rect.top - 4 : rect.bottom + 4;
+
+    if (!flipUp && top + menuH > window.innerHeight - 8) {
+      if (spaceAbove >= Math.min(menuH, spaceBelow + 40)) {
+        flipUp = true;
+        top = rect.top - 4;
+      } else {
+        top = Math.max(HEADER_SAFE_TOP, window.innerHeight - menuH - 8);
+        flipUp = false;
+      }
+    }
+
+    if (flipUp) {
+      const menuTop = top - menuH;
+      if (menuTop < HEADER_SAFE_TOP) {
+        // Pouco espaço acima do cabeçalho: abre para baixo e limita altura via CSS.
+        flipUp = false;
+        top = Math.max(HEADER_SAFE_TOP, rect.bottom + 4);
+      }
+    } else if (top < HEADER_SAFE_TOP) {
+      top = HEADER_SAFE_TOP;
+    }
+
     const left = Math.min(
       Math.max(8, rect.right - MENU_WIDTH),
       window.innerWidth - MENU_WIDTH - 8,
     );
-    setCoords({
-      top: flipUp ? rect.top - 4 : rect.bottom + 4,
-      left,
-      flipUp,
-    });
+    setCoords({ top, left, flipUp });
   };
 
   useLayoutEffect(() => {
     if (!open) return;
     updatePosition();
+    // Recalcula após o portal pintar (altura real do menu).
+    const id = requestAnimationFrame(() => updatePosition());
+    return () => cancelAnimationFrame(id);
   }, [open]);
 
   useEffect(() => {
@@ -93,7 +120,9 @@ export function EstoqueProdutoAcoesMenu({ produto, onAction, podeExcluir = true 
       key={action}
       role="menuitem"
       className={`w-full flex items-center gap-2 px-3 py-2 text-left text-sm hover:bg-gray-50 dark:hover:bg-neutral-800 ${
-        danger ? "text-red-600" : "text-gray-800 dark:text-gray-100"
+        danger
+          ? "text-red-600 dark:text-red-400"
+          : "text-gray-800 dark:text-gray-100"
       }`}
       onClick={(e) => {
         e.stopPropagation();
@@ -112,7 +141,7 @@ export function EstoqueProdutoAcoesMenu({ produto, onAction, podeExcluir = true 
           <div
             ref={menuRef}
             role="menu"
-            className="fixed z-[80] w-60 rounded-lg border border-gray-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 shadow-xl py-1"
+            className="fixed z-[80] w-60 max-h-[min(26rem,calc(100vh-5.5rem))] overflow-y-auto rounded-lg border border-gray-200 dark:border-neutral-600 bg-white dark:bg-neutral-900 shadow-xl py-1"
             style={{
               top: coords.top,
               left: coords.left,
@@ -143,7 +172,7 @@ export function EstoqueProdutoAcoesMenu({ produto, onAction, podeExcluir = true 
         ref={btnRef}
         type="button"
         onClick={() => setOpen((v) => !v)}
-        className="p-2 rounded-lg text-gray-500 hover:bg-gray-100 dark:hover:bg-neutral-800"
+        className="p-1.5 rounded-lg text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-neutral-800"
         aria-label="Ações do produto"
         aria-expanded={open}
         aria-haspopup="menu"

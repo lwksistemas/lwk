@@ -41,18 +41,19 @@ function StatusBadge({ produto }: { produto: EstoqueProduto }) {
   );
 }
 
+/** Larguras para 1366×768 com menu aberto — prioriza Produto e Fornecedor. */
 const WIDTHS: Record<string, string> = {
-  nome: "22%",
-  marca: "14%",
-  categoria: "10%",
-  quantidade_atual: "8%",
-  quantidade_utilizavel: "8%",
-  quantidade_minima: "7%",
-  preco_custo: "10%",
-  lote: "10%",
+  nome: "24%",
+  marca: "15%",
+  categoria: "9%",
+  quantidade_atual: "7%",
+  quantidade_utilizavel: "7%",
+  quantidade_minima: "6%",
+  preco_custo: "9%",
+  lote: "8%",
   numero_nota: "7%",
-  validade: "9%",
-  status: "8%",
+  validade: "8%",
+  status: "6%",
 };
 
 interface Props {
@@ -96,7 +97,10 @@ export function EstoqueProdutosTable({
         width: WIDTHS.marca,
         className: "min-w-0",
         render: (p) => (
-          <span className="block truncate text-gray-600 dark:text-gray-300" title={p.marca || undefined}>
+          <span
+            className="block truncate text-gray-600 dark:text-gray-300"
+            title={p.marca || undefined}
+          >
             {p.marca || "—"}
           </span>
         ),
@@ -123,7 +127,10 @@ export function EstoqueProdutosTable({
         width: WIDTHS.quantidade_atual,
         className: "text-right whitespace-nowrap",
         render: (p) => (
-          <span className="tabular-nums font-semibold text-gray-900 dark:text-gray-100" title="Quantidade total">
+          <span
+            className="tabular-nums font-semibold text-gray-900 dark:text-gray-100"
+            title="Quantidade total em estoque"
+          >
             {p.quantidade_atual}
           </span>
         ),
@@ -136,7 +143,7 @@ export function EstoqueProdutosTable({
         render: (p) => (
           <span
             className="tabular-nums text-gray-600 dark:text-gray-300"
-            title="Quantidade utilizável (saldo disponível)"
+            title="Quantidade utilizável (saldo disponível pelos lotes/validades)"
           >
             {p.quantidade_utilizavel ?? p.quantidade_atual}
           </span>
@@ -154,11 +161,14 @@ export function EstoqueProdutosTable({
         header: "Custo unit.",
         width: WIDTHS.preco_custo,
         className: "text-right whitespace-nowrap",
-        render: (p) => (
-          <span className="tabular-nums whitespace-nowrap" title={formatCurrency(p.preco_custo)}>
-            {formatCurrency(p.preco_custo)}
-          </span>
-        ),
+        render: (p) => {
+          const txt = formatCurrency(p.preco_custo);
+          return (
+            <span className="tabular-nums whitespace-nowrap" title={txt}>
+              {txt}
+            </span>
+          );
+        },
       },
       lote: {
         key: "lote",
@@ -176,7 +186,11 @@ export function EstoqueProdutosTable({
         header: "Nota",
         width: WIDTHS.numero_nota,
         className: "whitespace-nowrap",
-        render: (p) => p.numero_nota || "—",
+        render: (p) => (
+          <span className="whitespace-nowrap" title={p.numero_nota || undefined}>
+            {p.numero_nota || "—"}
+          </span>
+        ),
       },
       validade: {
         key: "validade",

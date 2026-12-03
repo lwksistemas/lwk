@@ -106,6 +106,11 @@ class ProdutoEstoqueSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError("Categoria não pertence a esta loja.")
         return value
 
+    def update(self, instance, validated_data):
+        # Saldo só muda por entrada/saída/ajuste/lote — nunca pelo formulário de edição.
+        validated_data.pop("quantidade_atual", None)
+        return super().update(instance, validated_data)
+
     def to_representation(self, instance):
         data = super().to_representation(instance)
         if not instance.categoria_id:

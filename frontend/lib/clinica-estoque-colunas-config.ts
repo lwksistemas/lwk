@@ -22,8 +22,8 @@ export const COLUNAS_ESTOQUE_DISPONIVEIS: EstoqueColunaDef[] = [
 ];
 
 /**
- * Layout padrão da listagem (1366×768): sem categoria/nota para caber
- * Produto | Fornecedor | Qtd. total | Utilizável | Mínimo | Custo unit. | Lote | Validade | Status | Ações
+ * Layout aprovado:
+ * Produto | Fornecedor | Qtd. total | Utilizável | Mínimo | Custo unit. | Lote | Nota | Validade | Status | Ações
  */
 export const DEFAULT_COLUNAS_ESTOQUE = [
   'nome',
@@ -33,6 +33,7 @@ export const DEFAULT_COLUNAS_ESTOQUE = [
   'quantidade_minima',
   'preco_custo',
   'lote',
+  'numero_nota',
   'validade',
   'status',
 ];
@@ -44,14 +45,41 @@ function sameKeys(a: string[], b: string[]): boolean {
   return a.every((k, i) => k === b[i]);
 }
 
+/** Garante Utilizável ao lado do total e Nota Fiscal no layout. */
+function ensureColunasCriticas(keys: string[]): string[] {
+  const out = [...keys];
+  const insertAfter = (anchor: string, key: string) => {
+    if (out.includes(key)) return;
+    const idx = out.indexOf(anchor);
+    if (idx >= 0) out.splice(idx + 1, 0, key);
+    else out.push(key);
+  };
+  if (out.includes('quantidade_atual')) {
+    insertAfter('quantidade_atual', 'quantidade_utilizavel');
+  } else if (!out.includes('quantidade_utilizavel')) {
+    out.push('quantidade_utilizavel');
+  }
+  if (out.includes('lote')) {
+    insertAfter('lote', 'numero_nota');
+  } else if (out.includes('validade')) {
+    const idx = out.indexOf('validade');
+    if (!out.includes('numero_nota')) out.splice(idx, 0, 'numero_nota');
+  } else if (!out.includes('numero_nota')) {
+    out.push('numero_nota');
+  }
+  return out;
+}
+
 export function resolveColunasEstoque(
   keys: string[] | undefined | null,
 ): EstoqueColunaDef[] {
-  // Lojas que ainda têm o pacote legado completo passam ao layout aprovado.
-  const effective =
+  // Pacote legado completo ou configs antigas sem Utilizável/Nota → layout aprovado.
+  let effective =
     keys && keys.length > 0 && sameKeys(keys, LEGACY_DEFAULT_COLUNAS)
       ? DEFAULT_COLUNAS_ESTOQUE
-      : keys;
+      : keys && keys.length > 0
+        ? ensureColunasCriticas(keys)
+        : DEFAULT_COLUNAS_ESTOQUE;
   return colunasVisiveisFromConfig(
     effective,
     COLUNAS_ESTOQUE_DISPONIVEIS,

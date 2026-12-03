@@ -124,7 +124,7 @@ export function TermosConsentimentoListView({
           Nenhum termo encontrado com os filtros atuais.
         </p>
       ) : (
-        <ul className="divide-y divide-gray-100 dark:divide-neutral-800 rounded-xl border border-gray-200 dark:border-neutral-700 bg-white dark:bg-neutral-900">
+        <ul className="grid grid-cols-1 lg:grid-cols-2 gap-3">
           {termos.map((t) => {
             const n = t.procedimentos_count ?? t.procedimentos?.length ?? 0;
             const semVinculo = n === 0;
@@ -132,7 +132,7 @@ export function TermosConsentimentoListView({
             return (
               <li
                 key={t.id}
-                className={`px-4 py-3 ${
+                className={`rounded-xl border border-gray-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 px-4 py-3 h-full ${
                   semVinculo
                     ? "bg-amber-50/40 dark:bg-amber-950/10 border-l-2 border-l-amber-400/70"
                     : ""

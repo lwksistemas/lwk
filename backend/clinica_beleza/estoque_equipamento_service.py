@@ -84,6 +84,25 @@ def produto_equipamento_disponivel(produto_id: int) -> bool:
     return disponibilidade_por_situacoes(situacoes)
 
 
+def _produto_para_procedimento(nome: str, marca: str, loja_id: int, numero_nota: str) -> ProdutoEstoque:
+    """Espelha a ficha no atendimento. Quantidade e custo ficam zerados para não repetir o valor."""
+    return ProdutoEstoque.objects.create(
+        loja_id=loja_id,
+        nome=nome[:200],
+        marca=(marca or "")[:100],
+        tipo_item="equipamento",
+        quantidade_atual=0,
+        quantidade_minima=0,
+        preco_custo=0,
+        unidade_medida="unidade",
+        uso_em_procedimentos=True,
+        uso_interno=False,
+        vende_ao_cliente=False,
+        finalidade_revisada=True,
+        numero_nota=(numero_nota or "")[:50],
+    )
+
+
 def salvar_equipamento(dados: dict, *, loja_id: int, equipamento_id: int | None = None) -> EquipamentoClinica:
     propriedade = (dados.get("propriedade") or "").strip().lower()
     if propriedade not in PROPRIEDADES:
@@ -109,6 +128,8 @@ def salvar_equipamento(dados: dict, *, loja_id: int, equipamento_id: int | None 
             raise ValueError("Produto não encontrado.")
         if produto.tipo_item != "equipamento":
             raise ValueError("Produto de consumo não vira equipamento. O saldo dele permanece como está.")
+    if produto is None:
+        produto = _produto_para_procedimento(nome, dados.get("marca") or "", loja_id, dados.get("numero_nota") or "")
     fornecedor = None
     if propriedade == "proprio" and dados.get("fornecedor_id"):
         fornecedor = Fornecedor.objects.filter(pk=dados.get("fornecedor_id")).first()
@@ -289,15 +310,14 @@ def registrar_bens_da_nota(itens: list[dict], *, loja_id: int, operacao: str, pr
                     f'"{produto.nome}" já tem mais de uma ficha. Escolha qual equipamento recebe esta nota.'
                 )
         elif operacao == "equipamento" and acao == "novo":
-            produto = ProdutoEstoque.objects.create(
-                loja_id=loja_id,
-                nome=nome,
-                tipo_item="equipamento",
-                quantidade_atual=0,
-                preco_custo=0,
-                unidade_medida=item.get("unidade_estoque") or item.get("unidade_medida") or "unidade",
-                numero_nota=(item.get("numero_nota") or "")[:50],
+            produto = _produto_para_procedimento(
+                nome,
+                "",
+                loja_id,
+                item.get("numero_nota") or "",
             )
+        elif operacao == "remessa":
+            produto = _produto_para_procedimento(nome, "", loja_id, "")
         quantidade = Decimal(str(item.get("quantidade") or "0"))
         custo = Decimal(str(item.get("preco_custo") or "0"))
         valor = Decimal("0") if operacao == "remessa" else (quantidade * custo)

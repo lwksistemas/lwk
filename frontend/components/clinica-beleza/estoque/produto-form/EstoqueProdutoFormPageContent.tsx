@@ -194,11 +194,11 @@ export function EstoqueProdutoFormPageContent() {
     }
     setSaving(true);
     setError(null);
+    const equipamento = form.tipo_item === "equipamento";
     const payload: Record<string, unknown> = {
       nome: form.nome,
       marca: form.marca,
       unidade_medida: unidadeAtual.slice(0, 30),
-      quantidade_minima: form.quantidade_minima,
       preco_custo: Number(form.preco_custo),
       preco_venda: Number(form.preco_venda),
       tipo_item: form.tipo_item,
@@ -207,12 +207,15 @@ export function EstoqueProdutoFormPageContent() {
       uso_interno: form.uso_interno,
       finalidade_revisada: form.finalidade_revisada,
       ncm: form.ncm.replace(/\D/g, ""),
-      validade: form.validade || null,
-      lote: form.lote,
       numero_nota: form.numero_nota,
-      dias_alerta_validade: form.dias_alerta_validade,
-      exige_lote: form.exige_lote,
     };
+    if (!equipamento) {
+      payload.quantidade_minima = form.quantidade_minima;
+      payload.validade = form.validade || null;
+      payload.lote = form.lote;
+      payload.dias_alerta_validade = form.dias_alerta_validade;
+      payload.exige_lote = form.exige_lote;
+    }
     // Quantidade só no cadastro inicial; edição usa Entrada/Saída (movimentação).
     if (!isEditing) payload.quantidade_atual = form.quantidade_atual;
     if (form.categoria_id !== "") payload.categoria = form.categoria_id;
@@ -365,6 +368,7 @@ export function EstoqueProdutoFormPageContent() {
                           </p>
                         ) : null}
                       </div>
+                      {form.tipo_item === "equipamento" ? null : (
                       <div>
                         <label className={LABEL}>Estoque mínimo</label>
                         <input
@@ -377,6 +381,7 @@ export function EstoqueProdutoFormPageContent() {
                           className={ESTOQUE_INPUT_CLASS}
                         />
                       </div>
+                      )}
                     </div>
                     <div>
                       <label className={LABEL}>Preço de custo unitário</label>
@@ -391,13 +396,16 @@ export function EstoqueProdutoFormPageContent() {
                       />
                       <p className="text-[11px] text-gray-500 mt-1">
                         {formatCurrency(form.preco_custo)}
+                        {form.tipo_item === "equipamento"
+                          ? " Este custo permanece no cadastro original e não entra no valor do estoque de consumo."
+                          : ""}
                       </p>
                     </div>
                   </ClinicaBelezaPanel>
 
                   <ClinicaBelezaPanel className="order-4 p-4 sm:p-5 space-y-3 !bg-white dark:!bg-neutral-900">
-                    <p className={SECTION}>Lote e rastreabilidade</p>
-                    <div className="grid grid-cols-2 gap-3">
+                    <p className={SECTION}>{form.tipo_item === "equipamento" ? "Nota de aquisição" : "Lote e rastreabilidade"}</p>
+                    <div className={form.tipo_item === "equipamento" ? "" : "grid grid-cols-2 gap-3"}>
                       <div>
                         <label className={LABEL}>Nº da nota fiscal</label>
                         <input
@@ -408,6 +416,7 @@ export function EstoqueProdutoFormPageContent() {
                           placeholder="Ex.: 12345"
                         />
                       </div>
+                      {form.tipo_item === "equipamento" ? null : (
                       <div>
                         <label className={LABEL}>Nº do lote</label>
                         <input
@@ -418,7 +427,14 @@ export function EstoqueProdutoFormPageContent() {
                           placeholder="Informe o lote"
                         />
                       </div>
+                      )}
                     </div>
+                    {form.tipo_item === "equipamento" ? (
+                      <p className="text-[11px] text-gray-500">
+                        Lote e validade não se aplicam ao equipamento. O que já estiver gravado no produto permanece no histórico.
+                      </p>
+                    ) : (
+                    <>
                     <div className="grid grid-cols-2 gap-3">
                       <div>
                         <label className={LABEL}>Validade</label>
@@ -453,6 +469,8 @@ export function EstoqueProdutoFormPageContent() {
                       />
                       <span>Exigir lote e validade na entrada</span>
                     </label>
+                    </>
+                    )}
                   </ClinicaBelezaPanel>
 
                   <ClinicaBelezaPanel className="order-2 p-4 sm:p-5 space-y-3 !bg-white dark:!bg-neutral-900">

@@ -1,0 +1,248 @@
+"""Operações da ficha em banco de teste. Não grava nada na Harmonis."""
+
+from decimal import Decimal
+
+from django.contrib.auth.models import User
+from django.core.files.base import ContentFile
+from django.core.management import call_command
+from django.test import TestCase
+
+from config.db_router import MultiTenantRouter
+
+from clinica_beleza.estoque_equipamento_service import (
+    devolver_equipamento,
+    lancar_despesa_locacao,
+    produto_equipamento_disponivel,
+    registrar_bens_da_nota,
+    registrar_uso_da_consulta,
+    salvar_equipamento,
+)
+from clinica_beleza.models import Despesa, EquipamentoAnexo, EquipamentoClinica, ProdutoEstoque
+from superadmin.models import Loja, PlanoAssinatura, TipoLoja
+from tenants.middleware import set_current_loja_id
+
+
+class OperacoesEquipamentoTests(TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls._allow_migrate = MultiTenantRouter.allow_migrate
+
+        def allow_migrate(self, db, app_label, model_name=None, **hints):
+            if db == "default" and app_label == "clinica_beleza":
+                return True
+            return cls._allow_migrate(self, db, app_label, model_name, **hints)
+
+        MultiTenantRouter.allow_migrate = allow_migrate
+        from django.db import connection
+        from django.db.migrations.recorder import MigrationRecorder
+
+        MigrationRecorder(connection).migration_qs.filter(app="clinica_beleza").delete()
+        call_command("migrate", "clinica_beleza", database="default", interactive=False, verbosity=0)
+        super().setUpClass()
+
+    @classmethod
+    def tearDownClass(cls):
+        MultiTenantRouter.allow_migrate = cls._allow_migrate
+        super().tearDownClass()
+
+    def setUp(self):
+        tipo = TipoLoja.objects.create(nome="Clinica teste", slug="clinica-teste-equip", codigo="EQT")
+        plano = PlanoAssinatura.objects.create(nome="Plano teste", slug="plano-teste-equip", preco_mensal=1)
+        owner = User.objects.create_user("equip-teste", "equip-teste@example.com", "senha-teste")
+        loja = Loja.objects.create(
+            nome="Loja teste equipamentos",
+            slug="loja-teste-equipamentos",
+            cpf_cnpj="00000000000191",
+            tipo_loja=tipo,
+            plano=plano,
+            owner=owner,
+        )
+        self.loja_id = loja.id
+        global LOJA
+        LOJA = loja.id
+        set_current_loja_id(loja.id)
+
+    def tearDown(self):
+        set_current_loja_id(None)
+
+    def test_ficha_sem_produto_fica_disponivel_no_procedimento_sem_repetir_valor(self):
+        ficha = salvar_equipamento(
+            {"nome": "Laser de teste", "propriedade": "proprio", "valor": "1500.00", "situacao": "disponivel"},
+            loja_id=LOJA,
+        )
+        produto = ficha.produto
+        self.assertEqual(produto.tipo_item, "equipamento")
+        self.assertTrue(produto.uso_em_procedimentos)
+        self.assertEqual(produto.quantidade_atual, 0)
+        self.assertEqual(produto.preco_custo, 0)
+        self.assertEqual(ficha.valor, Decimal("1500.00"))
+        self.assertTrue(produto_equipamento_disponivel(produto.id))
+
+    def test_propriedades_mostram_so_os_campos_da_modalidade(self):
+        proprio = salvar_equipamento(
+            {
+                "nome": "Proprio teste",
+                "propriedade": "proprio",
+                "valor": "100",
+                "previsao_devolucao": "2026-12-31",
+                "numero_contrato": "C-1",
+                "modalidade_locacao": "mensal",
+            },
+            loja_id=LOJA,
+        )
+        self.assertIsNone(proprio.previsao_devolucao)
+        self.assertEqual(proprio.numero_contrato, "")
+        self.assertEqual(proprio.modalidade_locacao, "")
+        self.assertEqual(proprio.valor, Decimal("100"))
+
+        comodato = salvar_equipamento(
+            {"nome": "Comodato teste", "propriedade": "comodato", "valor": "999", "previsao_devolucao": "2026-08-01"},
+            loja_id=LOJA,
+        )
+        self.assertEqual(comodato.valor, 0)
+        self.assertEqual(str(comodato.previsao_devolucao), "2026-08-01")
+
+        emprestado = salvar_equipamento(
+            {"nome": "Emprestado teste", "propriedade": "emprestado", "proprietario_nome": "Terceiro"},
+            loja_id=LOJA,
+        )
+        self.assertEqual(emprestado.proprietario_nome, "Terceiro")
+        self.assertEqual(emprestado.valor, 0)
+
+        alugado = salvar_equipamento(
+            {
+                "nome": "Alugado teste",
+                "propriedade": "alugado",
+                "valor": "1500",
+                "modalidade_locacao": "mensal",
+                "proprietario_nome": "Locador",
+            },
+            loja_id=LOJA,
+        )
+        self.assertEqual(alugado.modalidade_locacao, "mensal")
+        self.assertEqual(alugado.valor, Decimal("1500"))
+
+    def test_vincular_produto_existente_nao_altera_saldo_nem_custo(self):
+        produto = ProdutoEstoque.objects.create(
+            loja_id=LOJA,
+            nome="Bem ja cadastrado",
+            tipo_item="equipamento",
+            quantidade_atual=1,
+            preco_custo=Decimal("2690.00"),
+            numero_nota="NF-TESTE",
+        )
+        ficha = salvar_equipamento(
+            {"nome": "Bem ja cadastrado", "propriedade": "proprio", "produto_id": produto.id, "valor": "2690.00"},
+            loja_id=LOJA,
+        )
+        produto.refresh_from_db()
+        self.assertEqual(ficha.produto_id, produto.id)
+        self.assertEqual(produto.quantidade_atual, 1)
+        self.assertEqual(produto.preco_custo, Decimal("2690.00"))
+        self.assertEqual(produto.numero_nota, "NF-TESTE")
+        self.assertEqual(ProdutoEstoque.objects.filter(nome="Bem ja cadastrado").count(), 1)
+
+    def test_produto_de_consumo_nao_e_reclassificado(self):
+        produto = ProdutoEstoque.objects.create(
+            loja_id=LOJA, nome="Toxina teste", tipo_item="consumo", quantidade_atual=3, preco_custo=Decimal("80"),
+        )
+        with self.assertRaisesMessage(ValueError, "Produto de consumo não vira equipamento"):
+            salvar_equipamento(
+                {"nome": "Toxina teste", "propriedade": "proprio", "produto_id": produto.id},
+                loja_id=LOJA,
+            )
+        produto.refresh_from_db()
+        self.assertEqual(produto.tipo_item, "consumo")
+        self.assertEqual(produto.quantidade_atual, 3)
+
+    def test_compra_de_equipamento_zera_estoque_e_remessa_nao_gera_despesa(self):
+        compra = registrar_bens_da_nota(
+            [{"acao": "novo", "nome": "Aparelho compra", "quantidade": "1", "preco_custo": "80000", "numero_nota": "10", "chave": "2" * 44}],
+            loja_id=LOJA,
+            operacao="equipamento",
+            propriedade="proprio",
+        )
+        self.assertEqual(compra["criados"], 1)
+        aparelho = ProdutoEstoque.objects.get(nome="Aparelho compra")
+        self.assertEqual(aparelho.quantidade_atual, 0)
+        self.assertEqual(aparelho.preco_custo, 0)
+        ficha = EquipamentoClinica.objects.get(nome="Aparelho compra")
+        self.assertEqual(ficha.valor, Decimal("80000"))
+
+        antes = Despesa.objects.count()
+        remessa = registrar_bens_da_nota(
+            [{"acao": "novo", "nome": "Laser remessa", "quantidade": "1", "preco_custo": "80000", "numero_nota": "20", "chave": "3" * 44}],
+            loja_id=LOJA,
+            operacao="remessa",
+            propriedade="comodato",
+        )
+        self.assertEqual(remessa["criados"], 1)
+        ficha_remessa = EquipamentoClinica.objects.get(nome="Laser remessa")
+        self.assertEqual(ficha_remessa.valor, 0)
+        self.assertEqual(ficha_remessa.documento_tipo, "remessa")
+        self.assertEqual(ficha_remessa.produto.quantidade_atual, 0)
+        self.assertEqual(ficha_remessa.produto.preco_custo, 0)
+        self.assertTrue(ficha_remessa.produto.uso_em_procedimentos)
+        self.assertEqual(Despesa.objects.count(), antes)
+
+    def test_anexo_de_nota_e_contrato_fica_na_ficha(self):
+        ficha = salvar_equipamento({"nome": "Com anexo", "propriedade": "alugado", "valor": "10", "modalidade_locacao": "periodo"}, loja_id=LOJA)
+        for tipo, nome in (("fiscal", "nota.pdf"), ("contrato", "contrato.pdf")):
+            anexo = EquipamentoAnexo(loja_id=LOJA, equipamento=ficha, nome=nome, tipo=tipo)
+            anexo.arquivo.save(nome, ContentFile(b"teste"), save=True)
+        self.assertEqual(ficha.anexos.count(), 2)
+
+    def test_locacao_nao_duplica_e_devolucao_so_vale_para_terceiro(self):
+        ficha = salvar_equipamento(
+            {"nome": "Locacao teste", "propriedade": "alugado", "valor": "1500", "modalidade_locacao": "mensal", "proprietario_nome": "Locador"},
+            loja_id=LOJA,
+        )
+        primeiro = lancar_despesa_locacao(ficha.id, competencia="2026-12", vencimento="2026-12-10")
+        segundo = lancar_despesa_locacao(ficha.id, competencia="2026-12", vencimento="2026-12-10")
+        self.assertTrue(primeiro["lancado"])
+        self.assertTrue(segundo["ja_existia"])
+        self.assertEqual(primeiro["despesa_id"], segundo["despesa_id"])
+        self.assertEqual(Despesa.objects.filter(chave_nfe__startswith=f"LOC{ficha.id:010d}").count(), 1)
+
+        proprio = salvar_equipamento({"nome": "Nao devolve", "propriedade": "proprio"}, loja_id=LOJA)
+        with self.assertRaisesMessage(ValueError, "Só equipamento de terceiro"):
+            devolver_equipamento(proprio.id)
+        devolver_equipamento(ficha.id)
+        ficha.refresh_from_db()
+        self.assertEqual(ficha.situacao, "devolvido")
+        self.assertIsNotNone(ficha.data_devolucao)
+
+    def test_uso_nao_baixa_quantidade_e_indisponivel_fica_de_fora(self):
+        produto = ProdutoEstoque.objects.create(
+            loja_id=LOJA, nome="Usado no atendimento", tipo_item="equipamento", quantidade_atual=1, preco_custo=Decimal("10"),
+        )
+        EquipamentoClinica.objects.create(
+            loja_id=LOJA, produto=produto, nome="Usado no atendimento", propriedade="proprio", situacao="disponivel",
+        )
+        uso = registrar_uso_da_consulta(produto, None)
+        produto.refresh_from_db()
+        self.assertIsNotNone(uso)
+        self.assertEqual(produto.quantidade_atual, 1)
+
+        bloqueado = ProdutoEstoque.objects.create(
+            loja_id=LOJA, nome="Em manutencao", tipo_item="equipamento", quantidade_atual=1,
+        )
+        EquipamentoClinica.objects.create(
+            loja_id=LOJA, produto=bloqueado, nome="Em manutencao", propriedade="proprio", situacao="indisponivel",
+        )
+        self.assertFalse(produto_equipamento_disponivel(bloqueado.id))
+        self.assertIsNone(registrar_uso_da_consulta(bloqueado, None))
+
+    def test_valor_do_estoque_ignora_equipamento(self):
+        ProdutoEstoque.objects.create(
+            loja_id=LOJA, nome="Insumo", tipo_item="consumo", quantidade_atual=2, preco_custo=Decimal("10"),
+        )
+        ProdutoEstoque.objects.create(
+            loja_id=LOJA, nome="Bem", tipo_item="equipamento", quantidade_atual=1, preco_custo=Decimal("2690"),
+        )
+        from django.db.models import F, Sum
+
+        total = ProdutoEstoque.objects.exclude(tipo_item="equipamento").aggregate(
+            total=Sum(F("quantidade_atual") * F("preco_custo")),
+        )["total"]
+        self.assertEqual(total, Decimal("20"))

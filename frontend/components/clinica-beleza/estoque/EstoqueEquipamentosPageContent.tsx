@@ -625,7 +625,7 @@ export function EstoqueEquipamentosPageContent() {
                       {produtos.map((produto) => <option key={produto.id} value={produto.id}>{produto.nome}</option>)}
                     </select>
                   </label>
-                  <p className="text-xs text-gray-500">A ficha pode nascer sem produto. Se vincular um equipamento já cadastrado, o valor não entra de novo no estoque de consumo e o atendimento não reduz a quantidade.</p>
+                  <p className="text-xs text-gray-500">Ao salvar, a ficha fica disponível nos procedimentos. Se nenhum produto for escolhido, o sistema cria o vínculo com quantidade e custo zerados, para o valor não entrar de novo no estoque de consumo.</p>
                 </ClinicaBelezaPanel>
                 <ClinicaBelezaPanel className="p-4 sm:p-5 space-y-3 !bg-white dark:!bg-neutral-900">
                   <p className={SECTION}>Dados de aquisição ou entrada e devolução</p>

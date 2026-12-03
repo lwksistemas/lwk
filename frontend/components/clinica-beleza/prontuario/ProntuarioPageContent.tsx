@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { ArrowLeft, BookOpen } from "lucide-react";
+import { BookOpen } from "lucide-react";
 import { ConsultaProfessionalSelectModal } from "@/components/clinica-beleza/consultas/ConsultaProfessionalSelectModal";
 import { textoModalProfissional } from "@/components/clinica-beleza/consultas/consulta-acesso";
 import { ModalReceberConsulta } from "@/components/clinica-beleza/consultas/ModalReceberConsulta";
@@ -9,7 +9,7 @@ import { ClinicaBelezaStandardPageHeader } from "@/components/clinica-beleza/Cli
 import { ClinicaBelezaAPI } from "@/lib/clinica-beleza-api";
 import { isProntuarioLocalTab } from "./prontuario-utils";
 import { ProntuarioPacienteHeader } from "./ProntuarioPacienteHeader";
-import { ProntuarioTabBar } from "./ProntuarioTabBar";
+import { ProntuarioCabecalhoAcoes, ProntuarioTabBar } from "./ProntuarioTabBar";
 import { ProntuarioTabContent } from "./ProntuarioTabContent";
 import { useProntuarioPage } from "./useProntuarioPage";
 import { ProtocoloPersonalizadoModal } from "./ProtocoloPersonalizadoModal";
@@ -25,9 +25,6 @@ export function ProntuarioPageContent() {
     paciente,
     pacienteLoading,
     alergiasTexto,
-    totalAtendimentos,
-    ultimoAtendimentoEm,
-    proximoAtendimentoEm,
     consultas,
     consultasLoading,
     consultaParaFotosId,
@@ -40,7 +37,6 @@ export function ProntuarioPageContent() {
     profissionaisDisponiveis,
     consultaParaIniciar,
     handleTabChange,
-    voltarHub,
     abrirConsulta,
     handleBaixarPdf,
     iniciarConsulta,
@@ -56,8 +52,6 @@ export function ProntuarioPageContent() {
   const [podeVerFinanceiro, setPodeVerFinanceiro] = useState(false);
   const [financeiroPermLoaded, setFinanceiroPermLoaded] = useState(false);
   const [protocoloAberto, setProtocoloAberto] = useState(false);
-  const [headerCompacto, setHeaderCompacto] = useState(false);
-  const scrollSentinelRef = useRef<HTMLDivElement | null>(null);
   const stickyHeaderRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -94,35 +88,6 @@ export function ProntuarioPageContent() {
   }, [financeiroPermLoaded, podeVerFinanceiro, activeTab]);
 
   useEffect(() => {
-    const sentinel = scrollSentinelRef.current;
-    if (!sentinel || typeof IntersectionObserver === "undefined") return;
-
-    let scrollRoot: Element | null = sentinel.parentElement;
-    while (scrollRoot) {
-      const style = window.getComputedStyle(scrollRoot);
-      const overflowY = style.overflowY;
-      if (overflowY === "auto" || overflowY === "scroll" || overflowY === "overlay") {
-        break;
-      }
-      scrollRoot = scrollRoot.parentElement;
-    }
-
-    const observer = new IntersectionObserver(
-      ([entry]) => {
-        setHeaderCompacto(!entry.isIntersecting);
-      },
-      {
-        root: scrollRoot,
-        threshold: 0,
-        // Compacta cedo para o bloco sticky não empurrar as abas para fora da tela.
-        rootMargin: "-48px 0px 0px 0px",
-      },
-    );
-    observer.observe(sentinel);
-    return () => observer.disconnect();
-  }, []);
-
-  useEffect(() => {
     const el = stickyHeaderRef.current;
     if (!el || typeof ResizeObserver === "undefined") return;
     const apply = () => {
@@ -136,7 +101,7 @@ export function ProntuarioPageContent() {
       ro.disconnect();
       document.documentElement.style.removeProperty("--prontuario-sticky-h");
     };
-  }, [headerCompacto, activeTab]);
+  }, [activeTab, alergiasTexto]);
 
   const showDocsLoading = loading && !isProntuarioLocalTab(activeTab);
 
@@ -150,45 +115,34 @@ export function ProntuarioPageContent() {
       />
 
       <div className="flex min-h-full flex-col bg-[var(--cb-page-bg,#f7f2f4)] dark:bg-gray-950">
-        <div ref={scrollSentinelRef} className="h-px w-full shrink-0" aria-hidden />
-        <div
-          ref={stickyHeaderRef}
-          className="sticky top-0 z-40 space-y-2 border-b border-gray-200/90 bg-white/95 px-4 py-2.5 shadow-sm backdrop-blur supports-[backdrop-filter]:bg-white/90 dark:border-neutral-800 dark:bg-neutral-950/95 dark:supports-[backdrop-filter]:bg-neutral-950/90 md:px-6 sm:space-y-3 sm:py-3"
-        >
-          {!headerCompacto ? (
-            <button
-              type="button"
-              onClick={voltarHub}
-              className="inline-flex items-center gap-1.5 text-sm font-medium text-gray-600 transition hover:text-gray-900 dark:text-gray-400 dark:hover:text-gray-100"
-            >
-              <ArrowLeft size={16} />
-              Buscar outro paciente
-            </button>
-          ) : null}
-
+        <div className="sticky top-0 z-40 px-4 pt-3 md:px-6">
+          <div
+            ref={stickyHeaderRef}
+            className="space-y-2 rounded-xl border border-gray-200/90 bg-white px-3 py-2 shadow-sm dark:border-neutral-800 dark:bg-neutral-900"
+          >
           <ProntuarioPacienteHeader
             slug={slug}
             paciente={paciente}
             loading={pacienteLoading}
-            compact={headerCompacto}
-            totalAtendimentos={totalAtendimentos}
-            ultimoAtendimentoEm={ultimoAtendimentoEm}
-            proximoAtendimentoEm={proximoAtendimentoEm}
             alergiasTexto={alergiasTexto}
+            acoes={
+              <ProntuarioCabecalhoAcoes
+                onBaixarPdf={(secao) => void handleBaixarPdf(secao)}
+                printando={printando}
+                onAbrirProtocolo={() => setProtocoloAberto(true)}
+              />
+            }
           />
 
-          {/* Abas sempre no fim do sticky para não ficarem atrás do cabeçalho do paciente */}
           <ProntuarioTabBar
             activeTab={activeTab}
             onTabChange={handleTabChange}
-            onBaixarPdf={(secao) => void handleBaixarPdf(secao)}
-            printando={printando}
-            onAbrirProtocolo={() => setProtocoloAberto(true)}
             showFinanceiroTab={podeVerFinanceiro}
           />
+          </div>
         </div>
 
-        <div className="w-full flex-1 space-y-4 p-4 md:p-6 lg:p-8">
+        <div className="w-full flex-1 space-y-4 px-4 pb-4 pt-3 md:px-6 md:pb-6 lg:px-8">
           {protocoloAberto && (
             <ProtocoloPersonalizadoModal
               patientId={patientId}

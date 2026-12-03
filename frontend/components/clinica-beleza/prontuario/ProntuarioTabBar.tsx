@@ -19,15 +19,18 @@ export type ProntuarioPdfSecao = (typeof PRONTUARIO_PDF_MENU)[number]["secao"];
 interface ProntuarioTabBarProps {
   activeTab: ProntuarioTabId;
   onTabChange: (tabId: ProntuarioTabId) => void;
-  onBaixarPdf: (secao?: ProntuarioPdfSecao) => void;
-  printando?: "secao" | "completo" | null;
-  onAbrirProtocolo: () => void;
   /** Exibe a aba Financeiro (só quem pode ver financeiro). */
   showFinanceiroTab?: boolean;
 }
 
+interface ProntuarioCabecalhoAcoesProps {
+  onBaixarPdf: (secao?: ProntuarioPdfSecao) => void;
+  printando?: "secao" | "completo" | null;
+  onAbrirProtocolo: () => void;
+}
+
 const btnBase =
-  "inline-flex items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-sm font-medium transition-colors";
+  "inline-flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl px-3 py-2 text-sm font-medium transition-colors";
 
 /** Abas inativas: neutro, sem sombra. */
 const btnTabIdle =
@@ -40,17 +43,11 @@ const btnTabIdle =
 const btnAcao =
   "border border-gray-300 bg-gray-50 text-gray-700 hover:border-[color:var(--cb-primary)] hover:bg-[color-mix(in_srgb,var(--cb-primary)_10%,transparent)] hover:text-[color:var(--cb-primary)] dark:border-neutral-600 dark:bg-neutral-900 dark:text-gray-300 dark:hover:border-[color:var(--cb-primary)] dark:hover:bg-[color-mix(in_srgb,var(--cb-primary)_16%,transparent)] dark:hover:text-[color:var(--cb-primary)] disabled:opacity-50";
 
-export function ProntuarioTabBar({
-  activeTab,
-  onTabChange,
+export function ProntuarioCabecalhoAcoes({
   onBaixarPdf,
   printando = null,
   onAbrirProtocolo,
-  showFinanceiroTab = false,
-}: ProntuarioTabBarProps) {
-  const tabs = showFinanceiroTab
-    ? PRONTUARIO_TABS
-    : PRONTUARIO_TABS.filter((t) => t.id !== "financeiro");
+}: ProntuarioCabecalhoAcoesProps) {
   const [menuAberto, setMenuAberto] = useState(false);
   const menuRef = useRef<HTMLDivElement | null>(null);
   const menuId = useId();
@@ -79,78 +76,84 @@ export function ProntuarioTabBar({
   };
 
   return (
-    <div className="flex flex-wrap items-center gap-2">
-      <nav
-        aria-label="Seções do prontuário"
-        className="flex min-w-0 flex-1 flex-wrap items-center gap-2"
-      >
-        {tabs.map(({ id, label, icon: Icon }) => {
-          const ativo = activeTab === id;
-          return (
-            <button
-              key={id}
-              type="button"
-              onClick={() => onTabChange(id)}
-              className={`${btnBase} ${ativo ? "text-white" : btnTabIdle}`}
-              style={ativo ? { backgroundColor: "var(--cb-primary)" } : undefined}
-              aria-current={ativo ? "page" : undefined}
-            >
-              <Icon size={16} className="shrink-0" />
-              <span>{label}</span>
-            </button>
-          );
-        })}
-      </nav>
-
-      <div className="flex flex-wrap items-center gap-2 sm:ms-auto">
-        <div className="relative" ref={menuRef}>
-          <button
-            type="button"
-            onClick={() => setMenuAberto((v) => !v)}
-            disabled={!!printando}
-            className={`${btnBase} ${btnAcao}`}
-            aria-haspopup="menu"
-            aria-expanded={menuAberto}
-            aria-controls={menuId}
-            title="Baixar PDF do prontuário ou de uma seção"
-          >
-            <Download size={16} className="shrink-0" />
-            <span>{printando ? "Gerando…" : "Baixar PDF"}</span>
-            <ChevronDown size={14} className="shrink-0 opacity-70" aria-hidden />
-          </button>
-
-          {menuAberto ? (
-            <div
-              id={menuId}
-              role="menu"
-              aria-label="Opções de PDF"
-              className="absolute right-0 z-50 mt-1.5 min-w-[14rem] overflow-hidden rounded-xl border border-gray-200 bg-white py-1 shadow-lg dark:border-neutral-700 dark:bg-neutral-900"
-            >
-              {PRONTUARIO_PDF_MENU.map((opcao) => (
-                <button
-                  key={opcao.label}
-                  type="button"
-                  role="menuitem"
-                  disabled={!!printando}
-                  onClick={() => baixar(opcao.secao)}
-                  className="flex w-full items-center px-3 py-2 text-left text-sm text-gray-700 hover:bg-gray-100 hover:text-[color:var(--cb-primary)] disabled:opacity-50 dark:text-gray-200 dark:hover:bg-neutral-800"
-                >
-                  {opcao.label}
-                </button>
-              ))}
-            </div>
-          ) : null}
-        </div>
-
+    <>
+      <div className="relative" ref={menuRef}>
         <button
           type="button"
-          onClick={onAbrirProtocolo}
+          onClick={() => setMenuAberto((v) => !v)}
+          disabled={!!printando}
           className={`${btnBase} ${btnAcao}`}
+          aria-haspopup="menu"
+          aria-expanded={menuAberto}
+          aria-controls={menuId}
+          title="Baixar PDF do prontuário ou de uma seção"
         >
-          <ClipboardList size={16} className="shrink-0" />
-          <span>Protocolo personalizado</span>
+          <Download size={16} className="shrink-0" />
+          <span>{printando ? "Gerando…" : "Baixar PDF"}</span>
+          <ChevronDown size={14} className="shrink-0 opacity-70" aria-hidden />
         </button>
+
+        {menuAberto ? (
+          <div
+            id={menuId}
+            role="menu"
+            aria-label="Opções de PDF"
+            className="absolute left-0 z-50 mt-1.5 min-w-[14rem] overflow-hidden rounded-xl border border-gray-200 bg-white py-1 shadow-lg dark:border-neutral-700 dark:bg-neutral-900"
+          >
+            {PRONTUARIO_PDF_MENU.map((opcao) => (
+              <button
+                key={opcao.label}
+                type="button"
+                role="menuitem"
+                disabled={!!printando}
+                onClick={() => baixar(opcao.secao)}
+                className="flex w-full items-center px-3 py-2 text-left text-sm text-gray-700 hover:bg-gray-100 hover:text-[color:var(--cb-primary)] disabled:opacity-50 dark:text-gray-200 dark:hover:bg-neutral-800"
+              >
+                {opcao.label}
+              </button>
+            ))}
+          </div>
+        ) : null}
       </div>
-    </div>
+
+      <button type="button" onClick={onAbrirProtocolo} className={`${btnBase} ${btnAcao}`}>
+        <ClipboardList size={16} className="shrink-0" />
+        <span>Protocolo personalizado</span>
+      </button>
+    </>
+  );
+}
+
+export function ProntuarioTabBar({
+  activeTab,
+  onTabChange,
+  showFinanceiroTab = false,
+}: ProntuarioTabBarProps) {
+  const tabs = showFinanceiroTab
+    ? PRONTUARIO_TABS
+    : PRONTUARIO_TABS.filter((t) => t.id !== "financeiro");
+
+  return (
+    <nav
+      aria-label="Seções do prontuário"
+      className="flex flex-nowrap items-center gap-1.5 overflow-x-auto"
+    >
+      {tabs.map(({ id, label, icon: Icon }) => {
+        const ativo = activeTab === id;
+        return (
+          <button
+            key={id}
+            type="button"
+            onClick={() => onTabChange(id)}
+            className={`${btnBase} ${ativo ? "text-white" : btnTabIdle}`}
+            style={ativo ? { backgroundColor: "var(--cb-primary)" } : undefined}
+            aria-current={ativo ? "page" : undefined}
+          >
+            <Icon size={16} className="shrink-0" />
+            <span>{label}</span>
+          </button>
+        );
+      })}
+    </nav>
   );
 }

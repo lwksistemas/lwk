@@ -315,7 +315,8 @@ class CustoEIdentidadeTests(TestCase):
         from clinica_beleza.estoque_xml_import_service import confirmar_importacao_xml
 
         texto = inspect.getsource(confirmar_importacao_xml)
-        self.assertIn("transaction.atomic", texto)
+        # Multi-tenant: tenant_atomic() → transaction.atomic(using=schema da loja).
+        self.assertIn("tenant_atomic", texto)
         self.assertIn("decisao_pendente", texto)
 
 

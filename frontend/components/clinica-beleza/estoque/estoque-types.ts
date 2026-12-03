@@ -19,6 +19,8 @@ export interface EstoqueProduto {
   categoria_display?: string;
   categoria_cor?: string;
   marca?: string;
+  /** Emitente da última compra / vínculo — não é marca/fabricante. */
+  ultimo_fornecedor?: string;
   /** Unidade do saldo e das baixas no procedimento (ex.: unidade, ml, ampola). */
   unidade_medida?: string;
   quantidade_atual: number;
@@ -33,6 +35,8 @@ export interface EstoqueProduto {
   status?: string;
   dias_alerta_validade?: number;
   exige_lote?: boolean;
+  /** exige_lote sem lote ou validade preenchidos (alerta, não vencido). */
+  rastreabilidade_pendente?: boolean;
   ncm?: string;
   is_active?: boolean;
   estoque_baixo?: boolean;

@@ -9,7 +9,8 @@ export type EstoqueColunaDef = ColunaDef;
 
 export const COLUNAS_ESTOQUE_DISPONIVEIS: EstoqueColunaDef[] = [
   { key: 'nome', label: 'Produto' },
-  { key: 'marca', label: 'Fornecedor' },
+  { key: 'ultimo_fornecedor', label: 'Último fornecedor' },
+  { key: 'marca', label: 'Marca/fabricante' },
   { key: 'categoria', label: 'Categoria' },
   { key: 'quantidade_atual', label: 'Qtd. total' },
   { key: 'quantidade_utilizavel', label: 'Utilizável' },
@@ -23,11 +24,11 @@ export const COLUNAS_ESTOQUE_DISPONIVEIS: EstoqueColunaDef[] = [
 
 /**
  * Layout aprovado:
- * Produto | Fornecedor | Qtd. total | Utilizável | Mínimo | Custo unit. | Lote | Nota | Validade | Status | Ações
+ * Produto | Último fornecedor | Qtd. total | Utilizável | Mínimo | Custo unit. | Lote | Nota | Validade | Status | Ações
  */
 export const DEFAULT_COLUNAS_ESTOQUE = [
   'nome',
-  'marca',
+  'ultimo_fornecedor',
   'quantidade_atual',
   'quantidade_utilizavel',
   'quantidade_minima',
@@ -38,11 +39,35 @@ export const DEFAULT_COLUNAS_ESTOQUE = [
   'status',
 ];
 
-const LEGACY_DEFAULT_COLUNAS = COLUNAS_ESTOQUE_DISPONIVEIS.map((c) => c.key);
+const LEGACY_DEFAULT_COLUNAS = [
+  'nome',
+  'marca',
+  'categoria',
+  'quantidade_atual',
+  'quantidade_utilizavel',
+  'quantidade_minima',
+  'preco_custo',
+  'lote',
+  'numero_nota',
+  'validade',
+  'status',
+];
+
+const LEGACY_FULL_PACKAGE = COLUNAS_ESTOQUE_DISPONIVEIS.map((c) => c.key);
 
 function sameKeys(a: string[], b: string[]): boolean {
   if (a.length !== b.length) return false;
   return a.every((k, i) => k === b[i]);
+}
+
+/** Config antiga usava `marca` como coluna “Fornecedor”. */
+function migrarChavesLegadas(keys: string[]): string[] {
+  const out: string[] = [];
+  for (const k of keys) {
+    const nk = k === 'marca' ? 'ultimo_fornecedor' : k;
+    if (!out.includes(nk)) out.push(nk);
+  }
+  return out;
 }
 
 /** Garante Utilizável ao lado do total e Nota Fiscal no layout. */
@@ -67,19 +92,23 @@ function ensureColunasCriticas(keys: string[]): string[] {
   } else if (!out.includes('numero_nota')) {
     out.push('numero_nota');
   }
+  if (!out.includes('ultimo_fornecedor') && out.includes('nome')) {
+    insertAfter('nome', 'ultimo_fornecedor');
+  }
   return out;
 }
 
 export function resolveColunasEstoque(
   keys: string[] | undefined | null,
 ): EstoqueColunaDef[] {
-  // Pacote legado completo ou configs antigas sem Utilizável/Nota → layout aprovado.
-  let effective =
-    keys && keys.length > 0 && sameKeys(keys, LEGACY_DEFAULT_COLUNAS)
-      ? DEFAULT_COLUNAS_ESTOQUE
-      : keys && keys.length > 0
-        ? ensureColunasCriticas(keys)
-        : DEFAULT_COLUNAS_ESTOQUE;
+  let effective: string[];
+  if (keys && keys.length > 0 && (sameKeys(keys, LEGACY_DEFAULT_COLUNAS) || sameKeys(keys, LEGACY_FULL_PACKAGE))) {
+    effective = DEFAULT_COLUNAS_ESTOQUE;
+  } else if (keys && keys.length > 0) {
+    effective = ensureColunasCriticas(migrarChavesLegadas(keys));
+  } else {
+    effective = DEFAULT_COLUNAS_ESTOQUE;
+  }
   return colunasVisiveisFromConfig(
     effective,
     COLUNAS_ESTOQUE_DISPONIVEIS,

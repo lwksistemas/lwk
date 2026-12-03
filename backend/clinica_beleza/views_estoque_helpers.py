@@ -1,4 +1,5 @@
 """Helpers de listagem/paginação/filtro de produtos de estoque."""
+import re
 from collections import defaultdict
 from datetime import date, timedelta
 
@@ -14,6 +15,10 @@ _PRODUTO_VALUES_FIELDS = (
     "validade", "lote", "numero_nota", "dias_alerta_validade", "exige_lote", "ncm",
     "observacoes", "is_active", "created_at", "updated_at",
 )
+
+
+def _digitos_doc(valor: str | None) -> str:
+    return re.sub(r"\D", "", valor or "")[:20]
 
 
 def _produto_values_row(row: dict) -> dict:
@@ -34,6 +39,11 @@ def _produto_values_row(row: dict) -> dict:
         item["validade_proxima"] = validade <= limite
     else:
         item["validade_proxima"] = False
+    # Exige rastreio e falta lote ou validade no cadastro — alerta, não “vencido”.
+    exige = bool(row.get("exige_lote"))
+    lote = (row.get("lote") or "").strip()
+    item["rastreabilidade_pendente"] = bool(exige and (not lote or not validade))
+    item.setdefault("ultimo_fornecedor", "")
     return item
 
 
@@ -62,6 +72,98 @@ def _enrich_quantidade_utilizavel(results: list[dict]) -> list[dict]:
     return results
 
 
+def _enrich_ultimo_fornecedor(results: list[dict]) -> list[dict]:
+    """Último fornecedor da compra/vínculo — nunca usa marca/fabricante."""
+    if not results:
+        return results
+    from .models import CompraFornecedorEstoque, Fornecedor, VinculoProdutoFornecedor
+
+    ids = [row["id"] for row in results if row.get("id")]
+    if not ids:
+        return results
+
+    latest: dict[int, dict] = {}
+    for compra in (
+        CompraFornecedorEstoque.objects.filter(produto_id__in=ids)
+        .order_by("-data_compra", "-id")
+        .values("produto_id", "fornecedor_nome", "documento")
+    ):
+        pid = compra["produto_id"]
+        if pid not in latest:
+            latest[pid] = compra
+
+    docs_faltantes: set[str] = set()
+    docs_brutos: set[str] = set()
+    for compra in latest.values():
+        raw = (compra.get("documento") or "").strip()
+        if raw:
+            docs_brutos.add(raw)
+        if not (compra.get("fornecedor_nome") or "").strip():
+            dig = _digitos_doc(raw)
+            if dig:
+                docs_faltantes.add(dig)
+
+    vinculo_doc: dict[int, str] = {}
+    sem_compra = [pid for pid in ids if pid not in latest]
+    if sem_compra:
+        for vinculo in (
+            VinculoProdutoFornecedor.objects.filter(produto_id__in=sem_compra)
+            .exclude(documento="")
+            .order_by("-updated_at", "-id")
+            .values("produto_id", "documento")
+        ):
+            pid = vinculo["produto_id"]
+            if pid in vinculo_doc:
+                continue
+            raw = (vinculo.get("documento") or "").strip()
+            dig = _digitos_doc(raw)
+            if dig:
+                vinculo_doc[pid] = dig
+                docs_faltantes.add(dig)
+                docs_brutos.add(raw)
+
+    nome_por_cnpj: dict[str, str] = {}
+    if docs_faltantes:
+        for forn in Fornecedor.objects.values("cnpj", "nome_fantasia", "razao_social"):
+            dig = _digitos_doc(forn.get("cnpj"))
+            if dig not in docs_faltantes:
+                continue
+            nome = (forn.get("nome_fantasia") or forn.get("razao_social") or "").strip()
+            if nome:
+                nome_por_cnpj[dig] = nome
+
+    # Nome também pode vir de outra compra com o mesmo documento (valor bruto da NF).
+    if docs_brutos and docs_faltantes:
+        for compra in (
+            CompraFornecedorEstoque.objects.filter(documento__in=list(docs_brutos))
+            .exclude(fornecedor_nome="")
+            .order_by("-data_compra", "-id")
+            .values("documento", "fornecedor_nome")
+        ):
+            dig = _digitos_doc(compra.get("documento"))
+            if dig in docs_faltantes and dig not in nome_por_cnpj:
+                nome = (compra.get("fornecedor_nome") or "").strip()
+                if nome:
+                    nome_por_cnpj[dig] = nome
+
+    for row in results:
+        pid = row.get("id")
+        nome = ""
+        compra = latest.get(pid)
+        if compra:
+            nome = (compra.get("fornecedor_nome") or "").strip()
+            if not nome:
+                nome = nome_por_cnpj.get(_digitos_doc(compra.get("documento")), "")
+        if not nome and pid in vinculo_doc:
+            nome = nome_por_cnpj.get(vinculo_doc[pid], "")
+        row["ultimo_fornecedor"] = nome
+    return results
+
+
+def _enrich_listagem(results: list[dict]) -> list[dict]:
+    return _enrich_ultimo_fornecedor(_enrich_quantidade_utilizavel(results))
+
+
 def _paginate_produtos_values(queryset, request):
     """Lista produtos via .values() usando paginação padrão."""
     response = paginate_queryset(
@@ -71,9 +173,9 @@ def _paginate_produtos_values(queryset, request):
     )
     data = response.data
     if isinstance(data, list):
-        response.data = _enrich_quantidade_utilizavel(data)
+        response.data = _enrich_listagem(data)
     elif isinstance(data, dict) and isinstance(data.get("results"), list):
-        data["results"] = _enrich_quantidade_utilizavel(data["results"])
+        data["results"] = _enrich_listagem(data["results"])
     return response
 
 

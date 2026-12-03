@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo } from "react";
-import { AlertTriangle } from "lucide-react";
+import { AlertTriangle, Info } from "lucide-react";
 import {
   EntityListTable,
   type EntityListColumn,
@@ -27,33 +27,52 @@ function StatusBadge({ produto }: { produto: EstoqueProduto }) {
   }
   const baixo =
     produto.estoque_baixo ?? produto.quantidade_atual <= produto.quantidade_minima;
+  if (baixo) {
+    return (
+      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium bg-red-100 dark:bg-red-900/30 text-red-800 dark:text-red-300">
+        <AlertTriangle size={12} />
+        Baixo
+      </span>
+    );
+  }
+  const rastreioPendente =
+    produto.rastreabilidade_pendente ??
+    (!!(produto.exige_lote) && (!(produto.lote || "").trim() || !produto.validade));
+  if (rastreioPendente) {
+    return (
+      <span
+        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium bg-amber-100 dark:bg-amber-900/30 text-amber-900 dark:text-amber-200"
+        title="Produto exige lote e validade, mas ainda faltam essas informações"
+      >
+        <Info size={12} />
+        Pendente
+      </span>
+    );
+  }
   return (
-    <span
-      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium ${
-        baixo
-          ? "bg-red-100 dark:bg-red-900/30 text-red-800 dark:text-red-300"
-          : "bg-green-100 dark:bg-green-900/30 text-green-800 dark:text-green-300"
-      }`}
-    >
-      {baixo && <AlertTriangle size={12} />}
-      {baixo ? "Baixo" : "OK"}
+    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium bg-green-100 dark:bg-green-900/30 text-green-800 dark:text-green-300">
+      OK
     </span>
   );
 }
 
-/** Larguras para 1366×768 com menu aberto — prioriza Produto e Fornecedor. */
+/**
+ * Larguras para 1366×768 (menu aberto/recolhido):
+ * Produto e Último fornecedor cedem espaço a validade/custo/lote.
+ */
 const WIDTHS: Record<string, string> = {
-  nome: "24%",
-  marca: "15%",
-  categoria: "9%",
-  quantidade_atual: "7%",
-  quantidade_utilizavel: "7%",
-  quantidade_minima: "6%",
-  preco_custo: "9%",
-  lote: "8%",
-  numero_nota: "7%",
-  validade: "8%",
-  status: "6%",
+  nome: "16%",
+  ultimo_fornecedor: "12%",
+  marca: "10%",
+  categoria: "8%",
+  quantidade_atual: "6%",
+  quantidade_utilizavel: "6%",
+  quantidade_minima: "5%",
+  preco_custo: "10%",
+  lote: "10%",
+  numero_nota: "6%",
+  validade: "9%",
+  status: "7%",
 };
 
 interface Props {
@@ -91,9 +110,26 @@ export function EstoqueProdutosTable({
           </span>
         ),
       },
+      ultimo_fornecedor: {
+        key: "ultimo_fornecedor",
+        header: "Último fornecedor",
+        width: WIDTHS.ultimo_fornecedor,
+        className: "min-w-0",
+        render: (p) => {
+          const txt = (p.ultimo_fornecedor || "").trim();
+          return (
+            <span
+              className="block truncate text-gray-600 dark:text-gray-300"
+              title={txt || undefined}
+            >
+              {txt || "—"}
+            </span>
+          );
+        },
+      },
       marca: {
         key: "marca",
-        header: "Fornecedor",
+        header: "Marca/fabricante",
         width: WIDTHS.marca,
         className: "min-w-0",
         render: (p) => (
@@ -224,8 +260,8 @@ export function EstoqueProdutosTable({
       <EntityListTable
         dense
         layoutFixed
-        allowOverflowX={false}
-        trailingWidth="2.5rem"
+        allowOverflowX
+        trailingWidth="2.75rem"
         columns={columns}
         rows={produtos}
         rowKey={(p) => p.id}

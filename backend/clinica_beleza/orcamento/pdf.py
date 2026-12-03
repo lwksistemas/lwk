@@ -74,22 +74,29 @@ def separar_condicoes_observacoes(texto: str) -> tuple[str, str]:
     return resto.strip(), ""
 
 
+def valor_unitario_comercial(item) -> Decimal:
+    """Preço negociado (antes do desconto global) para tabela/PDF/WhatsApp."""
+    original = getattr(item, "valor_original", None)
+    if original is not None and Decimal(str(original)) > 0:
+        return Decimal(str(original)).quantize(Decimal("0.01"))
+    return Decimal(str(getattr(item, "valor_customizado", 0) or 0)).quantize(Decimal("0.01"))
+
+
+def subtotal_linha_comercial(item) -> Decimal:
+    qtd = int(getattr(item, "quantidade", 1) or 1)
+    return (valor_unitario_comercial(item) * qtd).quantize(Decimal("0.01"))
+
+
 def totais_orcamento_exibicao(itens: list, valor_total) -> tuple[Decimal, Decimal, Decimal]:
-    """Subtotal (catálogo), desconto implícito e total final — sem alterar valores gravados."""
+    """Subtotal comercial, desconto implícito e total final — sem alterar valores gravados."""
     total = Decimal(str(valor_total or 0)).quantize(Decimal("0.01"))
-    catalogo = sum(
-        (Decimal(str(getattr(it, "valor_original", 0) or 0)) * int(getattr(it, "quantidade", 1) or 1))
-        for it in itens
-    )
-    catalogo = Decimal(catalogo).quantize(Decimal("0.01"))
-    if catalogo > total:
-        return catalogo, (catalogo - total).quantize(Decimal("0.01")), total
-    liquido = sum(
-        (Decimal(str(getattr(it, "valor_customizado", 0) or 0)) * int(getattr(it, "quantidade", 1) or 1))
-        for it in itens
-    )
-    liquido = Decimal(liquido).quantize(Decimal("0.01")) if itens else total
-    return liquido or total, Decimal("0.00"), total
+    subtotal = sum((subtotal_linha_comercial(it) for it in itens), Decimal("0.00"))
+    subtotal = Decimal(subtotal).quantize(Decimal("0.01"))
+    if subtotal > total:
+        return subtotal, (subtotal - total).quantize(Decimal("0.01")), total
+    if subtotal > 0:
+        return subtotal, Decimal("0.00"), total
+    return total, Decimal("0.00"), total
 
 
 def _observacoes_html_pdf(texto: str) -> str:
@@ -342,8 +349,8 @@ def _build_pdf(
         rows.append([
             Paragraph(html.escape(item.nome_procedimento or ""), s_cell),
             Paragraph(str(item.quantidade), s_cell_r),
-            Paragraph(_format_brl(item.valor_customizado), s_cell_r),
-            Paragraph(_format_brl(item.subtotal), s_cell_r),
+            Paragraph(_format_brl(valor_unitario_comercial(item)), s_cell_r),
+            Paragraph(_format_brl(subtotal_linha_comercial(item)), s_cell_r),
         ])
     tabela = Table(rows, colWidths=[8.2 * cm, 1.6 * cm, 3.6 * cm, 3.6 * cm])
     tabela.setStyle(TableStyle([

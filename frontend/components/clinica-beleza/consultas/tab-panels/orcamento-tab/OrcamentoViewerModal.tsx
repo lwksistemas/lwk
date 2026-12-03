@@ -5,7 +5,9 @@ import { formatCurrency } from "@/lib/financeiro-helpers";
 import {
   formatDataValidade,
   separarObservacoesOrcamento,
+  subtotalLinhaComercial,
   totaisOrcamentoExibicao,
+  valorUnitarioComercial,
 } from "@/components/clinica-beleza/orcamentos-page/orcamentos-page-utils";
 import { formatarObservacoesOrcamento, statusBadgeClass, statusExibicao } from "./orcamento-tab-utils";
 import type { Orcamento } from "./types";
@@ -93,9 +95,6 @@ export function OrcamentoViewerModal({
                 {situacao}
               </span>
             </div>
-            <p className="text-sm text-gray-500">
-              Emitido em {formatarDataHora(visualizando.created_at)}
-            </p>
           </div>
           <button
             type="button"
@@ -167,10 +166,10 @@ export function OrcamentoViewerModal({
                     </td>
                     <td className="px-2 py-2 text-center text-gray-600">{it.quantidade}</td>
                     <td className="px-2 py-2 text-right tabular-nums whitespace-nowrap">
-                      {formatCurrency(it.valor_customizado)}
+                      {formatCurrency(valorUnitarioComercial(it))}
                     </td>
                     <td className="px-3 py-2 text-right font-medium tabular-nums whitespace-nowrap">
-                      {formatCurrency(it.subtotal)}
+                      {formatCurrency(subtotalLinhaComercial(it))}
                     </td>
                   </tr>
                 ))}

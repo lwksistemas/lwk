@@ -54,7 +54,14 @@ def criar_orcamento(
         except Procedure.DoesNotExist:
             orcamento.delete()
             raise ValueError("Procedimento não encontrado.") from None
-        valor_custom = Decimal(str(item_data.get("valor_customizado") or procedure.preco))
+        # valor_original = preço negociado (antes do desconto global).
+        # valor_customizado = preço após rateio (usado no valor_total).
+        negociado_raw = item_data.get("valor_original")
+        if negociado_raw is None:
+            negociado_raw = item_data.get("valor_customizado") or procedure.preco
+        valor_negociado = Decimal(str(negociado_raw))
+        custom_raw = item_data.get("valor_customizado")
+        valor_custom = Decimal(str(custom_raw if custom_raw is not None else valor_negociado))
         quantidade = int(item_data.get("quantidade", 1))
 
         OrcamentoItem.objects.create(
@@ -62,7 +69,7 @@ def criar_orcamento(
             procedure=procedure,
             nome_procedimento=procedure.nome,
             descricao_procedimento=procedure.descricao or "",
-            valor_original=procedure.preco,
+            valor_original=valor_negociado,
             valor_customizado=valor_custom,
             quantidade=quantidade,
             observacao_item=item_data.get("observacao_item", ""),

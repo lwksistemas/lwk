@@ -4,6 +4,14 @@ from rest_framework import serializers
 
 class OrcamentoItemInputSerializer(serializers.Serializer):
     procedure_id = serializers.IntegerField()
+    # Preço negociado (antes do desconto global). Sem coluna nova: grava em valor_original.
+    valor_original = serializers.DecimalField(
+        max_digits=10,
+        decimal_places=2,
+        required=False,
+        allow_null=True,
+    )
+    # Preço após rateio do desconto (base do valor_total).
     valor_customizado = serializers.DecimalField(
         max_digits=10,
         decimal_places=2,

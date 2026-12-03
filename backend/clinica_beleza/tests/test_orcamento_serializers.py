@@ -43,6 +43,25 @@ class OrcamentoCreateSerializerTest(SimpleTestCase):
         self.assertEqual(serializer.validated_data["consulta_id"], 10)
         self.assertEqual(len(serializer.validated_data["itens"]), 1)
 
+    def test_aceita_valor_original_negociado(self):
+        serializer = OrcamentoCreateSerializer(
+            data={
+                "patient_id": 8,
+                "itens": [
+                    {
+                        "procedure_id": 3,
+                        "valor_original": "130.00",
+                        "valor_customizado": "104.37",
+                        "quantidade": 1,
+                    },
+                ],
+            },
+        )
+        self.assertTrue(serializer.is_valid(), serializer.errors)
+        item = serializer.validated_data["itens"][0]
+        self.assertEqual(str(item["valor_original"]), "130.00")
+        self.assertEqual(str(item["valor_customizado"]), "104.37")
+
 
 class OrcamentoStatusSerializerTest(SimpleTestCase):
     def test_aceita_aceito_e_recusado(self):

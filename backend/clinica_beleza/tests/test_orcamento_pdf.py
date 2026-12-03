@@ -117,9 +117,13 @@ class BuildPdfOrcamentoTest(SimpleTestCase):
         self.assertIn("Profissional responsável", texto)
         self.assertIn("Procedimentos", texto)
         self.assertIn("MESOTERAPIA CAPILAR", texto)
+        # Tabela comercial: valores negociados (antes do desconto), não o líquido rateado.
+        self.assertIn("300,00", texto)
+        self.assertIn("130,00", texto)
         self.assertIn("410,00", texto)
         self.assertIn("Subtotal", texto)
         self.assertIn("Desconto", texto)
+        self.assertNotIn("280,00", texto)
         self.assertIn("Condições de pagamento", texto)
         self.assertIn("Pix em 3x", texto)
         self.assertIn("Observações", texto)

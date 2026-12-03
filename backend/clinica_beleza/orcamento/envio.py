@@ -16,8 +16,10 @@ def montar_mensagem_whatsapp_orcamento(orcamento: OrcamentoConsulta, loja_nome: 
     """Resumo profissional para WhatsApp — sem observações/cadastro (vão no PDF)."""
     from whatsapp.message_templates import msg_orcamento
 
+    from clinica_beleza.orcamento.pdf import subtotal_linha_comercial
+
     itens = [
-        f"• {item.nome_procedimento} ({item.quantidade}x) — {_format_brl(item.subtotal)}"
+        f"• {item.nome_procedimento} ({item.quantidade}x) — {_format_brl(subtotal_linha_comercial(item))}"
         for item in orcamento.itens.all()
     ]
     nome = orcamento.patient.nome if orcamento.patient else "Paciente"

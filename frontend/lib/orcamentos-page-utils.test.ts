@@ -47,7 +47,7 @@ describe("observações e desconto", () => {
     });
   });
 
-  it("aplica desconto proporcional nos itens", () => {
+  it("aplica desconto proporcional e preserva valor negociado", () => {
     const itens = [
       { procedure_id: 1, nome: "A", valor: "100.00", qtd: 1 },
       { procedure_id: 2, nome: "B", valor: "100.00", qtd: 1 },
@@ -55,6 +55,9 @@ describe("observações e desconto", () => {
     const out = aplicarDescontoNosItens(itens, 5000);
     const soma = out.reduce((acc, it) => acc + Number(it.valor_customizado) * it.quantidade, 0);
     expect(soma).toBeCloseTo(150, 2);
+    expect(out[0].valor_original).toBe("100.00");
+    expect(out[1].valor_original).toBe("100.00");
+    expect(Number(out[0].valor_customizado)).toBeLessThan(100);
   });
 
   it("converte desconto percentual em centavos", () => {
@@ -72,5 +75,20 @@ describe("observações e desconto", () => {
         "180",
       ),
     ).toEqual({ subtotal: 200, desconto: 20, total: 180 });
+  });
+
+  it("cenário orçamento 49: tabela comercial + resumo sem duplicar desconto", () => {
+    const itens = [
+      { valor_original: "130", valor_customizado: "104.37", quantidade: 1 },
+      { valor_original: "380", valor_customizado: "305.07", quantidade: 1 },
+      { valor_original: "300", valor_customizado: "240.86", quantidade: 1 },
+    ];
+    const totais = totaisOrcamentoExibicao(itens, "651.00");
+    expect(totais).toEqual({ subtotal: 810, desconto: 159, total: 651 });
+    const somaTabela = itens.reduce(
+      (acc, it) => acc + Number(it.valor_original) * it.quantidade,
+      0,
+    );
+    expect(somaTabela).toBe(810);
   });
 });

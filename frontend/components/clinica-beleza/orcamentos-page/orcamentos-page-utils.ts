@@ -186,13 +186,18 @@ export function descontoEmCentavos(
 }
 
 /**
- * Aplica o desconto reduzindo proporcionalmente o valor unitário de cada item,
- * para que a soma enviada à API (qtd × valor) feche com subtotal − desconto.
+ * Aplica o desconto reduzindo proporcionalmente o valor unitário de cada item.
+ * Envia valor_original (negociado) + valor_customizado (após rateio) para a API.
  */
 export function aplicarDescontoNosItens(
   itens: ItemForm[],
   descontoCentavos: number,
-): Array<{ procedure_id: number; valor_customizado: string; quantidade: number }> {
+): Array<{
+  procedure_id: number;
+  valor_original: string;
+  valor_customizado: string;
+  quantidade: number;
+}> {
   const subtotal = subtotalItensCentavos(itens);
   const desconto = Math.min(Math.max(0, descontoCentavos), subtotal);
   const alvoTotal = subtotal - desconto;
@@ -232,34 +237,48 @@ export function aplicarDescontoNosItens(
 
   return itens.map((it, i) => ({
     procedure_id: it.procedure_id,
+    valor_original: (paraCentavos(it.valor) / 100).toFixed(2),
     valor_customizado: (unidades[i] / 100).toFixed(2),
     quantidade: it.qtd,
   }));
 }
 
-/** Totais de exibição: subtotal de catálogo, desconto implícito e total gravado. */
+/** Preço unitário negociado (antes do desconto global) para tabela/visualização. */
+export function valorUnitarioComercial(it: {
+  valor_original?: string | number | null;
+  valor_customizado: string | number;
+}): number {
+  const original = paraCentavos(it.valor_original ?? 0);
+  if (original > 0) return original / 100;
+  return paraCentavos(it.valor_customizado) / 100;
+}
+
+export function subtotalLinhaComercial(it: {
+  valor_original?: string | number | null;
+  valor_customizado: string | number;
+  quantidade: number;
+}): number {
+  return Math.round(valorUnitarioComercial(it) * it.quantidade * 100) / 100;
+}
+
+/** Totais de exibição: subtotal negociado, desconto implícito e total gravado. */
 export function totaisOrcamentoExibicao(
-  itens: Array<{ valor_original?: string | number; valor_customizado: string | number; quantidade: number }>,
+  itens: Array<{
+    valor_original?: string | number | null;
+    valor_customizado: string | number;
+    quantidade: number;
+  }>,
   valorTotal: string | number,
 ): { subtotal: number; desconto: number; total: number } {
   const total = Math.round(paraCentavos(valorTotal)) / 100;
-  const catalogo =
-    Math.round(
-      itens.reduce(
-        (acc, it) => acc + paraCentavos(it.valor_original ?? it.valor_customizado) * it.quantidade,
-        0,
-      ),
-    ) / 100;
-  if (catalogo > total + 0.009) {
+  const subtotal =
+    Math.round(itens.reduce((acc, it) => acc + subtotalLinhaComercial(it) * 100, 0)) / 100;
+  if (subtotal > total + 0.009) {
     return {
-      subtotal: catalogo,
-      desconto: Math.round((catalogo - total) * 100) / 100,
+      subtotal,
+      desconto: Math.round((subtotal - total) * 100) / 100,
       total,
     };
   }
-  const liquido =
-    Math.round(
-      itens.reduce((acc, it) => acc + paraCentavos(it.valor_customizado) * it.quantidade, 0),
-    ) / 100;
-  return { subtotal: liquido || total, desconto: 0, total };
+  return { subtotal: subtotal || total, desconto: 0, total };
 }

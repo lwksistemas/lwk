@@ -37,6 +37,7 @@ import {
   montarObservacoesOrcamento,
   separarObservacoesOrcamento,
   subtotalItensCentavos,
+  totaisOrcamentoExibicao,
   validadeDiasAteData,
 } from "./orcamentos-page-utils";
 
@@ -111,15 +112,22 @@ export function NovoOrcamentoModal({ open, profissionais, edicao, onClose, onSav
       const partes = separarObservacoesOrcamento(orc.observacoes);
       setCondicoes(partes.condicoes);
       setObservacoes(partes.observacoes);
+      // Reabre com preços negociados (valor_original) e o desconto já concedido,
+      // para não ratear de novo sobre valores líquidos.
       const itensEdit = orc.itens
         .filter((it) => it.procedure_id)
         .map((it) => ({
           procedure_id: it.procedure_id as number,
           nome: it.nome_procedimento,
-          valor: it.valor_customizado,
+          valor: it.valor_original || it.valor_customizado,
           qtd: it.quantidade,
         }));
       setItens(itensEdit);
+      const totais = totaisOrcamentoExibicao(orc.itens, orc.valor_total);
+      if (totais.desconto > 0) {
+        setDescontoTipo("reais");
+        setDesconto(String(totais.desconto));
+      }
       setShowProcSelector(itensEdit.length === 0);
     } else {
       setCliente(null);

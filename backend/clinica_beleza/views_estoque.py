@@ -23,6 +23,7 @@ from .views_base import GetObjectMixin, resolve_loja_id_from_request
 from .views_estoque_helpers import (  # noqa: F401
     _PRODUTO_VALUES_FIELDS,
     _filtrar_por_categoria,
+    _filtrar_validade_proxima,
     _paginate_produtos_values,
     _produto_values_row,
 )
@@ -170,6 +171,7 @@ class ProdutoEstoqueListView(APIView):
         estoque_baixo = request.query_params.get("estoque_baixo")
         if estoque_baixo == "true":
             qs = qs.filter(quantidade_atual__lte=F("quantidade_minima"))
+        qs = _filtrar_validade_proxima(qs, request)
         return _paginate_produtos_values(qs, request)
 
     def post(self, request):

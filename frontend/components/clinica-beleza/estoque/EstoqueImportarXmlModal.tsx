@@ -95,24 +95,30 @@ export function EstoqueImportarXmlModal({
           )}
           {!resultado && !preview && (
             <div className="space-y-4">
-              <div className="rounded-lg border border-gray-200 dark:border-neutral-700 p-3 space-y-2">
-                <div className="flex items-center justify-between gap-2">
-                  <p className="text-sm font-medium text-gray-800 dark:text-gray-100">Notas pendentes</p>
+              <div className="rounded-xl border border-gray-200 dark:border-neutral-700 bg-gray-50/70 dark:bg-neutral-800/40 p-4 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <p className="text-sm font-semibold text-gray-900 dark:text-gray-100">Notas pendentes na SEFAZ</p>
+                    <p className="text-xs text-gray-500 mt-0.5">Consulta com o certificado A1 da clínica</p>
+                  </div>
                   <button
                     type="button"
                     onClick={() => void sincronizar()}
                     disabled={loading || sincronizando}
-                    className="text-xs font-medium px-2 py-1 rounded-md border border-gray-300 dark:border-neutral-600 disabled:opacity-50"
+                    className="text-xs font-medium px-3 py-1.5 rounded-lg border border-gray-300 dark:border-neutral-600 bg-white dark:bg-neutral-900 disabled:opacity-50"
                   >
                     {sincronizando ? "Consultando..." : "Buscar na SEFAZ"}
                   </button>
                 </div>
                 {pendentes.length === 0 ? (
-                  <p className="text-xs text-gray-500">Nenhuma nota aguardando. A busca usa o certificado A1 da clínica.</p>
+                  <p className="text-xs text-gray-500">Nenhuma nota aguardando no momento.</p>
                 ) : (
                   <ul className="space-y-2">
                     {pendentes.map((nota) => (
-                      <li key={nota.id} className="flex flex-wrap items-center justify-between gap-2 text-sm">
+                      <li
+                        key={nota.id}
+                        className="flex flex-wrap items-center justify-between gap-2 text-sm rounded-lg border border-gray-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 px-3 py-2"
+                      >
                         <span>
                           NF {nota.numero || "—"} — {nota.fornecedor || "Fornecedor"}
                           <span className="block text-xs text-gray-500">
@@ -123,11 +129,19 @@ export function EstoqueImportarXmlModal({
                         </span>
                         <span className="flex gap-2">
                           {nota.tem_xml && (
-                            <button type="button" className="text-xs font-medium underline" onClick={() => void abrirPendente(nota.id)}>
+                            <button
+                              type="button"
+                              className="text-xs font-medium px-2 py-1 rounded-md border border-gray-300 dark:border-neutral-600"
+                              onClick={() => void abrirPendente(nota.id)}
+                            >
                               Abrir
                             </button>
                           )}
-                          <button type="button" className="text-xs text-gray-500 underline" onClick={() => void ignorarPendente(nota.id)}>
+                          <button
+                            type="button"
+                            className="text-xs text-gray-500 px-2 py-1"
+                            onClick={() => void ignorarPendente(nota.id)}
+                          >
                             Ignorar
                           </button>
                         </span>

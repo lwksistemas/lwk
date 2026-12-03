@@ -1,5 +1,9 @@
 """Helpers de listagem/paginação/filtro de produtos de estoque."""
+from collections import defaultdict
+from datetime import date, timedelta
+
 from .estoque_categorias import normalizar_slug_categoria
+from .estoque_lotes import resumo_saldos
 from .pagination import paginate_queryset
 
 # Campos para listagem via .values() (inclui numero_nota desde migration 0034).
@@ -26,7 +30,6 @@ def _produto_values_row(row: dict) -> dict:
     validade = row.get("validade")
     dias_alerta = row.get("dias_alerta_validade") or 90
     if validade:
-        from datetime import date, timedelta
         limite = date.today() + timedelta(days=dias_alerta)
         item["validade_proxima"] = validade <= limite
     else:
@@ -34,12 +37,53 @@ def _produto_values_row(row: dict) -> dict:
     return item
 
 
+def _enrich_quantidade_utilizavel(results: list[dict]) -> list[dict]:
+    """Anexa quantidade_utilizavel com um único fetch de lotes da página."""
+    if not results:
+        return results
+    from .models import LoteProdutoEstoque
+
+    ids = [row["id"] for row in results if row.get("id")]
+    lotes_por_produto: dict[int, list] = defaultdict(list)
+    hoje = date.today()
+    for lote in LoteProdutoEstoque.objects.filter(produto_id__in=ids, quantidade__gt=0).values(
+        "produto_id", "quantidade", "validade",
+    ):
+        lotes_por_produto[lote["produto_id"]].append({
+            "quantidade": lote["quantidade"],
+            "validade": lote["validade"],
+        })
+    for row in results:
+        pid = row.get("id")
+        ativo = bool(row.get("is_active", True))
+        qtd = row.get("quantidade_atual") or 0
+        resumo = resumo_saldos(qtd, lotes_por_produto.get(pid, []), ativo=ativo, hoje=hoje)
+        row["quantidade_utilizavel"] = float(resumo["utilizavel"])
+    return results
+
+
 def _paginate_produtos_values(queryset, request):
     """Lista produtos via .values() usando paginação padrão."""
-    return paginate_queryset(
+    response = paginate_queryset(
         queryset.values(*_PRODUTO_VALUES_FIELDS),
         request,
         to_representation=_produto_values_row,
+    )
+    data = response.data
+    if isinstance(data, list):
+        response.data = _enrich_quantidade_utilizavel(data)
+    elif isinstance(data, dict) and isinstance(data.get("results"), list):
+        data["results"] = _enrich_quantidade_utilizavel(data["results"])
+    return response
+
+
+def _filtrar_validade_proxima(qs, request):
+    """Filtra produtos com validade dentro do alerta configurado (ou padrão 90 dias)."""
+    flag = (request.query_params.get("validade_proxima") or "").strip().lower()
+    if flag not in ("1", "true", "yes"):
+        return qs
+    return qs.filter(validade__isnull=False).extra(
+        where=["validade <= (CURRENT_DATE + COALESCE(dias_alerta_validade, 90) * INTERVAL '1 day')"],
     )
 
 

@@ -28,9 +28,12 @@ const EMPTY: Omit<FornecedorItem, "id" | "is_active"> & { is_active: boolean } =
 export function EstoqueFornecedoresModal({
   open,
   onClose,
+  asPage = false,
 }: {
   open: boolean;
   onClose: () => void;
+  /** Renderiza o conteúdo sem overlay (página exclusiva). */
+  asPage?: boolean;
 }) {
   const [lista, setLista] = useState<FornecedorItem[]>([]);
   const [loading, setLoading] = useState(false);
@@ -42,6 +45,7 @@ export function EstoqueFornecedoresModal({
   const [showForm, setShowForm] = useState(false);
   const [buscandoCnpj, setBuscandoCnpj] = useState(false);
   const [importForn, setImportForn] = useState<FornecedorItem | null>(null);
+  const [busca, setBusca] = useState("");
 
   const carregar = useCallback(async (opts?: { abrirFormSeVazio?: boolean }) => {
     setLoading(true);
@@ -175,20 +179,8 @@ export function EstoqueFornecedoresModal({
 
   if (!open) return null;
 
-  return (
-    <>
-      <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-        <div className="bg-white dark:bg-neutral-900 rounded-xl shadow-xl w-full max-w-3xl max-h-[90vh] flex flex-col">
-          <div className="flex items-center justify-between px-6 py-4 border-b border-gray-200 dark:border-neutral-700">
-            <div>
-              <h2 className="text-lg font-semibold text-gray-900 dark:text-gray-100">Fornecedores</h2>
-              <p className="text-xs text-gray-500 mt-0.5">Cadastro com CNPJ. O catálogo não altera o estoque.</p>
-            </div>
-            <button type="button" onClick={onClose} className="p-1.5 rounded-lg hover:bg-gray-100 dark:hover:bg-neutral-800">
-              <X size={20} className="text-gray-500" />
-            </button>
-          </div>
-          <div className="flex-1 overflow-y-auto px-6 py-4 space-y-4">
+  const body = (
+          <div className={`flex-1 overflow-y-auto space-y-4 ${asPage ? "px-0 py-0" : "px-6 py-4"}`}>
             {error && (
               <div className="p-3 rounded-lg bg-red-50 dark:bg-red-900/20 text-red-600 text-sm flex gap-2">
                 <AlertCircle size={16} className="shrink-0 mt-0.5" />
@@ -277,6 +269,26 @@ export function EstoqueFornecedoresModal({
             )}
 
             <div className={showForm ? "border-t border-gray-200 dark:border-neutral-700 pt-3 space-y-2" : "space-y-2"}>
+              {asPage ? (
+                <div className="flex flex-wrap items-center gap-2 mb-2">
+                  <div className="rounded-xl border border-gray-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 px-3 py-2 text-sm">
+                    Fornecedores <strong className="ml-1">{lista.length}</strong>
+                  </div>
+                  <div className="rounded-xl border border-gray-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 px-3 py-2 text-sm">
+                    Com catálogo{" "}
+                    <strong className="ml-1">
+                      {lista.filter((f) => (f.produtos_count ?? 0) > 0).length}
+                    </strong>
+                  </div>
+                  <input
+                    type="search"
+                    value={busca}
+                    onChange={(e) => setBusca(e.target.value)}
+                    placeholder="Pesquisar por nome ou CNPJ…"
+                    className="flex-1 min-w-[200px] px-3 py-2 border border-gray-300 dark:border-neutral-600 rounded-lg bg-white dark:bg-neutral-800 text-sm"
+                  />
+                </div>
+              ) : null}
               {loading ? (
                 <div className="flex justify-center py-6">
                   <Loader2 className="animate-spin text-gray-400" />
@@ -284,7 +296,17 @@ export function EstoqueFornecedoresModal({
               ) : lista.length === 0 ? (
                 <p className="text-sm text-gray-500 py-4 text-center">Nenhum fornecedor cadastrado.</p>
               ) : (
-                lista.map((f) => (
+                lista
+                  .filter((f) => {
+                    const q = busca.trim().toLowerCase();
+                    if (!q) return true;
+                    return (
+                      (f.nome_fantasia || "").toLowerCase().includes(q) ||
+                      (f.razao_social || "").toLowerCase().includes(q) ||
+                      (f.cnpj || "").includes(q)
+                    );
+                  })
+                  .map((f) => (
                   <div
                     key={f.id}
                     className="flex items-center justify-between gap-2 p-3 rounded-lg border border-gray-200 dark:border-neutral-700"
@@ -346,6 +368,37 @@ export function EstoqueFornecedoresModal({
               )}
             </div>
           </div>
+  );
+
+  if (asPage) {
+    return (
+      <>
+        {body}
+        <EstoqueCatalogoImportModal
+          fornecedor={importForn}
+          onClose={() => {
+            setImportForn(null);
+            void carregar();
+          }}
+        />
+      </>
+    );
+  }
+
+  return (
+    <>
+      <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+        <div className="bg-white dark:bg-neutral-900 rounded-xl shadow-xl w-full max-w-3xl max-h-[90vh] flex flex-col">
+          <div className="flex items-center justify-between px-6 py-4 border-b border-gray-200 dark:border-neutral-700">
+            <div>
+              <h2 className="text-lg font-semibold text-gray-900 dark:text-gray-100">Fornecedores</h2>
+              <p className="text-xs text-gray-500 mt-0.5">Cadastro com CNPJ. O catálogo não altera o estoque.</p>
+            </div>
+            <button type="button" onClick={onClose} className="p-1.5 rounded-lg hover:bg-gray-100 dark:hover:bg-neutral-800">
+              <X size={20} className="text-gray-500" />
+            </button>
+          </div>
+          {body}
         </div>
       </div>
       <EstoqueCatalogoImportModal

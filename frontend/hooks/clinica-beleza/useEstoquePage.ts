@@ -9,6 +9,8 @@ import type {
   EstoqueResumo,
 } from "@/components/clinica-beleza/estoque/estoque-types";
 import { extractEstoqueApiError } from "@/components/clinica-beleza/estoque/estoque-types";
+import type { EstoqueIndicador } from "@/components/clinica-beleza/estoque/EstoqueResumoCards";
+import type { EstoqueProdutoAction } from "@/components/clinica-beleza/estoque/EstoqueProdutoAcoesMenu";
 import { ClinicaBelezaAPI } from "@/lib/clinica-beleza-api";
 import { useToast } from "@/components/ui/Toast";
 
@@ -33,55 +35,86 @@ export function useEstoquePage({ defaultCategoria = "" }: UseEstoquePageOptions 
   const [categorias, setCategorias] = useState<EstoqueCategoria[]>([]);
   const [loadingCategorias, setLoadingCategorias] = useState(true);
   const [listError, setListError] = useState<string | null>(null);
-  const [saveError, setSaveError] = useState<string | null>(null);
   const [searchTerm, setSearchTerm] = useState("");
   const [categoriaFilter, setCategoriaFilter] = useState("");
   const [viewMode, setViewMode] = useState<EstoqueViewMode>("categorias");
+  const [indicadorAtivo, setIndicadorAtivo] = useState<EstoqueIndicador>(null);
+  const [filtrosAbertos, setFiltrosAbertos] = useState(false);
 
-  const [showProdutoModal, setShowProdutoModal] = useState(false);
   const [showImportXmlModal, setShowImportXmlModal] = useState(false);
   const [showCategoriasModal, setShowCategoriasModal] = useState(false);
   const [showHistoricoModal, setShowHistoricoModal] = useState(false);
   const [historicoProduto, setHistoricoProduto] = useState<EstoqueProduto | null>(null);
   const [historicoData, setHistoricoData] = useState<EstoqueMovimentacaoHistorico[]>([]);
-  const [editingProduto, setEditingProduto] = useState<EstoqueProduto | null>(null);
   const [showMovModal, setShowMovModal] = useState(false);
   const [movProduto, setMovProduto] = useState<EstoqueProduto | null>(null);
   const [movTipo, setMovTipo] = useState<"entrada" | "saida">("entrada");
+  const [showLotesModal, setShowLotesModal] = useState(false);
+  const [lotesProduto, setLotesProduto] = useState<EstoqueProduto | null>(null);
+  const [showComprasModal, setShowComprasModal] = useState(false);
+  const [comprasProduto, setComprasProduto] = useState<EstoqueProduto | null>(null);
   const [saving, setSaving] = useState(false);
 
   const lojaCtx = useMemo(() => ({ slug }), [slug]);
   const loading = loadingResumo || loadingCategorias || (viewMode === "lista" && loadingProdutos);
+  const basePath = `/loja/${slug}/clinica-beleza/estoque`;
 
   useEffect(() => {
     const cat = searchParams.get("categoria") || defaultCategoria;
     setCategoriaFilter(cat);
     if (cat) setViewMode("lista");
+    const alerta = searchParams.get("alerta");
+    if (alerta === "estoque_baixo" || alerta === "validade_proxima" || alerta === "todos") {
+      setIndicadorAtivo(alerta);
+      setViewMode("lista");
+    }
   }, [searchParams, defaultCategoria]);
 
-  const setCategoriaFilterAndUrl = (value: string) => {
-    setCategoriaFilter(value);
-    if (value) setViewMode("lista");
+  const syncUrl = (opts: { categoria?: string; alerta?: EstoqueIndicador; lista?: boolean }) => {
     const qp = new URLSearchParams(searchParams.toString());
-    if (value) qp.set("categoria", value);
+    const cat = opts.categoria !== undefined ? opts.categoria : categoriaFilter;
+    const alerta = opts.alerta !== undefined ? opts.alerta : indicadorAtivo;
+    if (cat) qp.set("categoria", cat);
     else qp.delete("categoria");
+    if (alerta && alerta !== "todos") qp.set("alerta", alerta);
+    else if (alerta === "todos") qp.set("alerta", "todos");
+    else qp.delete("alerta");
     const qs = qp.toString();
     router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
   };
 
+  const setCategoriaFilterAndUrl = (value: string) => {
+    setCategoriaFilter(value);
+    if (value) setViewMode("lista");
+    syncUrl({ categoria: value });
+  };
+
   const selecionarCategoria = (cat: EstoqueCategoria) => {
     setViewMode("lista");
-    setCategoriaFilterAndUrl(cat.slug);
+    setCategoriaFilter(cat.slug);
+    syncUrl({ categoria: cat.slug });
   };
 
   const verTodos = () => {
     setViewMode("lista");
-    setCategoriaFilterAndUrl("");
+    setCategoriaFilter("");
+    setIndicadorAtivo("todos");
+    syncUrl({ categoria: "", alerta: "todos" });
   };
 
   const voltarCategorias = () => {
     setViewMode("categorias");
-    setCategoriaFilterAndUrl("");
+    setCategoriaFilter("");
+    setIndicadorAtivo(null);
+    setSearchTerm("");
+    syncUrl({ categoria: "", alerta: null });
+  };
+
+  const aplicarIndicador = (id: EstoqueIndicador) => {
+    const next = indicadorAtivo === id ? null : id;
+    setIndicadorAtivo(next);
+    setViewMode("lista");
+    syncUrl({ alerta: next });
   };
 
   const loadCategorias = useCallback(async () => {
@@ -100,9 +133,16 @@ export function useEstoquePage({ defaultCategoria = "" }: UseEstoquePageOptions 
     setLoadingProdutos(true);
     setListError(null);
     try {
-      const apiParams: { categoria?: string; search?: string } = {};
+      const apiParams: {
+        categoria?: string;
+        search?: string;
+        estoque_baixo?: "true";
+        validade_proxima?: "true";
+      } = {};
       if (categoriaFilter) apiParams.categoria = categoriaFilter;
       if (searchTerm.trim()) apiParams.search = searchTerm.trim();
+      if (indicadorAtivo === "estoque_baixo") apiParams.estoque_baixo = "true";
+      if (indicadorAtivo === "validade_proxima") apiParams.validade_proxima = "true";
       const items = await ClinicaBelezaAPI.estoque.list(apiParams, lojaCtx);
       setProdutos(Array.isArray(items) ? (items as EstoqueProduto[]) : []);
     } catch (err) {
@@ -111,7 +151,7 @@ export function useEstoquePage({ defaultCategoria = "" }: UseEstoquePageOptions 
     } finally {
       setLoadingProdutos(false);
     }
-  }, [categoriaFilter, searchTerm, lojaCtx]);
+  }, [categoriaFilter, searchTerm, indicadorAtivo, lojaCtx]);
 
   const loadResumo = useCallback(async () => {
     try {
@@ -142,7 +182,11 @@ export function useEstoquePage({ defaultCategoria = "" }: UseEstoquePageOptions 
   }, [loadProdutos, searchTerm, viewMode]);
 
   const handleExcluirProduto = async (id: number, nome: string) => {
-    if (!confirm(`Excluir "${nome}" do estoque?\n\nProdutos já usados em consultas finalizadas não podem ser excluídos.`)) {
+    if (
+      !confirm(
+        `Excluir "${nome}" do estoque?\n\nProdutos já usados em consultas finalizadas não podem ser excluídos.`,
+      )
+    ) {
       return;
     }
     try {
@@ -164,38 +208,38 @@ export function useEstoquePage({ defaultCategoria = "" }: UseEstoquePageOptions 
     }
   };
 
+  const alterarAtivo = async (produto: EstoqueProduto, ativo: boolean) => {
+    try {
+      await ClinicaBelezaAPI.estoque.update(produto.id, { is_active: ativo }, lojaCtx);
+      toast.success(ativo ? "Produto ativado." : "Produto inativado.");
+      await loadAll();
+    } catch (err) {
+      toast.error(extractEstoqueApiError(err, "Não foi possível alterar o status."));
+    }
+  };
+
   const abrirHistorico = async (produto: EstoqueProduto) => {
     setHistoricoProduto(produto);
     setHistoricoData([]);
     setShowHistoricoModal(true);
     try {
-      const { clinicaBelezaFetch } = await import("@/lib/clinica-beleza-api");
-      const res = await clinicaBelezaFetch(`/estoque/${produto.id}/movimentar/`);
-      if (res.ok) {
-        const data = await res.json();
-        setHistoricoData(Array.isArray(data) ? data : []);
-      }
+      const data = await ClinicaBelezaAPI.estoque.historicoMovimentacoes(produto.id);
+      setHistoricoData(Array.isArray(data) ? (data as EstoqueMovimentacaoHistorico[]) : []);
     } catch {
       setHistoricoData([]);
     }
   };
 
   const abrirNovoProduto = () => {
-    setEditingProduto(null);
-    setSaveError(null);
-    setShowProdutoModal(true);
+    router.push(`${basePath}/novo`);
   };
 
   const abrirEditarProduto = (produto: EstoqueProduto) => {
-    setEditingProduto(produto);
-    setSaveError(null);
-    setShowProdutoModal(true);
+    router.push(`${basePath}/${produto.id}/editar`);
   };
 
-  const fecharProdutoModal = () => {
-    setShowProdutoModal(false);
-    setEditingProduto(null);
-    setSaveError(null);
+  const abrirVisualizarProduto = (produto: EstoqueProduto) => {
+    router.push(`${basePath}/${produto.id}/editar?modo=visualizar`);
   };
 
   const abrirMovimentacao = (produto: EstoqueProduto, tipo: "entrada" | "saida") => {
@@ -207,24 +251,6 @@ export function useEstoquePage({ defaultCategoria = "" }: UseEstoquePageOptions 
   const fecharMovModal = () => {
     setShowMovModal(false);
     setMovProduto(null);
-  };
-
-  const salvarProduto = async (payload: Record<string, unknown>) => {
-    setSaving(true);
-    setSaveError(null);
-    try {
-      if (editingProduto) {
-        await ClinicaBelezaAPI.estoque.update(editingProduto.id, payload, lojaCtx);
-      } else {
-        await ClinicaBelezaAPI.estoque.create(payload, lojaCtx);
-      }
-      fecharProdutoModal();
-      await loadAll();
-    } catch (err) {
-      setSaveError(extractEstoqueApiError(err, "Não foi possível salvar o produto."));
-    } finally {
-      setSaving(false);
-    }
   };
 
   const registrarMovimentacao = async (quantidade: number, motivo: string) => {
@@ -243,10 +269,85 @@ export function useEstoquePage({ defaultCategoria = "" }: UseEstoquePageOptions 
     }
   };
 
+  const handleProdutoAction = (action: EstoqueProdutoAction, produto: EstoqueProduto) => {
+    switch (action) {
+      case "visualizar":
+        abrirVisualizarProduto(produto);
+        break;
+      case "editar":
+        abrirEditarProduto(produto);
+        break;
+      case "entrada":
+        abrirMovimentacao(produto, "entrada");
+        break;
+      case "saida":
+        abrirMovimentacao(produto, "saida");
+        break;
+      case "lotes":
+        setLotesProduto(produto);
+        setShowLotesModal(true);
+        break;
+      case "historico":
+        void abrirHistorico(produto);
+        break;
+      case "compras":
+        setComprasProduto(produto);
+        setShowComprasModal(true);
+        break;
+      case "alterar_categoria": {
+        if (!categorias.length) {
+          toast.error("Nenhuma categoria disponível.");
+          return;
+        }
+        const opcoes = categorias
+          .filter((c) => c.id !== produto.categoria)
+          .map((c) => `${c.id}: ${c.nome}`)
+          .join("\n");
+        const raw = prompt(`Informe o ID da nova categoria:\n${opcoes}`);
+        if (!raw) return;
+        const id = Number(raw.trim().split(":")[0]);
+        if (!id) {
+          toast.error("Categoria inválida.");
+          return;
+        }
+        void moverProduto(produto.id, id);
+        break;
+      }
+      case "ativar":
+        void alterarAtivo(produto, true);
+        break;
+      case "inativar":
+        void alterarAtivo(produto, false);
+        break;
+      case "excluir":
+        void handleExcluirProduto(produto.id, produto.nome);
+        break;
+      default:
+        break;
+    }
+  };
+
+  const limparFiltros = () => {
+    setSearchTerm("");
+    setCategoriaFilter("");
+    setIndicadorAtivo(null);
+    setFiltrosAbertos(false);
+    syncUrl({ categoria: "", alerta: null });
+  };
+
+  const emptyMessage = useMemo(() => {
+    if (indicadorAtivo === "estoque_baixo") return "Nenhum produto com estoque baixo.";
+    if (indicadorAtivo === "validade_proxima") return "Nenhum produto com validade próxima.";
+    if (searchTerm.trim()) return "Nenhum produto encontrado para esta pesquisa.";
+    if (categoriaFilter) return "Nenhum produto nesta categoria.";
+    return "Nenhum produto cadastrado.";
+  }, [indicadorAtivo, searchTerm, categoriaFilter]);
+
   const categoriaAtual = categorias.find((c) => c.slug === categoriaFilter) ?? null;
 
   return {
     slug,
+    basePath,
     lojaCtx,
     resumo,
     produtos,
@@ -254,7 +355,6 @@ export function useEstoquePage({ defaultCategoria = "" }: UseEstoquePageOptions 
     loading,
     loadingCategorias,
     listError,
-    saveError,
     searchTerm,
     setSearchTerm,
     categoriaFilter,
@@ -264,7 +364,15 @@ export function useEstoquePage({ defaultCategoria = "" }: UseEstoquePageOptions 
     verTodos,
     voltarCategorias,
     categoriaAtual,
-    showProdutoModal,
+    indicadorAtivo,
+    aplicarIndicador,
+    filtrosAbertos,
+    setFiltrosAbertos,
+    temFiltrosAtivos: Boolean(
+      searchTerm.trim() || categoriaFilter || (indicadorAtivo && indicadorAtivo !== "todos"),
+    ),
+    limparFiltros,
+    emptyMessage,
     showImportXmlModal,
     setShowImportXmlModal,
     showCategoriasModal,
@@ -273,22 +381,22 @@ export function useEstoquePage({ defaultCategoria = "" }: UseEstoquePageOptions 
     setShowHistoricoModal,
     historicoProduto,
     historicoData,
-    editingProduto,
     showMovModal,
     movProduto,
     movTipo,
+    showLotesModal,
+    setShowLotesModal,
+    lotesProduto,
+    showComprasModal,
+    setShowComprasModal,
+    comprasProduto,
     saving,
     loadAll,
     loadCategorias,
-    handleExcluirProduto,
-    moverProduto,
-    abrirHistorico,
+    handleProdutoAction,
     abrirNovoProduto,
-    abrirEditarProduto,
-    fecharProdutoModal,
     abrirMovimentacao,
     fecharMovModal,
-    salvarProduto,
     registrarMovimentacao,
   };
 }

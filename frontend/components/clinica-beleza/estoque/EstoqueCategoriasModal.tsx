@@ -34,7 +34,7 @@ export function EstoqueCategoriasModal({ open, onClose, onChanged, lojaCtx }: Pr
       onClose={onClose}
       onChanged={onChanged}
       title="Categorias do estoque"
-      layout="portrait"
+      layout="landscape"
       placeholder="Ex.: Injetáveis"
       inputClass={ESTOQUE_INPUT_CLASS}
       unidade="produto"

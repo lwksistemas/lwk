@@ -152,9 +152,21 @@ export const financeiroApi = {
 
 export const estoqueApi = {
   list: (
-    params?: { categoria?: string; categoria_id?: number; search?: string; page?: number; page_size?: number; vende_ao_cliente?: 1 | "1" | "true" },
+    params?: {
+      categoria?: string;
+      categoria_id?: number;
+      search?: string;
+      page?: number;
+      page_size?: number;
+      vende_ao_cliente?: 1 | "1" | "true";
+      estoque_baixo?: "true" | "false";
+      validade_proxima?: "true" | "false";
+      active?: "true" | "false";
+    },
     loja?: { id?: number; slug?: string } | null,
   ) => cbGetList("/estoque/", params, loja),
+  get: (id: number, loja?: { id?: number; slug?: string } | null) =>
+    cbGet(`/estoque/${id}/`, undefined, loja),
   create: (data: Record<string, unknown>, loja?: { id?: number; slug?: string } | null) =>
     cbPost("/estoque/", data, loja),
   update: (id: number, data: Record<string, unknown>, loja?: { id?: number; slug?: string } | null) =>
@@ -245,8 +257,15 @@ export const estoqueApi = {
   resumo: (loja?: { id?: number; slug?: string } | null) => cbGet("/estoque/resumo/", undefined, loja),
   movimentar: (id: number, data: { tipo: string; quantidade: number; motivo?: string }) =>
     cbPost(`/estoque/${id}/movimentar/`, data),
+  historicoMovimentacoes: (id: number) => cbGet(`/estoque/${id}/movimentar/`),
+  compras: (id: number) => cbGet(`/estoque/${id}/compras/`),
   mover: (data: { produto_ids: number[]; categoria_id: number }) =>
     cbPost<{ moved: number; categoria_id: number; categoria_slug: string }>("/estoque/mover/", data),
+  importarXml: (formData: FormData) => cbPostFormData("/estoque/importar-xml/", formData),
+  nfePendentes: {
+    list: () => cbGet("/estoque/nfe-pendentes/"),
+    sincronizar: () => cbPost("/estoque/nfe-pendentes/sincronizar/", {}),
+  },
   categorias: {
     list: (loja?: { id?: number; slug?: string } | null) =>
       cbGet<

@@ -19,7 +19,7 @@ interface Props {
   iconeVerTodos: LucideIcon;
   onSelect: (id: string) => void;
   onVerTodos: () => void;
-  onGerenciar: () => void;
+  onGerenciar?: () => void;
 }
 
 export function CategoriasSelecaoGrid({
@@ -60,14 +60,16 @@ export function CategoriasSelecaoGrid({
             <IconeVerTodos size={14} />
             Ver todos
           </button>
-          <button
-            type="button"
-            onClick={onGerenciar}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-sm rounded-lg border border-gray-300 dark:border-neutral-600 text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-neutral-800"
-          >
-            <Settings2 size={14} />
-            Gerenciar
-          </button>
+          {onGerenciar ? (
+            <button
+              type="button"
+              onClick={onGerenciar}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-sm rounded-lg border border-gray-300 dark:border-neutral-600 text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-neutral-800"
+            >
+              <Settings2 size={14} />
+              Gerenciar
+            </button>
+          ) : null}
         </div>
       </div>
 
@@ -104,7 +106,9 @@ export function CategoriasSelecaoGrid({
 
       {categorias.length === 0 && (
         <p className="text-center text-sm text-gray-500 py-8">
-          Nenhuma categoria cadastrada. Clique em Gerenciar para criar.
+          {onGerenciar
+            ? "Nenhuma categoria cadastrada. Clique em Gerenciar para criar."
+            : "Nenhuma categoria cadastrada."}
         </p>
       )}
     </div>

@@ -9,7 +9,7 @@ interface Props {
   loading?: boolean;
   onSelect: (categoria: EstoqueCategoria) => void;
   onVerTodos: () => void;
-  onGerenciar: () => void;
+  onGerenciar?: () => void;
   totalProdutos?: number;
 }
 

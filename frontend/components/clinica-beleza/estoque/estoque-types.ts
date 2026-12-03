@@ -22,6 +22,7 @@ export interface EstoqueProduto {
   /** Unidade do saldo e das baixas no procedimento (ex.: unidade, ml, ampola). */
   unidade_medida?: string;
   quantidade_atual: number;
+  quantidade_utilizavel?: number;
   quantidade_minima: number;
   preco_custo: number | string;
   preco_venda?: number | string;
@@ -33,6 +34,9 @@ export interface EstoqueProduto {
   dias_alerta_validade?: number;
   exige_lote?: boolean;
   ncm?: string;
+  is_active?: boolean;
+  estoque_baixo?: boolean;
+  validade_proxima?: boolean;
 }
 
 /** Unidades comuns no estoque clínico / NF-e. */

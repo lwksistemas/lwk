@@ -124,7 +124,16 @@ export function CategoriasCadastroModal({
     }
   };
 
+  const rotuloQuantidade = (n: number) =>
+    `${n} ${unidade}${n === 1 ? "" : "s"}`;
+
   const handleDelete = async (cat: CategoriaCadastro) => {
+    if (cat.quantidade > 0) {
+      setError(
+        `Não é possível excluir "${cat.nome}": há ${rotuloQuantidade(cat.quantidade)} vinculado(s). Mova ou reclassifique antes.`,
+      );
+      return;
+    }
     if (!confirm(confirmExcluir(cat.nome))) return;
     setSaving(true);
     setError(null);
@@ -141,8 +150,6 @@ export function CategoriasCadastroModal({
   };
 
   const formBusy = isCreating || editingId != null;
-  const rotuloQuantidade = (n: number) =>
-    `${n} ${unidade}${n === 1 ? "" : "s"}`;
 
   return (
     <ClinicaBelezaPortraitModal
@@ -264,9 +271,13 @@ export function CategoriasCadastroModal({
               <button
                 type="button"
                 onClick={() => void handleDelete(cat)}
-                className="p-1.5 rounded hover:bg-red-50 dark:hover:bg-red-900/20 text-red-500"
-                title="Excluir"
-                disabled={saving}
+                className="p-1.5 rounded hover:bg-red-50 dark:hover:bg-red-900/20 text-red-500 disabled:opacity-40 disabled:hover:bg-transparent"
+                title={
+                  cat.quantidade > 0
+                    ? `Não é possível excluir: ${rotuloQuantidade(cat.quantidade)} vinculado(s)`
+                    : "Excluir"
+                }
+                disabled={saving || cat.quantidade > 0}
               >
                 <Trash2 size={14} />
               </button>

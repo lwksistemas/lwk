@@ -37,6 +37,6 @@ export const DOCUMENTO_BUTTONS: DocumentoButtonConfig[] = [
 export function labelAcaoDocumento(tipo: DocumentoTipo, acao: DocumentoAcao): string {
   const tipoLabel = DOCUMENTO_TIPO_LABEL[tipo];
   const acaoLabel =
-    acao === "memed" ? "Memed" : acao === "template" ? "Template" : "Manual";
+    acao === "memed" ? "Memed" : acao === "template" ? "Usar modelo" : "Digitar manualmente";
   return `${tipoLabel} · ${acaoLabel}`;
 }

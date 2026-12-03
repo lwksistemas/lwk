@@ -113,10 +113,18 @@ export interface DocumentTemplateItem {
   professional: number;
   nome: string;
   tipo: string;
+  descricao?: string;
   conteudo: string;
   is_active: boolean;
+  em_uso?: boolean;
   created_at: string;
   updated_at: string;
+}
+
+export interface DocumentTemplateResumo {
+  total: number;
+  ativos: number;
+  inativos: number;
 }
 
 /** Documento clínico gerado durante consulta */

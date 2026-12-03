@@ -128,7 +128,9 @@ from .views_documentos import (
     ConsultaDocumentoDeleteView,
     ConsultaDocumentoListView,
     DocumentTemplateDetailView,
+    DocumentTemplateDuplicarView,
     DocumentTemplateListView,
+    DocumentTemplatePreviewView,
     PatientDocumentosView,
 )
 from .views_estoque import (
@@ -620,7 +622,13 @@ urlpatterns = [
     path("estoque/<int:pk>/compras/", EstoqueProdutoComprasView.as_view(), name="estoque-compras"),
     # Templates de documentos clínicos
     path("templates/", DocumentTemplateListView.as_view(), name="templates-list"),
+    path("templates/preview/", DocumentTemplatePreviewView.as_view(), name="templates-preview"),
     path("templates/<int:pk>/", DocumentTemplateDetailView.as_view(), name="templates-detail"),
+    path(
+        "templates/<int:pk>/duplicar/",
+        DocumentTemplateDuplicarView.as_view(),
+        name="templates-duplicar",
+    ),
     path("termos-consentimento/", TermoConsentimentoTemplateListView.as_view(), name="termos-consentimento-list"),
     path("termos-consentimento/config/", TermoConsentimentoConfigView.as_view(), name="termos-consentimento-config"),
     path("termos-consentimento/resumo/", TermoConsentimentoResumoView.as_view(), name="termos-consentimento-resumo"),

@@ -7,14 +7,22 @@ export const TEMPLATE_PLACEHOLDERS = [
   { tag: "{{profissional_nome}}", desc: "Nome do profissional" },
   { tag: "{{profissional_registro}}", desc: "Nº registro profissional" },
   { tag: "{{profissional_conselho}}", desc: "Conselho com UF e nº (ex.: COREN-SP 123456)" },
+  { tag: "{{categoria_atendimento}}", desc: "Categoria do atendimento (consulta, sessão…)" },
   { tag: "{{data_atual}}", desc: "Data do dia (DD/MM/AAAA)" },
   { tag: "{{consulta_procedimento}}", desc: "Procedimento da consulta" },
+  { tag: "{{consulta_data}}", desc: "Data do atendimento" },
+  { tag: "{{consulta_hora}}", desc: "Horário do atendimento" },
+  { tag: "{{clinica_nome}}", desc: "Nome da clínica" },
+  { tag: "{{clinica_endereco}}", desc: "Endereço da clínica" },
+  { tag: "{{clinica_telefone}}", desc: "Telefone da clínica" },
 ] as const;
 
 export interface TemplateFormState {
   nome: string;
   tipo: string;
+  descricao: string;
   conteudo: string;
+  is_active: boolean;
 }
 
 export const TEMPLATE_FORM_INPUT_CLASS =

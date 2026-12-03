@@ -173,20 +173,59 @@ export const professionalsApi = {
 };
 
 export const templatesApi = {
-  list: async (params?: { tipo?: string; page?: number; page_size?: number; professional?: number }) => {
-    const data = await cbGet<DocumentTemplateItem[] | { results: DocumentTemplateItem[]; count: number }>(
-      "/templates/",
-      params,
-    );
+  list: async (params?: {
+    tipo?: string;
+    q?: string;
+    situacao?: string;
+    resumo?: number | string;
+    page?: number;
+    page_size?: number;
+    professional?: number;
+  }) => {
+    const data = await cbGet<
+      | DocumentTemplateItem[]
+      | {
+          results: DocumentTemplateItem[];
+          count: number;
+          page?: number;
+          page_size?: number;
+          total_pages?: number;
+          resumo?: { total: number; ativos: number; inativos: number };
+        }
+    >("/templates/", params);
     if (Array.isArray(data)) return { results: data, count: data.length };
-    return { results: data?.results ?? [], count: data?.count ?? 0 };
+    return {
+      results: data?.results ?? [],
+      count: data?.count ?? 0,
+      page: data?.page,
+      page_size: data?.page_size,
+      total_pages: data?.total_pages,
+      resumo: data?.resumo,
+    };
   },
   get: (id: number) => cbGet<DocumentTemplateItem>(`/templates/${id}/`),
-  create: (data: { nome: string; tipo: string; conteudo: string }) =>
-    cbPost<DocumentTemplateItem>("/templates/", data),
-  update: (id: number, data: Partial<{ nome: string; tipo: string; conteudo: string }>) =>
-    cbPut<DocumentTemplateItem>(`/templates/${id}/`, data),
-  delete: (id: number) => cbDelete(`/templates/${id}/`),
+  create: (data: {
+    nome: string;
+    tipo: string;
+    conteudo: string;
+    descricao?: string;
+    is_active?: boolean;
+  }) => cbPost<DocumentTemplateItem>("/templates/", data),
+  update: (
+    id: number,
+    data: Partial<{
+      nome: string;
+      tipo: string;
+      conteudo: string;
+      descricao: string;
+      is_active: boolean;
+    }>,
+  ) => cbPut<DocumentTemplateItem>(`/templates/${id}/`, data),
+  delete: (id: number, opts?: { permanente?: boolean }) =>
+    cbDelete(opts?.permanente ? `/templates/${id}/?permanente=1` : `/templates/${id}/`),
+  duplicar: (id: number) => cbPost<DocumentTemplateItem>(`/templates/${id}/duplicar/`, {}),
+  preview: (data: { conteudo?: string; template_id?: number; consulta_id?: number }) =>
+    cbPost<{ conteudo: string; ficticio: boolean; residuais: string[] }>("/templates/preview/", data),
 };
 
 export const documentosApi = {

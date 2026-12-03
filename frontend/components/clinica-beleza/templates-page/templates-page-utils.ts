@@ -9,6 +9,18 @@ export const TEMPLATE_FILTER_TIPO_OPTIONS: { value: string; label: string }[] = 
   ...TEMPLATE_TIPO_OPTIONS,
 ];
 
+export type TemplateSituacaoFiltro = "ativos" | "inativos" | "todos";
+
+export const TEMPLATE_SITUACAO_OPTIONS: { value: TemplateSituacaoFiltro; label: string }[] = [
+  { value: "ativos", label: "Ativos" },
+  { value: "inativos", label: "Inativos" },
+  { value: "todos", label: "Todos" },
+];
+
+export type TemplateIndicador = "total" | "ativos" | "inativos" | null;
+
+export type TemplateListAction = "editar" | "duplicar" | "ativar" | "inativar" | "excluir";
+
 export function buildTemplateNovoPath(slug: string, templateId?: number): string {
   const base = `/loja/${slug}/clinica-beleza/templates/novo`;
   return templateId ? `${base}?id=${templateId}` : base;
@@ -26,4 +38,21 @@ export function formatTemplateUpdatedAt(dateStr: string): string {
   } catch {
     return dateStr;
   }
+}
+
+export function situacaoFromIndicador(ind: TemplateIndicador): TemplateSituacaoFiltro {
+  if (ind === "ativos") return "ativos";
+  if (ind === "inativos") return "inativos";
+  return "todos";
+}
+
+export function emptyTemplatesMessage(opts: {
+  busca: string;
+  tipo: string;
+  situacao: TemplateSituacaoFiltro;
+}): string {
+  if (opts.busca || opts.tipo || opts.situacao !== "ativos") {
+    return "Nenhum modelo encontrado com os filtros atuais.";
+  }
+  return 'Nenhum modelo cadastrado. Clique em "Novo modelo" para começar.';
 }

@@ -19,6 +19,12 @@ class DocumentTemplate(LojaIsolationMixin, models.Model):
     )
     nome = models.CharField(max_length=200, verbose_name="Nome do template")
     tipo = models.CharField(max_length=30, choices=TIPO_CHOICES, verbose_name="Tipo")
+    descricao = models.TextField(
+        blank=True,
+        default="",
+        verbose_name="Descrição",
+        help_text="Identificação interna do modelo (opcional).",
+    )
     conteudo = models.TextField(
         verbose_name="Conteúdo",
         help_text="Texto com placeholders: {{paciente_nome}}, {{data_atual}}, etc.",

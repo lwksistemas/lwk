@@ -1,7 +1,10 @@
 """Service layer para documentos clínicos: renderização de templates,
 criação de documentos durante consulta e agregação do prontuário.
 """
-from django.utils.timezone import now
+import re
+from types import SimpleNamespace
+
+from django.utils.timezone import localtime, now
 
 from .documento_texto import (
     MODELO_DECLARACAO_COMPARECIMENTO,
@@ -18,6 +21,92 @@ from .models import (
     PrescricaoMemed,
     ResultadoExamePaciente,
 )
+
+_PLACEHOLDER_RESIDUAL = re.compile(r"\{\{[a-z0-9_]+\}\}", re.IGNORECASE)
+
+
+def _loja_do_contexto(ctx):
+    loja = ctx.get("loja")
+    if loja is not None:
+        return loja
+    consulta = ctx.get("consulta")
+    loja_id = getattr(consulta, "loja_id", None) or getattr(ctx.get("professional"), "loja_id", None)
+    if not loja_id:
+        return None
+    try:
+        from superadmin.models import Loja
+
+        return Loja.objects.using("default").filter(pk=loja_id).first()
+    except Exception:
+        return None
+
+
+def _endereco_loja(loja) -> str:
+    if not loja:
+        return ""
+    from clinica_beleza.recibo.loja_recibo import _formatar_endereco_loja
+
+    try:
+        return _formatar_endereco_loja(loja) or ""
+    except Exception:
+        partes = [
+            getattr(loja, "logradouro", "") or "",
+            getattr(loja, "numero", "") or "",
+            getattr(loja, "bairro", "") or "",
+            getattr(loja, "cidade", "") or "",
+            getattr(loja, "uf", "") or "",
+        ]
+        return ", ".join(p for p in partes if p)
+
+
+def _telefone_loja(loja) -> str:
+    if not loja:
+        return ""
+    try:
+        from superadmin.loja_utils import contato_publico_loja
+
+        tel, _email = contato_publico_loja(loja)
+        return tel or ""
+    except Exception:
+        return getattr(loja, "telefone_contato", "") or ""
+
+
+def _consulta_data(ctx) -> str:
+    consulta = ctx.get("consulta")
+    if consulta is None:
+        return ""
+    for attr in ("data_inicio", "appointment_date", "created_at"):
+        valor = getattr(consulta, attr, None)
+        if not valor:
+            continue
+        try:
+            if getattr(valor, "tzinfo", None) is not None:
+                return localtime(valor).strftime("%d/%m/%Y")
+            return valor.strftime("%d/%m/%Y")
+        except Exception:
+            try:
+                return str(valor)[:10]
+            except Exception:
+                return ""
+    return ""
+
+
+def _consulta_hora(ctx) -> str:
+    consulta = ctx.get("consulta")
+    if consulta is None:
+        return ""
+    for attr in ("data_inicio", "appointment_date", "created_at"):
+        valor = getattr(consulta, attr, None)
+        if not valor or not hasattr(valor, "hour"):
+            continue
+        try:
+            if getattr(valor, "tzinfo", None) is not None:
+                valor = localtime(valor)
+            return valor.strftime("%H:%M")
+        except Exception:
+            continue
+    return ""
+
 
 # ---------------------------------------------------------------------------
 # Placeholders suportados nos templates de documentos clínicos
@@ -36,8 +125,59 @@ PLACEHOLDERS = {
     ),
     "{{categoria_atendimento}}": lambda ctx: categoria_atendimento_profissional(ctx["professional"]),
     "{{data_atual}}": lambda ctx: ctx["now"].strftime("%d/%m/%Y"),
-    "{{consulta_procedimento}}": lambda ctx: ctx["consulta"].procedure.nome if ctx["consulta"].procedure else "",
+    "{{consulta_procedimento}}": lambda ctx: (
+        ctx["consulta"].procedure.nome if getattr(ctx.get("consulta"), "procedure", None) else ""
+    ),
+    "{{clinica_nome}}": lambda ctx: getattr(_loja_do_contexto(ctx), "nome", "") or "",
+    "{{clinica_endereco}}": lambda ctx: _endereco_loja(_loja_do_contexto(ctx)),
+    "{{clinica_telefone}}": lambda ctx: _telefone_loja(_loja_do_contexto(ctx)),
+    "{{consulta_data}}": _consulta_data,
+    "{{consulta_hora}}": _consulta_hora,
 }
+
+
+def placeholders_residuais(conteudo: str) -> list[str]:
+    """Lista tokens {{...}} ainda presentes no texto."""
+    if not conteudo:
+        return []
+    return sorted(set(_PLACEHOLDER_RESIDUAL.findall(conteudo)))
+
+
+def contexto_preview_ficticio() -> dict:
+    """Dados de exemplo claramente identificados para prévia fora do atendimento."""
+    return {
+        "patient": SimpleNamespace(
+            nome="[Exemplo] Nome do Paciente",
+            cpf="000.000.000-00",
+            data_nascimento="01/01/1990",
+        ),
+        "professional": SimpleNamespace(
+            nome="[Exemplo] Nome do Profissional",
+            registro_profissional="00000",
+            conselho="CRM",
+            formatar_conselho=lambda: "CRM-SP 00000",
+        ),
+        "consulta": SimpleNamespace(
+            procedure=SimpleNamespace(nome="[Exemplo] Procedimento"),
+            data_inicio=now(),
+            appointment_date=now(),
+            created_at=now(),
+            loja_id=None,
+        ),
+        "loja": SimpleNamespace(
+            nome="[Exemplo] Nome da Clínica",
+            logradouro="Rua Exemplo",
+            numero="100",
+            bairro="Centro",
+            cidade="Cidade",
+            uf="UF",
+            telefone_contato="(00) 00000-0000",
+            email_contato="",
+            owner_telefone="",
+            owner=None,
+        ),
+        "now": now(),
+    }
 
 
 def garantir_template_declaracao_comparecimento(professional, *, loja_id=None) -> DocumentTemplate | None:
@@ -84,6 +224,7 @@ def render_template(template_content: str, context: dict) -> str:
         - professional: instância de Professional
         - consulta: instância de Consulta
         - now: datetime (opcional, usa now() se ausente)
+        - loja: opcional
     """
     if "now" not in context:
         context["now"] = now()
@@ -97,6 +238,33 @@ def render_template(template_content: str, context: dict) -> str:
                 value = ""
             result = result.replace(placeholder, str(value))
     return result
+
+
+def duplicar_template(template: DocumentTemplate) -> DocumentTemplate:
+    """Cria cópia ativa do modelo com sufixo no nome."""
+    from tenants.middleware import get_current_tenant_db
+
+    tenant_db = get_current_tenant_db()
+    manager = DocumentTemplate.objects
+    if tenant_db and tenant_db != "default":
+        manager = manager.using(tenant_db)
+    base = (template.nome or "Modelo").strip()
+    novo_nome = f"{base} (cópia)"
+    if len(novo_nome) > 200:
+        novo_nome = novo_nome[:200]
+    return manager.create(
+        professional_id=template.professional_id,
+        nome=novo_nome,
+        tipo=template.tipo,
+        descricao=getattr(template, "descricao", "") or "",
+        conteudo=template.conteudo,
+        is_active=True,
+        loja_id=template.loja_id,
+    )
+
+
+def template_em_uso(template: DocumentTemplate) -> bool:
+    return DocumentoClinico.objects.filter(template_id=template.id).exists()
 
 
 def criar_documento(
@@ -117,6 +285,12 @@ def criar_documento(
     if consulta.status != "IN_PROGRESS":
         raise ValueError(
             "Documentos clínicos só podem ser criados durante uma consulta em atendimento (IN_PROGRESS).",
+        )
+
+    residuais = placeholders_residuais(conteudo)
+    if residuais:
+        raise ValueError(
+            "O documento ainda contém campos não preenchidos: " + ", ".join(residuais),
         )
 
     from tenants.middleware import get_current_tenant_db

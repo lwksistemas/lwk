@@ -6,6 +6,11 @@ import { parseListaDocumentos } from "../historico/historico-utils";
 import type { DocumentoAcao, DocumentoTipo } from "./documentos-types";
 import { labelAcaoDocumento } from "./documentos-types";
 
+export type EmissaoAtiva = {
+  tipo: DocumentoTipo;
+  acao: Exclude<DocumentoAcao, "memed">;
+} | null;
+
 export function useConsultaDocumentos(consultaId: number, refreshPrescricoes = 0) {
   const toast = useToast();
   const [openDropdown, setOpenDropdown] = useState<DocumentoTipo | null>(null);
@@ -17,11 +22,11 @@ export function useConsultaDocumentos(consultaId: number, refreshPrescricoes = 0
   const [confirmDeleteMemedId, setConfirmDeleteMemedId] = useState<number | null>(null);
   const [deletingMemedId, setDeletingMemedId] = useState<number | null>(null);
   const [permiteMemed, setPermiteMemed] = useState(true);
-  const [templateModalTipo, setTemplateModalTipo] = useState<DocumentoTipo | null>(null);
-  const [manualModalTipo, setManualModalTipo] = useState<DocumentoTipo | null>(null);
-  const [savingManualDoc, setSavingManualDoc] = useState(false);
-  const [opcoesOcultas, setOpcoesOcultas] = useState(false);
+  const [emissao, setEmissao] = useState<EmissaoAtiva>(null);
+  const [memedAtivo, setMemedAtivo] = useState(false);
   const [ultimaAcaoLabel, setUltimaAcaoLabel] = useState<string | null>(null);
+
+  const emFoco = Boolean(emissao) || memedAtivo;
 
   const fetchDocumentos = useCallback(async () => {
     try {
@@ -60,6 +65,15 @@ export function useConsultaDocumentos(consultaId: number, refreshPrescricoes = 0
     void fetchDocumentos();
   }, [fetchDocumentos, refreshPrescricoes]);
 
+  // Memed conclui via overlay do shell e incrementa refreshPrescricoes —
+  // volta à tela inicial completa (exame + lista).
+  useEffect(() => {
+    if (refreshPrescricoes <= 0) return;
+    setMemedAtivo(false);
+    setOpenDropdown(null);
+    setUltimaAcaoLabel(null);
+  }, [refreshPrescricoes]);
+
   const handleDelete = async (docId: number) => {
     setDeletingId(docId);
     try {
@@ -94,42 +108,32 @@ export function useConsultaDocumentos(consultaId: number, refreshPrescricoes = 0
   const handleAcao = (tipo: DocumentoTipo, acao: DocumentoAcao, onUsarMemed?: () => void) => {
     setOpenDropdown(null);
     setUltimaAcaoLabel(labelAcaoDocumento(tipo, acao));
-    setOpcoesOcultas(true);
-    switch (acao) {
-      case "memed":
-        onUsarMemed?.();
-        break;
-      case "template":
-        setTemplateModalTipo(tipo);
-        break;
-      case "manual":
-        setManualModalTipo(tipo);
-        break;
+    if (acao === "memed") {
+      setMemedAtivo(true);
+      setEmissao(null);
+      onUsarMemed?.();
+      return;
     }
+    setMemedAtivo(false);
+    setEmissao({ tipo, acao });
   };
 
-  const mostrarOpcoesDocumentos = () => {
-    setOpcoesOcultas(false);
+  const voltarTelaInicial = useCallback(() => {
+    setEmissao(null);
+    setMemedAtivo(false);
     setOpenDropdown(null);
-  };
+    setUltimaAcaoLabel(null);
+  }, []);
 
-  const salvarDocumentoManual = async (data: { tipo: DocumentoTipo; conteudo: string; titulo: string }) => {
-    setSavingManualDoc(true);
-    try {
-      const created = await ClinicaBelezaAPI.documentos.create(consultaId, {
-        tipo: data.tipo,
-        conteudo: data.conteudo,
-        titulo: data.titulo || undefined,
-      });
-      setManualModalTipo(null);
-      await registrarDocumentoCriado(created);
-    } catch (e) {
-      logger.warn("Erro ao salvar documento manual:", e);
-      toast.error("Erro ao salvar documento. Tente novamente.");
-    } finally {
-      setSavingManualDoc(false);
-    }
-  };
+  const onEmitidoComSucesso = useCallback(
+    async (created?: DocumentoClinicoItem) => {
+      if (created) await registrarDocumentoCriado(created);
+      else await fetchDocumentos();
+      toast.success("Documento emitido.");
+      voltarTelaInicial();
+    },
+    [fetchDocumentos, registrarDocumentoCriado, toast, voltarTelaInicial],
+  );
 
   const atualizarPdfUrlPrescricao = (prescricaoId: number, url: string) => {
     setPrescricoesMemed((prev) =>
@@ -148,22 +152,18 @@ export function useConsultaDocumentos(consultaId: number, refreshPrescricoes = 0
     confirmDeleteMemedId,
     setConfirmDeleteMemedId,
     deletingMemedId,
-    templateModalTipo,
-    setTemplateModalTipo,
-    manualModalTipo,
-    setManualModalTipo,
-    savingManualDoc,
-    fetchDocumentos,
-    registrarDocumentoCriado,
+    emissao,
+    emFoco,
+    memedAtivo,
     handleDelete,
     handleDeleteMemed,
     toggleDropdown,
     handleAcao,
-    salvarDocumentoManual,
     atualizarPdfUrlPrescricao,
     permiteMemed,
-    opcoesOcultas,
     ultimaAcaoLabel,
-    mostrarOpcoesDocumentos,
+    voltarTelaInicial,
+    onEmitidoComSucesso,
+    fetchDocumentos,
   };
 }

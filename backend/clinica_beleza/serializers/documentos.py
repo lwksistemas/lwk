@@ -12,20 +12,27 @@ from ..models import (
 class DocumentTemplateSerializer(serializers.ModelSerializer):
     """Serializer para CRUD de templates de documentos clínicos.
     - professional é associado automaticamente ao profissional do request na criação.
-    - is_active é read_only (soft-delete controlado pela view).
+    - is_active pode ser alterado no update (reativar/inativar).
     """
 
     TIPOS_PERMITIDOS = ["receituario", "pedido_exame", "atestado", "documento_personalizado"]
 
     professional = serializers.PrimaryKeyRelatedField(read_only=True)
+    em_uso = serializers.SerializerMethodField()
 
     class Meta:
         model = DocumentTemplate
         fields = [
-            "id", "professional", "nome", "tipo", "conteudo",
-            "is_active", "created_at", "updated_at",
+            "id", "professional", "nome", "tipo", "descricao", "conteudo",
+            "is_active", "em_uso", "created_at", "updated_at",
         ]
-        read_only_fields = ["id", "professional", "is_active", "created_at", "updated_at"]
+        read_only_fields = ["id", "professional", "em_uso", "created_at", "updated_at"]
+
+    def get_em_uso(self, obj) -> bool:
+        cache = self.context.get("em_uso_ids")
+        if cache is not None:
+            return obj.id in cache
+        return DocumentoClinico.objects.filter(template_id=obj.id).exists()
 
     def validate_nome(self, value):
         if not value or not value.strip():
@@ -39,10 +46,14 @@ class DocumentTemplateSerializer(serializers.ModelSerializer):
             )
         return value
 
+    def validate_descricao(self, value):
+        return (value or "").strip()
+
     def create(self, validated_data):
         request = self.context.get("request")
         if request and hasattr(request, "professional"):
             validated_data["professional"] = request.professional
+        validated_data.pop("is_active", None)  # criação sempre ativa
         return super().create(validated_data)
 
 

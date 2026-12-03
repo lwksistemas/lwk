@@ -363,6 +363,37 @@ def _ensure_orcamento_decisao_fields(cursor) -> None:
     _record_clinica_migration(cursor, MIGRATION_ORCAMENTO_DECISAO)
 
 
+DOCUMENT_TEMPLATE_TABLE = "clinica_beleza_document_templates"
+
+
+def ensure_document_template_descricao_column(cursor) -> bool:
+    """Garante coluna descricao em clinica_beleza_document_templates."""
+    if not table_exists(cursor, DOCUMENT_TEMPLATE_TABLE):
+        return False
+    if column_exists(cursor, DOCUMENT_TEMPLATE_TABLE, "descricao"):
+        return False
+    cursor.execute(
+        f"ALTER TABLE {DOCUMENT_TEMPLATE_TABLE} "
+        "ADD COLUMN descricao TEXT NOT NULL DEFAULT ''",
+    )
+    return True
+
+
+def ensure_document_template_descricao_for_tenant() -> bool:
+    from tenants.middleware import get_current_tenant_db
+
+    tenant_db = get_current_tenant_db()
+    if not tenant_db or tenant_db == "default":
+        return True
+    try:
+        conn = connections[tenant_db]
+        with conn.cursor() as cursor:
+            return ensure_document_template_descricao_column(cursor)
+    except Exception as exc:
+        logger.exception("ensure_document_template_descricao_for_tenant falhou: %s", exc)
+        return False
+
+
 def ensure_orcamento_tables(cursor) -> bool:
     """Cria tabelas de orçamento da consulta se ausentes no schema atual."""
     consulta_ok = table_exists(cursor, ORCAMENTO_CONSULTA_TABLE)

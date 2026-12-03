@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { ClinicaBelezaAPI } from "@/lib/clinica-beleza-api";
 import type { TemplateFormState } from "./template-form-page-types";
@@ -10,7 +10,13 @@ import {
   validateTemplateForm,
 } from "./template-form-page-utils";
 
-const emptyForm: TemplateFormState = { nome: "", tipo: "receituario", conteudo: "" };
+const emptyForm: TemplateFormState = {
+  nome: "",
+  tipo: "receituario",
+  descricao: "",
+  conteudo: "",
+  is_active: true,
+};
 
 export function useTemplateFormPage() {
   const params = useParams();
@@ -25,6 +31,11 @@ export function useTemplateFormPage() {
   const [saving, setSaving] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const [previewOpen, setPreviewOpen] = useState(false);
+  const [previewTexto, setPreviewTexto] = useState("");
+  const [previewLoading, setPreviewLoading] = useState(false);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const selectionRef = useRef<{ start: number; end: number }>({ start: 0, end: 0 });
 
   useEffect(() => {
     if (editId === null) return;
@@ -36,14 +47,16 @@ export function useTemplateFormPage() {
         setForm({
           nome: template.nome || "",
           tipo: template.tipo || "receituario",
+          descricao: template.descricao || "",
           conteudo: template.conteudo || "",
+          is_active: template.is_active !== false,
         });
       })
       .catch((e: { detail?: string; message?: string }) => setError(extractTemplateLoadError(e)))
       .finally(() => setLoading(false));
   }, [editId]);
 
-  const set = useCallback((field: keyof TemplateFormState, value: string) => {
+  const set = useCallback(<K extends keyof TemplateFormState>(field: K, value: TemplateFormState[K]) => {
     setForm((f) => ({ ...f, [field]: value }));
   }, []);
 
@@ -51,9 +64,64 @@ export function useTemplateFormPage() {
     router.push(buildTemplatesListPath(slug));
   }, [router, slug]);
 
-  const inserirPlaceholder = useCallback((tag: string) => {
-    setForm((f) => ({ ...f, conteudo: f.conteudo + tag }));
+  const rememberSelection = useCallback(() => {
+    const el = textareaRef.current;
+    if (!el) return;
+    selectionRef.current = { start: el.selectionStart, end: el.selectionEnd };
   }, []);
+
+  const inserirNoConteudo = useCallback((texto: string) => {
+    setForm((f) => {
+      const start = selectionRef.current.start;
+      const end = selectionRef.current.end;
+      const before = f.conteudo.slice(0, start);
+      const after = f.conteudo.slice(end);
+      const next = before + texto + after;
+      const cursor = start + texto.length;
+      queueMicrotask(() => {
+        const el = textareaRef.current;
+        if (!el) return;
+        el.focus();
+        el.setSelectionRange(cursor, cursor);
+        selectionRef.current = { start: cursor, end: cursor };
+      });
+      return { ...f, conteudo: next };
+    });
+  }, []);
+
+  const inserirPlaceholder = useCallback(
+    (tag: string) => {
+      rememberSelection();
+      inserirNoConteudo(tag);
+    },
+    [inserirNoConteudo, rememberSelection],
+  );
+
+  const aplicarMarkdown = useCallback(
+    (tipo: "bold" | "italic" | "list") => {
+      rememberSelection();
+      const { start, end } = selectionRef.current;
+      const selected = form.conteudo.slice(start, end) || "texto";
+      if (tipo === "bold") inserirNoConteudo(`**${selected}**`);
+      else if (tipo === "italic") inserirNoConteudo(`*${selected}*`);
+      else inserirNoConteudo(`- ${selected}`);
+    },
+    [form.conteudo, inserirNoConteudo, rememberSelection],
+  );
+
+  const abrirPreview = useCallback(async () => {
+    setPreviewOpen(true);
+    setPreviewLoading(true);
+    try {
+      const data = await ClinicaBelezaAPI.templates.preview({ conteudo: form.conteudo });
+      setPreviewTexto(data.conteudo);
+    } catch {
+      setPreviewTexto(form.conteudo);
+      setError("Não foi possível gerar a prévia. Exibindo o texto bruto.");
+    } finally {
+      setPreviewLoading(false);
+    }
+  }, [form.conteudo]);
 
   const salvar = useCallback(async () => {
     const validationError = validateTemplateForm(form);
@@ -67,7 +135,9 @@ export function useTemplateFormPage() {
       const payload = {
         nome: form.nome.trim(),
         tipo: form.tipo,
+        descricao: form.descricao.trim(),
         conteudo: form.conteudo,
+        is_active: form.is_active,
       };
       if (isEditing && editId !== null) {
         await ClinicaBelezaAPI.templates.update(editId, payload);
@@ -92,5 +162,13 @@ export function useTemplateFormPage() {
     voltarLista,
     salvar,
     inserirPlaceholder,
+    aplicarMarkdown,
+    textareaRef,
+    rememberSelection,
+    previewOpen,
+    previewTexto,
+    previewLoading,
+    abrirPreview,
+    fecharPreview: () => setPreviewOpen(false),
   };
 }

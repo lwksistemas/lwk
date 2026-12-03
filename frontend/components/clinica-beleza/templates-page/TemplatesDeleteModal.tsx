@@ -1,54 +1,54 @@
-import { X } from "lucide-react";
+"use client";
+
 import type { DocumentTemplateItem } from "@/lib/clinica-beleza-api";
 
-interface TemplatesDeleteModalProps {
+interface Props {
   target: DocumentTemplateItem;
   deleting: boolean;
   onClose: () => void;
   onConfirm: () => void;
 }
 
-export function TemplatesDeleteModal({ target, deleting, onClose, onConfirm }: TemplatesDeleteModalProps) {
+export function TemplatesDeleteModal({ target, deleting, onClose, onConfirm }: Props) {
+  const emUso = Boolean(target.em_uso);
   return (
-    <>
-      <div className="fixed inset-0 bg-black/50 z-[80]" onClick={() => !deleting && onClose()} />
-      <div className="fixed inset-0 z-[81] flex items-center justify-center p-4">
-        <div className="bg-white dark:bg-neutral-800 rounded-lg shadow-xl max-w-lg w-full">
-          <div className="flex items-center justify-between p-6 border-b border-gray-200 dark:border-neutral-700">
-            <h2 className="text-xl font-semibold text-gray-900 dark:text-white">Excluir Template</h2>
-            <button
-              type="button"
-              onClick={() => !deleting && onClose()}
-              className="p-1 rounded hover:bg-gray-100 dark:hover:bg-neutral-700"
-            >
-              <X size={20} className="text-gray-500 dark:text-gray-400" />
-            </button>
-          </div>
-          <div className="p-6">
-            <p className="text-gray-600 dark:text-gray-400 mb-6">
-              Deseja excluir o template &quot;{target.nome}&quot;? Ele será desativado e não aparecerá mais na
-              listagem, mas ficará preservado para referência histórica.
-            </p>
-            <div className="flex gap-2">
-              <button
-                type="button"
-                onClick={() => !deleting && onClose()}
-                className="flex-1 px-4 py-2 border border-gray-300 dark:border-neutral-600 rounded-lg text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-neutral-700"
-              >
-                Cancelar
-              </button>
-              <button
-                type="button"
-                onClick={onConfirm}
-                disabled={deleting}
-                className="flex-1 px-4 py-2 bg-red-600 hover:bg-red-700 text-white rounded-lg disabled:opacity-50"
-              >
-                {deleting ? "Excluindo..." : "Excluir"}
-              </button>
-            </div>
-          </div>
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+      <div className="bg-white dark:bg-neutral-800 rounded-2xl shadow-xl w-full max-w-md p-5 space-y-4">
+        <h3 className="text-lg font-semibold text-gray-900 dark:text-gray-100">
+          {emUso ? "Inativar modelo?" : "Excluir modelo?"}
+        </h3>
+        <p className="text-sm text-gray-600 dark:text-gray-300">
+          {emUso ? (
+            <>
+              O modelo <strong>{target.nome}</strong> já foi usado em documentos clínicos. Ele será
+              inativado para preservar o histórico.
+            </>
+          ) : (
+            <>
+              Excluir permanentemente o modelo <strong>{target.nome}</strong>? Esta ação não pode ser
+              desfeita.
+            </>
+          )}
+        </p>
+        <div className="flex justify-end gap-2 pt-1">
+          <button
+            type="button"
+            onClick={onClose}
+            disabled={deleting}
+            className="px-4 py-2 rounded-lg border border-gray-300 dark:border-neutral-600 text-sm text-gray-700 dark:text-gray-200"
+          >
+            Cancelar
+          </button>
+          <button
+            type="button"
+            onClick={onConfirm}
+            disabled={deleting}
+            className="px-4 py-2 rounded-lg text-sm text-white bg-red-600 hover:bg-red-700 disabled:opacity-60"
+          >
+            {deleting ? "Aguarde…" : emUso ? "Inativar" : "Excluir"}
+          </button>
         </div>
       </div>
-    </>
+    </div>
   );
 }

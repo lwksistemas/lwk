@@ -15,10 +15,15 @@ from django.core.management.base import BaseCommand
 from django.db import connections
 
 from clinica_beleza.models import DocumentoClinico, DocumentTemplate
-from clinica_beleza.schema_ensure import queryset_lojas_clinica_beleza, table_exists
+from clinica_beleza.schema_ensure import (
+    ensure_document_template_descricao_column,
+    queryset_lojas_clinica_beleza,
+    table_exists,
+)
 from core.db_config import ensure_loja_database_config
 
 MIGRATION_NAME = "0029_document_templates_and_documentos"
+MIGRATION_DESCRICAO = "0127_documenttemplate_descricao"
 TABLE_TEMPLATE = "clinica_beleza_document_templates"
 TABLE_DOCUMENTO = "clinica_beleza_documentos_clinicos"
 
@@ -89,12 +94,27 @@ class Command(BaseCommand):
                         """,
                         [MIGRATION_NAME, MIGRATION_NAME],
                     )
+                    added_desc = ensure_document_template_descricao_column(cursor)
+                    if added_desc:
+                        cursor.execute(
+                            """
+                            INSERT INTO django_migrations (app, name, applied)
+                            SELECT 'clinica_beleza', %s, NOW()
+                            WHERE NOT EXISTS (
+                                SELECT 1 FROM django_migrations
+                                WHERE app = 'clinica_beleza' AND name = %s
+                            )
+                            """,
+                            [MIGRATION_DESCRICAO, MIGRATION_DESCRICAO],
+                        )
 
                 ok += 1
                 if criadas:
                     detalhe = f'tabelas criadas: {", ".join(criadas)}'
                 else:
                     detalhe = "ambas já existiam"
+                if added_desc:
+                    detalhe += "; coluna descricao adicionada"
                 self.stdout.write(self.style.SUCCESS(
                     f"OK loja={loja.id} ({loja.nome}) db={db_name}: {detalhe}",
                 ))

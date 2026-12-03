@@ -1,8 +1,7 @@
 "use client";
 
-import { DigitarManualModal } from "./DigitarManualModal";
-import { UsarTemplateModal } from "./UsarTemplateModal";
 import { DocumentoCriarSection } from "./documentos/DocumentoCriarSection";
+import { DocumentoEmissaoPanel } from "./documentos/DocumentoEmissaoPanel";
 import { DocumentoListaSection } from "./documentos/DocumentoListaSection";
 import { ResultadoExameSection } from "./documentos/ResultadoExameSection";
 import { useConsultaDocumentos } from "./documentos/useConsultaDocumentos";
@@ -36,24 +35,32 @@ export function ConsultaDocumentosTab({
     confirmDeleteMemedId,
     setConfirmDeleteMemedId,
     deletingMemedId,
-    templateModalTipo,
-    setTemplateModalTipo,
-    manualModalTipo,
-    setManualModalTipo,
-    savingManualDoc,
-    fetchDocumentos,
-    registrarDocumentoCriado,
+    emissao,
+    emFoco,
+    memedAtivo,
     handleDelete,
     handleDeleteMemed,
     toggleDropdown,
     handleAcao,
-    salvarDocumentoManual,
     atualizarPdfUrlPrescricao,
     permiteMemed,
-    opcoesOcultas,
     ultimaAcaoLabel,
-    mostrarOpcoesDocumentos,
+    voltarTelaInicial,
+    onEmitidoComSucesso,
   } = useConsultaDocumentos(consultaId, refreshPrescricoes);
+
+  if (emissao) {
+    return (
+      <DocumentoEmissaoPanel
+        tipo={emissao.tipo}
+        acao={emissao.acao}
+        consultaId={consultaId}
+        professionalId={professionalId ?? undefined}
+        onCancelar={voltarTelaInicial}
+        onEmitido={onEmitidoComSucesso}
+      />
+    );
+  }
 
   return (
     <div className="space-y-5">
@@ -63,55 +70,34 @@ export function ConsultaDocumentosTab({
         onToggleDropdown={toggleDropdown}
         onAcao={(tipo, acao) => handleAcao(tipo, acao, onUsarMemed)}
         permiteMemed={permiteMemed}
-        opcoesOcultas={opcoesOcultas}
+        opcoesOcultas={memedAtivo}
         ultimaAcaoLabel={ultimaAcaoLabel}
-        onMostrarOpcoes={mostrarOpcoesDocumentos}
+        onMostrarOpcoes={voltarTelaInicial}
       />
 
-      <ResultadoExameSection consultaId={consultaId} consultaAtiva={consultaAtiva} />
+      {!emFoco ? (
+        <>
+          <ResultadoExameSection consultaId={consultaId} consultaAtiva={consultaAtiva} />
 
-      <DocumentoListaSection
-        loading={loadingDocs}
-        documentos={documentos}
-        prescricoesMemed={prescricoesMemed}
-        consultaAtiva={consultaAtiva}
-        confirmDeleteId={confirmDeleteId}
-        deletingId={deletingId}
-        confirmDeleteMemedId={confirmDeleteMemedId}
-        deletingMemedId={deletingMemedId}
-        onConfirmDelete={setConfirmDeleteId}
-        onCancelDelete={() => setConfirmDeleteId(null)}
-        onDelete={(id) => void handleDelete(id)}
-        onConfirmDeleteMemed={setConfirmDeleteMemedId}
-        onCancelDeleteMemed={() => setConfirmDeleteMemedId(null)}
-        onDeleteMemed={(id) => void handleDeleteMemed(id)}
-        onPrescricaoPdfUrl={atualizarPdfUrlPrescricao}
-      />
-
-      {templateModalTipo && (
-        <UsarTemplateModal
-          open={!!templateModalTipo}
-          tipo={templateModalTipo}
-          consultaId={consultaId}
-          professionalId={professionalId ?? undefined}
-          onClose={() => setTemplateModalTipo(null)}
-          onSuccess={async (created) => {
-            setTemplateModalTipo(null);
-            if (created) await registrarDocumentoCriado(created);
-            else await fetchDocumentos();
-          }}
-        />
-      )}
-
-      {manualModalTipo && (
-        <DigitarManualModal
-          open={!!manualModalTipo}
-          tipo={manualModalTipo}
-          saving={savingManualDoc}
-          onClose={() => setManualModalTipo(null)}
-          onSave={salvarDocumentoManual}
-        />
-      )}
+          <DocumentoListaSection
+            loading={loadingDocs}
+            documentos={documentos}
+            prescricoesMemed={prescricoesMemed}
+            consultaAtiva={consultaAtiva}
+            confirmDeleteId={confirmDeleteId}
+            deletingId={deletingId}
+            confirmDeleteMemedId={confirmDeleteMemedId}
+            deletingMemedId={deletingMemedId}
+            onConfirmDelete={setConfirmDeleteId}
+            onCancelDelete={() => setConfirmDeleteId(null)}
+            onDelete={(id) => void handleDelete(id)}
+            onConfirmDeleteMemed={setConfirmDeleteMemedId}
+            onCancelDeleteMemed={() => setConfirmDeleteMemedId(null)}
+            onDeleteMemed={(id) => void handleDeleteMemed(id)}
+            onPrescricaoPdfUrl={atualizarPdfUrlPrescricao}
+          />
+        </>
+      ) : null}
     </div>
   );
 }

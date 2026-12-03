@@ -112,7 +112,7 @@ export function DocumentoCriarSection({
                         className="w-full flex items-center gap-2 px-3 py-2.5 text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-neutral-700 transition-colors"
                       >
                         <Layers size={14} className="text-purple-500" />
-                        Usar Template
+                        Usar modelo
                       </button>
                       <button
                         type="button"
@@ -120,7 +120,7 @@ export function DocumentoCriarSection({
                         className="w-full flex items-center gap-2 px-3 py-2.5 text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-neutral-700 transition-colors"
                       >
                         <PenLine size={14} className="text-green-500" />
-                        Digitar Manual
+                        Digitar manualmente
                       </button>
                     </div>
                   )}

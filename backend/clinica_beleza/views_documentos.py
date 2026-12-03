@@ -1,10 +1,18 @@
 """Views de Documentos Clínicos — Templates e Documentos da Consulta
 """
+from django.db.models import Count, Q
 from rest_framework import status
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from .documento_service import criar_documento, render_template
+from .documento_service import (
+    contexto_preview_ficticio,
+    criar_documento,
+    duplicar_template,
+    placeholders_residuais,
+    render_template,
+    template_em_uso,
+)
 from .models import DocumentoClinico, DocumentTemplate, Professional
 from .pagination import paginate_queryset
 from .permissions import CLINICA_CLINICAL
@@ -86,18 +94,68 @@ def _get_professional_from_request(request, *, consulta=None, professional_id=No
     return None
 
 
+def _resumo_templates(professional) -> dict:
+    base = DocumentTemplate.objects.filter(professional=professional)
+    agg = base.aggregate(
+        total=Count("id"),
+        ativos=Count("id", filter=Q(is_active=True)),
+        inativos=Count("id", filter=Q(is_active=False)),
+    )
+    return {
+        "total": int(agg["total"] or 0),
+        "ativos": int(agg["ativos"] or 0),
+        "inativos": int(agg["inativos"] or 0),
+    }
+
+
+def _filtrar_templates(qs, request):
+    tipo = (request.query_params.get("tipo") or "").strip()
+    if tipo:
+        qs = qs.filter(tipo=tipo)
+
+    q = (request.query_params.get("q") or "").strip()
+    if q:
+        qs = qs.filter(Q(nome__icontains=q) | Q(descricao__icontains=q))
+
+    situacao = (request.query_params.get("situacao") or "ativos").strip().lower()
+    if situacao in ("ativo", "ativos"):
+        qs = qs.filter(is_active=True)
+    elif situacao in ("inativo", "inativos"):
+        qs = qs.filter(is_active=False)
+    # "todos" → sem filtro de is_active
+    return qs
+
+
+def _serializer_context_templates(qs, request) -> dict:
+    ids = list(qs.values_list("id", flat=True)[:500])
+    em_uso_ids = set(
+        DocumentoClinico.objects.filter(template_id__in=ids)
+        .values_list("template_id", flat=True)
+        .distinct(),
+    )
+    return {"request": request, "em_uso_ids": em_uso_ids}
+
+
 class DocumentTemplateListView(APIView):
     """GET  /clinica-beleza/templates/ — lista templates do profissional logado.
     POST /clinica-beleza/templates/ — cria novo template.
 
     Query params:
-        ?tipo=receituario — filtra por tipo
-        ?page=1&page_size=20 — paginação (opcional, retrocompatível)
+        ?tipo=receituario
+        ?q=nome
+        ?situacao=ativos|inativos|todos (default: ativos)
+        ?resumo=1 — inclui indicadores
+        ?page=1&page_size=20
     """
 
     permission_classes = CLINICA_CLINICAL
 
     def get(self, request):
+        from .documento_service import garantir_template_declaracao_comparecimento
+        from .schema_ensure import ensure_document_template_descricao_for_tenant
+
+        ensure_document_template_descricao_for_tenant()
+
         professional = _get_professional_from_request(request)
         if not professional:
             return Response(
@@ -105,26 +163,29 @@ class DocumentTemplateListView(APIView):
                 status=status.HTTP_403_FORBIDDEN,
             )
 
-        # Modelo novo de declaração (só cria se ainda não existir; não reescreve).
-        from .documento_service import garantir_template_declaracao_comparecimento
-
         try:
             garantir_template_declaracao_comparecimento(professional)
         except Exception:
             pass
 
-        qs = DocumentTemplate.objects.filter(
-            professional=professional,
-            is_active=True,
-        ).order_by("-updated_at")
-
-        tipo = request.query_params.get("tipo")
-        if tipo:
-            qs = qs.filter(tipo=tipo)
-
-        return paginate_queryset(qs, request, DocumentTemplateSerializer)
+        base = DocumentTemplate.objects.filter(professional=professional).order_by("-updated_at")
+        qs = _filtrar_templates(base, request)
+        ctx = _serializer_context_templates(qs, request)
+        response = paginate_queryset(
+            qs, request, DocumentTemplateSerializer, serializer_context=ctx,
+        )
+        if (request.query_params.get("resumo") or "").strip() in ("1", "true", "yes"):
+            data = response.data
+            if isinstance(data, dict):
+                data = {**data, "resumo": _resumo_templates(professional)}
+                return Response(data)
+        return response
 
     def post(self, request):
+        from .schema_ensure import ensure_document_template_descricao_for_tenant
+
+        ensure_document_template_descricao_for_tenant()
+
         professional = _get_professional_from_request(request)
         if not professional:
             return Response(
@@ -185,15 +246,105 @@ class DocumentTemplateDetailView(GetObjectMixin, APIView):
         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
     def delete(self, request, pk):
+        """Por padrão inativa. Com ?permanente=1 exclui de verdade se não estiver em uso."""
         obj, error = self.object_or_404(pk)
         if error:
             return error
         erro_owner = _verificar_template_do_profissional(request, obj)
         if erro_owner:
             return erro_owner
+
+        permanente = (request.query_params.get("permanente") or "").strip().lower() in (
+            "1", "true", "yes",
+        )
+        if permanente:
+            if template_em_uso(obj):
+                return Response(
+                    {
+                        "error": (
+                            "Este modelo já foi usado em documentos clínicos. "
+                            "Inative-o para preservar o histórico."
+                        ),
+                    },
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            obj.delete()
+            return Response(status=status.HTTP_204_NO_CONTENT)
+
         obj.is_active = False
         obj.save(update_fields=["is_active", "updated_at"])
         return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class DocumentTemplateDuplicarView(GetObjectMixin, APIView):
+    """POST /clinica-beleza/templates/<id>/duplicar/"""
+
+    permission_classes = CLINICA_CLINICAL
+    model_class = DocumentTemplate
+    not_found_message = "Template não encontrado"
+
+    def post(self, request, pk):
+        obj, error = self.object_or_404(pk)
+        if error:
+            return error
+        erro_owner = _verificar_template_do_profissional(request, obj)
+        if erro_owner:
+            return erro_owner
+        novo = duplicar_template(obj)
+        return Response(
+            DocumentTemplateSerializer(novo, context={"request": request}).data,
+            status=status.HTTP_201_CREATED,
+        )
+
+
+class DocumentTemplatePreviewView(APIView):
+    """POST /clinica-beleza/templates/preview/
+
+    Body: { conteudo, consulta_id? } — renderiza placeholders (real ou fictício).
+    """
+
+    permission_classes = CLINICA_CLINICAL
+
+    def post(self, request):
+        conteudo = request.data.get("conteudo")
+        if conteudo is None and request.data.get("template_id"):
+            tpl = DocumentTemplate.objects.filter(pk=request.data.get("template_id")).first()
+            if not tpl:
+                return Response({"error": "Template não encontrado."}, status=status.HTTP_404_NOT_FOUND)
+            erro_owner = _verificar_template_do_profissional(request, tpl)
+            if erro_owner:
+                return erro_owner
+            conteudo = tpl.conteudo
+        if not isinstance(conteudo, str):
+            return Response({"error": "Informe o conteúdo do modelo."}, status=status.HTTP_400_BAD_REQUEST)
+
+        consulta_id = request.data.get("consulta_id")
+        if consulta_id:
+            consulta = _get_consulta_or_none(consulta_id)
+            if not consulta:
+                return Response({"error": "Consulta não encontrada."}, status=status.HTTP_404_NOT_FOUND)
+            professional = _get_professional_from_request(request, consulta=consulta)
+            if not professional:
+                return Response(
+                    {"error": "Profissional não encontrado para o usuário logado."},
+                    status=status.HTTP_403_FORBIDDEN,
+                )
+            context = {
+                "patient": consulta.patient,
+                "professional": professional,
+                "consulta": consulta,
+            }
+            ficticio = False
+        else:
+            context = contexto_preview_ficticio()
+            ficticio = True
+
+        rendered = render_template(conteudo, context)
+        return Response({
+            "conteudo": rendered,
+            "ficticio": ficticio,
+            "residuais": placeholders_residuais(rendered),
+        })
 
 
 # ═══════════════════════════════════════════════════════════════════════════════
@@ -258,7 +409,8 @@ class ConsultaDocumentoListView(APIView):
         tipo = data.get("tipo", "")
         titulo = data.get("titulo", "")
         template_id = data.get("template_id")
-        conteudo = data.get("conteudo", "")
+        conteudo_enviado = data.get("conteudo")
+        conteudo = conteudo_enviado if isinstance(conteudo_enviado, str) else ""
 
         template_obj = None
         if template_id:
@@ -269,21 +421,34 @@ class ConsultaDocumentoListView(APIView):
             except DocumentTemplate.DoesNotExist:
                 return Response({"error": "Template não encontrado."}, status=status.HTTP_404_NOT_FOUND)
 
-            context = {
-                "patient": consulta.patient,
-                "professional": professional,
-                "consulta": consulta,
-            }
-            conteudo = render_template(template_obj.conteudo, context)
+            if tipo and template_obj.tipo != tipo:
+                return Response(
+                    {"error": "O tipo do modelo não corresponde ao documento selecionado."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            if not tipo:
+                tipo = template_obj.tipo
 
-        documento = criar_documento(
-            consulta=consulta,
-            professional=professional,
-            tipo=tipo,
-            conteudo=conteudo,
-            template=template_obj,
-            titulo=titulo,
-        )
+            # Se o profissional já revisou o texto, respeita o conteúdo enviado.
+            if not (isinstance(conteudo_enviado, str) and conteudo_enviado.strip()):
+                context = {
+                    "patient": consulta.patient,
+                    "professional": professional,
+                    "consulta": consulta,
+                }
+                conteudo = render_template(template_obj.conteudo, context)
+
+        try:
+            documento = criar_documento(
+                consulta=consulta,
+                professional=professional,
+                tipo=tipo,
+                conteudo=conteudo,
+                template=template_obj,
+                titulo=titulo,
+            )
+        except ValueError as exc:
+            return Response({"error": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
         serializer = DocumentoClinicoSerializer(documento)
         return Response(serializer.data, status=status.HTTP_201_CREATED)
 

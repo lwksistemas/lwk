@@ -217,7 +217,7 @@ export function ClinicaBelezaStandardPageHeader({
           )}
           {leadingContent}
           <div className="min-w-0 flex-1">
-            <h1 className="text-sm font-semibold text-gray-900 dark:text-gray-100 leading-tight sm:whitespace-normal">
+            <h1 className="text-sm font-semibold text-gray-900 dark:text-gray-100 leading-tight truncate">
               {title}
             </h1>
             {subtitle && (
@@ -227,10 +227,10 @@ export function ClinicaBelezaStandardPageHeader({
             )}
           </div>
         </div>
-        <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 w-full sm:w-auto sm:ml-auto shrink-0 overflow-x-auto overscroll-x-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+        <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 w-full sm:w-auto sm:ml-auto sm:justify-end flex-wrap shrink-0">
+          {rightActions}
           {beforeLogout}
           {logoutButton}
-          {rightActions}
         </div>
       </div>
     </ClinicaBelezaPageHeader>

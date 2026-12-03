@@ -78,12 +78,14 @@ export function EstoquePedidoModal({
   const [error, setError] = useState("");
   const [ok, setOk] = useState("");
   const [saving, setSaving] = useState(false);
+  const [mostrarPacientes, setMostrarPacientes] = useState(false);
 
   useEffect(() => {
     if (!open) return;
     setError("");
     setOk("");
     setProfissionalId("");
+    setMostrarPacientes(false);
     void ClinicaBelezaAPI.estoque.fornecedores.list().then(setFornecedores).catch(() => setFornecedores([]));
     void Promise.all([
       ClinicaBelezaAPI.estoque.pedidos.assinantes(),
@@ -103,13 +105,13 @@ export function EstoquePedidoModal({
         setPedido(p);
         setFornecedorId(p.fornecedor.id);
         setObs(p.observacoes);
-        setPacientes(
-          (p.pacientes || []).map((row) => ({
-            patient_id: row.patient_id ?? undefined,
-            nome: row.nome,
-            cpf: row.cpf || "",
-          })),
-        );
+        const pacs = (p.pacientes || []).map((row) => ({
+          patient_id: row.patient_id ?? undefined,
+          nome: row.nome,
+          cpf: row.cpf || "",
+        }));
+        setPacientes(pacs);
+        setMostrarPacientes(pacs.length > 0);
         setItens(
           p.itens.map((i) => ({
             catalogo_id: i.catalogo_id ?? undefined,
@@ -131,6 +133,7 @@ export function EstoquePedidoModal({
       setNomeLivre("");
       setCpfLivre("");
       setItens([linhaVazia()]);
+      setMostrarPacientes(false);
     }
   }, [open, pedidoId]);
 
@@ -237,6 +240,11 @@ export function EstoquePedidoModal({
 
   const excluirPedido = async () => {
     if (!pedido) return;
+    const st = (pedido.status || "").toLowerCase();
+    if (st === "assinado" || st === "enviado") {
+      setError("Pedidos assinados ou enviados não podem ser excluídos.");
+      return;
+    }
     if (!confirm(`Excluir o pedido nº ${numeroPedidoLabel(pedido.numero)}? Esta ação não pode ser desfeita.`)) return;
     setSaving(true);
     setError("");
@@ -268,16 +276,21 @@ export function EstoquePedidoModal({
 
   if (!open) return null;
 
+  const SECTION = "rounded-xl border border-gray-200 dark:border-neutral-700 bg-white dark:bg-neutral-900/40 p-4 space-y-3";
+  const SECTION_TITLE = "text-sm font-semibold text-[var(--cb-primary,#8B3D52)]";
+  const podeExcluir =
+    !!pedido && !["assinado", "enviado"].includes((pedido.status || "").toLowerCase());
+
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-      <div className="bg-white dark:bg-neutral-900 rounded-xl shadow-xl w-full max-w-3xl max-h-[92vh] flex flex-col">
+      <div className="bg-white dark:bg-neutral-900 rounded-xl shadow-xl w-full max-w-4xl max-h-[92vh] flex flex-col">
         <div className="flex items-center justify-between px-6 py-4 border-b border-gray-200 dark:border-neutral-700">
           <div>
             <h2 className="text-lg font-semibold">
               {pedido ? `Pedido nº ${numeroPedidoLabel(pedido.numero)}` : "Criar pedido"}
             </h2>
             <p className="text-xs text-gray-500 mt-0.5">
-              {pedido ? pedido.status_display : "Rascunho — não dá entrada no estoque."}
+              {pedido ? pedido.status_display : "Rascunho — não movimenta o estoque."}
             </p>
           </div>
           <button type="button" onClick={onClose} className="p-1.5 rounded-lg hover:bg-gray-100 dark:hover:bg-neutral-800">
@@ -293,187 +306,267 @@ export function EstoquePedidoModal({
           )}
           {ok && <div className="p-3 rounded-lg bg-green-50 text-green-700 text-sm">{ok}</div>}
 
-          <select
-            className={ESTOQUE_INPUT_CLASS}
-            value={fornecedorId}
-            disabled={!rascunho}
-            onChange={(e) => setFornecedorId(e.target.value ? Number(e.target.value) : "")}
-          >
-            <option value="">Selecione o fornecedor</option>
-            {fornecedores.map((f) => (
-              <option key={f.id} value={f.id}>
-                {f.nome_fantasia || f.razao_social} — {f.cnpj}
-              </option>
-            ))}
-          </select>
+          <section className={SECTION}>
+            <h3 className={SECTION_TITLE}>Fornecedor</h3>
+            <select
+              className={ESTOQUE_INPUT_CLASS}
+              value={fornecedorId}
+              disabled={!rascunho}
+              onChange={(e) => setFornecedorId(e.target.value ? Number(e.target.value) : "")}
+            >
+              <option value="">Selecione o fornecedor</option>
+              {fornecedores.map((f) => (
+                <option key={f.id} value={f.id}>
+                  {f.nome_fantasia || f.razao_social} — {f.cnpj}
+                </option>
+              ))}
+            </select>
+          </section>
 
-          <div className="space-y-2">
-            <p className="text-xs font-medium text-gray-600">Pacientes (opcional)</p>
-            <p className="text-[11px] text-gray-500">
-              Use quando o fornecedor precisar dos nomes. Pode buscar no cadastro ou escrever nome e CPF.
-            </p>
-            {rascunho && (
-              <>
-                <div className="relative">
-                  <input
-                    className={ESTOQUE_INPUT_CLASS}
-                    placeholder="Buscar paciente no cadastro (nome ou CPF)"
-                    value={buscaPaciente}
-                    onChange={(e) => setBuscaPaciente(e.target.value)}
-                  />
-                  {sugestoesPaciente.length > 0 && (
-                    <div className="absolute z-10 mt-1 w-full bg-white dark:bg-neutral-800 border rounded-lg shadow max-h-40 overflow-y-auto">
-                      {sugestoesPaciente.map((s) => (
-                        <button
-                          key={s.id}
-                          type="button"
-                          className="w-full text-left px-3 py-2 text-sm hover:bg-gray-50 dark:hover:bg-neutral-700"
-                          onClick={() => adicionarPaciente({ patient_id: s.id, nome: s.nome, cpf: s.cpf })}
-                        >
-                          {s.nome}{s.cpf ? ` · CPF ${s.cpf}` : ""}
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                </div>
-                <div className="grid grid-cols-12 gap-2">
-                  <input
-                    className={`${ESTOQUE_INPUT_CLASS} col-span-6`}
-                    placeholder="Nome (digitado)"
-                    value={nomeLivre}
-                    onChange={(e) => setNomeLivre(e.target.value)}
-                  />
-                  <input
-                    className={`${ESTOQUE_INPUT_CLASS} col-span-4`}
-                    placeholder="CPF"
-                    value={cpfLivre}
-                    onChange={(e) => setCpfLivre(maskCpf(e.target.value))}
-                  />
-                  <button
-                    type="button"
-                    disabled={!nomeLivre.trim()}
-                    onClick={() => adicionarPaciente({ nome: nomeLivre, cpf: cpfLivre })}
-                    className="col-span-2 px-2 py-2 text-sm rounded-lg border disabled:opacity-50"
-                  >
-                    Incluir
-                  </button>
-                </div>
-              </>
-            )}
-            {pacientes.length === 0 ? (
-              <p className="text-xs text-gray-400">Nenhum paciente neste pedido.</p>
+          <section className={SECTION}>
+            <div className="flex items-center justify-between gap-2">
+              <h3 className={SECTION_TITLE}>Pacientes vinculados (opcional)</h3>
+              {rascunho && !mostrarPacientes ? (
+                <button
+                  type="button"
+                  onClick={() => setMostrarPacientes(true)}
+                  className="text-xs px-2.5 py-1.5 rounded-lg border border-gray-300 dark:border-neutral-600"
+                >
+                  Incluir pacientes
+                </button>
+              ) : null}
+            </div>
+            {!mostrarPacientes ? (
+              <p className="text-xs text-gray-500">
+                Disponível quando o fornecedor precisar dos nomes. O rascunho não movimenta estoque.
+              </p>
             ) : (
-              <div className="space-y-1">
-                {pacientes.map((p, idx) => (
-                  <div
-                    key={`${p.patient_id || "livre"}-${p.cpf}-${idx}`}
-                    className="flex items-center justify-between gap-2 rounded-lg border border-gray-200 dark:border-neutral-700 px-3 py-2 text-sm"
-                  >
-                    <span className="min-w-0 truncate">
-                      {p.nome}
-                      {p.cpf ? ` · CPF ${p.cpf}` : ""}
-                      {!p.patient_id && <span className="text-[11px] text-gray-400"> · digitado</span>}
-                    </span>
+              <div className="space-y-2">
+                <p className="text-[11px] text-gray-500">
+                  Busque no cadastro ou informe nome e CPF.
+                </p>
+                {rascunho && (
+                  <>
+                    <div className="relative">
+                      <input
+                        className={ESTOQUE_INPUT_CLASS}
+                        placeholder="Buscar paciente no cadastro (nome ou CPF)"
+                        value={buscaPaciente}
+                        onChange={(e) => setBuscaPaciente(e.target.value)}
+                      />
+                      {sugestoesPaciente.length > 0 && (
+                        <div className="absolute z-10 mt-1 w-full bg-white dark:bg-neutral-800 border rounded-lg shadow max-h-40 overflow-y-auto">
+                          {sugestoesPaciente.map((s) => (
+                            <button
+                              key={s.id}
+                              type="button"
+                              className="w-full text-left px-3 py-2 text-sm hover:bg-gray-50 dark:hover:bg-neutral-700"
+                              onClick={() => adicionarPaciente({ patient_id: s.id, nome: s.nome, cpf: s.cpf })}
+                            >
+                              {s.nome}{s.cpf ? ` · CPF ${s.cpf}` : ""}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                    <div className="grid grid-cols-12 gap-2">
+                      <input
+                        className={`${ESTOQUE_INPUT_CLASS} col-span-6`}
+                        placeholder="Nome (digitado)"
+                        value={nomeLivre}
+                        onChange={(e) => setNomeLivre(e.target.value)}
+                      />
+                      <input
+                        className={`${ESTOQUE_INPUT_CLASS} col-span-4`}
+                        placeholder="CPF"
+                        value={cpfLivre}
+                        onChange={(e) => setCpfLivre(maskCpf(e.target.value))}
+                      />
+                      <button
+                        type="button"
+                        disabled={!nomeLivre.trim()}
+                        onClick={() => adicionarPaciente({ nome: nomeLivre, cpf: cpfLivre })}
+                        className="col-span-2 px-2 py-2 text-sm rounded-lg border disabled:opacity-50"
+                      >
+                        Incluir
+                      </button>
+                    </div>
+                  </>
+                )}
+                {pacientes.length === 0 ? (
+                  <p className="text-xs text-gray-400">Nenhum paciente neste pedido.</p>
+                ) : (
+                  <div className="space-y-1">
+                    {pacientes.map((p, idx) => (
+                      <div
+                        key={`${p.patient_id || "livre"}-${p.cpf}-${idx}`}
+                        className="flex items-center justify-between gap-2 rounded-lg border border-gray-200 dark:border-neutral-700 px-3 py-2 text-sm"
+                      >
+                        <span className="min-w-0 truncate">
+                          {p.nome}
+                          {p.cpf ? ` · CPF ${p.cpf}` : ""}
+                          {!p.patient_id && <span className="text-[11px] text-gray-400"> · digitado</span>}
+                        </span>
+                        {rascunho && (
+                          <button
+                            type="button"
+                            onClick={() => setPacientes((prev) => prev.filter((_, i) => i !== idx))}
+                            className="text-gray-400 hover:text-red-500"
+                          >
+                            <Trash2 size={14} />
+                          </button>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+          </section>
+
+          <section className={SECTION}>
+            <h3 className={SECTION_TITLE}>Produtos do pedido</h3>
+            {rascunho && fornecedorId && (
+              <div className="relative">
+                <input
+                  className={ESTOQUE_INPUT_CLASS}
+                  placeholder="Buscar código ou nome no catálogo do fornecedor"
+                  value={busca}
+                  onChange={(e) => setBusca(e.target.value)}
+                />
+                {sugestoes.length > 0 && (
+                  <div className="absolute z-10 mt-1 w-full bg-white dark:bg-neutral-800 border rounded-lg shadow max-h-40 overflow-y-auto">
+                    {sugestoes.map((s) => (
+                      <button
+                        key={s.id}
+                        type="button"
+                        className="w-full text-left px-3 py-2 text-sm hover:bg-gray-50 dark:hover:bg-neutral-700"
+                        onClick={() => {
+                          setItens((prev) => [
+                            ...prev.filter((i) => i.codigo || i.nome),
+                            {
+                              catalogo_id: s.id,
+                              codigo: s.codigo,
+                              nome: s.nome,
+                              unidade: s.unidade,
+                              quantidade: "1",
+                              preco: s.preco_ref,
+                            },
+                          ]);
+                          setBusca("");
+                          setSugestoes([]);
+                        }}
+                      >
+                        {s.codigo} — {s.nome}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+            <div className="space-y-2">
+              <div className="hidden sm:grid grid-cols-12 gap-2 text-[11px] text-gray-500 px-0.5">
+                <span className="col-span-2">Código</span>
+                <span className="col-span-5">Produto</span>
+                <span className="col-span-1">Qtd</span>
+                <span className="col-span-2">Preço</span>
+                <span className="col-span-1 text-right">Subtotal</span>
+              </div>
+              {itens.map((item, idx) => {
+                const subtotal = numeroPedido(item.quantidade) * numeroPedido(item.preco);
+                return (
+                  <div key={idx} className="grid grid-cols-12 gap-2 items-center">
+                    <input
+                      className={`${ESTOQUE_INPUT_CLASS} col-span-4 sm:col-span-2`}
+                      placeholder="Código"
+                      disabled={!rascunho}
+                      value={item.codigo}
+                      onChange={(e) =>
+                        setItens((p) => p.map((x, i) => (i === idx ? { ...x, codigo: e.target.value } : x)))
+                      }
+                    />
+                    <input
+                      className={`${ESTOQUE_INPUT_CLASS} col-span-8 sm:col-span-5`}
+                      placeholder="Nome do produto"
+                      disabled={!rascunho}
+                      value={item.nome}
+                      onChange={(e) =>
+                        setItens((p) => p.map((x, i) => (i === idx ? { ...x, nome: e.target.value } : x)))
+                      }
+                    />
+                    <input
+                      className={`${ESTOQUE_INPUT_CLASS} col-span-3 sm:col-span-1`}
+                      placeholder="Qtd"
+                      disabled={!rascunho}
+                      value={item.quantidade}
+                      onChange={(e) =>
+                        setItens((p) =>
+                          p.map((x, i) => (i === idx ? { ...x, quantidade: e.target.value } : x)),
+                        )
+                      }
+                    />
+                    <input
+                      className={`${ESTOQUE_INPUT_CLASS} col-span-4 sm:col-span-2`}
+                      placeholder="Preço"
+                      disabled={!rascunho}
+                      value={item.preco}
+                      onChange={(e) =>
+                        setItens((p) => p.map((x, i) => (i === idx ? { ...x, preco: e.target.value } : x)))
+                      }
+                    />
+                    <div className="col-span-4 sm:col-span-1 text-right text-sm font-medium whitespace-nowrap">
+                      {formatCurrency(subtotal)}
+                    </div>
                     {rascunho && (
                       <button
                         type="button"
-                        onClick={() => setPacientes((prev) => prev.filter((_, i) => i !== idx))}
-                        className="text-gray-400 hover:text-red-500"
+                        onClick={() => setItens((p) => p.filter((_, i) => i !== idx))}
+                        className="col-span-1 text-gray-400 hover:text-red-500 justify-self-end"
                       >
-                        <Trash2 size={14} />
+                        <Trash2 size={16} />
                       </button>
                     )}
                   </div>
-                ))}
-              </div>
-            )}
-          </div>
-
-          {rascunho && fornecedorId && (
-            <div className="relative">
-              <input
-                className={ESTOQUE_INPUT_CLASS}
-                placeholder="Buscar código ou nome no catálogo"
-                value={busca}
-                onChange={(e) => setBusca(e.target.value)}
-              />
-              {sugestoes.length > 0 && (
-                <div className="absolute z-10 mt-1 w-full bg-white dark:bg-neutral-800 border rounded-lg shadow max-h-40 overflow-y-auto">
-                  {sugestoes.map((s) => (
-                    <button
-                      key={s.id}
-                      type="button"
-                      className="w-full text-left px-3 py-2 text-sm hover:bg-gray-50 dark:hover:bg-neutral-700"
-                      onClick={() => {
-                        setItens((prev) => [
-                          ...prev.filter((i) => i.codigo || i.nome),
-                          {
-                            catalogo_id: s.id,
-                            codigo: s.codigo,
-                            nome: s.nome,
-                            unidade: s.unidade,
-                            quantidade: "1",
-                            preco: s.preco_ref,
-                          },
-                        ]);
-                        setBusca("");
-                        setSugestoes([]);
-                      }}
-                    >
-                      {s.codigo} — {s.nome}
-                    </button>
-                  ))}
-                </div>
+                );
+              })}
+              {rascunho && (
+                <button
+                  type="button"
+                  onClick={() => setItens((p) => [...p, linhaVazia()])}
+                  className="text-sm inline-flex items-center gap-1 text-gray-600"
+                >
+                  <Plus size={14} /> Item
+                </button>
               )}
             </div>
-          )}
+          </section>
 
-          <div className="space-y-2">
-            <div className="grid grid-cols-12 gap-2 text-[11px] text-gray-500 px-0.5">
-              <span className="col-span-2">Código</span>
-              <span className="col-span-3">Produto</span>
-              <span className="col-span-2">Qtd</span>
-              <span className="col-span-2">Preço</span>
-              <span className="col-span-2 text-right">Subtotal</span>
-            </div>
-            {itens.map((item, idx) => {
-              const subtotal = numeroPedido(item.quantidade) * numeroPedido(item.preco);
-              return (
-              <div key={idx} className="grid grid-cols-12 gap-2 items-center">
-                <input className={`${ESTOQUE_INPUT_CLASS} col-span-2`} placeholder="Código" disabled={!rascunho} value={item.codigo} onChange={(e) => setItens((p) => p.map((x, i) => i === idx ? { ...x, codigo: e.target.value } : x))} />
-                <input className={`${ESTOQUE_INPUT_CLASS} col-span-3`} placeholder="Nome" disabled={!rascunho} value={item.nome} onChange={(e) => setItens((p) => p.map((x, i) => i === idx ? { ...x, nome: e.target.value } : x))} />
-                <input className={`${ESTOQUE_INPUT_CLASS} col-span-2`} placeholder="Qtd" disabled={!rascunho} value={item.quantidade} onChange={(e) => setItens((p) => p.map((x, i) => i === idx ? { ...x, quantidade: e.target.value } : x))} />
-                <input className={`${ESTOQUE_INPUT_CLASS} col-span-2`} placeholder="Preço" disabled={!rascunho} value={item.preco} onChange={(e) => setItens((p) => p.map((x, i) => i === idx ? { ...x, preco: e.target.value } : x))} />
-                <div className="col-span-2 text-right text-sm font-medium whitespace-nowrap">{formatCurrency(subtotal)}</div>
-                {rascunho && (
-                  <button type="button" onClick={() => setItens((p) => p.filter((_, i) => i !== idx))} className="col-span-1 text-gray-400 hover:text-red-500">
-                    <Trash2 size={16} />
-                  </button>
-                )}
-              </div>
-              );
-            })}
-            {rascunho && (
-              <button type="button" onClick={() => setItens((p) => [...p, linhaVazia()])} className="text-sm inline-flex items-center gap-1 text-gray-600">
-                <Plus size={14} /> Item
-              </button>
-            )}
-            <div className="flex justify-end pt-1 text-sm font-semibold" style={{ color: "var(--cb-primary, #8B3D52)" }}>
-              Total {formatCurrency(totalPedido)}
-            </div>
-          </div>
+          <section className={SECTION}>
+            <h3 className={SECTION_TITLE}>Observações</h3>
+            <textarea
+              className={ESTOQUE_INPUT_CLASS}
+              rows={2}
+              placeholder="Observações do pedido"
+              disabled={!rascunho}
+              value={obs}
+              onChange={(e) => setObs(e.target.value)}
+            />
+          </section>
 
-          <textarea
-            className={ESTOQUE_INPUT_CLASS}
-            rows={2}
-            placeholder="Observações"
-            disabled={!rascunho}
-            value={obs}
-            onChange={(e) => setObs(e.target.value)}
-          />
+          <section className={SECTION}>
+            <h3 className={SECTION_TITLE}>Resumo financeiro</h3>
+            <div className="flex justify-between items-center text-sm">
+              <span className="text-gray-600 dark:text-gray-400">
+                {itens.filter((i) => i.codigo || i.nome).length} item(ns)
+              </span>
+              <span className="text-base font-semibold" style={{ color: "var(--cb-primary, #8B3D52)" }}>
+                Total {formatCurrency(totalPedido)}
+              </span>
+            </div>
+          </section>
 
           {pedido && (
-            <div className="text-xs text-gray-600 space-y-1">
+            <div className="text-xs text-gray-600 dark:text-gray-400 space-y-1">
               <p>
                 Profissional:{" "}
                 {pedido.assinaturas.clinica.assinado
@@ -546,7 +639,7 @@ export function EstoquePedidoModal({
         <div className="px-6 py-3 border-t flex justify-between gap-2">
           <div className="flex gap-2">
             <button type="button" onClick={onClose} className="px-3 py-2 text-sm rounded-lg border">Fechar</button>
-            {pedido && (
+            {pedido && podeExcluir && (
               <button
                 type="button"
                 disabled={saving}

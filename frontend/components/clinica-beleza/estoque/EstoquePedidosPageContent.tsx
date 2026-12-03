@@ -1,8 +1,17 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { useParams, useRouter } from "next/navigation";
-import { ClipboardList, Loader2, Trash2 } from "lucide-react";
+import {
+  CheckCircle2,
+  ClipboardList,
+  FileSend,
+  Filter,
+  Loader2,
+  PenLine,
+  Search,
+  X,
+} from "lucide-react";
 import { ClinicaBelezaPageContent } from "@/components/clinica-beleza/ClinicaBelezaPageContent";
 import { ClinicaBelezaStandardPageHeader } from "@/components/clinica-beleza/ClinicaBelezaPageHeaderContext";
 import { EntityListTable, type EntityListColumn } from "@/components/clinica-beleza/EntityListTable";
@@ -10,8 +19,13 @@ import { ClinicaBelezaAPI } from "@/lib/clinica-beleza-api/client";
 import type { PedidoCompraItem } from "@/lib/clinica-beleza-api/client-ops";
 import { formatCurrency } from "@/lib/financeiro-helpers";
 import { extractEstoqueApiError } from "./estoque-types";
-import { numeroPedidoLabel } from "./pedido-compra-utils";
+import { abrirPdfPedido, nomeArquivoPedidoPdf, numeroPedidoLabel } from "./pedido-compra-utils";
 import { EstoquePedidoModal } from "./EstoquePedidoModal";
+import {
+  EstoquePedidoAcoesMenu,
+  podeExcluirPedido,
+  type PedidoListAction,
+} from "./EstoquePedidoAcoesMenu";
 
 function formatData(iso: string | null) {
   if (!iso) return "—";
@@ -20,6 +34,35 @@ function formatData(iso: string | null) {
   } catch {
     return "—";
   }
+}
+
+type IndicadorPedido = "todos" | "rascunho" | "assinado" | "enviado";
+
+function statusKey(p: PedidoCompraItem): string {
+  return (p.status || "").toLowerCase();
+}
+
+function StatusBadge({ pedido }: { pedido: PedidoCompraItem }) {
+  const s = statusKey(pedido);
+  const styles: Record<string, string> = {
+    rascunho:
+      "bg-amber-100 dark:bg-amber-900/30 text-amber-800 dark:text-amber-200",
+    assinado:
+      "bg-violet-100 dark:bg-violet-900/30 text-violet-800 dark:text-violet-200",
+    enviado:
+      "bg-sky-100 dark:bg-sky-900/30 text-sky-800 dark:text-sky-200",
+    cancelado:
+      "bg-gray-100 dark:bg-neutral-700 text-gray-600 dark:text-gray-300",
+  };
+  return (
+    <span
+      className={`inline-flex px-2 py-0.5 rounded-full text-xs font-medium whitespace-nowrap ${
+        styles[s] || "bg-gray-100 dark:bg-neutral-700 text-gray-700 dark:text-gray-200"
+      }`}
+    >
+      {pedido.status_display || pedido.status}
+    </span>
+  );
 }
 
 export function EstoquePedidosPageContent() {
@@ -31,6 +74,9 @@ export function EstoquePedidosPageContent() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [busca, setBusca] = useState("");
+  const [indicador, setIndicador] = useState<IndicadorPedido>("todos");
+  const [filtrosAbertos, setFiltrosAbertos] = useState(false);
+  const [filtroStatus, setFiltroStatus] = useState("");
   const [showPedido, setShowPedido] = useState(false);
   const [pedidoId, setPedidoId] = useState<number | null>(null);
   const [excluindoId, setExcluindoId] = useState<number | null>(null);
@@ -52,10 +98,22 @@ export function EstoquePedidosPageContent() {
     void carregar();
   }, [carregar]);
 
+  const indicadores = useMemo(() => {
+    const rascunho = lista.filter((p) => statusKey(p) === "rascunho").length;
+    const assinados = lista.filter((p) => statusKey(p) === "assinado").length;
+    const enviados = lista.filter((p) => statusKey(p) === "enviado").length;
+    return { total: lista.length, rascunho, assinados, enviados };
+  }, [lista]);
+
+  const temFiltrosAtivos = Boolean(busca.trim() || indicador !== "todos" || filtroStatus);
+
   const filtrados = useMemo(() => {
     const q = busca.trim().toLowerCase();
-    if (!q) return lista;
     return lista.filter((p) => {
+      const s = statusKey(p);
+      if (indicador !== "todos" && s !== indicador) return false;
+      if (filtroStatus && s !== filtroStatus) return false;
+      if (!q) return true;
       const forn = (p.fornecedor.nome_fantasia || p.fornecedor.razao_social || "").toLowerCase();
       return (
         String(p.numero).includes(q) ||
@@ -63,15 +121,19 @@ export function EstoquePedidosPageContent() {
         (p.status_display || "").toLowerCase().includes(q)
       );
     });
-  }, [lista, busca]);
+  }, [lista, busca, indicador, filtroStatus]);
 
-  const indicadores = useMemo(() => {
-    const rascunho = lista.filter((p) => /rascunho/i.test(p.status) || /rascunho/i.test(p.status_display)).length;
-    const enviados = lista.filter((p) => /envi/i.test(p.status) || /envi/i.test(p.status_display)).length;
-    return { total: lista.length, rascunho, enviados };
-  }, [lista]);
+  const limparFiltros = () => {
+    setBusca("");
+    setIndicador("todos");
+    setFiltroStatus("");
+  };
 
   const excluir = async (p: PedidoCompraItem) => {
+    if (!podeExcluirPedido(p)) {
+      setError("Pedidos assinados ou enviados não podem ser excluídos.");
+      return;
+    }
     if (!confirm(`Excluir o pedido nº ${numeroPedidoLabel(p.numero)}? Esta ação não pode ser desfeita.`)) {
       return;
     }
@@ -86,10 +148,29 @@ export function EstoquePedidosPageContent() {
     }
   };
 
+  const handleAction = async (action: PedidoListAction, p: PedidoCompraItem) => {
+    if (action === "abrir" || action === "editar") {
+      setPedidoId(p.id);
+      setShowPedido(true);
+      return;
+    }
+    if (action === "pdf") {
+      try {
+        const nome = nomeArquivoPedidoPdf({ numero: p.numero, fornecedor: p.fornecedor });
+        await abrirPdfPedido(p.id, nome);
+      } catch (err) {
+        setError(err instanceof Error ? err.message : "Erro ao gerar PDF.");
+      }
+      return;
+    }
+    void excluir(p);
+  };
+
   const columns: EntityListColumn<PedidoCompraItem>[] = [
     {
       key: "numero",
       header: "Número",
+      className: "whitespace-nowrap",
       render: (p) => (
         <span className="font-medium text-gray-900 dark:text-gray-100">
           nº {numeroPedidoLabel(p.numero)}
@@ -99,8 +180,9 @@ export function EstoquePedidosPageContent() {
     {
       key: "fornecedor",
       header: "Fornecedor",
+      className: "min-w-[10rem]",
       render: (p) => (
-        <span className="truncate max-w-[14rem] block" title={p.fornecedor.nome_fantasia || p.fornecedor.razao_social}>
+        <span title={p.fornecedor.nome_fantasia || p.fornecedor.razao_social}>
           {p.fornecedor.nome_fantasia || p.fornecedor.razao_social}
         </span>
       ),
@@ -108,25 +190,42 @@ export function EstoquePedidosPageContent() {
     {
       key: "data",
       header: "Data",
-      className: "hidden sm:table-cell",
+      className: "hidden sm:table-cell whitespace-nowrap",
       render: (p) => formatData(p.created_at),
     },
     {
       key: "valor",
       header: "Valor",
-      className: "text-right",
+      className: "text-right whitespace-nowrap",
       render: (p) => formatCurrency(p.valor_total),
     },
     {
       key: "status",
       header: "Situação",
-      render: (p) => (
-        <span className="inline-flex px-2 py-0.5 rounded-full text-xs font-medium bg-gray-100 dark:bg-neutral-700 text-gray-700 dark:text-gray-200">
-          {p.status_display || p.status}
-        </span>
-      ),
+      className: "whitespace-nowrap",
+      render: (p) => <StatusBadge pedido={p} />,
     },
   ];
+
+  const chip = (
+    key: IndicadorPedido,
+    label: string,
+    value: number,
+    icon: ReactNode,
+    activeClass: string,
+  ) => (
+    <button
+      type="button"
+      key={key}
+      onClick={() => setIndicador(key)}
+      className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-sm transition-colors ${
+        indicador === key ? activeClass : "border-gray-200 dark:border-neutral-700 bg-white dark:bg-neutral-900"
+      }`}
+    >
+      {icon}
+      {label} <strong>{value}</strong>
+    </button>
+  );
 
   return (
     <>
@@ -143,25 +242,87 @@ export function EstoquePedidosPageContent() {
       />
       <ClinicaBelezaPageContent>
         <div className="flex flex-wrap gap-2 mb-3">
-          <div className="rounded-xl border border-gray-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 px-3 py-2 text-sm">
-            Total <strong className="ml-1">{indicadores.total}</strong>
-          </div>
-          <div className="rounded-xl border border-gray-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 px-3 py-2 text-sm">
-            Rascunhos <strong className="ml-1">{indicadores.rascunho}</strong>
-          </div>
-          <div className="rounded-xl border border-gray-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 px-3 py-2 text-sm">
-            Enviados <strong className="ml-1">{indicadores.enviados}</strong>
-          </div>
+          {chip(
+            "todos",
+            "Total",
+            indicadores.total,
+            <ClipboardList size={14} />,
+            "border-[var(--cb-primary,#8B3D52)] bg-[var(--cb-primary,#8B3D52)]/10",
+          )}
+          {chip(
+            "rascunho",
+            "Rascunhos",
+            indicadores.rascunho,
+            <PenLine size={14} className="text-amber-600" />,
+            "border-amber-400 bg-amber-50 dark:bg-amber-950/40",
+          )}
+          {chip(
+            "assinado",
+            "Assinados",
+            indicadores.assinados,
+            <CheckCircle2 size={14} className="text-violet-600" />,
+            "border-violet-400 bg-violet-50 dark:bg-violet-950/40",
+          )}
+          {chip(
+            "enviado",
+            "Enviados",
+            indicadores.enviados,
+            <FileSend size={14} className="text-sky-600" />,
+            "border-sky-400 bg-sky-50 dark:bg-sky-950/40",
+          )}
         </div>
 
-        <div className="mb-4">
-          <input
-            type="search"
-            value={busca}
-            onChange={(e) => setBusca(e.target.value)}
-            placeholder="Pesquisar por número, fornecedor ou situação…"
-            className="w-full max-w-xl px-3 py-2 border border-gray-300 dark:border-neutral-600 rounded-lg bg-white dark:bg-neutral-800 text-sm"
-          />
+        <div className="space-y-2 mb-4">
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="relative flex-1 min-w-[200px] max-w-xl">
+              <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
+              <input
+                type="search"
+                value={busca}
+                onChange={(e) => setBusca(e.target.value)}
+                placeholder="Pesquisar por número, fornecedor ou situação…"
+                className="w-full pl-9 pr-3 py-2 border border-gray-300 dark:border-neutral-600 rounded-lg bg-white dark:bg-neutral-800 text-sm"
+              />
+            </div>
+            <button
+              type="button"
+              onClick={() => setFiltrosAbertos((v) => !v)}
+              className="inline-flex items-center gap-1.5 px-3 py-2 text-sm rounded-lg border border-gray-300 dark:border-neutral-600 bg-white dark:bg-neutral-800"
+              aria-expanded={filtrosAbertos}
+            >
+              <Filter size={16} />
+              Filtros
+            </button>
+            {temFiltrosAtivos ? (
+              <button
+                type="button"
+                onClick={limparFiltros}
+                className="inline-flex items-center gap-1.5 px-3 py-2 text-sm rounded-lg border border-gray-300 dark:border-neutral-600"
+              >
+                <X size={14} />
+                Limpar filtros
+              </button>
+            ) : null}
+          </div>
+          {filtrosAbertos ? (
+            <div className="flex flex-wrap items-center gap-2">
+              <label htmlFor="pedido-filtro-status" className="text-xs font-medium text-gray-600 dark:text-gray-400">
+                Situação
+              </label>
+              <select
+                id="pedido-filtro-status"
+                value={filtroStatus}
+                onChange={(e) => setFiltroStatus(e.target.value)}
+                className="min-w-[12rem] px-2.5 py-1.5 border border-gray-300 dark:border-neutral-600 rounded-lg bg-white dark:bg-neutral-800 text-sm"
+              >
+                <option value="">Todas</option>
+                <option value="rascunho">Rascunho</option>
+                <option value="assinado">Assinado</option>
+                <option value="enviado">Enviado</option>
+                <option value="cancelado">Cancelado</option>
+              </select>
+            </div>
+          ) : null}
         </div>
 
         {error ? (
@@ -173,8 +334,9 @@ export function EstoquePedidosPageContent() {
             <Loader2 className="animate-spin text-gray-400" />
           </div>
         ) : (
-          <div className="bg-white dark:bg-neutral-800 rounded-xl border border-gray-200 dark:border-neutral-700 overflow-hidden">
+          <div className="bg-white dark:bg-neutral-800 rounded-xl border border-gray-200 dark:border-neutral-700 overflow-hidden w-full">
             <EntityListTable
+              dense
               columns={columns}
               rows={filtrados}
               rowKey={(p) => p.id}
@@ -184,26 +346,17 @@ export function EstoquePedidosPageContent() {
               }}
               emptyMessage={
                 <div className="py-10 text-center text-sm text-gray-500">
-                  {busca.trim() ? "Nenhum pedido encontrado para a pesquisa." : "Nenhum pedido cadastrado."}
+                  {temFiltrosAtivos
+                    ? "Nenhum pedido encontrado para a pesquisa ou filtro."
+                    : "Nenhum pedido cadastrado."}
                 </div>
               }
               trailingCell={(p) => (
-                <button
-                  type="button"
-                  title="Excluir pedido"
+                <EstoquePedidoAcoesMenu
+                  pedido={p}
                   disabled={excluindoId === p.id}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    void excluir(p);
-                  }}
-                  className="p-2 rounded-lg text-gray-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/40 disabled:opacity-50"
-                >
-                  {excluindoId === p.id ? (
-                    <Loader2 size={16} className="animate-spin" />
-                  ) : (
-                    <Trash2 size={16} />
-                  )}
-                </button>
+                  onAction={handleAction}
+                />
               )}
             />
           </div>

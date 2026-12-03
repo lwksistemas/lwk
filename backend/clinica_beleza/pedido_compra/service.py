@@ -247,6 +247,10 @@ def cancelar_pedido(pedido: PedidoCompra) -> PedidoCompra:
 
 def excluir_pedido(pedido: PedidoCompra) -> None:
     """Remove o pedido e itens/assinaturas (CASCADE). Não altera estoque."""
+    if pedido.status in (PedidoCompra.STATUS_ASSINADO, PedidoCompra.STATUS_ENVIADO):
+        raise PedidoCompraError(
+            "Pedidos assinados ou enviados não podem ser excluídos. Preserve o histórico."
+        )
     pedido.delete()
 
 

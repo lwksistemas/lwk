@@ -377,8 +377,17 @@ class PedidoCompraServiceTests(SimpleTestCase):
 
     def test_excluir_pedido_remove_registro(self):
         pedido = MagicMock()
+        pedido.status = PedidoCompra.STATUS_RASCUNHO
         excluir_pedido(pedido)
         pedido.delete.assert_called_once_with()
+
+    def test_excluir_pedido_bloqueia_assinado_e_enviado(self):
+        for status in (PedidoCompra.STATUS_ASSINADO, PedidoCompra.STATUS_ENVIADO):
+            pedido = MagicMock()
+            pedido.status = status
+            with self.assertRaises(PedidoCompraError):
+                excluir_pedido(pedido)
+            pedido.delete.assert_not_called()
 
     def test_pacientes_opcionais_texto_livre(self):
         self.assertEqual(_normalizar_cpf("12345678901"), "123.456.789-01")

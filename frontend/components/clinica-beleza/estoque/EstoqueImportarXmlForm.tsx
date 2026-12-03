@@ -92,7 +92,7 @@ export function EstoqueImportarXmlForm({
       </div>
       <div>
         <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
-          Categoria padrão (fallback da inferência)
+          Categoria padrão
         </label>
         <select
           value={categoria}
@@ -106,7 +106,7 @@ export function EstoqueImportarXmlForm({
           ))}
         </select>
         <p className="mt-1 text-xs text-gray-500">
-          Cada item será classificado por NCM/descrição; você pode ajustar no preview.
+          Cada item será classificado por NCM/descrição; você pode ajustar na conferência dos produtos.
         </p>
       </div>
     </div>

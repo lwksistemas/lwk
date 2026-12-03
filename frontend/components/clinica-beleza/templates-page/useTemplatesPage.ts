@@ -8,10 +8,10 @@ import {
 import { useToast } from "@/components/ui/Toast";
 import {
   buildTemplateNovoPath,
-  situacaoFromIndicador,
-  type TemplateIndicador,
   type TemplateListAction,
   type TemplateSituacaoFiltro,
+  type TemplateSituacaoIndicador,
+  type TemplateTipoIndicador,
 } from "./templates-page-utils";
 
 const PAGE_SIZE = 20;
@@ -25,8 +25,8 @@ export function useTemplatesPage() {
   const [busca, setBusca] = useState("");
   const [buscaDebounced, setBuscaDebounced] = useState("");
   const [filtroTipo, setFiltroTipo] = useState("");
-  const [situacao, setSituacao] = useState<TemplateSituacaoFiltro>("ativos");
-  const [indicador, setIndicador] = useState<TemplateIndicador>(null);
+  const [situacao, setSituacao] = useState<TemplateSituacaoFiltro>("todos");
+  const [filtrosAbertos, setFiltrosAbertos] = useState(false);
   const [templates, setTemplates] = useState<DocumentTemplateItem[]>([]);
   const [resumo, setResumo] = useState<DocumentTemplateResumo | null>(null);
   const [loading, setLoading] = useState(true);
@@ -43,6 +43,12 @@ export function useTemplatesPage() {
     const t = window.setTimeout(() => setBuscaDebounced(busca.trim()), 300);
     return () => window.clearTimeout(t);
   }, [busca]);
+
+  const situacaoIndicador: TemplateSituacaoIndicador | null =
+    situacao === "ativos" || situacao === "inativos" ? situacao : null;
+  const tipoIndicador: TemplateTipoIndicador | null = filtroTipo
+    ? (filtroTipo as TemplateTipoIndicador)
+    : null;
 
   const queryParams = useMemo(
     () => ({
@@ -80,14 +86,18 @@ export function useTemplatesPage() {
     setBusca("");
     setBuscaDebounced("");
     setFiltroTipo("");
-    setSituacao("ativos");
-    setIndicador(null);
+    setSituacao("todos");
+    setFiltrosAbertos(false);
     setPage(1);
   }, []);
 
-  const onIndicador = useCallback((ind: TemplateIndicador) => {
-    setIndicador(ind);
-    setSituacao(situacaoFromIndicador(ind));
+  const onToggleSituacao = useCallback((ind: TemplateSituacaoIndicador) => {
+    setSituacao((prev) => (prev === ind ? "todos" : ind));
+    setPage(1);
+  }, []);
+
+  const onToggleTipo = useCallback((tipo: TemplateTipoIndicador) => {
+    setFiltroTipo((prev) => (prev === tipo ? "" : tipo));
     setPage(1);
   }, []);
 
@@ -200,11 +210,14 @@ export function useTemplatesPage() {
     situacao,
     setSituacao: (v: TemplateSituacaoFiltro) => {
       setSituacao(v);
-      setIndicador(null);
       setPage(1);
     },
-    indicador,
-    onIndicador,
+    situacaoIndicador,
+    tipoIndicador,
+    onToggleSituacao,
+    onToggleTipo,
+    filtrosAbertos,
+    setFiltrosAbertos,
     limparFiltros,
     templates,
     resumo,

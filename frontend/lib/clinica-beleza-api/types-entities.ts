@@ -125,6 +125,10 @@ export interface DocumentTemplateResumo {
   total: number;
   ativos: number;
   inativos: number;
+  receituario: number;
+  pedido_exame: number;
+  atestado: number;
+  documento_personalizado: number;
 }
 
 /** Documento clínico gerado durante consulta */

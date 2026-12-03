@@ -1,7 +1,23 @@
 "use client";
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Copy, Eye, FileText, MoreVertical, Pencil, Power, Trash2 } from "lucide-react";
+import {
+  CheckCircle2,
+  ClipboardCheck,
+  Copy,
+  Eye,
+  File,
+  FileText,
+  Filter,
+  FlaskConical,
+  MoreVertical,
+  Pencil,
+  Pill,
+  Power,
+  PowerOff,
+  Trash2,
+  X,
+} from "lucide-react";
 import { EntityListLoadMore } from "@/components/clinica-beleza/EntityListLoadMore";
 import type { DocumentTemplateItem, DocumentTemplateResumo } from "@/lib/clinica-beleza-api";
 import { FORM_INPUT_CLASS } from "@/components/clinica-beleza/procedimentos-page/procedimentos-page-types";
@@ -10,11 +26,67 @@ import {
   formatTemplateUpdatedAt,
   TEMPLATE_FILTER_TIPO_OPTIONS,
   TEMPLATE_SITUACAO_OPTIONS,
+  TEMPLATE_TIPO_INDICADOR_LABEL,
   templateTipoLabel,
-  type TemplateIndicador,
   type TemplateListAction,
   type TemplateSituacaoFiltro,
+  type TemplateSituacaoIndicador,
+  type TemplateTipoIndicador,
 } from "./templates-page-utils";
+
+function IndicadorCard({
+  label,
+  value,
+  icon,
+  tone,
+  ativo,
+  onClick,
+}: {
+  label: string;
+  value: number;
+  icon: ReactNode;
+  tone: "pink" | "green" | "muted" | "blue" | "amber" | "violet";
+  ativo?: boolean;
+  onClick: () => void;
+}) {
+  const toneCls =
+    tone === "pink"
+      ? "text-[var(--cb-primary,#8B3D52)] bg-[color-mix(in_srgb,var(--cb-primary,#8B3D52)_12%,white)] dark:bg-[color-mix(in_srgb,var(--cb-primary,#8B3D52)_25%,transparent)]"
+      : tone === "green"
+        ? "text-emerald-700 bg-emerald-50 dark:text-emerald-300 dark:bg-emerald-950/40"
+        : tone === "blue"
+          ? "text-sky-700 bg-sky-50 dark:text-sky-300 dark:bg-sky-950/40"
+          : tone === "amber"
+            ? "text-amber-700 bg-amber-50 dark:text-amber-300 dark:bg-amber-950/40"
+            : tone === "violet"
+              ? "text-violet-700 bg-violet-50 dark:text-violet-300 dark:bg-violet-950/40"
+              : "text-gray-600 bg-gray-100 dark:text-gray-300 dark:bg-neutral-800";
+
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-pressed={Boolean(ativo)}
+      className={`rounded-xl border bg-white dark:bg-neutral-900 px-3 py-2 inline-flex items-center gap-2 w-auto max-w-full text-left cursor-pointer transition-colors hover:border-gray-300 dark:hover:border-neutral-500 ${
+        ativo
+          ? "border-gray-900 dark:border-gray-100 shadow-sm"
+          : "border-gray-200 dark:border-neutral-700"
+      }`}
+    >
+      <span className={`inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg ${toneCls}`}>
+        {icon}
+      </span>
+      <span className="inline-flex items-baseline gap-1.5 min-w-0">
+        <span className="text-xs sm:text-sm text-gray-600 dark:text-gray-300 whitespace-nowrap">
+          {label}
+        </span>
+        <span className="text-sm sm:text-base font-semibold text-gray-900 dark:text-gray-100 tabular-nums whitespace-nowrap">
+          {value}
+        </span>
+      </span>
+    </button>
+  );
+}
 
 function TemplateAcoesMenu({
   template,
@@ -83,8 +155,12 @@ interface Props {
   onFiltroTipoChange: (v: string) => void;
   situacao: TemplateSituacaoFiltro;
   onSituacaoChange: (v: TemplateSituacaoFiltro) => void;
-  indicador: TemplateIndicador;
-  onIndicador: (v: TemplateIndicador) => void;
+  situacaoIndicador: TemplateSituacaoIndicador | null;
+  tipoIndicador: TemplateTipoIndicador | null;
+  onToggleSituacao: (v: TemplateSituacaoIndicador) => void;
+  onToggleTipo: (v: TemplateTipoIndicador) => void;
+  filtrosAbertos: boolean;
+  onToggleFiltros: () => void;
   onLimparFiltros: () => void;
   resumo: DocumentTemplateResumo | null;
   templates: DocumentTemplateItem[];
@@ -105,8 +181,12 @@ export function TemplatesListView({
   onFiltroTipoChange,
   situacao,
   onSituacaoChange,
-  indicador,
-  onIndicador,
+  situacaoIndicador,
+  tipoIndicador,
+  onToggleSituacao,
+  onToggleTipo,
+  filtrosAbertos,
+  onToggleFiltros,
   onLimparFiltros,
   resumo,
   templates,
@@ -119,74 +199,127 @@ export function TemplatesListView({
   onAction,
   onVisualizar,
 }: Props) {
-  const temFiltros = Boolean(busca || filtroTipo || situacao !== "ativos" || indicador);
-
-  const indicadores: { key: TemplateIndicador; label: string; value: number }[] = [
-    { key: "total", label: "Total de modelos", value: resumo?.total ?? 0 },
-    { key: "ativos", label: "Ativos", value: resumo?.ativos ?? 0 },
-    { key: "inativos", label: "Inativos", value: resumo?.inativos ?? 0 },
-  ];
+  const temFiltros = Boolean(busca || filtroTipo || situacao !== "todos");
+  const filtrosAvancadosCount = (filtroTipo ? 1 : 0) + (situacao !== "todos" ? 1 : 0);
 
   return (
     <>
-      <div className="flex flex-wrap gap-2 mb-4">
-        {indicadores.map((card) => {
-          const ativo = indicador === card.key;
-          return (
-            <button
-              key={card.key}
-              type="button"
-              onClick={() => onIndicador(ativo ? null : card.key)}
-              className={`inline-flex items-center gap-2 rounded-full border px-3 py-1.5 text-sm transition-colors ${
-                ativo
-                  ? "border-[var(--cb-primary,#8B3D52)] bg-[color-mix(in_srgb,var(--cb-primary,#8B3D52)_12%,transparent)] text-[var(--cb-primary,#8B3D52)]"
-                  : "border-gray-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-neutral-800"
-              }`}
-            >
-              <span>{card.label}</span>
-              <span className="font-semibold tabular-nums">{card.value}</span>
-            </button>
-          );
-        })}
+      <div className="flex flex-wrap items-stretch gap-2 mb-3">
+        <IndicadorCard
+          label="Ativos"
+          value={resumo?.ativos ?? 0}
+          icon={<CheckCircle2 size={15} />}
+          tone="green"
+          ativo={situacaoIndicador === "ativos"}
+          onClick={() => onToggleSituacao("ativos")}
+        />
+        <IndicadorCard
+          label="Inativos"
+          value={resumo?.inativos ?? 0}
+          icon={<PowerOff size={15} />}
+          tone="muted"
+          ativo={situacaoIndicador === "inativos"}
+          onClick={() => onToggleSituacao("inativos")}
+        />
+        <IndicadorCard
+          label={TEMPLATE_TIPO_INDICADOR_LABEL.receituario}
+          value={resumo?.receituario ?? 0}
+          icon={<Pill size={15} />}
+          tone="pink"
+          ativo={tipoIndicador === "receituario"}
+          onClick={() => onToggleTipo("receituario")}
+        />
+        <IndicadorCard
+          label={TEMPLATE_TIPO_INDICADOR_LABEL.pedido_exame}
+          value={resumo?.pedido_exame ?? 0}
+          icon={<FlaskConical size={15} />}
+          tone="blue"
+          ativo={tipoIndicador === "pedido_exame"}
+          onClick={() => onToggleTipo("pedido_exame")}
+        />
+        <IndicadorCard
+          label={TEMPLATE_TIPO_INDICADOR_LABEL.atestado}
+          value={resumo?.atestado ?? 0}
+          icon={<ClipboardCheck size={15} />}
+          tone="amber"
+          ativo={tipoIndicador === "atestado"}
+          onClick={() => onToggleTipo("atestado")}
+        />
+        <IndicadorCard
+          label={TEMPLATE_TIPO_INDICADOR_LABEL.documento_personalizado}
+          value={resumo?.documento_personalizado ?? 0}
+          icon={<File size={15} />}
+          tone="violet"
+          ativo={tipoIndicador === "documento_personalizado"}
+          onClick={() => onToggleTipo("documento_personalizado")}
+        />
       </div>
 
-      <div className="mb-4 flex flex-col sm:flex-row sm:flex-wrap gap-2 sm:items-center">
-        <input
-          value={busca}
-          onChange={(e) => onBuscaChange(e.target.value)}
-          className={`${FORM_INPUT_CLASS} w-full sm:flex-1 sm:min-w-[14rem]`}
-          placeholder="Pesquisar modelo por nome…"
-        />
-        <select
-          value={filtroTipo}
-          onChange={(e) => onFiltroTipoChange(e.target.value)}
-          className={`${FORM_INPUT_CLASS} w-full sm:w-auto sm:min-w-[10rem]`}
-        >
-          {TEMPLATE_FILTER_TIPO_OPTIONS.map((opt) => (
-            <option key={opt.value || "all"} value={opt.value}>
-              {opt.label}
-            </option>
-          ))}
-        </select>
-        <select
-          value={situacao}
-          onChange={(e) => onSituacaoChange(e.target.value as TemplateSituacaoFiltro)}
-          className={`${FORM_INPUT_CLASS} w-full sm:w-auto sm:min-w-[9rem]`}
-        >
-          {TEMPLATE_SITUACAO_OPTIONS.map((opt) => (
-            <option key={opt.value} value={opt.value}>
-              {opt.label}
-            </option>
-          ))}
-        </select>
-        {temFiltros ? (
+      <div className="mb-3 rounded-xl border border-gray-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 px-3 py-2.5 space-y-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <input
+            value={busca}
+            onChange={(e) => onBuscaChange(e.target.value)}
+            className={`${FORM_INPUT_CLASS} flex-1 min-w-[14rem] sm:min-w-[18rem]`}
+            placeholder="Pesquisar modelo por nome…"
+          />
           <button
             type="button"
-            onClick={onLimparFiltros}
-            className="text-sm text-gray-600 dark:text-gray-300 underline-offset-2 hover:underline px-1 py-2"
+            onClick={onToggleFiltros}
+            className={`inline-flex items-center gap-1.5 px-3 py-2.5 rounded-lg border text-sm font-medium ${
+              filtrosAvancadosCount > 0 || filtrosAbertos
+                ? "border-gray-400 dark:border-neutral-500 bg-gray-50 dark:bg-neutral-800 text-gray-900 dark:text-gray-100"
+                : "border-gray-300 dark:border-neutral-600 text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-neutral-800"
+            }`}
+            aria-expanded={filtrosAbertos}
           >
-            Limpar filtros
+            <Filter size={15} />
+            Filtros
+            {filtrosAvancadosCount > 0 ? (
+              <span className="ml-0.5 inline-flex min-w-[1.25rem] h-5 items-center justify-center rounded-full bg-gray-900 dark:bg-gray-100 text-white dark:text-gray-900 text-[11px] px-1.5 tabular-nums">
+                {filtrosAvancadosCount}
+              </span>
+            ) : null}
           </button>
+          {temFiltros ? (
+            <button
+              type="button"
+              onClick={onLimparFiltros}
+              className="inline-flex items-center gap-1 px-2.5 py-2 text-xs font-medium text-gray-600 dark:text-gray-300 hover:text-gray-900 dark:hover:text-white"
+            >
+              <X size={13} />
+              Limpar filtros
+            </button>
+          ) : null}
+        </div>
+
+        {filtrosAbertos ? (
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-2 border-t border-gray-100 dark:border-neutral-800">
+            <select
+              value={situacao}
+              onChange={(e) => onSituacaoChange(e.target.value as TemplateSituacaoFiltro)}
+              className={FORM_INPUT_CLASS}
+              aria-label="Situação"
+            >
+              {TEMPLATE_SITUACAO_OPTIONS.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+            <select
+              value={filtroTipo}
+              onChange={(e) => onFiltroTipoChange(e.target.value)}
+              className={FORM_INPUT_CLASS}
+              aria-label="Tipo de documento"
+            >
+              {TEMPLATE_FILTER_TIPO_OPTIONS.map((opt) => (
+                <option key={opt.value || "all"} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+          </div>
         ) : null}
       </div>
 

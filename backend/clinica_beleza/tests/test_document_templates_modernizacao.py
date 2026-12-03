@@ -146,10 +146,26 @@ class FiltrarTemplatesViewHelpersTest(SimpleTestCase):
     def test_resumo_agrega(self, mock_objects):
         qs = MagicMock()
         mock_objects.filter.return_value = qs
-        qs.aggregate.return_value = {"total": 5, "ativos": 3, "inativos": 2}
+        qs.aggregate.return_value = {
+            "total": 10,
+            "ativos": 8,
+            "inativos": 2,
+            "receituario": 4,
+            "pedido_exame": 3,
+            "atestado": 2,
+            "documento_personalizado": 1,
+        }
         self.assertEqual(
             _resumo_templates(SimpleNamespace(id=1)),
-            {"total": 5, "ativos": 3, "inativos": 2},
+            {
+                "total": 10,
+                "ativos": 8,
+                "inativos": 2,
+                "receituario": 4,
+                "pedido_exame": 3,
+                "atestado": 2,
+                "documento_personalizado": 1,
+            },
         )
 
 

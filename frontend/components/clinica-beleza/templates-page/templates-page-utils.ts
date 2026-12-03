@@ -12,14 +12,25 @@ export const TEMPLATE_FILTER_TIPO_OPTIONS: { value: string; label: string }[] = 
 export type TemplateSituacaoFiltro = "ativos" | "inativos" | "todos";
 
 export const TEMPLATE_SITUACAO_OPTIONS: { value: TemplateSituacaoFiltro; label: string }[] = [
+  { value: "todos", label: "Todas as situações" },
   { value: "ativos", label: "Ativos" },
   { value: "inativos", label: "Inativos" },
-  { value: "todos", label: "Todos" },
 ];
 
-export type TemplateIndicador = "total" | "ativos" | "inativos" | null;
+/** Indicador de situação (mutuamente exclusivo). */
+export type TemplateSituacaoIndicador = "ativos" | "inativos";
+
+/** Indicador de tipo (mutuamente exclusivo entre tipos). */
+export type TemplateTipoIndicador = DocumentoTipo;
 
 export type TemplateListAction = "editar" | "duplicar" | "ativar" | "inativar" | "excluir";
+
+export const TEMPLATE_TIPO_INDICADOR_LABEL: Record<TemplateTipoIndicador, string> = {
+  receituario: "Receituários",
+  pedido_exame: "Pedidos de exames",
+  atestado: "Atestados",
+  documento_personalizado: "Documentos personalizados",
+};
 
 export function buildTemplateNovoPath(slug: string, templateId?: number): string {
   const base = `/loja/${slug}/clinica-beleza/templates/novo`;
@@ -40,18 +51,12 @@ export function formatTemplateUpdatedAt(dateStr: string): string {
   }
 }
 
-export function situacaoFromIndicador(ind: TemplateIndicador): TemplateSituacaoFiltro {
-  if (ind === "ativos") return "ativos";
-  if (ind === "inativos") return "inativos";
-  return "todos";
-}
-
 export function emptyTemplatesMessage(opts: {
   busca: string;
   tipo: string;
   situacao: TemplateSituacaoFiltro;
 }): string {
-  if (opts.busca || opts.tipo || opts.situacao !== "ativos") {
+  if (opts.busca || opts.tipo || opts.situacao !== "todos") {
     return "Nenhum modelo encontrado com os filtros atuais.";
   }
   return 'Nenhum modelo cadastrado. Clique em "Novo modelo" para começar.';

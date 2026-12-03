@@ -95,16 +95,25 @@ def _get_professional_from_request(request, *, consulta=None, professional_id=No
 
 
 def _resumo_templates(professional) -> dict:
+    """Indicadores do profissional: situação + contagens por tipo (todas as situações)."""
     base = DocumentTemplate.objects.filter(professional=professional)
     agg = base.aggregate(
         total=Count("id"),
         ativos=Count("id", filter=Q(is_active=True)),
         inativos=Count("id", filter=Q(is_active=False)),
+        receituario=Count("id", filter=Q(tipo="receituario")),
+        pedido_exame=Count("id", filter=Q(tipo="pedido_exame")),
+        atestado=Count("id", filter=Q(tipo="atestado")),
+        documento_personalizado=Count("id", filter=Q(tipo="documento_personalizado")),
     )
     return {
         "total": int(agg["total"] or 0),
         "ativos": int(agg["ativos"] or 0),
         "inativos": int(agg["inativos"] or 0),
+        "receituario": int(agg["receituario"] or 0),
+        "pedido_exame": int(agg["pedido_exame"] or 0),
+        "atestado": int(agg["atestado"] or 0),
+        "documento_personalizado": int(agg["documento_personalizado"] or 0),
     }
 
 

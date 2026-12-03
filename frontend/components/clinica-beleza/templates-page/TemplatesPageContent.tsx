@@ -27,8 +27,12 @@ export function TemplatesPageContent() {
           onFiltroTipoChange={page.setFiltroTipo}
           situacao={page.situacao}
           onSituacaoChange={page.setSituacao}
-          indicador={page.indicador}
-          onIndicador={page.onIndicador}
+          situacaoIndicador={page.situacaoIndicador}
+          tipoIndicador={page.tipoIndicador}
+          onToggleSituacao={page.onToggleSituacao}
+          onToggleTipo={page.onToggleTipo}
+          filtrosAbertos={page.filtrosAbertos}
+          onToggleFiltros={() => page.setFiltrosAbertos((v) => !v)}
           onLimparFiltros={page.limparFiltros}
           resumo={page.resumo}
           templates={page.templates}

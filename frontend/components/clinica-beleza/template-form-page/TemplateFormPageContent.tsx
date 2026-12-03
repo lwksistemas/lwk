@@ -89,9 +89,9 @@ export function TemplateFormPageContent() {
                         <textarea
                           value={page.form.descricao}
                           onChange={(e) => page.set("descricao", e.target.value)}
-                          className={`${TEMPLATE_FORM_INPUT_CLASS} resize-y min-h-[72px]`}
+                          className={`${TEMPLATE_FORM_INPUT_CLASS} resize-y min-h-[40px]`}
                           placeholder="Identificação interna do modelo"
-                          rows={2}
+                          rows={1}
                         />
                       </div>
 

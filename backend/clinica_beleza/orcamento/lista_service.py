@@ -35,10 +35,16 @@ def _hoje_clinica() -> date:
 
 
 def annotate_data_validade(qs):
-    """Data de validade calculada no banco (fuso da clínica)."""
+    """Data de validade calculada no banco (fuso da clínica).
+
+    Colunas qualificadas com a tabela do orçamento — select_related em
+    patient/professional também tem created_at e deixaria o SQL ambíguo.
+    """
+    tabela = OrcamentoConsulta._meta.db_table
     return qs.annotate(
         _data_validade=RawSQL(
-            "(timezone(%s, created_at))::date + GREATEST(COALESCE(validade_dias, 30), 1)",
+            f"(timezone(%s, {tabela}.created_at))::date"
+            f" + GREATEST(COALESCE({tabela}.validade_dias, 30), 1)",
             [TZ_CLINICA_NAME],
             output_field=DateField(),
         ),

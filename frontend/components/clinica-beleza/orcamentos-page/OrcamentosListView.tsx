@@ -299,6 +299,10 @@ export function OrcamentosListView({
         <div className="rounded-xl bg-white/80 dark:bg-neutral-800/80 border border-gray-200 dark:border-neutral-700 shadow-sm overflow-visible w-full max-w-full min-w-0">
           {loading ? (
             <div className="text-center py-16 text-gray-500 dark:text-gray-400">Carregando...</div>
+          ) : erro ? (
+            <div className="p-10 text-center text-sm text-amber-800 dark:text-amber-200">
+              Não foi possível carregar os orçamentos. Tente novamente ou limpe os filtros.
+            </div>
           ) : orcamentos.length === 0 ? (
             <div className="p-10 text-center text-gray-500 dark:text-gray-400 text-sm">
               {emptyMessageOrcamentos({

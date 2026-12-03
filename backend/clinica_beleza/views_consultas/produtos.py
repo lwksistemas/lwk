@@ -62,6 +62,14 @@ class ConsultaProdutoListView(GetObjectMixin, APIView):
                 {"error": f"{produto.nome} não está habilitado para uso em procedimentos."},
                 status=status.HTTP_400_BAD_REQUEST,
             )
+        if finalidade_req == "uso" and getattr(produto, "tipo_item", "consumo") == "equipamento":
+            from ..estoque_equipamento_service import produto_equipamento_disponivel
+
+            if not produto_equipamento_disponivel(produto.id):
+                return Response(
+                    {"error": f"{produto.nome} está em manutenção, devolvido ou indisponível para novos atendimentos."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
         if finalidade_req == "uso" and produto.procedure_id:
             from ..consulta_procedimentos_service import validar_procedimento_liberado_por_termo
 

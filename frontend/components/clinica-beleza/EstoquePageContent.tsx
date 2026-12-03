@@ -26,7 +26,7 @@ export interface EstoquePageContentProps {
 }
 
 const headerBtn =
-  "inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs sm:text-sm font-medium rounded-lg border border-gray-300 dark:border-neutral-600 bg-white dark:bg-neutral-800 text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-neutral-700";
+  "inline-flex items-center gap-1 px-2 py-1.5 text-xs font-medium whitespace-nowrap shrink-0 rounded-lg border border-gray-300 dark:border-neutral-600 bg-white dark:bg-neutral-800 text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-neutral-700";
 
 export function EstoquePageContent({
   title = "Estoque",
@@ -49,8 +49,9 @@ export function EstoquePageContent({
         icon={Package}
         newLabel="Novo produto"
         onNew={page.abrirNovoProduto}
+        keepActionsInline
         extraActions={
-          <div className="flex items-center gap-1.5 flex-wrap justify-end">
+          <div className="flex items-center gap-1 flex-nowrap justify-end">
             {emLista && (
               <button
                 type="button"

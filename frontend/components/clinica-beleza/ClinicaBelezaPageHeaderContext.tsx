@@ -112,6 +112,8 @@ export interface ClinicaBelezaStandardPageHeaderProps {
   /** Oculta voltar, ícone e título — só exibe Online, Sair e ações extras (ex.: dashboard). */
   actionsOnly?: boolean;
   showBack?: boolean;
+  /** No desktop largo, mantém as ações do cabeçalho na mesma linha. */
+  keepActionsInline?: boolean;
 }
 
 /** Cabeçalho padrão: voltar, título, offline e botão de ação. */
@@ -130,6 +132,7 @@ export function ClinicaBelezaStandardPageHeader({
   leadingContent,
   actionsOnly = false,
   showBack = true,
+  keepActionsInline = false,
 }: ClinicaBelezaStandardPageHeaderProps) {
   const router = useRouter();
   const params = useParams();
@@ -227,7 +230,7 @@ export function ClinicaBelezaStandardPageHeader({
             )}
           </div>
         </div>
-        <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 w-full lg:flex-1 lg:justify-end flex-wrap">
+        <div className={`flex items-center min-w-0 w-full lg:flex-1 lg:justify-end ${keepActionsInline ? "gap-1 flex-wrap xl:flex-nowrap" : "gap-1.5 sm:gap-2 flex-wrap"}`}>
           {rightActions}
           {beforeLogout}
           {logoutButton}

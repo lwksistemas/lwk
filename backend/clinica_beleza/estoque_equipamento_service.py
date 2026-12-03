@@ -49,6 +49,23 @@ def _decimal(valor) -> Decimal:
         raise ValueError("Informe um valor válido.") from exc
 
 
+def chave_locacao(equipamento_id: int, competencia: str) -> str:
+    return f"LOC{int(equipamento_id):010d}{str(competencia or '').replace('-', '')}"[:44]
+
+
+def disponibilidade_por_situacoes(situacoes) -> bool:
+    """Sem ficha, o produto antigo continua utilizável. Com ficha, só em uso."""
+    lista = list(situacoes)
+    if not lista:
+        return True
+    return "em_uso" in lista
+
+
+def produto_equipamento_disponivel(produto_id: int) -> bool:
+    situacoes = EquipamentoClinica.objects.filter(produto_id=produto_id).values_list("situacao", flat=True)
+    return disponibilidade_por_situacoes(situacoes)
+
+
 def salvar_equipamento(dados: dict, *, loja_id: int, equipamento_id: int | None = None) -> EquipamentoClinica:
     propriedade = (dados.get("propriedade") or "").strip().lower()
     if propriedade not in PROPRIEDADES:
@@ -80,6 +97,7 @@ def salvar_equipamento(dados: dict, *, loja_id: int, equipamento_id: int | None 
         "marca": (dados.get("marca") or "")[:100],
         "modelo": (dados.get("modelo") or "")[:100],
         "numero_serie": (dados.get("numero_serie") or "")[:80],
+        "registro_anvisa": (dados.get("registro_anvisa") or "")[:40],
         "proprietario_nome": (dados.get("proprietario_nome") or "")[:200],
         "proprietario_documento": (dados.get("proprietario_documento") or "")[:20],
         "data_entrada": _data(dados.get("data_entrada")),
@@ -90,8 +108,17 @@ def salvar_equipamento(dados: dict, *, loja_id: int, equipamento_id: int | None 
         "documento_tipo": (dados.get("documento_tipo") or "")[:20],
         "chave_nfe": (dados.get("chave_nfe") or "")[:44],
         "numero_nota": (dados.get("numero_nota") or "")[:20],
+        "numero_remessa": (dados.get("numero_remessa") or "")[:40],
+        "numero_contrato": (dados.get("numero_contrato") or "")[:40],
         "observacoes": dados.get("observacoes") or "",
     }
+    serie = campos["numero_serie"].strip()
+    if serie:
+        conflito = EquipamentoClinica.objects.filter(numero_serie__iexact=serie)
+        if equipamento_id:
+            conflito = conflito.exclude(pk=equipamento_id)
+        if conflito.exists():
+            raise ValueError("Já existe um equipamento com este número de série. Use a ficha existente.")
     if equipamento_id:
         equipamento = EquipamentoClinica.objects.filter(pk=equipamento_id).first()
         if equipamento is None:
@@ -123,8 +150,7 @@ def registrar_uso_da_consulta(produto, consulta):
     if not produto_id or getattr(produto, "tipo_item", "consumo") != "equipamento":
         return None
     equipamento = (
-        EquipamentoClinica.objects.filter(produto_id=produto_id)
-        .exclude(situacao__in=("devolvido", "baixado"))
+        EquipamentoClinica.objects.filter(produto_id=produto_id, situacao="em_uso")
         .order_by("id")
         .first()
     )
@@ -151,7 +177,7 @@ def lancar_despesa_locacao(equipamento_id: int, *, competencia: str, vencimento:
         raise ValueError("Só a locação gera esta despesa.")
     if equipamento.valor <= 0 or not equipamento.modalidade_locacao:
         raise ValueError("Informe o valor e a modalidade da locação antes de lançar.")
-    chave = f"LOC{equipamento.id:010d}{competencia.replace('-', '')}"[:44]
+    chave = chave_locacao(equipamento.id, competencia)
     existente = Despesa.objects.filter(chave_nfe=chave).first()
     if existente is not None:
         return {"lancado": False, "ja_existia": True, "despesa_id": existente.id}
@@ -172,11 +198,33 @@ def lancar_despesa_locacao(equipamento_id: int, *, competencia: str, vencimento:
     return {"lancado": True, "ja_existia": False, "despesa_id": despesa.id}
 
 
+def _anexar_documento_na_ficha(ficha: EquipamentoClinica, item: dict, *, operacao: str) -> None:
+    """Grava o documento na ficha. Não altera saldo, custo nem o XML já guardado da nota."""
+    chave = (item.get("chave") or "")[:44]
+    numero = (item.get("numero_nota") or "")[:20]
+    if chave:
+        ficha.chave_nfe = chave
+    if numero:
+        ficha.numero_nota = numero
+    if operacao == "remessa":
+        ficha.documento_tipo = "remessa"
+        if numero:
+            ficha.numero_remessa = numero[:40]
+    elif ficha.valor <= 0 and ficha.propriedade in ("proprio", "alugado"):
+        quantidade = Decimal(str(item.get("quantidade") or "0"))
+        custo = Decimal(str(item.get("preco_custo") or "0"))
+        ficha.valor = quantidade * custo
+    if not ficha.proprietario_nome:
+        ficha.proprietario_nome = (item.get("fornecedor") or "")[:200]
+    ficha.save()
+
+
 def registrar_bens_da_nota(itens: list[dict], *, loja_id: int, operacao: str, propriedade: str) -> dict:
-    """Cria a ficha sem somar quantidade nem custo no estoque de consumo."""
+    """Cria ou vincula a ficha sem somar quantidade nem custo no estoque de consumo."""
     from .estoque_xml_import_service import nome_do_cadastro
 
     criados = 0
+    atualizados = 0
     ignorados = 0
     for item in itens:
         acao = (item.get("acao") or "").strip()
@@ -184,6 +232,14 @@ def registrar_bens_da_nota(itens: list[dict], *, loja_id: int, operacao: str, pr
             ignorados += 1
             continue
         nome = nome_do_cadastro(item)
+        ficha_id = item.get("equipamento_id")
+        if ficha_id:
+            ficha = EquipamentoClinica.objects.filter(pk=ficha_id).first()
+            if ficha is None:
+                raise ValueError(f'O equipamento vinculado a "{nome}" não foi encontrado.')
+            _anexar_documento_na_ficha(ficha, item, operacao=operacao)
+            atualizados += 1
+            continue
         produto = None
         if operacao == "equipamento" and acao == "vincular":
             existente = ProdutoEstoque.objects.filter(pk=item.get("produto_id"), is_active=True).first()
@@ -194,6 +250,15 @@ def registrar_bens_da_nota(itens: list[dict], *, loja_id: int, operacao: str, pr
                     f'"{existente.nome}" é produto de consumo. A nota de equipamento não altera o saldo dele.'
                 )
             produto = existente
+            fichas = list(EquipamentoClinica.objects.filter(produto_id=produto.id).order_by("id"))
+            if len(fichas) == 1:
+                _anexar_documento_na_ficha(fichas[0], item, operacao=operacao)
+                atualizados += 1
+                continue
+            if len(fichas) > 1:
+                raise ValueError(
+                    f'"{produto.nome}" já tem mais de uma ficha. Escolha qual equipamento recebe esta nota.'
+                )
         elif operacao == "equipamento" and acao == "novo":
             produto = ProdutoEstoque.objects.create(
                 loja_id=loja_id,
@@ -217,8 +282,9 @@ def registrar_bens_da_nota(itens: list[dict], *, loja_id: int, operacao: str, pr
             documento_tipo="remessa" if operacao == "remessa" else "compra",
             chave_nfe=(item.get("chave") or "")[:44],
             numero_nota=(item.get("numero_nota") or "")[:20],
+            numero_remessa=(item.get("numero_nota") or "")[:40] if operacao == "remessa" else "",
             proprietario_nome=(item.get("fornecedor") or "")[:200],
             data_entrada=date.today(),
         )
         criados += 1
-    return {"criados": criados, "atualizados": 0, "ignorados": ignorados, "consumos": 0, "erros": []}
+    return {"criados": criados, "atualizados": atualizados, "ignorados": ignorados, "consumos": 0, "erros": []}

@@ -161,8 +161,27 @@ def _enrich_ultimo_fornecedor(results: list[dict]) -> list[dict]:
     return results
 
 
+def _enrich_disponibilidade_equipamento(results: list[dict]) -> list[dict]:
+    from .estoque_equipamento_service import disponibilidade_por_situacoes
+    from .models import EquipamentoClinica
+
+    ids = [row.get("id") for row in results if row.get("tipo_item") == "equipamento" and row.get("id")]
+    por_produto: dict[int, list[str]] = defaultdict(list)
+    if ids:
+        for produto_id, situacao in EquipamentoClinica.objects.filter(produto_id__in=ids).values_list(
+            "produto_id", "situacao"
+        ):
+            por_produto[produto_id].append(situacao)
+    for row in results:
+        if row.get("tipo_item") != "equipamento":
+            row["disponivel_atendimento"] = True
+        else:
+            row["disponivel_atendimento"] = disponibilidade_por_situacoes(por_produto.get(row.get("id"), []))
+    return results
+
+
 def _enrich_listagem(results: list[dict]) -> list[dict]:
-    return _enrich_ultimo_fornecedor(_enrich_quantidade_utilizavel(results))
+    return _enrich_disponibilidade_equipamento(_enrich_ultimo_fornecedor(_enrich_quantidade_utilizavel(results)))
 
 
 def _paginate_produtos_values(queryset, request):

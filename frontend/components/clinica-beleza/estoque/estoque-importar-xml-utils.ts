@@ -180,6 +180,7 @@ export function produtoParaConfirmacao(p: ProdutoPreview) {
     categoria_id: p.categoria_id ?? undefined,
     acao: (p.acao || "") as AcaoImportacaoXml,
     produto_id: p.produto_id ?? undefined,
+    equipamento_id: p.equipamento_id ?? undefined,
     fator: p.fator || "1",
     validade: p.validade || undefined,
     lote: p.lote || undefined,

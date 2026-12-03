@@ -39,6 +39,7 @@ export interface ProdutoPreview {
   nome_comercial?: string;
   confianca?: string;
   produto_id?: number | null;
+  equipamento_id?: number | null;
   produto_nome?: string;
   alerta?: string;
   candidatos?: CandidatoProdutoXml[];

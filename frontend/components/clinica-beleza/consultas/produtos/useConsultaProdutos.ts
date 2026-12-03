@@ -82,6 +82,7 @@ export function useConsultaProdutos(consultaId: number, onItensChanged?: () => v
   const produtosElegiveis = useMemo(() => {
     return produtos.filter((p) => {
       if (finalidade === "venda") return Boolean(p.vende_ao_cliente);
+      if (p.tipo_item === "equipamento" && p.disponivel_atendimento === false) return false;
       // uso: legado sem flag conta como elegível (compat migration)
       return p.uso_em_procedimentos !== false;
     });

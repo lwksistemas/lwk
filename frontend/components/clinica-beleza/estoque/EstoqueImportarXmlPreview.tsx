@@ -19,6 +19,7 @@ function formatValorNota(valor: string | number | null | undefined): string {
 interface EstoqueImportarXmlPreviewProps {
   preview: PreviewResult;
   categorias?: EstoqueCategoria[];
+  equipamentos?: { id: number; nome: string; numero_serie?: string }[];
   onProdutoCategoriaChange?: (index: number, slug: string, categoriaId?: number | null) => void;
   onProdutoChange?: (index: number, patch: Partial<ProdutoPreview>) => void;
   onAplicarIguais?: (index: number) => void;
@@ -29,6 +30,7 @@ const COLUNAS = "sm:grid sm:grid-cols-[minmax(0,1.5fr)_minmax(0,0.7fr)_8rem_11re
 export function EstoqueImportarXmlPreview({
   preview,
   categorias,
+  equipamentos,
   onProdutoCategoriaChange,
   onProdutoChange,
   onAplicarIguais,
@@ -164,6 +166,23 @@ export function EstoqueImportarXmlPreview({
                 )}
                 <AcaoItem produto={p} onChange={(patch) => onProdutoChange?.(i, patch)} />
               </div>
+              {equipamentos ? (
+                <label className="block text-[11px] text-gray-600 dark:text-gray-300">
+                  Vincular a um equipamento já cadastrado
+                  <select
+                    value={p.equipamento_id ?? ""}
+                    onChange={(e) => onProdutoChange?.(i, { equipamento_id: e.target.value ? Number(e.target.value) : null })}
+                    className="mt-0.5 block w-full px-2 py-1.5 text-xs border border-gray-300 dark:border-neutral-600 rounded bg-white dark:bg-neutral-800"
+                  >
+                    <option value="">Cadastrar nova ficha</option>
+                    {equipamentos.map((item) => (
+                      <option key={item.id} value={item.id}>
+                        {item.nome}{item.numero_serie ? ` · ${item.numero_serie}` : ""}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              ) : null}
               {p.acao === "novo" ? (
                 <ClassificacaoNovo
                   nomeGrupo={`tipo-item-${numero}`}

@@ -27,6 +27,9 @@ export interface ProdutoEstoque {
   preco_venda?: number | string;
   vende_ao_cliente?: boolean;
   uso_em_procedimentos?: boolean;
+  tipo_item?: "consumo" | "equipamento";
+  /** Falso quando a ficha está em manutenção, a devolver, devolvida ou baixada. */
+  disponivel_atendimento?: boolean;
   uso_interno?: boolean;
   lote?: string;
   validade?: string | null;

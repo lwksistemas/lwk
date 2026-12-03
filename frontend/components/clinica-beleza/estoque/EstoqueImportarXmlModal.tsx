@@ -32,6 +32,7 @@ export function EstoqueImportarXmlModal({
     setPropriedade,
     lancarDespesa,
     setLancarDespesa,
+    equipamentosNota,
     handleClose,
     handleFileChange,
     voltarPreview,
@@ -98,6 +99,7 @@ export function EstoqueImportarXmlModal({
             <EstoqueImportarXmlPreview
               preview={preview}
               categorias={categorias}
+              equipamentos={operacao === "equipamento" || operacao === "remessa" ? equipamentosNota : undefined}
               onProdutoCategoriaChange={updateProdutoCategoria}
               onProdutoChange={updateProduto}
               onAplicarIguais={aplicarAosIguais}

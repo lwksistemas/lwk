@@ -11,9 +11,31 @@ from .estoque_equipamento_service import (
     lancar_despesa_locacao,
     salvar_equipamento,
 )
-from .models import EquipamentoAnexo, EquipamentoClinica
+from .models import Despesa, EquipamentoAnexo, EquipamentoClinica
 from .permissions import CLINICA_ESTOQUE
 from .views_base import resolve_loja_id_from_request
+
+
+def _lancamentos(equipamento: EquipamentoClinica) -> list[dict]:
+    from django.db.models import Q
+
+    from .estoque_equipamento_service import chave_locacao
+
+    prefixo = chave_locacao(equipamento.id, "")
+    filtro = Q(chave_nfe__startswith=prefixo)
+    if equipamento.chave_nfe:
+        filtro |= Q(chave_nfe=equipamento.chave_nfe)
+    return [
+        {
+            "id": despesa.id,
+            "descricao": despesa.descricao,
+            "valor": str(despesa.valor),
+            "status": despesa.status,
+            "data_vencimento": despesa.data_vencimento.isoformat() if despesa.data_vencimento else None,
+            "chave_nfe": despesa.chave_nfe,
+        }
+        for despesa in Despesa.objects.filter(filtro).exclude(chave_nfe="").order_by("-id")[:20]
+    ]
 
 
 def _ficha(equipamento: EquipamentoClinica) -> dict:
@@ -25,6 +47,7 @@ def _ficha(equipamento: EquipamentoClinica) -> dict:
         "marca": equipamento.marca,
         "modelo": equipamento.modelo,
         "numero_serie": equipamento.numero_serie,
+        "registro_anvisa": equipamento.registro_anvisa,
         "proprietario_nome": equipamento.proprietario_nome,
         "proprietario_documento": equipamento.proprietario_documento,
         "data_entrada": equipamento.data_entrada.isoformat() if equipamento.data_entrada else None,
@@ -36,12 +59,15 @@ def _ficha(equipamento: EquipamentoClinica) -> dict:
         "documento_tipo": equipamento.documento_tipo,
         "chave_nfe": equipamento.chave_nfe,
         "numero_nota": equipamento.numero_nota,
+        "numero_remessa": equipamento.numero_remessa,
+        "numero_contrato": equipamento.numero_contrato,
         "observacoes": equipamento.observacoes,
         "de_terceiro": equipamento.de_terceiro,
         "anexos": [
             {"id": anexo.id, "nome": anexo.nome, "tipo": anexo.tipo, "arquivo": anexo.arquivo.url if anexo.arquivo else ""}
             for anexo in equipamento.anexos.all()
         ],
+        "lancamentos": _lancamentos(equipamento),
         "usos": [
             {
                 "id": uso.id,

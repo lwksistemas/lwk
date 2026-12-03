@@ -30,10 +30,29 @@ export function useEstoqueImportarXml(
   const [operacao, setOperacao] = useState("");
   const [propriedade, setPropriedade] = useState("");
   const [lancarDespesa, setLancarDespesa] = useState(false);
+  const [equipamentosNota, setEquipamentosNota] = useState<{ id: number; nome: string; numero_serie?: string }[]>([]);
 
   useEffect(() => {
     setCategoria(defaultCat);
   }, [defaultCat]);
+
+  useEffect(() => {
+    if (operacao !== "equipamento" && operacao !== "remessa") {
+      setEquipamentosNota([]);
+      return;
+    }
+    void clinicaBelezaFetch("/estoque/equipamentos/")
+      .then((res) => res.json())
+      .then((data) => {
+        if (!Array.isArray(data)) return;
+        setEquipamentosNota(data.map((item) => ({
+          id: item.id,
+          nome: item.nome,
+          numero_serie: item.numero_serie,
+        })));
+      })
+      .catch(() => setEquipamentosNota([]));
+  }, [operacao]);
 
   const reset = useCallback(() => {
     setArquivo(null);
@@ -288,6 +307,7 @@ export function useEstoqueImportarXml(
     setPropriedade,
     lancarDespesa,
     setLancarDespesa,
+    equipamentosNota,
     handleClose,
     handleFileChange,
     voltarPreview,

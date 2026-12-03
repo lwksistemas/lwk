@@ -1,37 +1,90 @@
 """Envio de orçamento por e-mail e WhatsApp."""
 import logging
+from decimal import Decimal
 from typing import Any
 
 from django.utils import timezone
 
 from clinica_beleza.models import OrcamentoConsulta
-from clinica_beleza.orcamento.pdf import _format_brl, gerar_pdf_orcamento
+from clinica_beleza.orcamento.pdf import (
+    _format_brl,
+    gerar_pdf_orcamento,
+    separar_condicoes_observacoes,
+    subtotal_linha_comercial,
+    totais_orcamento_exibicao,
+)
 from clinica_beleza.recibo.imagem import jpeg_de_pdf
 from superadmin.models import Loja
 
 logger = logging.getLogger(__name__)
 
 
+def _formatar_percentual_desconto(subtotal: Decimal, desconto: Decimal) -> str:
+    """Percentual comercial do desconto (ex.: '20%'), vazio se não aplicável."""
+    if subtotal <= 0 or desconto <= 0:
+        return ""
+    pct = (desconto / subtotal * Decimal("100")).quantize(Decimal("0.01"))
+    if pct <= 0:
+        return ""
+    if pct == pct.to_integral_value():
+        return f"{int(pct)}%"
+    texto = f"{pct:.2f}".rstrip("0").rstrip(".")
+    return f"{texto.replace('.', ',')}%"
+
+
+def _nome_exibicao_clinica(loja_id, fallback: str = "Clínica") -> str:
+    """Nome fantasia (público) com fallback para o nome cadastrado da loja."""
+    fantasia = ""
+    razao = ""
+    try:
+        from clinica_beleza.models import AgendamentoOnlineConfig
+
+        cfg = AgendamentoOnlineConfig.objects.filter(loja_id=loja_id).first()
+        if cfg:
+            fantasia = (getattr(cfg, "nome_publico", "") or "").strip()
+    except Exception:
+        pass
+    try:
+        loja = Loja.objects.using("default").filter(id=loja_id).first()
+        if loja:
+            razao = (getattr(loja, "nome", "") or "").strip()
+    except Exception:
+        pass
+    return fantasia or razao or (fallback or "").strip() or "Clínica"
+
+
 def montar_mensagem_whatsapp_orcamento(orcamento: OrcamentoConsulta, loja_nome: str = "") -> str:
-    """Resumo profissional para WhatsApp — sem observações/cadastro (vão no PDF)."""
+    """Resumo comercial para WhatsApp — sem observações/cadastro (vão no PDF)."""
+    from clinica_beleza.orcamento.lista_service import data_validade_orcamento
     from whatsapp.message_templates import msg_orcamento
 
-    from clinica_beleza.orcamento.pdf import subtotal_linha_comercial
-
-    itens = [
+    itens_qs = list(orcamento.itens.all())
+    linhas_itens = [
         f"• {item.nome_procedimento} ({item.quantidade}x) — {_format_brl(subtotal_linha_comercial(item))}"
-        for item in orcamento.itens.all()
+        for item in itens_qs
     ]
+    subtotal, desconto, total = totais_orcamento_exibicao(itens_qs, orcamento.valor_total)
+    condicoes, _obs = separar_condicoes_observacoes(orcamento.observacoes or "")
+    validade = data_validade_orcamento(orcamento.created_at, orcamento.validade_dias or 30)
+    data_validade = validade.strftime("%d/%m/%Y")
+
     nome = orcamento.patient.nome if orcamento.patient else "Paciente"
-    clinica = (loja_nome or "").strip() or (
-        orcamento.professional.nome if orcamento.professional else "Clínica"
-    )
+    profissional = orcamento.professional.nome if orcamento.professional else ""
+    clinica = (loja_nome or "").strip() or profissional or "Clínica"
+
     return msg_orcamento(
         nome=nome,
         loja_nome=clinica,
-        linhas_itens=itens,
-        total=_format_brl(orcamento.valor_total),
+        linhas_itens=linhas_itens,
+        total=_format_brl(total),
+        numero=orcamento.id,
+        profissional=profissional,
+        subtotal=_format_brl(subtotal),
+        desconto=_format_brl(desconto) if desconto > 0 else "",
+        desconto_percentual=_formatar_percentual_desconto(subtotal, desconto),
+        data_validade=data_validade,
         validade_dias=orcamento.validade_dias or 30,
+        condicoes=condicoes,
     )
 
 
@@ -112,7 +165,16 @@ def _enviar_email(orcamento: OrcamentoConsulta, pdf_bytes: bytes) -> dict:
 
 def _enviar_whatsapp(orcamento: OrcamentoConsulta, pdf_bytes: bytes) -> dict:
     """Envia orçamento por WhatsApp: mensagem de texto + foto do PDF."""
-    telefone = (getattr(orcamento.patient, "telefone", "") or "").strip()
+    patient = orcamento.patient
+    if patient is None:
+        return {"sucesso": False, "erro": "Orçamento sem paciente."}
+    if not getattr(patient, "allow_whatsapp", True):
+        return {
+            "sucesso": False,
+            "erro": "Paciente optou por não receber mensagens no WhatsApp.",
+        }
+
+    telefone = (getattr(patient, "telefone", "") or "").strip()
     if not telefone:
         return {"sucesso": False, "erro": "Paciente sem telefone cadastrado."}
 
@@ -130,15 +192,8 @@ def _enviar_whatsapp(orcamento: OrcamentoConsulta, pdf_bytes: bytes) -> dict:
         if not config or not getattr(config, "whatsapp_ativo", False):
             return {"sucesso": False, "erro": "WhatsApp não está ativo. Configure em Configurações → WhatsApp."}
 
-        loja_nome = "Clínica"
-        try:
-            loja = Loja.objects.using("default").filter(id=orcamento.loja_id).first()
-            if loja and getattr(loja, "nome", ""):
-                loja_nome = loja.nome
-        except Exception:
-            if orcamento.professional:
-                loja_nome = orcamento.professional.nome
-
+        fallback = orcamento.professional.nome if orcamento.professional else "Clínica"
+        loja_nome = _nome_exibicao_clinica(orcamento.loja_id, fallback=fallback)
         mensagem = montar_mensagem_whatsapp_orcamento(orcamento, loja_nome)
 
         ok, err = send_whatsapp(telefone=telefone, mensagem=mensagem, config=config)

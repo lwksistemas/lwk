@@ -347,27 +347,55 @@ def msg_orcamento(
     loja_nome: str,
     linhas_itens: list[str],
     total: str,
+    numero: int | str | None = None,
+    profissional: str = "",
+    subtotal: str = "",
+    desconto: str = "",
+    desconto_percentual: str = "",
+    data_validade: str = "",
     validade_dias: int = 30,
+    condicoes: str = "",
 ) -> str:
-    """Orçamento da Clínica da Beleza: resumo curto + foto do PDF.
+    """Orçamento da Clínica da Beleza: resumo comercial + foto do PDF.
 
     Não inclui observações/cadastro/LGPD — esses dados ficam só na foto.
     """
+    titulo = f"📋 *Orçamento nº {numero}*" if numero not in (None, "") else "📋 *Orçamento*"
     linhas = [
-        "📋 *Orçamento*",
+        titulo,
         SEPARADOR,
         f"Olá *{nome}*!",
         "",
         f"Segue o orçamento da *{loja_nome}*:",
-        "",
-        *linhas_itens,
-        "",
-        f"💰 *Total: {total}*",
-        f"⏳ Válido por {validade_dias} dias",
+    ]
+    prof = (profissional or "").strip()
+    if prof:
+        linhas.extend(["", f"Responsável: *{prof}*"])
+    if linhas_itens:
+        linhas.extend(["", *linhas_itens])
+    linhas.append("")
+    if subtotal:
+        linhas.append(f"Subtotal: {subtotal}")
+    desc = (desconto or "").strip()
+    if desc:
+        pct = (desconto_percentual or "").strip()
+        rotulo = f"Desconto ({pct})" if pct else "Desconto"
+        linhas.append(f"{rotulo}: {desc}")
+    linhas.append(f"💰 *Total: {total}*")
+    linhas.append("")
+    validade = (data_validade or "").strip()
+    if validade:
+        linhas.append(f"📅 Válido até: {validade}")
+    elif validade_dias:
+        linhas.append(f"📅 Válido por {validade_dias} dias")
+    cond = (condicoes or "").strip()
+    if cond:
+        linhas.extend(["", f"💳 Condições: {cond}"])
+    linhas.extend([
         SEPARADOR,
         "_A foto do orçamento segue nesta conversa._",
         "_Qualquer dúvida, estamos à disposição._",
-    ]
+    ])
     return "\n".join(linhas)
 
 

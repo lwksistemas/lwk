@@ -57,14 +57,20 @@ function buildColumnRegistry(
       key: "patient",
       header: "Cliente",
       className: "min-w-[14rem] w-[22%]",
-      render: (c) => (
-        <div className="flex items-center gap-2.5 min-w-0">
-          <PacienteAvatar fotoUrl={c.patient_foto_url} name={c.patient_name} size="sm" />
-          <span className="font-medium text-gray-900 dark:text-gray-100 uppercase text-[13px] break-words">
-            {toUpperCase(c.patient_name)}
-          </span>
-        </div>
-      ),
+      render: (c) => {
+        const nome = toUpperCase(c.patient_name);
+        return (
+          <div className="flex items-center gap-2.5 min-w-0">
+            <PacienteAvatar fotoUrl={c.patient_foto_url} name={c.patient_name} size="sm" />
+            <span
+              className="font-medium text-gray-900 dark:text-gray-100 uppercase text-[13px] truncate"
+              title={nome || undefined}
+            >
+              {nome}
+            </span>
+          </div>
+        );
+      },
     },
     agenda: {
       key: "agenda",
@@ -80,11 +86,14 @@ function buildColumnRegistry(
       key: "procedure",
       header: "Procedimento",
       className: "min-w-[10rem] w-[18%]",
-      render: (c) => (
-        <span className="text-gray-700 dark:text-gray-300 break-words">
-          {consultaProcedimentosNomes(c)}
-        </span>
-      ),
+      render: (c) => {
+        const nomes = consultaProcedimentosNomes(c);
+        return (
+          <span className="text-gray-700 dark:text-gray-300 truncate block" title={nomes || undefined}>
+            {nomes}
+          </span>
+        );
+      },
     },
     date: {
       key: "date",
@@ -101,11 +110,14 @@ function buildColumnRegistry(
       key: "professional",
       header: "Profissional",
       className: "min-w-[9rem] w-[14%]",
-      render: (c) => (
-        <span className="text-gray-600 dark:text-gray-400 break-words">
-          {c.professional_name || "—"}
-        </span>
-      ),
+      render: (c) => {
+        const nome = c.professional_name || "—";
+        return (
+          <span className="text-gray-600 dark:text-gray-400 truncate block" title={nome !== "—" ? nome : undefined}>
+            {nome}
+          </span>
+        );
+      },
     },
     pagamento: {
       key: "pagamento",

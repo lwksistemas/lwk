@@ -266,7 +266,7 @@ export function ConsultasListView({
               <option value="mes_atual">Mês atual</option>
               <option value="mes_passado">Mês passado</option>
               <option value="periodo">Por período</option>
-              <option value="historico">Todo o histórico</option>
+              <option value="historico">Todos os períodos</option>
             </select>
             <button
               type="button"
@@ -385,7 +385,10 @@ export function ConsultasListView({
                     >
                       <PacienteAvatar fotoUrl={c.patient_foto_url} name={c.patient_name} size="sm" />
                       <div className="min-w-0 flex-1">
-                        <p className="font-medium text-gray-900 dark:text-gray-100 truncate uppercase text-[13px]">
+                        <p
+                          className="font-medium text-gray-900 dark:text-gray-100 truncate uppercase text-[13px]"
+                          title={c.patient_name || undefined}
+                        >
                           {c.patient_name}
                         </p>
                         <p className="text-xs text-gray-500 truncate mt-0.5">

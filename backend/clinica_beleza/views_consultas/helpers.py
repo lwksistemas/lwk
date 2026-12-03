@@ -1,6 +1,6 @@
 """Helpers compartilhados das views de consulta."""
 from django.db.models import Q
-from django.db.models.functions import Coalesce, TruncDate
+from django.db.models.functions import Coalesce
 from rest_framework import status
 from rest_framework.response import Response
 
@@ -22,17 +22,21 @@ def q_consultas_aguardando_inicio():
     )
 
 
-# Dia mais recente na frente (hoje primeiro); no mesmo dia, horário da agenda.
-# Pendências antigas ficam nas últimas páginas. Status não fura a fila.
-ORDEM_FILA_INICIAR = ("-fila_dia", "fila_quando", "numero", "created_at")
+# Ordem cronológica crescente (data/hora completos). Status não fura a fila.
+ORDEM_FILA_INICIAR = ("fila_quando", "numero", "created_at")
 
 
 def aplicar_ordem_fila_iniciar(qs):
     return qs.annotate(
-        fila_quando=Coalesce("appointment__date", "created_at"),
-    ).annotate(
-        fila_dia=TruncDate("fila_quando"),
+        fila_quando=Coalesce("appointment__date", "data_inicio", "created_at"),
     ).order_by(*ORDEM_FILA_INICIAR)
+
+
+def aplicar_ordem_finalizados(qs):
+    """Finalizados: do mais recente para o mais antigo (data/hora completos)."""
+    return qs.annotate(
+        ordem_quando=Coalesce("appointment__date", "data_fim", "data_inicio", "created_at"),
+    ).order_by("-ordem_quando", "-id")
 
 _DEFAULT_SELECT = (
     "patient",

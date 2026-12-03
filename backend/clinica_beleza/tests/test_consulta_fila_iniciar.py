@@ -22,7 +22,8 @@ class FilaConsultasAguardandoInicioTest(SimpleTestCase):
         )
         self.assertEqual(q_consultas_aguardando_inicio(), expected)
 
-    def test_ordem_fila_hoje_primeiro_depois_horario(self):
-        self.assertEqual(ORDEM_FILA_INICIAR[0], "-fila_dia")
-        self.assertEqual(ORDEM_FILA_INICIAR[1], "fila_quando")
+    def test_ordem_fila_cronologica_crescente(self):
+        self.assertEqual(ORDEM_FILA_INICIAR[0], "fila_quando")
+        self.assertEqual(ORDEM_FILA_INICIAR[1], "numero")
         self.assertNotIn("-status", ORDEM_FILA_INICIAR)
+        self.assertNotIn("-fila_dia", ORDEM_FILA_INICIAR)

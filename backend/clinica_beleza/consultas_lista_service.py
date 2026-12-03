@@ -47,7 +47,11 @@ def aplicar_busca_consultas(qs, search: str):
 
 def filtrar_consultas_lista(qs, params):
     """Aplica paciente, profissional, status, fila, busca e período (data do agendamento)."""
-    from .views_consultas.helpers import aplicar_ordem_fila_iniciar, q_consultas_aguardando_inicio
+    from .views_consultas.helpers import (
+        aplicar_ordem_fila_iniciar,
+        aplicar_ordem_finalizados,
+        q_consultas_aguardando_inicio,
+    )
 
     if patient_id := params.get("patient"):
         qs = qs.filter(patient_id=patient_id)
@@ -76,6 +80,8 @@ def filtrar_consultas_lista(qs, params):
 
     if (params.get("fila") or "").strip().lower() == "iniciar":
         qs = aplicar_ordem_fila_iniciar(qs.filter(q_consultas_aguardando_inicio()))
+    elif (params.get("status") or "").strip().upper() == "COMPLETED":
+        qs = aplicar_ordem_finalizados(qs)
     elif (params.get("ordem") or "").strip().lower() == "nome":
         qs = qs.order_by("patient__nome", "patient_id", "-data_inicio", "-id")
     return qs

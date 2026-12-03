@@ -98,3 +98,35 @@ class ConsultasListaBuscaResumoTest(ClinicaBelezaIntegrationTestCase):
             .filter(q_consultas_aguardando_inicio())
             .exists()
         )
+
+    def test_ordem_finalizados_mais_recente_primeiro(self):
+        agora = timezone.now()
+        appt_recente = Appointment.objects.create(
+            patient=self.paciente,
+            professional=self.prof,
+            procedure=self.proc,
+            date=agora - timedelta(hours=1),
+            status="COMPLETED",
+            loja_id=self.loja.id,
+        )
+        consulta_recente = Consulta.objects.create(
+            patient=self.paciente,
+            professional=self.prof,
+            procedure=self.proc,
+            appointment=appt_recente,
+            status="COMPLETED",
+            data_inicio=agora - timedelta(hours=1),
+            data_fim=agora,
+            loja_id=self.loja.id,
+        )
+        qs = filtrar_consultas_lista(Consulta.objects.all(), {"status": "COMPLETED"})
+        ids = list(qs.values_list("id", flat=True))
+        self.assertEqual(ids[0], consulta_recente.id)
+        self.assertIn(self.consulta_fim.id, ids)
+        self.assertLess(ids.index(consulta_recente.id), ids.index(self.consulta_fim.id))
+
+    def test_busca_por_cpf_e_telefone(self):
+        qs_cpf = aplicar_busca_consultas(Consulta.objects.all(), "52998224725")
+        self.assertIn(self.consulta_fila.id, qs_cpf.values_list("id", flat=True))
+        qs_tel = aplicar_busca_consultas(Consulta.objects.all(), "16988887777")
+        self.assertIn(self.consulta_fila.id, qs_tel.values_list("id", flat=True))

@@ -27,10 +27,14 @@ def movimentar_saida(
     profissional_id=None,
     appointment_id=None,
     permitir_saldo_negativo: bool = False,
+    destino_saida: str = "procedimento",
 ) -> MovimentacaoEstoque:
     """Registra saída e decrementa quantidade_atual (com lock de linha)."""
     if quantidade <= 0:
         raise ValueError("Quantidade deve ser maior que zero.")
+    destino = (destino_saida or "").strip()
+    if destino and destino not in ("procedimento", "interno", "venda"):
+        raise ValueError("Destino da saída inválido.")
 
     with tenant_atomic():
         produto = ProdutoEstoque.objects.select_for_update().get(pk=produto.pk)
@@ -56,9 +60,15 @@ def movimentar_saida(
             tipo="saida",
             quantidade=quantidade,
             motivo=motivo,
+            destino_saida=destino,
             profissional_id=profissional_id,
             appointment_id=appointment_id,
         )
+
+
+def deve_baixar_quantidade(produto) -> bool:
+    """Equipamento permanece na clínica sem baixa a cada atendimento."""
+    return getattr(produto, "tipo_item", "consumo") != "equipamento"
 
 
 def produtos_estoque_insuficiente(consulta) -> list[str]:
@@ -79,6 +89,8 @@ def produtos_estoque_insuficiente(consulta) -> list[str]:
         lambda: {"nome": "", "unidade": "", "necessario": Decimal(0), "disponivel": Decimal(0)},
     )
     for item in itens:
+        if not deve_baixar_quantidade(item.produto):
+            continue
         bucket = totais[item.produto_id]
         bucket["nome"] = item.produto.nome
         bucket["unidade"] = item.produto.unidade_medida
@@ -120,6 +132,10 @@ def baixar_produtos_consulta(consulta) -> None:
 
     with tenant_atomic():
         for item in itens:
+            if not deve_baixar_quantidade(item.produto):
+                item.estoque_baixado = True
+                item.save(update_fields=["estoque_baixado"])
+                continue
             motivo = (
                 f"Venda na consulta #{consulta.id}"
                 if getattr(item, "finalidade", "uso") == "venda"

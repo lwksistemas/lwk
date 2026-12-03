@@ -165,6 +165,16 @@ class ProdutoEstoqueListView(APIView):
             qs = qs.filter(filtro).distinct()
         if request.query_params.get("vende_ao_cliente") in ("1", "true"):
             qs = qs.filter(vende_ao_cliente=True)
+        finalidade = (request.query_params.get("finalidade") or "").strip().lower()
+        if finalidade in ("procedimento", "uso_procedimento", "uso_em_procedimentos"):
+            qs = qs.filter(uso_em_procedimentos=True)
+        elif finalidade in ("interno", "uso_interno"):
+            qs = qs.filter(uso_interno=True)
+        elif finalidade in ("venda", "vende_ao_cliente"):
+            qs = qs.filter(vende_ao_cliente=True)
+        elif finalidade in ("nao_definida", "nao-definida", "pendente"):
+            qs = qs.filter(finalidade_revisada=False)
+        # "todas" / vazio → sem filtro extra
         apenas_ativos = request.query_params.get("active", "true").lower() == "true"
         if apenas_ativos:
             qs = qs.filter(is_active=True)
@@ -332,13 +342,18 @@ class MovimentacaoEstoqueView(GetObjectMixin, APIView):
         from .estoque_movimentacao_service import EstoqueMovimentacaoError, registrar_movimentacao
 
         try:
+            tipo_mov = (request.data.get("tipo") or "").strip()
+            destino = (request.data.get("destino_saida") or "").strip()
+            if tipo_mov == "saida" and not destino and request.data.get("uso_interno"):
+                destino = "interno"
             mov = registrar_movimentacao(
                 produto=produto,
-                tipo=(request.data.get("tipo") or "").strip(),
+                tipo=tipo_mov,
                 quantidade_raw=request.data.get("quantidade", 0),
                 motivo=(request.data.get("motivo") or "").strip(),
                 profissional_id=request.data.get("profissional_id"),
                 appointment_id=request.data.get("appointment_id"),
+                destino_saida=destino,
             )
         except EstoqueMovimentacaoError as e:
             return Response({"error": str(e)}, status=status.HTTP_400_BAD_REQUEST)
@@ -369,7 +384,7 @@ class EstoqueResumoView(APIView):
         produtos = ProdutoEstoque.objects.filter(is_active=True)
         total_produtos = produtos.count()
         estoque_baixo = produtos.filter(quantidade_atual__lte=F("quantidade_minima")).count()
-        valor_total = produtos.aggregate(
+        valor_total = produtos.exclude(tipo_item="equipamento").aggregate(
             total=Sum(F("quantidade_atual") * F("preco_custo")),
         )["total"] or 0
 

@@ -3,11 +3,21 @@
 import { Filter, Search, X } from "lucide-react";
 import type { EstoqueCategoria } from "@/components/clinica-beleza/estoque/estoque-types";
 
+export type EstoqueFinalidadeFilter =
+  | ""
+  | "todas"
+  | "procedimento"
+  | "interno"
+  | "venda"
+  | "nao_definida";
+
 interface Props {
   searchTerm: string;
   onSearchChange: (value: string) => void;
   categoriaFilter: string;
   onCategoriaChange: (value: string) => void;
+  finalidadeFilter: EstoqueFinalidadeFilter;
+  onFinalidadeChange: (value: EstoqueFinalidadeFilter) => void;
   categorias?: EstoqueCategoria[];
   filtrosAbertos: boolean;
   onToggleFiltros: () => void;
@@ -17,11 +27,21 @@ interface Props {
   emptyHint?: string | null;
 }
 
+const FINALIDADE_OPTIONS: { value: EstoqueFinalidadeFilter; label: string }[] = [
+  { value: "", label: "Todas as finalidades" },
+  { value: "procedimento", label: "Uso em procedimentos" },
+  { value: "interno", label: "Uso interno" },
+  { value: "venda", label: "Venda ao cliente" },
+  { value: "nao_definida", label: "Finalidade não definida" },
+];
+
 export function EstoqueFilters({
   searchTerm,
   onSearchChange,
   categoriaFilter,
   onCategoriaChange,
+  finalidadeFilter,
+  onFinalidadeChange,
   categorias,
   filtrosAbertos,
   onToggleFiltros,
@@ -30,6 +50,7 @@ export function EstoqueFilters({
   categoriaNome,
 }: Props) {
   const options = (categorias || []).map((c) => ({ value: c.slug, label: c.nome }));
+  const finalidadeAtiva = Boolean(finalidadeFilter && finalidadeFilter !== "todas");
 
   return (
     <div className="space-y-2 mb-4">
@@ -55,7 +76,7 @@ export function EstoqueFilters({
           type="button"
           onClick={onToggleFiltros}
           className={`inline-flex items-center gap-1.5 px-3 py-2 text-sm rounded-lg border ${
-            filtrosAbertos || categoriaFilter
+            filtrosAbertos || categoriaFilter || finalidadeAtiva
               ? "border-[var(--cb-primary,#8B3D52)] text-[var(--cb-primary,#8B3D52)] bg-white dark:bg-neutral-800"
               : "border-gray-300 dark:border-neutral-600 bg-white dark:bg-neutral-800 text-gray-700 dark:text-gray-300"
           } hover:bg-gray-50 dark:hover:bg-neutral-700`}
@@ -77,23 +98,42 @@ export function EstoqueFilters({
       </div>
 
       {filtrosAbertos ? (
-        <div className="flex flex-wrap items-center gap-2">
-          <label htmlFor="estoque-filtro-categoria" className="text-xs font-medium text-gray-600 dark:text-gray-400">
-            Categoria
-          </label>
-          <select
-            id="estoque-filtro-categoria"
-            value={categoriaFilter}
-            onChange={(e) => onCategoriaChange(e.target.value)}
-            className="min-w-[12rem] max-w-full px-2.5 py-1.5 border border-gray-300 dark:border-neutral-600 rounded-lg bg-white dark:bg-neutral-800 text-gray-900 dark:text-gray-100 text-sm"
-          >
-            <option value="">Todas as categorias</option>
-            {options.map((c) => (
-              <option key={c.value} value={c.value}>
-                {c.label}
-              </option>
-            ))}
-          </select>
+        <div className="flex flex-wrap items-end gap-3">
+          <div className="space-y-1">
+            <label htmlFor="estoque-filtro-categoria" className="text-xs font-medium text-gray-600 dark:text-gray-400">
+              Categoria
+            </label>
+            <select
+              id="estoque-filtro-categoria"
+              value={categoriaFilter}
+              onChange={(e) => onCategoriaChange(e.target.value)}
+              className="min-w-[12rem] max-w-full px-2.5 py-1.5 border border-gray-300 dark:border-neutral-600 rounded-lg bg-white dark:bg-neutral-800 text-gray-900 dark:text-gray-100 text-sm"
+            >
+              <option value="">Todas as categorias</option>
+              {options.map((c) => (
+                <option key={c.value} value={c.value}>
+                  {c.label}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="space-y-1">
+            <label htmlFor="estoque-filtro-finalidade" className="text-xs font-medium text-gray-600 dark:text-gray-400">
+              Finalidade
+            </label>
+            <select
+              id="estoque-filtro-finalidade"
+              value={finalidadeFilter === "todas" ? "" : finalidadeFilter}
+              onChange={(e) => onFinalidadeChange((e.target.value || "") as EstoqueFinalidadeFilter)}
+              className="min-w-[12rem] max-w-full px-2.5 py-1.5 border border-gray-300 dark:border-neutral-600 rounded-lg bg-white dark:bg-neutral-800 text-gray-900 dark:text-gray-100 text-sm"
+            >
+              {FINALIDADE_OPTIONS.map((o) => (
+                <option key={o.value || "todas"} value={o.value}>
+                  {o.label}
+                </option>
+              ))}
+            </select>
+          </div>
         </div>
       ) : null}
     </div>

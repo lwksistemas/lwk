@@ -128,6 +128,8 @@ export function EstoquePageContent({
                   onSearchChange={page.setSearchTerm}
                   categoriaFilter={page.categoriaFilter}
                   onCategoriaChange={page.setCategoriaFilterAndUrl}
+                  finalidadeFilter={page.finalidadeFilter}
+                  onFinalidadeChange={page.setFinalidadeFilter}
                   categorias={page.categorias}
                   filtrosAbertos={page.filtrosAbertos}
                   onToggleFiltros={() => page.setFiltrosAbertos((v) => !v)}

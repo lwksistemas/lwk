@@ -56,7 +56,13 @@ class ConsultaProdutoListView(GetObjectMixin, APIView):
         except Exception:
             return Response({"error": "Quantidade inválida."}, status=status.HTTP_400_BAD_REQUEST)
 
-        if (request.data.get("finalidade") or "uso").strip() == "uso" and produto.procedure_id:
+        finalidade_req = (request.data.get("finalidade") or "uso").strip() or "uso"
+        if finalidade_req == "uso" and not getattr(produto, "uso_em_procedimentos", True):
+            return Response(
+                {"error": f"{produto.nome} não está habilitado para uso em procedimentos."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        if finalidade_req == "uso" and produto.procedure_id:
             from ..consulta_procedimentos_service import validar_procedimento_liberado_por_termo
 
             try:

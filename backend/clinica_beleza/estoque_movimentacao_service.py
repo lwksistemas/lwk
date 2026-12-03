@@ -18,6 +18,7 @@ def registrar_movimentacao(
     motivo: str = "",
     profissional_id=None,
     appointment_id=None,
+    destino_saida: str = "",
 ) -> MovimentacaoEstoque:
     """Registra entrada/saída/ajuste no estoque de um produto.
 
@@ -28,6 +29,7 @@ def registrar_movimentacao(
         motivo: texto livre (opcional)
         profissional_id: FK opcional
         appointment_id: FK opcional
+        destino_saida: procedimento | interno | venda | "" (legado)
 
     Returns:
         MovimentacaoEstoque criada
@@ -39,12 +41,23 @@ def registrar_movimentacao(
     if tipo not in ("entrada", "saida", "ajuste"):
         raise EstoqueMovimentacaoError("Tipo deve ser: entrada, saida ou ajuste")
 
+    destino = (destino_saida or "").strip()
+    if destino and destino not in ("procedimento", "interno", "venda"):
+        raise EstoqueMovimentacaoError("Destino da saída inválido.")
+    if tipo != "saida":
+        destino = ""
+
     try:
         quantidade = Decimal(str(quantidade_raw))
         if quantidade <= 0:
             raise EstoqueMovimentacaoError("Quantidade deve ser maior que zero")
     except (InvalidOperation, ValueError, TypeError):
         raise EstoqueMovimentacaoError("Quantidade inválida")
+
+    if tipo == "saida" and destino == "interno" and not getattr(produto, "uso_interno", False):
+        raise EstoqueMovimentacaoError(
+            f"{produto.nome} não está habilitado para uso interno da clínica.",
+        )
 
     if tipo == "entrada":
         produto.quantidade_atual += quantidade
@@ -65,6 +78,7 @@ def registrar_movimentacao(
             tipo=tipo,
             quantidade=quantidade,
             motivo=motivo,
+            destino_saida=destino,
             profissional_id=profissional_id,
             appointment_id=appointment_id,
         )

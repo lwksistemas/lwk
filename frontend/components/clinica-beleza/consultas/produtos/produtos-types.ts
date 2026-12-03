@@ -26,6 +26,8 @@ export interface ProdutoEstoque {
   nome: string;
   preco_venda?: number | string;
   vende_ao_cliente?: boolean;
+  uso_em_procedimentos?: boolean;
+  uso_interno?: boolean;
   lote?: string;
   validade?: string | null;
   quantidade_atual: number | string;

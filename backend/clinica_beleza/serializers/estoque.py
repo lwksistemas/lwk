@@ -106,11 +106,30 @@ class ProdutoEstoqueSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError("Categoria não pertence a esta loja.")
         return value
 
+    def validate_tipo_item(self, value):
+        if value not in ("consumo", "equipamento"):
+            raise serializers.ValidationError("Tipo de item inválido.")
+        return value
+
     def validate_unidade_medida(self, value):
         texto = (value or "").strip()
         if not texto:
             raise serializers.ValidationError("Informe a unidade de medida.")
         return texto[:30]
+
+    def _marcar_finalidade_revisada(self, validated_data, instance=None):
+        """Ao gravar qualquer finalidade, marca revisão (produto novo ou edição)."""
+        keys = ("vende_ao_cliente", "uso_em_procedimentos", "uso_interno", "finalidade_revisada")
+        if any(k in validated_data for k in keys):
+            if "finalidade_revisada" not in validated_data:
+                validated_data["finalidade_revisada"] = True
+        return validated_data
+
+    def create(self, validated_data):
+        self._marcar_finalidade_revisada(validated_data)
+        if "uso_em_procedimentos" not in validated_data:
+            validated_data["uso_em_procedimentos"] = True
+        return super().create(validated_data)
 
     def update(self, instance, validated_data):
         # Saldo só muda por entrada/saída/ajuste/lote — nunca pelo formulário de edição.
@@ -134,6 +153,7 @@ class ProdutoEstoqueSerializer(serializers.ModelSerializer):
                 # Alias equivalente (ex.: un → unidade): preserva o texto já cadastrado.
                 validated_data.pop("unidade_medida", None)
 
+        self._marcar_finalidade_revisada(validated_data, instance)
         return super().update(instance, validated_data)
 
     def to_representation(self, instance):

@@ -28,7 +28,12 @@ export interface EstoqueProduto {
   quantidade_minima: number;
   preco_custo: number | string;
   preco_venda?: number | string;
+  /** consumo entra no estoque; equipamento não compõe o valor nem sofre baixa por atendimento. */
+  tipo_item?: "consumo" | "equipamento";
   vende_ao_cliente?: boolean;
+  uso_em_procedimentos?: boolean;
+  uso_interno?: boolean;
+  finalidade_revisada?: boolean;
   validade: string | null;
   lote?: string;
   numero_nota?: string;

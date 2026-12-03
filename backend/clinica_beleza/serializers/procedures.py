@@ -152,8 +152,12 @@ class ProcedureProtocolSerializer(serializers.ModelSerializer):
             vistos.add(produto_id)
             if linha["quantidade"] <= 0:
                 raise serializers.ValidationError("A quantidade por sessão precisa ser maior que zero.")
-            if not ProdutoEstoque.objects.filter(pk=produto_id, is_active=True).exists():
-                raise serializers.ValidationError("Produto não encontrado.")
+            if not ProdutoEstoque.objects.filter(
+                pk=produto_id, is_active=True, uso_em_procedimentos=True,
+            ).exists():
+                raise serializers.ValidationError(
+                    "Produto não encontrado ou não habilitado para uso em procedimentos.",
+                )
         return value
 
     def to_representation(self, instance):

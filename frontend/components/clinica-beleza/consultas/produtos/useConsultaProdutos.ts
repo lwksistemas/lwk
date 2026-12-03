@@ -79,11 +79,19 @@ export function useConsultaProdutos(consultaId: number, onItensChanged?: () => v
     [itens, produtos, totaisConsulta],
   );
 
+  const produtosElegiveis = useMemo(() => {
+    return produtos.filter((p) => {
+      if (finalidade === "venda") return Boolean(p.vende_ao_cliente);
+      // uso: legado sem flag conta como elegível (compat migration)
+      return p.uso_em_procedimentos !== false;
+    });
+  }, [produtos, finalidade]);
+
   const produtosPorCategoria = useMemo(() => {
     const map = new Map<number, { categoria: CategoriaEstoque; produtos: ProdutoEstoque[] }>();
     const semCategoria: ProdutoEstoque[] = [];
 
-    for (const p of produtos) {
+    for (const p of produtosElegiveis) {
       const catId = p.categoria ?? 0;
       if (catId === 0) {
         semCategoria.push(p);
@@ -109,7 +117,7 @@ export function useConsultaProdutos(consultaId: number, onItensChanged?: () => v
     });
 
     return { comCategoria: sorted, semCategoria };
-  }, [produtos, categorias]);
+  }, [produtosElegiveis, categorias]);
 
   const onProdutoChange = (id: number | "") => {
     setProdutoId(id);
@@ -123,7 +131,10 @@ export function useConsultaProdutos(consultaId: number, onItensChanged?: () => v
       setLote(p.lote || "");
       setValidade(p.validade ? String(p.validade).slice(0, 10) : "");
       setPrecoUnitario(p.preco_venda != null ? String(p.preco_venda) : "");
-      if (!p.vende_ao_cliente) setFinalidade("uso");
+      if (!p.vende_ao_cliente && finalidade === "venda") setFinalidade("uso");
+      if (p.uso_em_procedimentos === false && finalidade === "uso" && p.vende_ao_cliente) {
+        setFinalidade("venda");
+      }
     }
   };
 
@@ -159,6 +170,11 @@ export function useConsultaProdutos(consultaId: number, onItensChanged?: () => v
       const escolhido = produtos.find((x) => x.id === Number(produtoId));
       if (finalidade === "venda" && !escolhido?.vende_ao_cliente) {
         setErro("Este produto não está liberado para venda. Marque isso no cadastro.");
+        setSaving(false);
+        return;
+      }
+      if (finalidade === "uso" && escolhido?.uso_em_procedimentos === false) {
+        setErro("Este produto não está liberado para uso em procedimentos.");
         setSaving(false);
         return;
       }
@@ -198,7 +214,7 @@ export function useConsultaProdutos(consultaId: number, onItensChanged?: () => v
 
   return {
     itens,
-    produtos,
+    produtos: produtosElegiveis,
     categorias,
     produtosPorCategoria,
     loading,

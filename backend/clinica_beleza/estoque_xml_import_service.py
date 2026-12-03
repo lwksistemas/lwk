@@ -395,6 +395,11 @@ def confirmar_importacao_xml(
                 "validade": validade.isoformat() if validade else None,
                 "numero_nota": item.get("numero_nota") or "",
                 "observacoes": item.get("observacoes") or "",
+                # Finalidade só no cadastro novo — vínculo existente não sobrescreve.
+                "uso_em_procedimentos": bool(item.get("uso_em_procedimentos", True)),
+                "uso_interno": bool(item.get("uso_interno", False)),
+                "vende_ao_cliente": bool(item.get("vende_ao_cliente", False)),
+                "finalidade_revisada": True,
             }
             if len(ncm) == 8:
                 dados_produto["ncm"] = ncm

@@ -117,7 +117,9 @@ class ProtocolProdutosOpcoesView(APIView):
     permission_classes = CLINICA_RECEPCAO
 
     def get(self, request):
-        produtos = ProdutoEstoque.objects.filter(is_active=True).order_by("nome")
+        produtos = ProdutoEstoque.objects.filter(
+            is_active=True, uso_em_procedimentos=True,
+        ).order_by("nome")
         return Response(
             [
                 {"id": item.id, "nome": item.nome, "unidade_medida": item.unidade_medida}
@@ -202,7 +204,9 @@ class ProtocoloPersonalizadoOpcoesView(APIView):
                 "categoria_nome": rotulo,
             })
         produtos = []
-        for produto in ProdutoEstoque.objects.filter(is_active=True).select_related("categoria").order_by("nome"):
+        for produto in ProdutoEstoque.objects.filter(
+            is_active=True, uso_em_procedimentos=True,
+        ).select_related("categoria").order_by("nome"):
             slug, rotulo = _categoria_de_produto(produto)
             produtos.append({
                 "id": produto.id,

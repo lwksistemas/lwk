@@ -159,6 +159,7 @@ export const estoqueApi = {
       page?: number;
       page_size?: number;
       vende_ao_cliente?: 1 | "1" | "true";
+      finalidade?: "todas" | "procedimento" | "interno" | "venda" | "nao_definida" | string;
       estoque_baixo?: "true" | "false";
       validade_proxima?: "true" | "false";
       active?: "true" | "false";
@@ -255,8 +256,16 @@ export const estoqueApi = {
       }[];
     }>("/estoque/caixa/fechamentos/", params),
   resumo: (loja?: { id?: number; slug?: string } | null) => cbGet("/estoque/resumo/", undefined, loja),
-  movimentar: (id: number, data: { tipo: string; quantidade: number; motivo?: string }) =>
-    cbPost(`/estoque/${id}/movimentar/`, data),
+  movimentar: (
+    id: number,
+    data: {
+      tipo: string;
+      quantidade: number;
+      motivo?: string;
+      destino_saida?: string;
+      uso_interno?: boolean;
+    },
+  ) => cbPost(`/estoque/${id}/movimentar/`, data),
   historicoMovimentacoes: (id: number) => cbGet(`/estoque/${id}/movimentar/`),
   compras: (id: number) => cbGet(`/estoque/${id}/compras/`),
   mover: (data: { produto_ids: number[]; categoria_id: number }) =>

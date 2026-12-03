@@ -23,6 +23,7 @@ export type EstoqueProdutoAction =
   | "editar"
   | "entrada"
   | "saida"
+  | "saida_interno"
   | "lotes"
   | "historico"
   | "compras"
@@ -153,6 +154,9 @@ export function EstoqueProdutoAcoesMenu({ produto, onAction, podeExcluir = true 
             {item("editar", "Editar", <Pencil size={14} />)}
             {item("entrada", "Entrada no estoque", <ArrowDownToLine size={14} />)}
             {item("saida", "Saída do estoque", <ArrowUpFromLine size={14} />)}
+            {produto.uso_interno
+              ? item("saida_interno", "Saída uso interno", <ArrowUpFromLine size={14} />)
+              : null}
             {item("lotes", "Lotes e validades", <Package size={14} />)}
             {item("historico", "Histórico de movimentações", <History size={14} />)}
             {item("compras", "Histórico de compras", <ShoppingBag size={14} />)}

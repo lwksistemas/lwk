@@ -34,6 +34,8 @@ interface Props<T> {
   layoutFixed?: boolean;
   /** Evita barra horizontal quando as colunas cabem na tela. */
   allowOverflowX?: boolean;
+  /** Fixa a coluna de ações à direita (⋮ sempre visível). */
+  stickyTrailing?: boolean;
 }
 
 export function EntityListTable<T>({
@@ -48,6 +50,7 @@ export function EntityListTable<T>({
   dense = false,
   layoutFixed = false,
   allowOverflowX = true,
+  stickyTrailing = false,
 }: Props<T>) {
   if (rows.length === 0 && emptyMessage) {
     return <>{emptyMessage}</>;
@@ -55,6 +58,13 @@ export function EntityListTable<T>({
 
   const cellPad = dense ? "px-1.5 py-1.5" : "px-3 sm:px-4 md:px-6 py-3 sm:py-4";
   const headPad = dense ? "px-1.5 py-2" : "px-3 sm:px-4 md:px-6 py-2.5";
+  const trailingPad = dense ? "px-0.5 py-1.5" : cellPad;
+  const stickyTrailCls = stickyTrailing
+    ? "sticky right-0 z-[1] bg-white dark:bg-neutral-800 shadow-[-6px_0_8px_-6px_rgba(0,0,0,0.12)]"
+    : "";
+  const stickyHeadTrailCls = stickyTrailing
+    ? "sticky right-0 z-[2] bg-gray-50 dark:bg-neutral-900 shadow-[-6px_0_8px_-6px_rgba(0,0,0,0.12)]"
+    : "";
 
   return (
     <div
@@ -98,7 +108,7 @@ export function EntityListTable<T>({
             ))}
             {trailingCell && (
               <th
-                className={`${dense ? "px-0.5" : "px-2"} ${headPad} text-right overflow-visible`}
+                className={`${dense ? "px-0.5" : "px-2"} ${headPad} text-right overflow-visible ${stickyHeadTrailCls}`}
                 style={{ width: trailingWidth, minWidth: trailingWidth, maxWidth: trailingWidth }}
                 aria-label="Ações"
               />
@@ -126,7 +136,7 @@ export function EntityListTable<T>({
               ))}
               {trailingCell && (
                 <td
-                  className={`${dense ? "px-0.5 py-1.5" : cellPad} text-gray-400 align-middle text-right whitespace-nowrap overflow-visible`}
+                  className={`${trailingPad} text-gray-400 align-middle text-right whitespace-nowrap overflow-visible ${stickyTrailCls}`}
                   style={{ width: trailingWidth, minWidth: trailingWidth, maxWidth: trailingWidth }}
                 >
                   {trailingCell(row)}

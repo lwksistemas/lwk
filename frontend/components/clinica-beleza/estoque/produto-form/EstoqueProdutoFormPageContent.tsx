@@ -32,7 +32,10 @@ type FormState = {
   quantidade_minima: number;
   preco_custo: number;
   preco_venda: number;
+  tipo_item: "consumo" | "equipamento";
   vende_ao_cliente: boolean;
+  uso_em_procedimentos: boolean;
+  uso_interno: boolean;
   ncm: string;
   validade: string;
   lote: string;
@@ -89,7 +92,10 @@ export function EstoqueProdutoFormPageContent() {
     quantidade_minima: 0,
     preco_custo: 0,
     preco_venda: 0,
+    tipo_item: "consumo",
     vende_ao_cliente: false,
+    uso_em_procedimentos: true,
+    uso_interno: false,
     ncm: "",
     validade: "",
     lote: "",
@@ -135,7 +141,10 @@ export function EstoqueProdutoFormPageContent() {
           quantidade_minima: p.quantidade_minima ?? 0,
           preco_custo: Number(p.preco_custo || 0),
           preco_venda: Number(p.preco_venda || 0),
+          tipo_item: p.tipo_item === "equipamento" ? "equipamento" : "consumo",
           vende_ao_cliente: p.vende_ao_cliente ?? false,
+          uso_em_procedimentos: p.uso_em_procedimentos ?? true,
+          uso_interno: p.uso_interno ?? false,
           ncm: p.ncm ?? "",
           validade: p.validade ? String(p.validade).slice(0, 10) : "",
           lote: p.lote ?? "",
@@ -184,7 +193,11 @@ export function EstoqueProdutoFormPageContent() {
       quantidade_minima: form.quantidade_minima,
       preco_custo: Number(form.preco_custo),
       preco_venda: Number(form.preco_venda),
+      tipo_item: form.tipo_item,
       vende_ao_cliente: form.vende_ao_cliente,
+      uso_em_procedimentos: form.uso_em_procedimentos,
+      uso_interno: form.uso_interno,
+      finalidade_revisada: true,
       ncm: form.ncm.replace(/\D/g, ""),
       validade: form.validade || null,
       lote: form.lote,
@@ -435,7 +448,73 @@ export function EstoqueProdutoFormPageContent() {
                   </ClinicaBelezaPanel>
 
                   <ClinicaBelezaPanel className="p-4 sm:p-5 space-y-3 !bg-white dark:!bg-neutral-900">
-                    <p className={SECTION}>Venda e informações fiscais</p>
+                    <p className={SECTION}>Classificação do produto</p>
+                    <fieldset className="space-y-2" disabled={disabled}>
+                      <legend className="text-sm font-medium text-gray-800 dark:text-gray-100">
+                        Tipo de item
+                      </legend>
+                      <label className="flex items-start gap-2 text-sm text-gray-700 dark:text-gray-300">
+                        <input
+                          type="radio"
+                          name="tipo_item"
+                          className="mt-1"
+                          checked={form.tipo_item === "consumo"}
+                          onChange={() => set("tipo_item", "consumo")}
+                        />
+                        <span>Produto de consumo</span>
+                      </label>
+                      <label className="flex items-start gap-2 text-sm text-gray-700 dark:text-gray-300">
+                        <input
+                          type="radio"
+                          name="tipo_item"
+                          className="mt-1"
+                          checked={form.tipo_item === "equipamento"}
+                          onChange={() => set("tipo_item", "equipamento")}
+                        />
+                        <span>
+                          Equipamento / bem durável
+                          <span className="block text-xs text-gray-500">
+                            Não entra no valor do estoque de consumo e não sofre baixa a cada atendimento.
+                          </span>
+                        </span>
+                      </label>
+                    </fieldset>
+                    <p className="text-sm font-medium text-gray-800 dark:text-gray-100 pt-1">
+                      Finalidade do produto
+                    </p>
+                    <p className="text-xs text-gray-500 dark:text-gray-400 -mt-1">
+                      A categoria continua à parte. Marque todas as finalidades que se aplicam ao mesmo produto.
+                    </p>
+                    <label className="flex items-start gap-2 text-sm text-gray-700 dark:text-gray-300">
+                      <input
+                        type="checkbox"
+                        className="mt-1"
+                        disabled={disabled}
+                        checked={form.uso_em_procedimentos}
+                        onChange={(e) => set("uso_em_procedimentos", e.target.checked)}
+                      />
+                      <span>
+                        Uso em procedimentos
+                        <span className="block text-xs text-gray-500">
+                          Protocolos e consumo de materiais no atendimento.
+                        </span>
+                      </span>
+                    </label>
+                    <label className="flex items-start gap-2 text-sm text-gray-700 dark:text-gray-300">
+                      <input
+                        type="checkbox"
+                        className="mt-1"
+                        disabled={disabled}
+                        checked={form.uso_interno}
+                        onChange={(e) => set("uso_interno", e.target.checked)}
+                      />
+                      <span>
+                        Uso interno da clínica
+                        <span className="block text-xs text-gray-500">
+                          Saídas de consumo interno, sem venda ao paciente.
+                        </span>
+                      </span>
+                    </label>
                     <label className="flex items-start gap-2 text-sm text-gray-700 dark:text-gray-300">
                       <input
                         type="checkbox"
@@ -444,8 +523,17 @@ export function EstoqueProdutoFormPageContent() {
                         checked={form.vende_ao_cliente}
                         onChange={(e) => set("vende_ao_cliente", e.target.checked)}
                       />
-                      <span>Disponível para venda ao cliente</span>
+                      <span>
+                        Venda ao cliente
+                        <span className="block text-xs text-gray-500">
+                          Disponível no PDV e como venda no atendimento.
+                        </span>
+                      </span>
                     </label>
+                  </ClinicaBelezaPanel>
+
+                  <ClinicaBelezaPanel className="p-4 sm:p-5 space-y-3 !bg-white dark:!bg-neutral-900">
+                    <p className={SECTION}>Informações fiscais e preço</p>
                     {form.vende_ao_cliente ? (
                       <div className="grid grid-cols-2 gap-3">
                         <div>

@@ -59,8 +59,19 @@ class ProdutoEstoque(LojaIsolationMixin, models.Model):
 
     # Compat / seed; preferir FK categoria.
     CATEGORIA_CHOICES = list(CATEGORIAS_ESTOQUE_PADRAO)
+    TIPO_ITEM_CHOICES = [
+        ("consumo", "Produto de consumo"),
+        ("equipamento", "Equipamento / bem durável"),
+    ]
 
     nome = models.CharField(max_length=200, verbose_name="Nome do produto")
+    tipo_item = models.CharField(
+        max_length=20,
+        choices=TIPO_ITEM_CHOICES,
+        default="consumo",
+        verbose_name="Tipo de item",
+        help_text="Consumo entra no estoque. Equipamento não compõe o valor do estoque nem sofre baixa por atendimento.",
+    )
     categoria = models.ForeignKey(
         CategoriaEstoque,
         on_delete=models.SET_NULL,
@@ -96,6 +107,21 @@ class ProdutoEstoque(LojaIsolationMixin, models.Model):
         default=False,
         verbose_name="Pode vender ao cliente",
         help_text="Insumo de procedimento continua só baixando o estoque. Só o marcado aqui entra no recibo.",
+    )
+    uso_em_procedimentos = models.BooleanField(
+        default=True,
+        verbose_name="Uso em procedimentos",
+        help_text="Disponível para protocolos e consumo de materiais no atendimento.",
+    )
+    uso_interno = models.BooleanField(
+        default=False,
+        verbose_name="Uso interno da clínica",
+        help_text="Permite saídas de consumo interno (sem venda ao paciente).",
+    )
+    finalidade_revisada = models.BooleanField(
+        default=False,
+        verbose_name="Finalidade revisada",
+        help_text="False = classificação ainda precisa de revisão na listagem.",
     )
     ncm = models.CharField(
         max_length=8,
@@ -176,11 +202,25 @@ class MovimentacaoEstoque(LojaIsolationMixin, models.Model):
         ("saida", "Saída"),
         ("ajuste", "Ajuste de inventário"),
     ]
+    DESTINO_SAIDA_CHOICES = [
+        ("", "—"),
+        ("procedimento", "Procedimento"),
+        ("interno", "Uso interno"),
+        ("venda", "Venda ao cliente"),
+    ]
 
     produto = models.ForeignKey(ProdutoEstoque, on_delete=models.CASCADE, related_name="movimentacoes")
     tipo = models.CharField(max_length=10, choices=TIPO_CHOICES)
     quantidade = models.DecimalField(max_digits=10, decimal_places=2, verbose_name="Quantidade")
     motivo = models.CharField(max_length=200, blank=True, default="", verbose_name="Motivo/Observação")
+    destino_saida = models.CharField(
+        max_length=20,
+        blank=True,
+        default="",
+        choices=DESTINO_SAIDA_CHOICES,
+        verbose_name="Destino da saída",
+        help_text="Tipifica a finalidade da baixa; vazio = legado.",
+    )
     profissional = models.ForeignKey(
         Professional,
         on_delete=models.SET_NULL,

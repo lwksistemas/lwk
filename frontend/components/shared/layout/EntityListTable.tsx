@@ -9,6 +9,8 @@ export interface EntityListColumn<T> {
   headerClassName?: string;
   /** Largura CSS da coluna (ex.: "18%", "7rem"). Usada com table-layout: fixed. */
   width?: string;
+  /** Largura mínima (ex.: "6.75rem") — evita corte de custo/data/lote em table-fixed. */
+  minWidth?: string;
   render: (row: T) => ReactNode;
 }
 
@@ -51,8 +53,8 @@ export function EntityListTable<T>({
     return <>{emptyMessage}</>;
   }
 
-  const cellPad = dense ? "px-2 py-1.5" : "px-3 sm:px-4 md:px-6 py-3 sm:py-4";
-  const headPad = dense ? "px-2 py-2" : "px-3 sm:px-4 md:px-6 py-2.5";
+  const cellPad = dense ? "px-1.5 py-1.5" : "px-3 sm:px-4 md:px-6 py-3 sm:py-4";
+  const headPad = dense ? "px-1.5 py-2" : "px-3 sm:px-4 md:px-6 py-2.5";
 
   return (
     <div
@@ -66,9 +68,17 @@ export function EntityListTable<T>({
         {layoutFixed ? (
           <colgroup>
             {columns.map((col) => (
-              <col key={col.key} style={col.width ? { width: col.width } : undefined} />
+              <col
+                key={col.key}
+                style={{
+                  ...(col.width ? { width: col.width } : {}),
+                  ...(col.minWidth ? { minWidth: col.minWidth } : {}),
+                }}
+              />
             ))}
-            {trailingCell ? <col style={{ width: trailingWidth }} /> : null}
+            {trailingCell ? (
+              <col style={{ width: trailingWidth, minWidth: trailingWidth }} />
+            ) : null}
           </colgroup>
         ) : null}
         <thead

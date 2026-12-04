@@ -4,6 +4,7 @@ import {
   consultaFoiRealizada,
   dataRefUltimoAtendimento,
   ordenarConsultasPorDataDesc,
+  procedimentosConsultaLabel,
 } from "./prontuario-consultas-utils";
 
 export type ResumoPeriodoFiltro = "" | "30" | "90" | "365";
@@ -49,6 +50,14 @@ export function consultaExibidaComoRetorno(c: Consulta): boolean {
 /** @deprecated Preferir consultaExibidaComoRetorno (alinhado ao badge). */
 export function isConsultaRetornoRealizado(c: Consulta): boolean {
   return consultaFoiRealizada(c) && consultaExibidaComoRetorno(c);
+}
+
+/** Texto do cartão. Sem procedimento, explica em vez de mostrar só um traço. */
+export function descricaoProcedimentosAtendimento(c: Consulta): string {
+  const nomes = procedimentosConsultaLabel(c);
+  if (nomes !== "—") return nomes;
+  if (consultaExibidaComoRetorno(c)) return "Retorno sem procedimento vinculado";
+  return "Sem procedimento vinculado";
 }
 
 /** Saldo em aberto com obrigação financeira válida (não cancela “fantasma”). */

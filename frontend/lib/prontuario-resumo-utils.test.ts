@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { Consulta } from "@/components/clinica-beleza/consultas/consultas-types";
 import {
   buildProntuarioResumoKpis,
+  descricaoProcedimentosAtendimento,
   filtrarConsultasResumo,
 } from "@/components/clinica-beleza/prontuario/prontuario-resumo-utils";
 
@@ -106,5 +107,41 @@ describe("prontuario resumo utils", () => {
       agora,
     );
     expect(lista.map((c) => c.id)).toEqual([3, 1]);
+  });
+
+  it("explica atendimento sem procedimento e marca o retorno", () => {
+    expect(
+      descricaoProcedimentosAtendimento(
+        consulta({ id: 1, status: "COMPLETED", procedure_name: "Limpeza de pele" }),
+      ),
+    ).toBe("Limpeza de pele");
+    expect(
+      descricaoProcedimentosAtendimento(
+        consulta({
+          id: 2,
+          status: "COMPLETED",
+          procedure_name: "",
+          procedures_list: [],
+          retorno_gratuito: true,
+          valor_consulta: 0,
+          valor_pagamento: 0,
+          valor_pago: 0,
+          valor_restante: 0,
+        }),
+      ),
+    ).toBe("Retorno sem procedimento vinculado");
+    expect(
+      descricaoProcedimentosAtendimento(
+        consulta({
+          id: 3,
+          status: "COMPLETED",
+          procedure_name: "",
+          procedures_list: [],
+          valor_pago: 80,
+          valor_restante: 0,
+          payment_status: "PAID",
+        }),
+      ),
+    ).toBe("Sem procedimento vinculado");
   });
 });

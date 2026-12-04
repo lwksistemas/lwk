@@ -19,7 +19,8 @@ import {
   tituloPrescricaoMemed,
 } from "@/components/clinica-beleza/consultas/historico/historico-utils";
 import { DOCUMENTO_TIPO_LABEL } from "@/components/clinica-beleza/consultas/documentos/documentos-types";
-import { numeroAtendimentoLabel, procedimentosConsultaLabel } from "./prontuario-consultas-utils";
+import { numeroAtendimentoLabel } from "./prontuario-consultas-utils";
+import { descricaoProcedimentosAtendimento } from "./prontuario-resumo-utils";
 import { filtrarFotosDaConsulta } from "./prontuario-atendimento-indicadores";
 import { formatProntuarioDate as formatDate } from "./prontuario-utils";
 
@@ -203,7 +204,7 @@ export function ProntuarioAtendimentoDetalhe({
             </p>
             <p className="mt-1">
               <span className="font-medium text-gray-700 dark:text-gray-200">Procedimentos:</span>{" "}
-              {procedimentosConsultaLabel(consulta)}
+              {descricaoProcedimentosAtendimento(consulta)}
             </p>
             {consulta.protocol_name ? (
               <p className="mt-1">

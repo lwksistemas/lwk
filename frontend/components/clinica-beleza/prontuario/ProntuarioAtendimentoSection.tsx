@@ -19,7 +19,6 @@ import type { Consulta } from "@/components/clinica-beleza/consultas/consultas-t
 import {
   listarAtendimentosProntuario,
   numeroAtendimentoLabel,
-  procedimentosConsultaLabel,
 } from "./prontuario-consultas-utils";
 import {
   PRONTUARIO_FILTRO_SELECT_CLASS,
@@ -28,6 +27,7 @@ import {
 } from "./ProntuarioFiltrosPainel";
 import { formatProntuarioDate, formatarDataCurtaBr } from "./prontuario-utils";
 import {
+  descricaoProcedimentosAtendimento,
   procedimentosDoHistorico,
   profissionaisDoHistorico,
   type ResumoPeriodoFiltro,
@@ -107,7 +107,7 @@ function IndicadoresChips({ ind }: { ind: AtendimentoIndicadores }) {
       {ind.evolucoes > 0 ? (
         <Chip
           icon={FileText}
-          label={`${ind.evolucoes} evolução${ind.evolucoes === 1 ? "" : "ões"}`}
+          label={ind.evolucoes === 1 ? "1 evolução" : `${ind.evolucoes} evoluções`}
         />
       ) : null}
       {ind.fotos > 0 ? (
@@ -289,35 +289,35 @@ export function ProntuarioAtendimentoSection({
           Nenhum atendimento com esses filtros.
         </ClinicaBelezaPanel>
       ) : (
-        <ul className="space-y-3">
+        <ul className="grid grid-cols-1 items-stretch gap-3 lg:grid-cols-2">
           {lista.map((c) => {
             const dataRef = c.data_inicio || c.appointment_date || c.data_fim;
             const statusLabel = CLINICA_CONSULTA_STATUS_LABEL[c.status] || c.status;
             const ind = indicadores[c.id] || indicadoresVazios(c);
             return (
-              <li key={c.id}>
-                <ClinicaBelezaPanel className="p-4 sm:p-5">
-                  <div className="flex flex-wrap items-start justify-between gap-3">
-                    <div className="min-w-0 flex-1 space-y-1.5">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <p className="text-sm font-semibold text-gray-900 dark:text-gray-100">
-                          Atendimento #{numeroAtendimentoLabel(c)}
-                        </p>
-                        <ConsultaStatusBadge consulta={c} />
-                      </div>
-                      <p className="text-xs text-gray-500 dark:text-gray-400">
-                        {dataRef ? formatProntuarioDate(dataRef) : "—"}
-                        {c.professional_name ? ` · ${c.professional_name}` : ""}
+              <li key={c.id} className="h-full min-w-0">
+                <ClinicaBelezaPanel className="flex h-full flex-col p-4 sm:p-5">
+                  <div className="min-w-0 flex-1 space-y-1.5">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <p className="text-sm font-semibold text-gray-900 dark:text-gray-100">
+                        Atendimento #{numeroAtendimentoLabel(c)}
                       </p>
-                      <p className="text-sm text-gray-800 dark:text-gray-200">
-                        {procedimentosConsultaLabel(c)}
-                      </p>
-                      <p className="text-xs text-gray-500 dark:text-gray-400">
-                        Situação: {statusLabel}
-                        {c.data_fim ? ` · Finalizado em ${formatarDataCurtaBr(c.data_fim)}` : ""}
-                      </p>
-                      <IndicadoresChips ind={ind} />
+                      <ConsultaStatusBadge consulta={c} />
                     </div>
+                    <p className="text-xs text-gray-500 dark:text-gray-400">
+                      {dataRef ? formatProntuarioDate(dataRef) : "—"}
+                      {c.professional_name ? ` · ${c.professional_name}` : ""}
+                    </p>
+                    <p className="break-words text-sm text-gray-800 dark:text-gray-200">
+                      {descricaoProcedimentosAtendimento(c)}
+                    </p>
+                    <p className="text-xs text-gray-500 dark:text-gray-400">
+                      Situação: {statusLabel}
+                      {c.data_fim ? ` · Finalizado em ${formatarDataCurtaBr(c.data_fim)}` : ""}
+                    </p>
+                    <IndicadoresChips ind={ind} />
+                  </div>
+                  <div className="mt-3 flex justify-end">
                     <button
                       type="button"
                       onClick={() => setDetalhe(c)}

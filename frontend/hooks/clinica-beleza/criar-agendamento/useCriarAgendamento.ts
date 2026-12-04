@@ -9,7 +9,7 @@ import {
   type RetornoVerificacaoResult,
 } from "@/lib/clinica-beleza-api";
 import { dividirValorProtocolo, precoDaPromocao } from "@/components/clinica-beleza/protocolos-page/protocolos-page-utils";
-import { calcularDuracaoAgendamento } from "@/lib/clinica-beleza-duracao";
+import { calcularDuracaoAgendamento, duracaoProcedimentosSelecionados } from "@/lib/clinica-beleza-duracao";
 import { procedurePrice } from "@/lib/clinica-beleza-entities";
 import { normalizarTipoAgendaNome } from "@/lib/clinica-beleza-tipo-agenda";
 import { precoProcedimento } from "@/lib/convenio-precos";
@@ -177,18 +177,24 @@ export function useCriarAgendamento(options: UseCriarAgendamentoOptions) {
     const profSel = novaConsulta.professionalId
       ? professionals.find((p) => p.id === novaConsulta.professionalId)
       : undefined;
-    const duracaoBase =
-      protocoloCliente?.tempo_minutos ||
-      protocoloSelecionado?.tempo_estimado ||
-      novaConsulta.resumo.duracao;
+    const duracaoBase = agendaEhPacote
+      ? duracaoProcedimentosSelecionados(
+          protocoloCliente?.procedimentos_disponiveis,
+          procedimentosVisita,
+        )
+      : protocoloCliente?.tempo_minutos ||
+        protocoloSelecionado?.tempo_estimado ||
+        novaConsulta.resumo.duracao;
     return calcularDuracaoAgendamento(duracaoBase, profSel, localSel);
   }, [
+    agendaEhPacote,
     localAtendimentoId,
     locaisAtendimento,
     novaConsulta.professionalId,
     professionals,
     protocoloCliente,
     protocoloSelecionado,
+    procedimentosVisita,
     novaConsulta.resumo.duracao,
   ]);
 

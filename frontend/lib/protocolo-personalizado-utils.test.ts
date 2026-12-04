@@ -4,6 +4,7 @@ import {
   montarResumoFinanceiroProtocoloForm,
   ratearLiquidoPorSessao,
   ratearValor,
+  valoresDasSessoes,
   rotuloSituacaoProtocolo,
   somaDistribuicao,
 } from "@/components/clinica-beleza/prontuario/protocolo-personalizado-utils";
@@ -74,6 +75,36 @@ describe("ratearLiquidoPorSessao", () => {
     const partes = ratearLiquidoPorSessao(3440, [2200, 700, 700, 700]);
     expect(partes).toEqual([1760, 560, 560, 560]);
     expect(partes.reduce((a, b) => a + b, 0)).toBe(3440);
+  });
+});
+
+describe("valoresDasSessoes", () => {
+  const itens = [
+    { preco: 100, quantidade: 1, distribuicao: [{ sessao: 1, quantidade: 1 }] },
+    { preco: 300, quantidade: 1, distribuicao: [{ sessao: 1, quantidade: 1 }] },
+    { preco: 100, quantidade: 1, distribuicao: [{ sessao: 2, quantidade: 1 }] },
+  ];
+
+  it("mostra 320 e 80 quando o desconto de 100 está no total", () => {
+    const partes = valoresDasSessoes(itens, 2, "total", "fixo", 100, 400);
+    expect(partes).toEqual([320, 80]);
+    expect(partes.reduce((a, b) => a + b, 0)).toBe(400);
+  });
+
+  it("aplica desconto em reais ou porcentagem em cada procedimento", () => {
+    const partes = valoresDasSessoes(
+      [
+        { preco: 100, quantidade: 1, distribuicao: [{ sessao: 1, quantidade: 1 }], desconto_tipo: "percentual", desconto_valor: 10 },
+        { preco: 300, quantidade: 1, distribuicao: [{ sessao: 1, quantidade: 1 }], desconto_tipo: "fixo", desconto_valor: 0 },
+        { preco: 100, quantidade: 1, distribuicao: [{ sessao: 2, quantidade: 1 }], desconto_tipo: "fixo", desconto_valor: 20 },
+      ],
+      2,
+      "individual",
+      "fixo",
+      0,
+      0,
+    );
+    expect(partes).toEqual([390, 80]);
   });
 });
 

@@ -415,6 +415,7 @@ class ProtocoloPersonalizadoPendentesView(APIView):
                     "id": linha.procedure_id,
                     "nome": linha.procedure.nome,
                     "quantidade": quantidade,
+                    "tempo_estimado": int(getattr(linha.procedure, "tempo_estimado", 0) or 0),
                 })
             if not disponiveis:
                 continue

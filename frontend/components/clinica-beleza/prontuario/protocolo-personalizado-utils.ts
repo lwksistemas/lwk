@@ -152,6 +152,58 @@ export function podarDistribuicao(
     .map((cell) => ({ sessao: cell.sessao, quantidade: Math.floor(cell.quantidade) }));
 }
 
+/** Líquido de cada sessão pela grade. O desconto geral segue o bruto da sessão; o individual fica na linha. */
+export function valoresDasSessoes(
+  itens: Array<LinhaProtocoloComQuantidade & { distribuicao: CelulaDistribuicao[] }>,
+  sessoes: number,
+  escopo: "total" | "individual",
+  descontoTipo: DescontoTipo,
+  descontoValor: number,
+  liquidoTotal: number,
+): number[] {
+  const n = Math.max(1, Math.floor(Number(sessoes) || 1));
+  const brutos = Array.from({ length: n }, () => 0);
+  for (const item of itens) {
+    const unit = Math.round((Number(item.preco) || 0) * 100) / 100;
+    for (const cell of item.distribuicao) {
+      const sessao = Math.floor(Number(cell.sessao) || 0);
+      const qty = Math.max(0, Math.floor(Number(cell.quantidade) || 0));
+      if (sessao < 1 || sessao > n || qty < 1) continue;
+      brutos[sessao - 1] = Math.round((brutos[sessao - 1] + unit * qty) * 100) / 100;
+    }
+  }
+  if (escopo === "individual") {
+    const liquidos = Array.from({ length: n }, () => 0);
+    for (const item of itens) {
+      const unit = Math.round((Number(item.preco) || 0) * 100) / 100;
+      const qty = Math.max(1, Math.floor(Number(item.quantidade) || 1));
+      const brutoLinha = Math.round(unit * qty * 100) / 100;
+      const tipo = item.desconto_tipo === "fixo" ? "fixo" : "percentual";
+      const temDesconto =
+        (item.desconto_tipo === "percentual" || item.desconto_tipo === "fixo") &&
+        Number(item.desconto_valor) > 0;
+      const liquidoLinha = temDesconto
+        ? aplicarDescontoProtocolo(brutoLinha, tipo, Number(item.desconto_valor) || 0).liquido
+        : brutoLinha;
+      const cells = item.distribuicao.filter((cell) => {
+        const sessao = Math.floor(Number(cell.sessao) || 0);
+        const quantidade = Math.max(0, Math.floor(Number(cell.quantidade) || 0));
+        return sessao >= 1 && sessao <= n && quantidade > 0;
+      });
+      const partes = ratearValor(
+        liquidoLinha,
+        cells.map((cell) => unit * Math.floor(Number(cell.quantidade) || 0)),
+      );
+      cells.forEach((cell, indice) => {
+        const sessao = Math.floor(Number(cell.sessao) || 0) - 1;
+        liquidos[sessao] = Math.round((liquidos[sessao] + (partes[indice] || 0)) * 100) / 100;
+      });
+    }
+    return liquidos;
+  }
+  return ratearLiquidoPorSessao(liquidoTotal, brutos);
+}
+
 export function ratearLiquidoPorSessao(
   valorTotal: number,
   brutosPorSessao: number[],

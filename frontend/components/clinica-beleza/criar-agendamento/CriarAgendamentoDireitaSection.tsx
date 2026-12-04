@@ -2,7 +2,7 @@ import { ClipboardList } from "lucide-react";
 import { ProcedureMultiSelect } from "@/components/clinica-beleza/ProcedureMultiSelect";
 import { procedimentosSemCategoriaProtocolo } from "@/hooks/clinica-beleza/criar-agendamento/criar-agendamento-builders";
 import type { UseCriarAgendamentoReturn } from "@/hooks/clinica-beleza/useCriarAgendamento";
-import { calcularDuracaoAgendamento } from "@/lib/clinica-beleza-duracao";
+import { calcularDuracaoAgendamento, duracaoProcedimentosSelecionados } from "@/lib/clinica-beleza-duracao";
 import { AgendamentoResumoCard, formatRetornoResumoCompact } from "./AgendamentoResumoCard";
 import { AgendamentoSectionCard } from "./AgendamentoSectionCard";
 import { CriarAgendamentoAdvancedSection } from "./CriarAgendamentoAdvancedSection";
@@ -16,6 +16,8 @@ type Props = Pick<
   | "convenioId"
   | "precosMap"
   | "agendaEhProtocolo"
+  | "agendaEhPacote"
+  | "procedimentosVisita"
   | "taxaConsultaBase"
   | "totalEstimado"
   | "resumo"
@@ -48,6 +50,8 @@ export function CriarAgendamentoDireitaSection({
   convenioId,
   precosMap,
   agendaEhProtocolo,
+  agendaEhPacote,
+  procedimentosVisita,
   taxaConsultaBase,
   totalEstimado,
   resumo,
@@ -80,14 +84,14 @@ export function CriarAgendamentoDireitaSection({
     localUnico ||
     locaisAtendimento.find((l) => l.id === localAtendimentoId) ||
     null;
-  const duracaoBase =
-    Number(protocoloCliente?.tempo_minutos || protocoloSelecionado?.tempo_estimado || resumo.duracao || 0) ||
-    0;
+  const duracaoBase = agendaEhPacote
+    ? duracaoProcedimentosSelecionados(protocoloCliente?.procedimentos_disponiveis, procedimentosVisita)
+    : Number(protocoloCliente?.tempo_minutos || protocoloSelecionado?.tempo_estimado || resumo.duracao || 0) || 0;
   const duracaoMinutos = calcularDuracaoAgendamento(duracaoBase, prof, local);
 
   return (
     <div className="space-y-2">
-      {!agendaEhProtocolo ? (
+      {!agendaEhProtocolo && !agendaEhPacote ? (
         <AgendamentoSectionCard icon={ClipboardList} title="Procedimentos">
           <ProcedureMultiSelect
             procedures={proceduresDoHorario}
@@ -106,8 +110,8 @@ export function CriarAgendamentoDireitaSection({
       <AgendamentoResumoCard
         taxaConsultaBase={taxaConsultaBase}
         taxaZerada={taxaZerada}
-        procedimentosValor={agendaEhProtocolo ? 0 : resumo.valor}
-        procedimentosCount={agendaEhProtocolo ? 0 : selectedProcedures.length}
+        procedimentosValor={agendaEhProtocolo || agendaEhPacote ? 0 : resumo.valor}
+        procedimentosCount={agendaEhProtocolo || agendaEhPacote ? 0 : selectedProcedures.length}
         totalEstimado={totalEstimado}
         duracaoMinutos={duracaoMinutos}
         horarioInicio={time}

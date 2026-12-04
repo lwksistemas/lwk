@@ -13,6 +13,22 @@ export function tempoConsultaBaseMinutos(
   return 30;
 }
 
+/** Soma o tempo dos procedimentos desta visita. Sem marcação, considera os que ainda estão disponíveis. */
+export function duracaoProcedimentosSelecionados(
+  itens: Array<{ id: number; quantidade?: number; tempo_estimado?: number | null }> | undefined,
+  selecionados: number[],
+): number {
+  const lista = itens || [];
+  const escolhidos = selecionados.length
+    ? lista.filter((item) => selecionados.includes(item.id))
+    : lista;
+  return escolhidos.reduce((acc, item) => {
+    const minutos = Number(item.tempo_estimado) || 0;
+    const quantidade = Math.max(1, Math.floor(Number(item.quantidade) || 1));
+    return acc + minutos * quantidade;
+  }, 0);
+}
+
 export function calcularDuracaoAgendamento(
   duracaoProcedimentos: number,
   professional?: { tempo_consulta_minutos?: number | null } | null,

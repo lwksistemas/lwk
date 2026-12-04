@@ -751,6 +751,23 @@ def mapa_quantidades_pacote(contrato) -> tuple[dict, dict, dict]:
     return contratado, reservado, realizado
 
 
+def duracao_visita_pacote(linhas, pedido, professional=None, local_atendimento=None) -> int:
+    """Duração da visita: soma dos procedimentos escolhidos, sem ficar abaixo do tempo da profissional."""
+    from .duracao_consulta import tempo_consulta_base_minutos
+
+    total = 0
+    for linha in linhas:
+        quantidade = int((pedido or {}).get(getattr(linha, "procedure_id", None), 0) or 0)
+        if quantidade < 1:
+            continue
+        minutos = int(getattr(getattr(linha, "procedure", None), "tempo_estimado", 0) or 0)
+        total += minutos * quantidade
+    base = tempo_consulta_base_minutos(professional, local_atendimento)
+    if total > 0:
+        return max(total, base)
+    return base
+
+
 def _agendar_visita_pacote(
     *,
     contrato,
@@ -801,9 +818,12 @@ def _agendar_visita_pacote(
     except ValueError as exc:
         raise AgendaValidationError(str(exc)) from exc
 
-    duracao = int(contrato.tempo_minutos or 0)
-    if duracao < 1:
-        duracao = max(int(getattr(linha.procedure, "tempo_estimado", 0) or 0) for linha in linhas_db) or 30
+    duracao = duracao_visita_pacote(
+        linhas_db, pedido, professional=professional, local_atendimento=local_atendimento,
+    )
+    primeira = next(
+        linha for linha in linhas_db if int(pedido.get(linha.procedure_id, 0) or 0) > 0
+    )
     inicio = _ciente(data_inicio)
     encaixes = encaixar_horarios(
         [inicio],
@@ -863,7 +883,7 @@ def _agendar_visita_pacote(
             status="SCHEDULED",
             patient=contrato_locked.patient,
             professional=professional,
-            procedure=linhas_db[0].procedure,
+            procedure=primeira.procedure,
             local_atendimento=local_atendimento,
             duracao_minutos=duracao,
             protocolo_contrato=contrato_locked,

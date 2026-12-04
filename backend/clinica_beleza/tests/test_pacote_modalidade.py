@@ -12,7 +12,12 @@ from clinica_beleza.pacote_quantidades import (
 )
 from clinica_beleza.protocolo_acompanhamento import contrato_tem_agendamento_vivo
 from clinica_beleza.protocolo_comercial import linhas_produto_da_sessao, preco_da_promocao
-from clinica_beleza.protocolo_personalizado import motivo_impede_exclusao, procedimentos_da_sessao
+from clinica_beleza.consentimento_service import consulta_exige_termo_consentimento
+from clinica_beleza.protocolo_personalizado import (
+    duracao_visita_pacote,
+    motivo_impede_exclusao,
+    procedimentos_da_sessao,
+)
 
 
 class PacoteModalidadeTest(SimpleTestCase):
@@ -101,3 +106,52 @@ class PacoteModalidadeTest(SimpleTestCase):
         self.assertTrue(contrato_tem_agendamento_vivo(contrato))
         cancelado = SimpleNamespace(agendamentos=SimpleNamespace(all=lambda: [SimpleNamespace(status="CANCELLED")]))
         self.assertFalse(contrato_tem_agendamento_vivo(cancelado))
+
+    def test_duracao_da_visita_soma_so_os_procedimentos_escolhidos(self):
+        def linha(procedure_id, minutos):
+            return SimpleNamespace(
+                procedure_id=procedure_id,
+                procedure=SimpleNamespace(tempo_estimado=minutos),
+            )
+
+        linhas = [linha(1, 30), linha(2, 45), linha(3, 20)]
+        self.assertEqual(duracao_visita_pacote(linhas, {2: 1, 3: 2}), 85)
+        self.assertEqual(
+            duracao_visita_pacote(linhas, {1: 1}, professional=SimpleNamespace(tempo_consulta_minutos=40)),
+            40,
+        )
+
+    def test_termo_da_visita_segue_o_procedimento_agendado(self):
+        class Lista:
+            def __init__(self, itens):
+                self.itens = itens
+
+            def select_related(self, *_args):
+                return self
+
+            def all(self):
+                return self.itens
+
+        com_termo = SimpleNamespace(
+            id=1,
+            termo_consentimento_ativo=True,
+            termo_template_id=None,
+            termo_template=None,
+            termo_consentimento="Termo do procedimento",
+        )
+        consulta = SimpleNamespace(
+            appointment=SimpleNamespace(
+                appointment_procedures=Lista([SimpleNamespace(procedure=com_termo)]),
+            ),
+            produtos_estoque=Lista([]),
+            procedure_id=None,
+            procedure=None,
+        )
+        self.assertTrue(consulta_exige_termo_consentimento(consulta))
+        sem_termo = SimpleNamespace(
+            appointment=SimpleNamespace(appointment_procedures=Lista([])),
+            produtos_estoque=Lista([]),
+            procedure_id=None,
+            procedure=None,
+        )
+        self.assertFalse(consulta_exige_termo_consentimento(sem_termo))

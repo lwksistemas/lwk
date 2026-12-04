@@ -3,7 +3,7 @@ import {
   resolveDefaultLocalId,
   resolveDefaultNomeAgendaId,
 } from "@/components/clinica-beleza/criar-agendamento/criar-agendamento-utils";
-import { calcularDuracaoAgendamento } from "@/lib/clinica-beleza-duracao";
+import { calcularDuracaoAgendamento, duracaoProcedimentosSelecionados } from "@/lib/clinica-beleza-duracao";
 import { normalizarTipoAgendaNome } from "@/lib/clinica-beleza-tipo-agenda";
 import { isBrowserOffline, isFetchNetworkError } from "@/lib/clinica-beleza-offline";
 import { workHoursRejectionMessage } from "@/lib/clinica-beleza-work-hours";
@@ -165,7 +165,12 @@ export function useCriarAgendamentoSubmit(
         setCreateError("Selecione o local de atendimento.");
         return;
       }
-      const duracaoProtocolo = protocoloDaCliente.tempo_minutos || resumo.duracao;
+      const duracaoProtocolo = agendaEhPacote
+        ? duracaoProcedimentosSelecionados(
+            protocoloDaCliente.procedimentos_disponiveis,
+            ctx.procedimentosVisita || [],
+          )
+        : protocoloDaCliente.tempo_minutos || resumo.duracao;
       const localSelProtocolo = locaisAtendimento.find((l) => l.id === localId);
       const profSelProtocolo = professionals.find((p) => p.id === professionalId);
       const duracaoChecagemProtocolo = calcularDuracaoAgendamento(

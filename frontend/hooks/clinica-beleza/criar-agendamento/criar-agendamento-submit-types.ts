@@ -12,7 +12,12 @@ export interface ProtocoloClientePendente {
   tempo_minutos: number;
   valor_total: string;
   valores_sessoes?: string[];
-  procedimentos_disponiveis?: Array<{ id: number; nome: string; quantidade: number }>;
+  procedimentos_disponiveis?: Array<{
+    id: number;
+    nome: string;
+    quantidade: number;
+    tempo_estimado?: number;
+  }>;
 }
 
 export interface CriarAgendamentoSubmitContext {

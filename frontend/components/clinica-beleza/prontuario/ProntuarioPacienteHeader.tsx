@@ -36,7 +36,7 @@ export function ProntuarioPacienteHeader({
   const nome = paciente?.nome || "Paciente";
   const alertaAlergia = tipoAlertaAlergia(alergiasTexto);
   const cadastroHref = paciente?.id
-    ? `/loja/${slug}/clinica-beleza/pacientes/${paciente.id}`
+    ? `/loja/${slug}/clinica-beleza/pacientes?id=${paciente.id}`
     : `/loja/${slug}/clinica-beleza/pacientes`;
 
   if (loading && !paciente) {
@@ -52,15 +52,24 @@ export function ProntuarioPacienteHeader({
 
   return (
     <section>
-      <div className="flex flex-wrap items-center gap-2 lg:flex-nowrap">
-        <PacienteAvatar fotoUrl={paciente?.foto_url} name={nome} size="md" className="shrink-0" />
-        <h2 className="min-w-0 truncate text-base font-bold tracking-tight text-gray-900 dark:text-gray-50 sm:text-lg">
-          {nome}
-        </h2>
-        {acoes ? <div className="flex flex-wrap items-center gap-2">{acoes}</div> : null}
+      <div className="flex flex-wrap items-center gap-y-2 lg:flex-nowrap">
+        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-[24px] gap-y-2 lg:flex-nowrap">
+          <div className="flex min-w-0 items-center gap-3">
+            <PacienteAvatar fotoUrl={paciente?.foto_url} name={nome} size="md" className="shrink-0" />
+            <h2
+              className="min-w-0 truncate text-base font-bold tracking-tight text-gray-900 dark:text-gray-50 sm:text-lg"
+              title={nome}
+            >
+              {nome}
+            </h2>
+          </div>
+          {acoes ? (
+            <div className="flex shrink-0 flex-wrap items-center gap-[10px]">{acoes}</div>
+          ) : null}
+        </div>
         <Link
           href={cadastroHref}
-          className="ms-auto inline-flex min-h-9 shrink-0 items-center justify-center gap-1.5 rounded-xl border border-gray-200 bg-white px-3 text-sm font-semibold transition hover:bg-gray-50 dark:border-neutral-700 dark:bg-neutral-900 dark:hover:bg-neutral-800"
+          className="ms-auto inline-flex min-h-9 shrink-0 items-center self-center justify-center gap-1.5 rounded-xl border border-gray-200 bg-white px-3 text-sm font-semibold transition hover:bg-gray-50 dark:border-neutral-700 dark:bg-neutral-900 dark:hover:bg-neutral-800"
           style={{ color: "var(--cb-primary, #8B3D52)" }}
         >
           <UserRound className="h-4 w-4" />

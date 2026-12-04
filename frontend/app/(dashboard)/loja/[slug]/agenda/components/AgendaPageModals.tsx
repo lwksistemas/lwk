@@ -33,6 +33,7 @@ export function AgendaPageModals({
   patients,
   procedures,
   nomesAgenda,
+  tiposAgendaFalha,
   locaisAtendimento,
   onPatientsChange,
   onSearchPatients,
@@ -73,6 +74,7 @@ export function AgendaPageModals({
   patients: PatientQuickOption[];
   procedures: ConsultaFormProcedure[];
   nomesAgenda: NomeAgendaItem[];
+  tiposAgendaFalha?: boolean;
   locaisAtendimento: LocalAtendimentoItem[];
   onPatientsChange: (patients: PatientQuickOption[]) => void;
   onSearchPatients: (query: string) => Promise<PatientQuickOption[]>;
@@ -120,6 +122,7 @@ export function AgendaPageModals({
         patients={patients}
         procedures={procedures}
         nomesAgenda={nomesAgenda}
+        tiposAgendaFalha={tiposAgendaFalha}
         locaisAtendimento={locaisAtendimento}
         onPatientsChange={onPatientsChange}
         onSearchPatients={onSearchPatients}

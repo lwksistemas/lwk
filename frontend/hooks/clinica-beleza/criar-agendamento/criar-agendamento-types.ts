@@ -15,6 +15,7 @@ export interface UseCriarAgendamentoOptions {
   patients: PatientQuickOption[];
   procedures: ConsultaFormProcedure[];
   nomesAgenda: NomeAgendaItem[];
+  tiposAgendaFalha?: boolean;
   locaisAtendimento: LocalAtendimentoItem[];
   onClose: () => void;
   onSuccess: () => void;

@@ -87,6 +87,7 @@ export function useAgendamentoCadastros(enabled = true) {
     professionals: (professionalsQuery.data ?? []) as Professional[],
     procedures: (proceduresQuery.data ?? []) as ConsultaFormProcedure[],
     nomesAgenda: (nomesAgendaQuery.data ?? []) as NomeAgendaItem[],
+    tiposAgendaFalha: nomesAgendaQuery.isError,
     locaisAtendimento: (locaisQuery.data ?? []) as LocalAtendimentoItem[],
     setPatients,
     searchPatients,

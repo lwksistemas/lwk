@@ -63,6 +63,7 @@ export function useAgendaCadastroQueries(isOnline: boolean) {
   const patients = (patientsQuery.data ?? []) as ClinicaPatient[];
   const procedures = (proceduresQuery.data ?? []) as ClinicaProcedure[];
   const nomesAgenda = (nomesAgendaQuery.data ?? []) as NomeAgendaItem[];
+  const tiposAgendaFalha = nomesAgendaQuery.isError;
   const locaisAtendimento = (locaisQuery.data ?? []) as LocalAtendimentoItem[];
 
   return {
@@ -73,6 +74,7 @@ export function useAgendaCadastroQueries(isOnline: boolean) {
     patients,
     procedures,
     nomesAgenda,
+    tiposAgendaFalha,
     locaisAtendimento,
   };
 }

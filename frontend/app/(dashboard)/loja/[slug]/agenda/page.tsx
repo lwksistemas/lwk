@@ -61,6 +61,7 @@ export default function AgendaPage() {
     setPatients,
     procedures,
     nomesAgenda,
+    tiposAgendaFalha,
     locaisAtendimento,
     bloqueios,
     carregarDados,
@@ -287,6 +288,7 @@ export default function AgendaPage() {
         patients={patients}
         procedures={procedures}
         nomesAgenda={nomesAgenda}
+        tiposAgendaFalha={tiposAgendaFalha}
         locaisAtendimento={locaisAtendimento}
         onPatientsChange={setPatients}
         onSearchPatients={searchPatients}

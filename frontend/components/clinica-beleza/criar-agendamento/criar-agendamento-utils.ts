@@ -2,7 +2,7 @@ import { formatDateInputValue } from "@/lib/shared/agenda/datetime";
 import type { LocalAtendimentoItem, NomeAgendaItem } from "@/lib/clinica-beleza-api";
 import {
   findNomeAgendaByTipo,
-  isTipoAgendaSistema,
+  normalizarTipoAgendaNome,
   TIPO_AGENDA_CONSULTA,
   TIPO_AGENDA_RETORNO,
 } from "@/lib/clinica-beleza-tipo-agenda";
@@ -48,14 +48,15 @@ export function resolveDefaultNomeAgendaId(items: NomeAgendaItem[]): number | ""
   return consulta?.id ?? padrao?.id ?? items[0].id;
 }
 
-/** Consulta/Retorno acompanham o prazo; tipos cadastrados pelo cliente não são sobrescritos. */
+/** Consulta e Retorno acompanham o prazo. Protocolo, Pacote e tipos da clínica permanecem. */
 export function resolveNomeAgendaIdParaRetorno(
   items: NomeAgendaItem[],
   currentId: number | "",
   elegivel: boolean,
 ): number | "" {
   const current = items.find((n) => n.id === currentId);
-  if (current && !isTipoAgendaSistema(current.nome)) {
+  const atual = normalizarTipoAgendaNome(current?.nome || "");
+  if (current && atual !== TIPO_AGENDA_CONSULTA && atual !== TIPO_AGENDA_RETORNO) {
     return currentId;
   }
   if (elegivel) {

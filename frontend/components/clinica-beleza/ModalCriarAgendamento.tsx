@@ -29,6 +29,7 @@ interface ModalCriarAgendamentoProps {
   patients: PatientQuickOption[];
   procedures: ConsultaFormProcedure[];
   nomesAgenda: NomeAgendaItem[];
+  tiposAgendaFalha?: boolean;
   locaisAtendimento: LocalAtendimentoItem[];
   onPatientsChange: (patients: PatientQuickOption[]) => void;
   onSearchPatients?: (query: string) => Promise<PatientQuickOption[]>;
@@ -49,6 +50,7 @@ export function ModalCriarAgendamento({
   patients,
   procedures,
   nomesAgenda,
+  tiposAgendaFalha = false,
   locaisAtendimento,
   onPatientsChange,
   onSearchPatients,
@@ -68,6 +70,7 @@ export function ModalCriarAgendamento({
     patients,
     procedures,
     nomesAgenda,
+    tiposAgendaFalha,
     locaisAtendimento,
     onClose,
     onSuccess,

@@ -90,7 +90,7 @@ export function useNomesAgenda(open: boolean) {
   const handleDelete = async (id: number) => {
     const item = nomes.find((n) => n.id === id);
     if (item && isTipoAgendaSistema(item.nome)) {
-      setError("Consulta e Retorno são tipos padrão do sistema e não podem ser removidos.");
+      setError("Consulta, Retorno, Protocolo e Pacote são tipos padrão do sistema e não podem ser removidos.");
       return;
     }
     if (!confirm("Deseja excluir este tipo de agenda?")) return;

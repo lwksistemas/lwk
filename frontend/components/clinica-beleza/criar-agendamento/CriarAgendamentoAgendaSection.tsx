@@ -49,6 +49,7 @@ type Props = Pick<
   | "setNomeAgendaId"
   | "nomeAgendaUnico"
   | "nomesAgenda"
+  | "tiposAgendaFalha"
   | "convenioId"
   | "setConvenioId"
   | "convenios"
@@ -77,6 +78,7 @@ export function CriarAgendamentoAgendaSection({
   setNomeAgendaId,
   nomeAgendaUnico,
   nomesAgenda,
+  tiposAgendaFalha,
   convenioId,
   setConvenioId,
   convenios,
@@ -158,6 +160,7 @@ export function CriarAgendamentoAgendaSection({
         <FieldLabel>Tipo de agendamento *</FieldLabel>
         <TipoAgendaButtons
           nomesAgenda={nomesAgenda}
+          falhaCarregar={tiposAgendaFalha}
           value={nomeAgendaId}
           onChange={setNomeAgendaId}
           locked={nomeAgendaUnico}

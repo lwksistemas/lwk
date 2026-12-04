@@ -31,14 +31,24 @@ export function TipoAgendaButtons({
   value,
   onChange,
   locked,
+  falhaCarregar,
 }: {
   nomesAgenda: NomeAgendaItem[];
   value: number | "";
   onChange: (id: number | "") => void;
   locked?: NomeAgendaItem | null;
+  falhaCarregar?: boolean;
 }) {
   const theme = useClinicaBelezaTheme();
   const itens = locked ? [locked] : sortTiposAgenda(nomesAgenda);
+
+  if (falhaCarregar) {
+    return (
+      <p className="text-xs text-red-600 dark:text-red-400">
+        Não foi possível carregar os tipos de agenda. Atualize a página e tente de novo.
+      </p>
+    );
+  }
 
   if (itens.length === 0) {
     return (

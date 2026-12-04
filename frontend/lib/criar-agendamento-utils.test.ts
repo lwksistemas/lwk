@@ -177,4 +177,11 @@ describe("tipo de agenda no retorno", () => {
   it("não sobrescreve tipo cadastrado pelo cliente", () => {
     expect(resolveNomeAgendaIdParaRetorno([consulta, retorno, estetica], 3, true)).toBe(3);
   });
+
+  it("não troca Protocolo nem Pacote quando o retorno entra no prazo", () => {
+    const protocolo = { ...estetica, id: 4, nome: "Protocolo" };
+    const pacote = { ...estetica, id: 5, nome: "Pacote" };
+    expect(resolveNomeAgendaIdParaRetorno([consulta, retorno, protocolo], 4, true)).toBe(4);
+    expect(resolveNomeAgendaIdParaRetorno([consulta, retorno, pacote], 5, true)).toBe(5);
+  });
 });

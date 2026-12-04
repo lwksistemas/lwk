@@ -34,6 +34,7 @@ export function ConsultasPageModals({
         patients={cadastros.patients}
         procedures={cadastros.procedures}
         nomesAgenda={cadastros.nomesAgenda}
+        tiposAgendaFalha={cadastros.tiposAgendaFalha}
         locaisAtendimento={cadastros.locaisAtendimento}
         onPatientsChange={cadastros.setPatients}
         onSearchPatients={cadastros.searchPatients}

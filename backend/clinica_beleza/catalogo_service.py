@@ -207,7 +207,7 @@ def is_clinica_beleza_loja(loja) -> bool:
 
 
 def garantir_nomes_agenda_padrao(db: str, lid: int) -> int:
-    """Garante Consulta, Retorno e Pacote sem duplicar se já existirem com outra caixa."""
+    """Garante Consulta, Retorno, Protocolo e Pacote sem duplicar se já existirem com outra caixa."""
     from clinica_beleza.models import NomeAgenda
 
     existentes = list(NomeAgenda.objects.using(db).filter(loja_id=lid))

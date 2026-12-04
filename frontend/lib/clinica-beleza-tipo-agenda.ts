@@ -11,7 +11,12 @@ export function normalizarTipoAgendaNome(nome: string): string {
 
 export function isTipoAgendaSistema(nome: string): boolean {
   const n = normalizarTipoAgendaNome(nome);
-  return n === TIPO_AGENDA_CONSULTA || n === TIPO_AGENDA_RETORNO;
+  return (
+    n === TIPO_AGENDA_CONSULTA ||
+    n === TIPO_AGENDA_RETORNO ||
+    n === TIPO_AGENDA_PROTOCOLO ||
+    n === TIPO_AGENDA_PACOTE
+  );
 }
 
 export function findNomeAgendaByTipo(

@@ -22,6 +22,7 @@ export function useAgendaData(selectedProfessional: string, patientId = "") {
     patients,
     procedures,
     nomesAgenda,
+    tiposAgendaFalha,
     locaisAtendimento,
   } = useAgendaCadastroQueries(isOnline);
 
@@ -76,6 +77,7 @@ export function useAgendaData(selectedProfessional: string, patientId = "") {
     setPatients,
     procedures,
     nomesAgenda,
+    tiposAgendaFalha,
     locaisAtendimento,
     bloqueios,
     carregarDados,

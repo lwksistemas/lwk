@@ -21,6 +21,7 @@ CONVENIO_PARTICULAR_CATALOGO = ("Particular", "PARTICULAR")
 NOMES_AGENDA_CATALOGO = [
     "Consulta",
     "Retorno",
+    "Pacote",
 ]
 
 

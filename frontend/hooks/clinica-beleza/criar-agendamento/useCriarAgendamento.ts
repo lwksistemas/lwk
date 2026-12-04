@@ -59,6 +59,7 @@ export function useCriarAgendamento(options: UseCriarAgendamentoOptions) {
   const [protocolosDaCliente, setProtocolosDaCliente] = useState<ProtocoloClientePendente[]>([]);
   const [protocolosClienteCarregando, setProtocolosClienteCarregando] = useState(false);
   const [protocoloClienteId, setProtocoloClienteId] = useState<number | "">("");
+  const [procedimentosVisita, setProcedimentosVisita] = useState<number[]>([]);
   const [protocoloModeloId, setProtocoloModeloId] = useState<number | "">("");
 
   useEffect(() => {
@@ -148,12 +149,24 @@ export function useCriarAgendamento(options: UseCriarAgendamentoOptions) {
     setVerificandoRetorno,
   });
 
-  const agendaEhProtocolo =
-    normalizarTipoAgendaNome(nomesAgenda.find((item) => item.id === nomeAgendaId)?.nome || "") === "PROTOCOLO";
+  const tipoAgendaNome = normalizarTipoAgendaNome(
+    nomesAgenda.find((item) => item.id === nomeAgendaId)?.nome || "",
+  );
+  const agendaEhProtocolo = tipoAgendaNome === "PROTOCOLO";
+  const agendaEhPacote = tipoAgendaNome === "PACOTE";
+  const protocolosDaAgenda = useMemo(
+    () =>
+      protocolosDaCliente.filter((item) =>
+        agendaEhPacote ? item.modalidade === "pacote" : item.modalidade !== "pacote",
+      ),
+    [protocolosDaCliente, agendaEhPacote],
+  );
   const protocoloCliente =
-    protocolosDaCliente.find((item) => item.id === protocoloClienteId) ?? null;
+    agendaEhProtocolo || agendaEhPacote
+      ? protocolosDaAgenda.find((item) => item.id === protocoloClienteId) ?? null
+      : null;
   const protocoloSelecionado =
-    agendaEhProtocolo && protocolosDaCliente.length === 0 && !protocolosClienteCarregando
+    agendaEhProtocolo && protocolosDaAgenda.length === 0 && !protocolosClienteCarregando
       ? protocolos.find((item) => item.id === protocoloModeloId) ?? null
       : null;
 
@@ -221,6 +234,7 @@ export function useCriarAgendamento(options: UseCriarAgendamentoOptions) {
     protocoloModeloId,
     protocolosDaCliente,
     setProtocoloClienteId,
+    procedimentosVisita,
     createLoading,
     disponibilidadeError,
     setCreateLoading,
@@ -281,7 +295,11 @@ export function useCriarAgendamento(options: UseCriarAgendamentoOptions) {
       novaConsulta.resumo.valor,
     );
     if (!pacote) return base;
-    const partes = dividirValorProtocolo(pacote.valor, pacote.sessoes, formaCobranca);
+    const composicao = (protocoloCliente?.valores_sessoes || []).map((valor) => Number(valor) || 0);
+    const partes =
+      formaCobranca === "POR_CONSULTA" && composicao.length > 0
+        ? composicao
+        : dividirValorProtocolo(pacote.valor, pacote.sessoes, formaCobranca);
     const primeira = partes[0] ?? 0;
     return {
       ...base,
@@ -300,30 +318,50 @@ export function useCriarAgendamento(options: UseCriarAgendamentoOptions) {
   ]);
 
   useEffect(() => {
-    if (!agendaEhProtocolo) {
+    if (!agendaEhProtocolo && !agendaEhPacote) {
       if (protocoloClienteId) setProtocoloClienteId("");
       if (protocoloModeloId) setProtocoloModeloId("");
+      if (procedimentosVisita.length) setProcedimentosVisita([]);
       return;
     }
     if (protocolosClienteCarregando || protocolosCarregando) return;
-    if (protocolosDaCliente.length > 0) {
+    if (agendaEhPacote) {
       if (protocoloModeloId) setProtocoloModeloId("");
-      if (protocolosDaCliente.length === 1 && protocoloClienteId !== protocolosDaCliente[0].id) {
-        setProtocoloClienteId(protocolosDaCliente[0].id);
+      if (protocoloClienteId && !protocolosDaAgenda.some((item) => item.id === protocoloClienteId)) {
+        setProtocoloClienteId("");
+        setProcedimentosVisita([]);
+      }
+      if (protocolosDaAgenda.length === 1 && protocoloClienteId !== protocolosDaAgenda[0].id) {
+        setProtocoloClienteId(protocolosDaAgenda[0].id);
+        setProcedimentosVisita([]);
       }
       return;
     }
+    if (procedimentosVisita.length) setProcedimentosVisita([]);
+    if (protocolosDaAgenda.length > 0) {
+      if (protocoloModeloId) setProtocoloModeloId("");
+      if (protocoloClienteId && !protocolosDaAgenda.some((item) => item.id === protocoloClienteId)) {
+        setProtocoloClienteId("");
+      }
+      if (protocolosDaAgenda.length === 1 && protocoloClienteId !== protocolosDaAgenda[0].id) {
+        setProtocoloClienteId(protocolosDaAgenda[0].id);
+      }
+      return;
+    }
+    if (protocoloClienteId) setProtocoloClienteId("");
     if (protocolos.length === 1 && protocoloModeloId !== protocolos[0].id) {
       setProtocoloModeloId(protocolos[0].id);
     }
   }, [
     agendaEhProtocolo,
+    agendaEhPacote,
     protocoloClienteId,
     protocoloModeloId,
-    protocolosDaCliente,
+    protocolosDaAgenda,
     protocolos,
     protocolosClienteCarregando,
     protocolosCarregando,
+    procedimentosVisita.length,
   ]);
 
   const labels = getCriarAgendamentoModalLabels(isConsulta, createLoading);
@@ -337,6 +375,7 @@ export function useCriarAgendamento(options: UseCriarAgendamentoOptions) {
     time,
     nomeAgendaId,
     agendaEhProtocolo,
+    agendaEhPacote,
     protocoloClienteId,
     protocoloModeloId,
     protocolosClienteCarregando,
@@ -383,6 +422,7 @@ export function useCriarAgendamento(options: UseCriarAgendamentoOptions) {
     protocoloSelecionado,
     valorProtocolo,
     agendaEhProtocolo,
+    agendaEhPacote,
     formaCobranca,
     setFormaCobranca,
     protocolos,
@@ -391,6 +431,8 @@ export function useCriarAgendamento(options: UseCriarAgendamentoOptions) {
     protocolosDaCliente,
     protocoloClienteId,
     setProtocoloClienteId,
+    procedimentosVisita,
+    setProcedimentosVisita,
     protocoloModeloId,
     setProtocoloModeloId,
     protocoloCliente,

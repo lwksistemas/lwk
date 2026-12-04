@@ -143,6 +143,19 @@ class ProtocoloContrato(LojaIsolationMixin, models.Model):
         (DESCONTO_PERCENTUAL, "Porcentagem"),
     )
 
+    MODALIDADE_PROTOCOLO = "protocolo"
+    MODALIDADE_PACOTE = "pacote"
+    MODALIDADE_CHOICES = (
+        (MODALIDADE_PROTOCOLO, "Protocolo de tratamento"),
+        (MODALIDADE_PACOTE, "Pacote de procedimentos"),
+    )
+
+    modalidade = models.CharField(
+        max_length=20,
+        choices=MODALIDADE_CHOICES,
+        default=MODALIDADE_PROTOCOLO,
+        verbose_name="Modalidade",
+    )
     forma_cobranca = models.CharField(
         max_length=20, choices=FORMA_CHOICES, blank=True, default="", verbose_name="Forma de cobrança",
     )
@@ -175,7 +188,7 @@ class ProtocoloContrato(LojaIsolationMixin, models.Model):
     intervalo_quantidade = models.PositiveIntegerField(null=True, blank=True, verbose_name="Intervalo")
     intervalo_unidade = models.CharField(max_length=10, blank=True, default="", verbose_name="Unidade do intervalo")
     data_inicio = models.DateTimeField(null=True, blank=True, verbose_name="Primeira sessão")
-    sessoes = models.PositiveIntegerField(verbose_name="Sessões")
+    sessoes = models.PositiveIntegerField(null=True, blank=True, verbose_name="Sessões")
     composicao_version = models.PositiveSmallIntegerField(
         default=1,
         verbose_name="Versão da composição",
@@ -317,3 +330,39 @@ class ProtocoloContratoProduto(LojaIsolationMixin, models.Model):
 
     def __str__(self):
         return f"{self.produto_id} x{self.quantidade}"
+
+
+class ProtocoloContratoProdutoSessao(LojaIsolationMixin, models.Model):
+    """Quantidade de um produto ou equipamento em uma sessão. Não substitui a linha antiga."""
+
+    contrato = models.ForeignKey(
+        ProtocoloContrato,
+        on_delete=models.CASCADE,
+        related_name="produtos_por_sessao",
+        verbose_name="Contrato",
+    )
+    produto = models.ForeignKey(
+        ProdutoEstoque,
+        on_delete=models.PROTECT,
+        related_name="protocolos_por_sessao",
+        verbose_name="Produto",
+    )
+    sessao_numero = models.PositiveIntegerField(verbose_name="Número da sessão")
+    quantidade = models.DecimalField(max_digits=10, decimal_places=2, verbose_name="Quantidade nesta sessão")
+
+    objects = LojaIsolationManager()
+
+    class Meta:
+        app_label = "clinica_beleza"
+        db_table = "clinica_beleza_protocolo_contrato_produto_sessao"
+        verbose_name = "Produto por sessão do protocolo"
+        verbose_name_plural = "Produtos por sessão do protocolo"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["contrato", "produto", "sessao_numero"],
+                name="cb_protocolo_contrato_produto_sessao_uniq",
+            ),
+        ]
+
+    def __str__(self):
+        return f"S{self.sessao_numero} · {self.produto_id} x{self.quantidade}"

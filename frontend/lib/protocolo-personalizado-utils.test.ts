@@ -3,6 +3,7 @@ import {
   montarContaPacoteComQuantidades,
   montarResumoFinanceiroProtocoloForm,
   ratearLiquidoPorSessao,
+  ratearValor,
   rotuloSituacaoProtocolo,
   somaDistribuicao,
 } from "@/components/clinica-beleza/prontuario/protocolo-personalizado-utils";
@@ -36,6 +37,35 @@ describe("montarResumoFinanceiroProtocoloForm", () => {
     expect(resumo.quantidadeSessoes).toBe(4);
     expect(resumo.valorPorSessao).toBe(1075);
     expect(resumo.valorPorSessaoComDesconto).toBe(860);
+  });
+});
+
+describe("ratearValor do pacote 500 menos 100", () => {
+  it("fecha 80, 240 e 80", () => {
+    const conta = montarContaPacoteComQuantidades(
+      [
+        { preco: 100, quantidade: 1 },
+        { preco: 300, quantidade: 1 },
+        { preco: 100, quantidade: 1 },
+      ],
+      "total",
+      "fixo",
+      100,
+    );
+    expect(conta.bruto).toBe(500);
+    expect(conta.desconto).toBe(100);
+    expect(conta.liquido).toBe(400);
+    const pesos = [100, 300, 100];
+    expect(ratearValor(conta.desconto, pesos)).toEqual([20, 60, 20]);
+    const liquidos = ratearValor(conta.liquido, pesos);
+    expect(liquidos).toEqual([80, 240, 80]);
+    expect(liquidos.reduce((a, b) => a + b, 0)).toBe(400);
+  });
+
+  it("deixa o centavo restante na última linha", () => {
+    const partes = ratearValor(100, [1, 1, 1]);
+    expect(partes).toEqual([33.33, 33.33, 33.34]);
+    expect(partes.reduce((a, b) => a + b, 0)).toBe(100);
   });
 });
 

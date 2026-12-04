@@ -118,7 +118,7 @@ export function ProntuarioCabecalhoAcoes({
 
       <button type="button" onClick={onAbrirProtocolo} className={`${btnBase} ${btnAcao}`}>
         <ClipboardList size={16} className="shrink-0" />
-        <span>Protocolo personalizado</span>
+        <span>Pacotes e protocolos</span>
       </button>
     </>
   );

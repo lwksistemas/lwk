@@ -287,6 +287,28 @@ class ConsultaSerializer(TenantQuerysetMixin, serializers.ModelSerializer):
         liquido = Decimal(str(contrato.valor_total or 0))
         forma = (contrato.forma_cobranca or "").strip()
         quitado = protocolo_quitado(contrato)
+        if getattr(contrato, "modalidade", "") == "pacote":
+            from ..pacote_quantidades import limitar_cobranca_ao_saldo
+            from ..protocolo_acompanhamento import montar_acompanhamento_contrato
+
+            recebido = Decimal(str(montar_acompanhamento_contrato(contrato).get("valor_recebido") or 0))
+            saldo = (liquido - recebido).quantize(Decimal("0.01"))
+            visita = sum(
+                (Decimal(str(item.valor or 0)) for item in appointment.appointment_procedures.all()),
+                Decimal("0.00"),
+            )
+            parcela = Decimal("0.00") if quitado else limitar_cobranca_ao_saldo([visita], saldo)[0]
+            return {
+                "nome": contrato.nome or "Pacote de procedimentos",
+                "forma_cobranca": forma,
+                "valor_total": float(liquido),
+                "desconto": float((bruto - liquido).quantize(Decimal("0.01"))),
+                "sessoes": sessoes,
+                "sessao": None,
+                "valor_parcela": float(parcela),
+                "pendente": parcela > 0,
+                "quitado": quitado,
+            }
         pendente = (not quitado) and (
             forma not in ("POR_CONSULTA", "TOTAL") or not contrato_tem_recebimento(contrato)
         )

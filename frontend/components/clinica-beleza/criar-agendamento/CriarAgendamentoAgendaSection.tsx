@@ -9,7 +9,6 @@ import {
 import { intervaloAgendaMinutos } from "@/lib/intervalo-agenda";
 import type { UseCriarAgendamentoReturn } from "@/hooks/clinica-beleza/useCriarAgendamento";
 import { entityName } from "@/lib/clinica-beleza-entities";
-import { normalizarTipoAgendaNome } from "@/lib/clinica-beleza-tipo-agenda";
 import {
   dividirValorProtocolo,
   formatarValorProtocolo,
@@ -62,14 +61,6 @@ type Props = Pick<
   | "retornoInfo"
   | "protocoloSelecionado"
   | "protocoloCliente"
-  | "protocolos"
-  | "protocolosClienteCarregando"
-  | "protocolosDaCliente"
-  | "protocoloClienteId"
-  | "setProtocoloClienteId"
-  | "protocoloModeloId"
-  | "setProtocoloModeloId"
-  | "setSelectedProcedures"
   | "notes"
   | "setNotes"
 >;
@@ -98,21 +89,10 @@ export function CriarAgendamentoAgendaSection({
   retornoInfo,
   protocoloSelecionado,
   protocoloCliente,
-  protocolos,
-  protocolosClienteCarregando,
-  protocolosDaCliente,
-  protocoloClienteId,
-  setProtocoloClienteId,
-  protocoloModeloId,
-  setProtocoloModeloId,
-  setSelectedProcedures,
   notes,
   setNotes,
 }: Props) {
   const inputClass = CRIAR_AGENDAMENTO_INPUT_CLASS;
-  const protocoloEscolhido = Boolean(protocoloSelecionado || protocoloCliente);
-  const tipoSelecionado = nomesAgenda.find((item) => item.id === nomeAgendaId);
-  const agendaEhProtocolo = normalizarTipoAgendaNome(tipoSelecionado?.nome || "") === "PROTOCOLO";
 
   const slotsHorario = buildTimeSlotOptions(
     6,
@@ -227,22 +207,6 @@ export function CriarAgendamentoAgendaSection({
         </div>
       </div>
 
-      {agendaEhProtocolo && patientId && protocoloEscolhido &&
-      (protocolosClienteCarregando || protocolosDaCliente.length > 0 || protocolos.length > 1) ? (
-        <CriarAgendamentoProtocoloEscolha
-          inputClass={inputClass}
-          protocolosClienteCarregando={protocolosClienteCarregando}
-          protocolosDaCliente={protocolosDaCliente}
-          protocolos={protocolos}
-          protocoloClienteId={protocoloClienteId}
-          setProtocoloClienteId={setProtocoloClienteId}
-          protocoloModeloId={protocoloModeloId}
-          setProtocoloModeloId={setProtocoloModeloId}
-          setSelectedProcedures={setSelectedProcedures}
-          protocoloSelecionado={protocoloSelecionado}
-        />
-      ) : null}
-
       {retornoInfo?.elegivel && patientId && !protocoloSelecionado && !protocoloCliente ? (
         <div className="p-2 rounded-lg text-xs leading-snug bg-emerald-50 dark:bg-emerald-900/20 text-emerald-800 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
           {formatRetornoBannerMensagem(retornoInfo, selectedProcedures.length > 0)}
@@ -271,6 +235,7 @@ export function ProtocoloCobrancaBox({
   intervaloQuantidade,
   intervaloUnidade,
   valorPacote,
+  partesComposicao,
   forma,
   onForma,
   isConsulta,
@@ -282,14 +247,19 @@ export function ProtocoloCobrancaBox({
   intervaloQuantidade: number;
   intervaloUnidade: "dias" | "semanas" | "meses";
   valorPacote: number;
+  partesComposicao?: number[];
   forma: "POR_CONSULTA" | "TOTAL";
   onForma: (forma: "POR_CONSULTA" | "TOTAL") => void;
   isConsulta: boolean;
   totalDestaVisita: number;
   ocultarResumo?: boolean;
 }) {
-  const partes = dividirValorProtocolo(valorPacote, sessoes, "POR_CONSULTA");
+  const iguais = partesComposicao && partesComposicao.length > 0
+    ? partesComposicao
+    : dividirValorProtocolo(valorPacote, sessoes, "POR_CONSULTA");
+  const partes = forma === "TOTAL" ? dividirValorProtocolo(valorPacote, sessoes, "TOTAL") : iguais;
   const parcela = formatarValorProtocolo(partes[0] || 0);
+  const composicaoVaria = forma !== "TOTAL" && partes.some((valor) => valor !== partes[0]);
   const pacote = formatarValorProtocolo(valorPacote);
 
   return (
@@ -312,7 +282,11 @@ export function ProtocoloCobrancaBox({
             checked={forma === "POR_CONSULTA"}
             onChange={() => onForma("POR_CONSULTA")}
           />
-          <span>Por atendimento — {sessoes}x de {parcela}</span>
+          <span>
+            {composicaoVaria
+              ? `Por atendimento — cada sessão com a composição contratada. A primeira: ${parcela}`
+              : `Por atendimento — ${sessoes}x de ${parcela}`}
+          </span>
         </label>
         <label className="flex items-start gap-2 text-gray-700 dark:text-gray-300">
           <input
@@ -347,33 +321,44 @@ export function ProtocoloCobrancaBox({
 
 export function CriarAgendamentoProtocoloEscolha({
   inputClass,
+  modo = "protocolo",
   protocolosClienteCarregando,
   protocolosDaCliente,
   protocolos,
   protocoloClienteId,
   setProtocoloClienteId,
+  procedimentosVisita,
+  setProcedimentosVisita,
   protocoloModeloId,
   setProtocoloModeloId,
   setSelectedProcedures,
   protocoloSelecionado,
-}: Pick<
+}: { modo?: "protocolo" | "pacote" } & Pick<
   UseCriarAgendamentoReturn,
   | "protocolosClienteCarregando"
   | "protocolosDaCliente"
   | "protocolos"
   | "protocoloClienteId"
   | "setProtocoloClienteId"
+  | "procedimentosVisita"
+  | "setProcedimentosVisita"
   | "protocoloModeloId"
   | "setProtocoloModeloId"
   | "setSelectedProcedures"
   | "protocoloSelecionado"
 > & { inputClass: string }) {
+  const lista = protocolosDaCliente.filter((item) =>
+    modo === "pacote" ? item.modalidade === "pacote" : item.modalidade !== "pacote",
+  );
+  const pacote = lista.find((item) => item.id === protocoloClienteId);
+  const disponiveis = modo === "pacote" ? pacote?.procedimentos_disponiveis || [] : [];
   return (
     <div className="space-y-2">
-      <FieldLabel>Protocolo *</FieldLabel>
+      <FieldLabel>{modo === "pacote" ? "Pacote *" : "Protocolo *"}</FieldLabel>
       {protocolosClienteCarregando ? (
         <p className="text-sm text-gray-500">Carregando protocolos...</p>
-      ) : protocolosDaCliente.length > 0 ? (
+      ) : lista.length > 0 ? (
+        <div className="space-y-2">
         <select
           value={protocoloClienteId}
           onChange={(e) => {
@@ -385,13 +370,32 @@ export function CriarAgendamentoProtocoloEscolha({
           className={inputClass}
           required
         >
-          <option value="">Selecione o protocolo</option>
-          {protocolosDaCliente.map((item) => (
+          <option value="">{modo === "pacote" ? "Selecione o pacote" : "Selecione o protocolo"}</option>
+          {lista.map((item) => (
             <option key={`cliente-${item.id}`} value={item.id}>
               {item.nome}
             </option>
           ))}
         </select>
+        {disponiveis.length > 0 ? (
+          <div className="space-y-1 rounded-lg border border-gray-200 p-2 dark:border-neutral-700">
+            <p className="text-xs text-gray-500">Procedimentos ainda disponíveis. Sem marcação, a visita leva todos. Cancelados não entram na conta.</p>
+            {disponiveis.map((item) => (
+              <label key={item.id} className="flex items-center gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  checked={procedimentosVisita.includes(item.id)}
+                  onChange={(e) => setProcedimentosVisita((atual) => e.target.checked ? [...atual, item.id] : atual.filter((id) => id !== item.id))}
+                />
+                <span>{item.nome}</span>
+                <span className="text-xs text-gray-500">{item.quantidade} pendente{item.quantidade === 1 ? "" : "s"}</span>
+              </label>
+            ))}
+          </div>
+        ) : null}
+        </div>
+      ) : modo === "pacote" ? (
+        <p className="text-sm text-gray-500">Este paciente não tem pacote com procedimentos pendentes.</p>
       ) : protocolos.length > 1 ? (
         <div className="space-y-2">
           {protocolos.map((item) => {

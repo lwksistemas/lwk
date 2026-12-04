@@ -45,6 +45,7 @@ class AgendaPedeProtocoloTests(SimpleTestCase):
     def test_so_o_tipo_protocolo_marca_o_pacote(self):
         self.assertTrue(agenda_pede_protocolo(SimpleNamespace(nome="Protocolo")))
         self.assertFalse(agenda_pede_protocolo(SimpleNamespace(nome="Consulta")))
+        self.assertFalse(agenda_pede_protocolo(SimpleNamespace(nome="Pacote")))
         self.assertFalse(agenda_pede_protocolo(None))
 
 

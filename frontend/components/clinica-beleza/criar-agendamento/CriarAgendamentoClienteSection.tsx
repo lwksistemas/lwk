@@ -20,6 +20,9 @@ type Props = Pick<
   | "protocoloCliente"
   | "protocoloSelecionado"
   | "agendaEhProtocolo"
+  | "agendaEhPacote"
+  | "procedimentosVisita"
+  | "setProcedimentosVisita"
   | "valorProtocolo"
   | "formaCobranca"
   | "setFormaCobranca"
@@ -49,6 +52,9 @@ export function CriarAgendamentoClienteSection({
   protocoloCliente,
   protocoloSelecionado,
   agendaEhProtocolo,
+  agendaEhPacote,
+  procedimentosVisita,
+  setProcedimentosVisita,
   valorProtocolo,
   formaCobranca,
   setFormaCobranca,
@@ -84,7 +90,52 @@ export function CriarAgendamentoClienteSection({
         />
       </AgendamentoSectionCard>
 
-      {protocoloCliente ? (
+      {agendaEhPacote && protocoloCliente?.modalidade === "pacote" ? (
+        <div className="rounded-xl border border-gray-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 p-3.5 shadow-sm">
+          <div className="flex items-start justify-between gap-2">
+            <div>
+              <p className="text-xs font-medium text-gray-500 dark:text-gray-400">Pacote do paciente</p>
+              <p className="mt-0.5 text-sm font-semibold text-gray-900 dark:text-gray-100">{protocoloCliente.nome}</p>
+            </div>
+            <button
+              type="button"
+              className="text-xs text-gray-500"
+              onClick={() => {
+                setProtocoloClienteId("");
+                setProcedimentosVisita([]);
+              }}
+            >
+              Trocar
+            </button>
+          </div>
+          <p className="mt-2 text-sm">Valor contratado {formatCurrency(protocoloCliente.valor_total)}</p>
+          <p className="mt-1 text-xs text-gray-500">
+            Esta visita usa só a data informada. Os demais procedimentos podem ser feitos em outra data.
+          </p>
+          <div className="mt-3 space-y-1">
+            {(protocoloCliente.procedimentos_disponiveis || []).map((item) => (
+              <label key={item.id} className="flex items-center gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  checked={procedimentosVisita.includes(item.id)}
+                  onChange={(e) =>
+                    setProcedimentosVisita((atual) =>
+                      e.target.checked ? [...atual, item.id] : atual.filter((id) => id !== item.id),
+                    )
+                  }
+                />
+                <span>{item.nome}</span>
+                <span className="text-xs text-gray-500">
+                  {item.quantidade} pendente{item.quantidade === 1 ? "" : "s"}
+                </span>
+              </label>
+            ))}
+          </div>
+          <p className="mt-2 text-xs text-gray-500">
+            Sem marcação, a visita leva todos os pendentes. Cancelados não entram na conta. O desconto contratado e o que já foi pago evitam cobrança duplicada.
+          </p>
+        </div>
+      ) : protocoloCliente && protocoloCliente.modalidade !== "pacote" ? (
         <div className="rounded-xl border border-gray-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 p-3.5 shadow-sm">
           <p className="text-xs font-medium text-gray-500 dark:text-gray-400">Protocolo do paciente</p>
           <p className="mt-0.5 text-sm font-semibold text-gray-900 dark:text-gray-100">{protocoloCliente.nome}</p>
@@ -115,6 +166,7 @@ export function CriarAgendamentoClienteSection({
               intervaloQuantidade={protocoloCliente.intervalo_quantidade || 1}
               intervaloUnidade={protocoloCliente.intervalo_unidade || "dias"}
               valorPacote={Number(protocoloCliente.valor_total) || 0}
+              partesComposicao={(protocoloCliente.valores_sessoes || []).map((valor) => Number(valor) || 0)}
               forma={formaCobranca}
               onForma={setFormaCobranca}
               isConsulta={isConsulta}
@@ -152,22 +204,27 @@ export function CriarAgendamentoClienteSection({
             />
           </div>
         </div>
-      ) : agendaEhProtocolo && patientId ? (
+      ) : (agendaEhProtocolo || agendaEhPacote) && patientId ? (
         <CriarAgendamentoProtocoloEscolha
           inputClass={CRIAR_AGENDAMENTO_INPUT_CLASS}
+          modo={agendaEhPacote ? "pacote" : "protocolo"}
           protocolosClienteCarregando={protocolosClienteCarregando}
           protocolosDaCliente={protocolosDaCliente}
           protocolos={protocolos}
           protocoloClienteId={protocoloClienteId}
           setProtocoloClienteId={setProtocoloClienteId}
+          procedimentosVisita={procedimentosVisita}
+          setProcedimentosVisita={setProcedimentosVisita}
           protocoloModeloId={protocoloModeloId}
           setProtocoloModeloId={setProtocoloModeloId}
           setSelectedProcedures={setSelectedProcedures}
           protocoloSelecionado={protocoloSelecionado}
         />
-      ) : agendaEhProtocolo ? (
+      ) : agendaEhProtocolo || agendaEhPacote ? (
         <p className="text-sm text-gray-500 dark:text-gray-400 px-1">
-          Selecione a cliente para escolher o protocolo.
+          {agendaEhPacote
+            ? "Selecione a cliente para escolher o pacote."
+            : "Selecione a cliente para escolher o protocolo."}
         </p>
       ) : null}
     </div>

@@ -12,6 +12,7 @@ import {
   montarContaPacoteComQuantidades,
   montarResumoFinanceiroProtocoloForm,
   podarDistribuicao,
+  ratearValor,
   rotuloSituacaoProtocolo,
   somaDistribuicao,
   type CelulaDistribuicao,
@@ -32,6 +33,7 @@ interface ProcedimentoOpcao extends Opcao {
 
 interface ProdutoOpcao extends Opcao {
   unidade_medida: string;
+  tipo_item?: string;
   categoria: string;
   categoria_nome: string;
 }
@@ -56,8 +58,13 @@ interface ProcedimentoEscolhido extends ProcedimentoOpcao {
 
 interface ProtocoloSalvo {
   id: number;
+  modalidade?: "pacote" | "protocolo";
+  situacao_financeira?: string;
+  procedimentos_contratados?: number;
+  procedimentos_realizados?: number;
+  procedimentos_pendentes?: number;
   nome: string;
-  sessoes: number;
+  sessoes: number | null;
   intervalo_quantidade: number;
   intervalo_unidade: string;
   tempo_minutos: number;
@@ -101,6 +108,8 @@ interface ProdutoEscolhido {
   nome: string;
   quantidade: string;
   unidade: string;
+  tipo_item?: string;
+  sessoes?: number[];
 }
 
 interface ProtocoloPersonalizadoModalProps {
@@ -160,6 +169,8 @@ export function ProtocoloPersonalizadoModal({ patientId, onClose }: ProtocoloPer
   const [unidade, setUnidade] = useState("dias");
   const [tempo, setTempo] = useState("40");
   const [nome, setNome] = useState("");
+  const [modalidadeForm, setModalidadeForm] = useState<"" | "pacote" | "protocolo">("");
+  const [sessoesProduto, setSessoesProduto] = useState<number[]>([]);
   const [etapas, setEtapas] = useState(ETAPAS_VAZIAS);
 
   const carregarSalvos = async () => {
@@ -209,6 +220,8 @@ export function ProtocoloPersonalizadoModal({ patientId, onClose }: ProtocoloPer
     setUnidade("dias");
     setTempo("40");
     setNome("");
+    setModalidadeForm("");
+    setSessoesProduto([]);
     setEtapas(ETAPAS_VAZIAS);
     setCategoriaProcedimento("");
     setProcedimentoId("");
@@ -232,14 +245,15 @@ export function ProtocoloPersonalizadoModal({ patientId, onClose }: ProtocoloPer
         distribuicao: dist,
       };
     }));
-    setProdutos(item.produtos);
+    setModalidadeForm(item.modalidade === "pacote" ? "pacote" : "protocolo");
+    setProdutos(item.produtos.map((produto) => ({ ...produto, sessoes: produto.sessoes || [] })));
     setDescontoEscopo(item.desconto_escopo === "individual" ? "individual" : "total");
     setDescontoTipo(item.desconto_tipo === "fixo" ? "fixo" : "percentual");
     setDescontoValor(item.desconto_valor);
-    setSessoes(String(item.sessoes));
-    setIntervalo(String(item.intervalo_quantidade));
+    setSessoes(String(item.sessoes || 4));
+    setIntervalo(String(item.intervalo_quantidade || 15));
     setUnidade(item.intervalo_unidade || "dias");
-    setTempo(String(item.tempo_minutos));
+    setTempo(String(item.tempo_minutos || 40));
     setNome(item.nome === "Protocolo personalizado" ? "" : item.nome);
     setEtapas({
       materiais_necessarios: item.materiais_necessarios || "",
@@ -310,11 +324,21 @@ export function ProtocoloPersonalizadoModal({ patientId, onClose }: ProtocoloPer
     descontoTipo,
     Number(String(descontoValor).replace(",", ".")) || 0,
   );
-  const resumoFinanceiro = montarResumoFinanceiroProtocoloForm(conta, sessoes);
+  const ehPacote = modalidadeForm === "pacote";
+  const resumoFinanceiro = montarResumoFinanceiroProtocoloForm(conta, ehPacote ? 1 : sessoes);
   const sessoesNum = Math.max(1, Math.floor(Number(sessoes) || 1));
-  const gradeInconsistente = escolhidos.some(
+  const gradeInconsistente = !ehPacote && escolhidos.some(
     (item) => somaDistribuicao(item.distribuicao) !== item.quantidade,
   );
+  const partesDesconto = ratearValor(
+    conta.desconto,
+    escolhidos.map((item) => (Number(item.preco) || 0) * item.quantidade),
+  );
+  const liquidosLinha = ratearValor(
+    conta.liquido,
+    escolhidos.map((item) => (Number(item.preco) || 0) * item.quantidade),
+  );
+  const mostrarRateio = ehPacote && descontoEscopo === "total";
 
   useEffect(() => {
     setEscolhidos((lista) =>
@@ -429,16 +453,27 @@ export function ProtocoloPersonalizadoModal({ patientId, onClose }: ProtocoloPer
       setErroProduto("Informe uma quantidade maior que zero.");
       return;
     }
+    if (!ehPacote && sessoesProduto.length === 0) {
+      setErroProduto("Marque em quais sessões o item será usado.");
+      return;
+    }
     setProdutos((lista) => [
       ...lista,
-      { produto_id: item.id, nome: item.nome, quantidade: qtd, unidade: item.unidade_medida },
+      {
+        produto_id: item.id,
+        nome: item.nome,
+        quantidade: qtd,
+        unidade: item.unidade_medida,
+        tipo_item: item.tipo_item,
+        sessoes: [...sessoesProduto],
+      },
     ]);
     setProdutoId("");
     setQuantidade("1");
     setErroProduto("");
   };
 
-  const mostrarFormulario = salvos.length === 0 || editandoId !== null || criandoNovo;
+  const mostrarFormulario = modalidadeForm === "pacote" || modalidadeForm === "protocolo";
   const formularioBloqueado = somenteLeitura;
 
   const salvar = async () => {
@@ -447,26 +482,28 @@ export function ProtocoloPersonalizadoModal({ patientId, onClose }: ProtocoloPer
       setErro("Inclua ao menos um procedimento.");
       return;
     }
-    if (gradeInconsistente) {
+    if (!ehPacote && gradeInconsistente) {
       setErro("A soma das aplicações na grade precisa ser igual à quantidade de cada procedimento.");
       return;
     }
-    if (escolhidos.some((item) => item.distribuicao.length === 0)) {
+    if (!ehPacote && escolhidos.some((item) => item.distribuicao.length === 0)) {
       setErro("Informe em quais sessões cada procedimento será aplicado.");
       return;
     }
     setSalvando(true);
     const corpo = {
+      modalidade: ehPacote ? "pacote" : "protocolo",
       procedimentos: escolhidos.map((item) => ({
         procedure: item.id,
         quantidade: item.quantidade,
-        distribuicao: item.distribuicao,
+        distribuicao: ehPacote ? [] : item.distribuicao,
         desconto_tipo: descontoEscopo === "individual" ? item.desconto_tipo : "",
         desconto_valor: descontoEscopo === "individual" ? item.desconto_valor || "0" : "0",
       })),
-      produtos: produtos.map((item) => ({
+      produtos: ehPacote ? [] : produtos.map((item) => ({
         produto_id: item.produto_id,
         quantidade: item.quantidade,
+        sessoes: item.sessoes?.length ? item.sessoes : Array.from({ length: sessoesNum }, (_, i) => i + 1),
       })),
       desconto_escopo: descontoEscopo,
       desconto_tipo: descontoTipo,
@@ -507,11 +544,14 @@ export function ProtocoloPersonalizadoModal({ patientId, onClose }: ProtocoloPer
         <div className="shrink-0 flex items-start justify-between gap-3 px-5 py-3.5 border-b border-gray-200 dark:border-neutral-700">
           <div className="min-w-0">
             <h3 id="protocolo-personalizado-titulo" className="text-lg font-semibold text-gray-900 dark:text-white">
-              Protocolo personalizado
+              {ehPacote ? "Pacote de procedimentos" : modalidadeForm === "protocolo" ? "Protocolo de tratamento" : "Pacotes e protocolos"}
             </h3>
             <p className="text-sm text-gray-500 mt-0.5">
-              Crie um plano de tratamento exclusivo para o paciente, definindo procedimentos, sessões,
-              produtos e condições comerciais.
+              {ehPacote
+                ? "Combine procedimentos e ofereça um desconto comercial. O cadastro não gera recebimento."
+                : modalidadeForm === "protocolo"
+                  ? "Planejamento clínico com sessões, procedimentos, produtos e cuidados."
+                  : "Selecione o tipo de contratação ou consulte o que já está no prontuário."}
             </p>
           </div>
           <button type="button" onClick={onClose} className="p-1.5 rounded-lg text-gray-500" aria-label="Fechar">
@@ -526,25 +566,38 @@ export function ProtocoloPersonalizadoModal({ patientId, onClose }: ProtocoloPer
             <>
               <div className="space-y-2">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <p className="text-sm font-medium text-gray-900 dark:text-white">Protocolos do paciente</p>
-                  {salvos.length > 0 && !criandoNovo && editandoId === null ? (
+                  <p className="text-sm font-medium text-gray-900 dark:text-white">Pacotes e protocolos do paciente</p>
+                  {salvos.length > 0 && mostrarFormulario ? (
                     <button
                       type="button"
-                      onClick={iniciarNovo}
+                      onClick={limparFormulario}
                       className="rounded-lg border border-gray-300 px-2.5 py-1 text-xs dark:border-neutral-600"
                     >
-                      Novo protocolo
+                      Voltar à lista
                     </button>
                   ) : null}
                 </div>
                 {salvos.length === 0 ? (
-                  <p className="text-sm text-gray-500">Nenhum protocolo personalizado ainda.</p>
+                  <p className="text-sm text-gray-500">Nenhum pacote ou protocolo ainda.</p>
                 ) : (
                   salvos.map((item) => {
-                    const realizadas = item.sessoes_realizadas ?? 0;
-                    const restantes = item.sessoes_restantes ?? Math.max(0, item.sessoes - realizadas);
+                    const ehItemPacote = item.modalidade === "pacote";
+                    const realizadas = ehItemPacote
+                      ? item.procedimentos_realizados ?? 0
+                      : item.sessoes_realizadas ?? 0;
+                    const restantes = ehItemPacote
+                      ? item.procedimentos_pendentes ?? 0
+                      : item.sessoes_restantes ?? Math.max(0, (item.sessoes || 0) - realizadas);
+                    const contratados = ehItemPacote
+                      ? item.procedimentos_contratados ?? 0
+                      : item.sessoes || 0;
                     const progresso = item.progresso_percentual ?? 0;
                     const situacao = rotuloSituacaoProtocolo(item.situacao || "aguardando_inicio");
+                    const financeiro = item.situacao_financeira === "quitado"
+                      ? "Quitado"
+                      : item.situacao_financeira === "parcial"
+                        ? "Parcial"
+                        : "Em aberto";
                     const proxima = item.proxima_sessao?.data
                       ? new Date(item.proxima_sessao.data).toLocaleString("pt-BR", {
                           day: "2-digit",
@@ -564,6 +617,12 @@ export function ProtocoloPersonalizadoModal({ patientId, onClose }: ProtocoloPer
                             <div className="flex flex-wrap items-center gap-2">
                               <p className="font-semibold break-words text-gray-900 dark:text-gray-50">{item.nome}</p>
                               <span className="rounded-full bg-gray-100 px-2 py-0.5 text-[11px] font-medium text-gray-600 dark:bg-neutral-800 dark:text-gray-300">
+                                {ehItemPacote ? "Pacote" : "Protocolo"}
+                              </span>
+                              <span className="rounded-full bg-gray-100 px-2 py-0.5 text-[11px] font-medium text-gray-600 dark:bg-neutral-800 dark:text-gray-300">
+                                {financeiro}
+                              </span>
+                              <span className="rounded-full bg-gray-100 px-2 py-0.5 text-[11px] font-medium text-gray-600 dark:bg-neutral-800 dark:text-gray-300">
                                 {situacao}
                               </span>
                             </div>
@@ -574,14 +633,13 @@ export function ProtocoloPersonalizadoModal({ patientId, onClose }: ProtocoloPer
                               {item.profissional_nome ? ` · ${item.profissional_nome}` : ""}
                             </p>
                             <div className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1 text-xs text-gray-600 dark:text-gray-300 sm:grid-cols-4">
-                              <span>Total {item.sessoes}</span>
-                              <span>Feitas {realizadas}</span>
-                              <span>Agenda {item.sessoes_agendadas ?? item.na_agenda}</span>
-                              <span>Restam {restantes}</span>
+                              <span>{ehItemPacote ? "Contratados" : "Sessões"} {contratados}</span>
+                              <span>Feitos {realizadas}</span>
+                              <span>Pendentes {restantes}</span>
                               <span>Contratado {formatCurrency(item.valor_total)}</span>
                               <span>Recebido {formatCurrency(item.valor_recebido || 0)}</span>
                               <span>Saldo {formatCurrency(item.saldo || item.valor_total)}</span>
-                              <span>{proxima ? `Próxima ${proxima}` : "Sem próxima sessão"}</span>
+                              <span>{proxima ? `Próxima ${proxima}` : "Sem próximo horário"}</span>
                             </div>
                             <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-gray-100 dark:bg-neutral-800">
                               <div
@@ -635,22 +693,41 @@ export function ProtocoloPersonalizadoModal({ patientId, onClose }: ProtocoloPer
                   })
                 )}
               </div>
+              {!mostrarFormulario ? (
+                <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                  <button
+                    type="button"
+                    onClick={() => { limparFormulario(); setModalidadeForm("pacote"); setCriandoNovo(true); }}
+                    className="rounded-xl border border-gray-200 p-4 text-left hover:border-[color:var(--cb-primary)] dark:border-neutral-700"
+                  >
+                    <p className="text-sm font-semibold" style={{ color: "var(--cb-primary)" }}>Pacote de procedimentos</p>
+                    <p className="mt-1 text-xs text-gray-500">Combine procedimentos e ofereça descontos especiais ao cliente.</p>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => { limparFormulario(); setModalidadeForm("protocolo"); setCriandoNovo(true); }}
+                    className="rounded-xl border border-gray-200 p-4 text-left hover:border-[color:var(--cb-primary)] dark:border-neutral-700"
+                  >
+                    <p className="text-sm font-semibold" style={{ color: "var(--cb-primary)" }}>Protocolo de tratamento</p>
+                    <p className="mt-1 text-xs text-gray-500">Planejamento clínico com sessões, procedimentos, produtos e cuidados.</p>
+                  </button>
+                </div>
+              ) : null}
               {mostrarFormulario ? (
               <fieldset disabled={formularioBloqueado} className="min-w-0 border-0 p-0 m-0 disabled:opacity-90">
               <div className="grid grid-cols-1 md:grid-cols-2 gap-x-8 gap-y-4 items-start">
-              <div className="space-y-4 min-w-0">
-              <div className="space-y-4 border-t border-gray-200 dark:border-neutral-700 pt-4">
+              <div className="space-y-4 border border-gray-200 dark:border-neutral-700 rounded-xl p-3">
                 <p className={SECAO}>
                   {somenteLeitura
                     ? "Visão do protocolo"
                     : editandoId
                       ? "Editar protocolo"
-                      : "Dados do protocolo"}
+                      : ehPacote ? "Dados do pacote" : "Dados do protocolo"}
                 </p>
                 <div className="grid grid-cols-1 sm:grid-cols-[minmax(0,1fr)_8rem] gap-3">
                   <label className="text-sm block min-w-0">
-                    Nome do protocolo *
-                    <input value={nome} onChange={(e) => setNome(e.target.value)} placeholder="Protocolo personalizado" className={`${CAMPO} mt-1`} />
+                    {ehPacote ? "Nome do pacote *" : "Nome do protocolo *"}
+                    <input value={nome} onChange={(e) => setNome(e.target.value)} placeholder={ehPacote ? "Nome do pacote" : "Protocolo personalizado"} className={`${CAMPO} mt-1`} />
                   </label>
                   <label className="text-sm block min-w-0">
                     Tempo estimado (min) *
@@ -658,11 +735,14 @@ export function ProtocoloPersonalizadoModal({ patientId, onClose }: ProtocoloPer
                   </label>
                 </div>
                 <p className="text-xs text-gray-500">
-                  Protocolo exclusivo deste paciente. Ele é diferente do protocolo global da clínica.
+                  {ehPacote
+                    ? "Os preços ficam os do momento do contrato, mesmo se a tabela da clínica mudar."
+                    : "Protocolo exclusivo deste paciente. Ele é diferente do protocolo global da clínica."}
                 </p>
               </div>
-              <div className="space-y-4 border-t border-gray-200 dark:border-neutral-700 pt-4">
+              <div className="space-y-4 border border-gray-200 dark:border-neutral-700 rounded-xl p-3">
                 <p className={SECAO}>Condições comerciais</p>
+                {ehPacote ? null : (
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <label className="text-sm min-w-0">Sessões *
                     <input value={sessoes} onChange={(e) => setSessoes(e.target.value)} className={`${CAMPO} mt-1`} inputMode="numeric" />
@@ -678,15 +758,32 @@ export function ProtocoloPersonalizadoModal({ patientId, onClose }: ProtocoloPer
                     </select>
                   </label>
                 </div>
+                )}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <label className="text-sm">
+                    Tipo de desconto
+                    <select value={descontoTipo} onChange={(e) => setDescontoTipo(e.target.value as DescontoTipo)} className={`${CAMPO} mt-1`}>
+                      <option value="fixo">Valor em reais</option>
+                      <option value="percentual">Porcentagem</option>
+                    </select>
+                  </label>
+                  <label className="text-sm">
+                    Desconto
+                    <input value={descontoValor} onChange={(e) => setDescontoValor(e.target.value)} className={`${CAMPO} mt-1`} inputMode="decimal" />
+                  </label>
+                </div>
                 <p className="text-xs text-gray-500">
-                  O intervalo é entre uma sessão e a outra. Na agenda, a secretaria escolhe o tipo Protocolo, a profissional, o local e a primeira sessão. Depois de Cliente presente, o recebimento escolhe o valor total com desconto ou o parcelamento por sessão.
+                  {ehPacote
+                    ? "O desconto geral é dividido entre os procedimentos e a soma fecha o valor contratado. O recebimento continua no fluxo financeiro."
+                    : "O intervalo é entre uma sessão e a outra. O cadastro não gera recebimento."}
                 </p>
               </div>
-              </div>
-              <div className="space-y-4 min-w-0 border-t border-gray-200 dark:border-neutral-700 pt-4 md:col-span-2">
-                <p className={SECAO}>Procedimentos do protocolo</p>
+              <div className="space-y-4 min-w-0 border border-gray-200 dark:border-neutral-700 rounded-xl p-3 md:col-span-2">
+                <p className={SECAO}>{ehPacote ? "Procedimentos do pacote" : "Procedimentos do protocolo"}</p>
                 <p className="text-xs text-gray-500">
-                  Quantidade = aplicações no pacote (não confundir com o número de sessões). Distribua na grade em quais sessões cada um entra.
+                  {ehPacote
+                    ? "A quantidade contratada pode ser feita no mesmo atendimento ou em datas diferentes."
+                    : "A quantidade de aplicações é independente do número de sessões. Distribua na grade."}
                 </p>
               <div className="grid grid-cols-1 sm:grid-cols-[minmax(0,11rem)_minmax(0,1fr)_auto] gap-2 min-w-0">
                 <select
@@ -745,14 +842,18 @@ export function ProtocoloPersonalizadoModal({ patientId, onClose }: ProtocoloPer
                           <th className="px-3 py-2 font-medium">Procedimento</th>
                           <th className="px-3 py-2 font-medium whitespace-nowrap">Valor unit.</th>
                           <th className="px-3 py-2 font-medium">Qtd</th>
+                          {mostrarRateio ? <th className="px-3 py-2 font-medium whitespace-nowrap">Subtotal</th> : null}
+                          {mostrarRateio ? <th className="px-3 py-2 font-medium whitespace-nowrap">Desconto</th> : null}
                           <th className="px-3 py-2 font-medium whitespace-nowrap">Total</th>
                           <th className="px-3 py-2 font-medium w-10" aria-label="Ações" />
                         </tr>
                       </thead>
                       <tbody>
-                        {escolhidos.map((item) => {
+                        {escolhidos.map((item, indice) => {
                           const unit = Number(item.preco) || 0;
                           const totalLinha = Math.round(unit * item.quantidade * 100) / 100;
+                          const descontoLinha = mostrarRateio ? partesDesconto[indice] || 0 : 0;
+                          const liquidoLinha = mostrarRateio ? liquidosLinha[indice] || 0 : totalLinha;
                           return (
                             <tr key={item.id} className="border-t border-gray-100 dark:border-neutral-800">
                               <td className="px-3 py-2 min-w-0">
@@ -809,7 +910,9 @@ export function ProtocoloPersonalizadoModal({ patientId, onClose }: ProtocoloPer
                                   inputMode="numeric"
                                 />
                               </td>
-                              <td className="px-3 py-2 tabular-nums whitespace-nowrap font-medium">{formatCurrency(totalLinha)}</td>
+                              {mostrarRateio ? <td className="px-3 py-2 tabular-nums whitespace-nowrap">{formatCurrency(totalLinha)}</td> : null}
+                              {mostrarRateio ? <td className="px-3 py-2 tabular-nums whitespace-nowrap text-emerald-700 dark:text-emerald-300">{formatCurrency(descontoLinha)}</td> : null}
+                              <td className="px-3 py-2 tabular-nums whitespace-nowrap font-medium">{formatCurrency(liquidoLinha)}</td>
                               <td className="px-3 py-2">
                                 <button
                                   type="button"
@@ -826,8 +929,9 @@ export function ProtocoloPersonalizadoModal({ patientId, onClose }: ProtocoloPer
                       </tbody>
                     </table>
                   </div>
+                  {ehPacote ? null : (
                   <div className="space-y-2">
-                    <p className="text-sm font-medium text-gray-800 dark:text-gray-200">Grade por sessão</p>
+                    <p className="text-sm font-medium text-gray-800 dark:text-gray-200">Distribuição dos procedimentos por sessão</p>
                     <div className="overflow-x-auto rounded-lg border border-gray-200 dark:border-neutral-700">
                       <table className="min-w-full text-xs sm:text-sm">
                         <thead className="bg-gray-50 text-left text-gray-500 dark:bg-neutral-900/50 dark:text-gray-400">
@@ -846,7 +950,7 @@ export function ProtocoloPersonalizadoModal({ patientId, onClose }: ProtocoloPer
                             const ok = soma === item.quantidade;
                             return (
                               <tr key={`g-${item.id}`} className="border-t border-gray-100 dark:border-neutral-800">
-                                <td className="px-2 py-1.5 sticky left-0 bg-white dark:bg-neutral-800 max-w-[10rem] truncate">{item.nome}</td>
+                                <td className="px-2 py-1.5 sticky left-0 bg-white dark:bg-neutral-800 min-w-[12rem] whitespace-normal">{item.nome}</td>
                                 {Array.from({ length: sessoesNum }, (_, i) => {
                                   const sessao = i + 1;
                                   const cell = item.distribuicao.find((c) => c.sessao === sessao);
@@ -857,7 +961,7 @@ export function ProtocoloPersonalizadoModal({ patientId, onClose }: ProtocoloPer
                                         placeholder="0"
                                         aria-label={`${item.nome} sessão ${sessao}`}
                                         onChange={(e) => atualizarQtySessao(item.id, sessao, e.target.value)}
-                                        className={`${CAMPO} w-12 text-center px-1`}
+                                        className={`${CAMPO} w-10 text-center px-1`}
                                         inputMode="numeric"
                                       />
                                     </td>
@@ -889,34 +993,25 @@ export function ProtocoloPersonalizadoModal({ patientId, onClose }: ProtocoloPer
                     </div>
                     {gradeInconsistente ? (
                       <p className="text-xs text-red-600">Ajuste a grade: a soma por procedimento deve bater com a quantidade.</p>
-                    ) : null}
+                    ) : (
+                      <p className="text-xs text-emerald-700 dark:text-emerald-300">Todas as aplicações foram distribuídas corretamente.</p>
+                    )}
                   </div>
-                  {descontoEscopo === "total" ? (
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-w-md">
-                      <label className="text-sm">
-                        Tipo
-                        <select value={descontoTipo} onChange={(e) => setDescontoTipo(e.target.value as DescontoTipo)} className={`${CAMPO} mt-1`}>
-                          <option value="percentual">Porcentagem</option>
-                          <option value="fixo">Valor fixo (R$)</option>
-                        </select>
-                      </label>
-                      <label className="text-sm">
-                        {descontoTipo === "percentual" ? "Porcentagem" : "Valor (R$)"}
-                        <input value={descontoValor} onChange={(e) => setDescontoValor(e.target.value)} className={`${CAMPO} mt-1`} inputMode="decimal" />
-                      </label>
-                    </div>
-                  ) : null}
+                  )}
                   <p className="text-xs text-gray-500">
-                    Total do pacote {formatCurrency(conta.liquido)} (após desconto). A cobrança por sessão segue a composição da grade.
+                    {ehPacote
+                      ? `Total do pacote ${formatCurrency(conta.liquido)} após o desconto. A cobrança acontece no financeiro, não neste cadastro.`
+                      : `Total do pacote ${formatCurrency(conta.liquido)} (após desconto). A cobrança por sessão segue a composição da grade.`}
                   </p>
                 </div>
               ) : (
                 <p className="text-sm text-gray-500">Nenhum procedimento incluído.</p>
               )}
               </div>
+              {ehPacote ? null : (
               <div className="space-y-4 min-w-0 border-t border-gray-200 dark:border-neutral-700 pt-4 md:col-span-2">
               <div className="min-w-0 space-y-2">
-                <p className={SECAO}>Produtos por sessão</p>
+                <p className={SECAO}>Produtos e equipamentos por sessão</p>
                 <div className="grid grid-cols-1 sm:grid-cols-[minmax(0,11rem)_minmax(0,1fr)_5rem_auto] gap-2 min-w-0">
                   <select
                     value={categoriaProduto}
@@ -962,7 +1057,13 @@ export function ProtocoloPersonalizadoModal({ patientId, onClose }: ProtocoloPer
                 {erroProduto ? <p className="text-sm text-red-600">{erroProduto}</p> : null}
               {produtos.map((item) => (
                 <div key={item.produto_id} className="flex items-start gap-2 text-sm min-w-0">
-                  <span className="min-w-0 flex-1 break-words">{item.nome}</span>
+                  <span className="min-w-0 flex-1 break-words">
+                    <span className={`mr-2 rounded px-1.5 py-0.5 text-[10px] font-medium ${item.tipo_item === "equipamento" ? "bg-gray-200 text-gray-700 dark:bg-neutral-700 dark:text-gray-200" : "bg-[color-mix(in_srgb,var(--cb-primary)_12%,white)] text-[color:var(--cb-primary)]"}`}>
+                      {item.tipo_item === "equipamento" ? "Equipamento" : "Produto"}
+                    </span>
+                    {item.nome}
+                    {item.sessoes?.length ? ` · S${item.sessoes.join(", S")}` : ""}
+                  </span>
                   <input
                     value={item.quantidade}
                     onChange={(e) =>
@@ -988,12 +1089,26 @@ export function ProtocoloPersonalizadoModal({ patientId, onClose }: ProtocoloPer
                   </button>
                 </div>
               ))}
+              <div className="flex flex-wrap gap-2">
+                {Array.from({ length: sessoesNum }, (_, i) => i + 1).map((sessao) => (
+                  <label key={sessao} className="inline-flex items-center gap-1 text-xs">
+                    <input
+                      type="checkbox"
+                      checked={sessoesProduto.includes(sessao)}
+                      onChange={(e) => setSessoesProduto((atual) => e.target.checked ? [...atual, sessao].sort((a, b) => a - b) : atual.filter((n) => n !== sessao))}
+                    />
+                    S{sessao}
+                  </label>
+                ))}
+              </div>
               <p className="text-xs text-gray-500">
-                Escolha a categoria e depois o produto. A quantidade é por sessão. O estoque baixa quando a sessão é finalizada.
+                A quantidade vale em cada sessão marcada. Consumo baixa na finalização. Equipamento só registra o uso. O que já entra pelo procedimento não é baixado de novo.
               </p>
               </div>
               </div>
-              <details className="md:col-span-2">
+              )}
+              {ehPacote ? null : (
+              <details open className="md:col-span-2">
                 <summary className={`${SECAO} cursor-pointer list-none [&::-webkit-details-marker]:hidden`}>
                   Etapas e cuidados
                 </summary>
@@ -1011,6 +1126,7 @@ export function ProtocoloPersonalizadoModal({ patientId, onClose }: ProtocoloPer
                   ))}
                 </div>
               </details>
+              )}
               </div>
               </fieldset>
               ) : null}
@@ -1024,17 +1140,20 @@ export function ProtocoloPersonalizadoModal({ patientId, onClose }: ProtocoloPer
             <p className="text-[11px] font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">
               Resumo financeiro
             </p>
-            <div className="mt-1.5 grid grid-cols-2 gap-x-4 gap-y-1 text-sm sm:grid-cols-3 lg:grid-cols-6">
+            <div className="mt-1.5 grid grid-cols-2 gap-x-4 gap-y-1 text-sm sm:grid-cols-3 lg:grid-cols-5">
+              {ehPacote ? (
+                <p>
+                  <span className="text-gray-500">Procedimentos </span>
+                  <span className="font-medium tabular-nums">{escolhidos.length}</span>
+                </p>
+              ) : (
+                <p>
+                  <span className="text-gray-500">Sessões </span>
+                  <span className="font-medium tabular-nums">{resumoFinanceiro.quantidadeSessoes}</span>
+                </p>
+              )}
               <p>
-                <span className="text-gray-500">Média/sessão </span>
-                <span className="font-medium tabular-nums">{formatCurrency(resumoFinanceiro.valorPorSessao)}</span>
-              </p>
-              <p>
-                <span className="text-gray-500">Sessões </span>
-                <span className="font-medium tabular-nums">{resumoFinanceiro.quantidadeSessoes}</span>
-              </p>
-              <p>
-                <span className="text-gray-500">Total </span>
+                <span className="text-gray-500">Valor bruto </span>
                 <span className="font-medium tabular-nums">{formatCurrency(resumoFinanceiro.valorTotalSemDesconto)}</span>
               </p>
               <p>
@@ -1042,18 +1161,22 @@ export function ProtocoloPersonalizadoModal({ patientId, onClose }: ProtocoloPer
                 <span className="font-medium tabular-nums">{formatCurrency(resumoFinanceiro.desconto)}</span>
               </p>
               <p>
-                <span className="text-gray-500">Final </span>
+                <span className="text-gray-500">Valor final </span>
                 <span className="font-semibold tabular-nums" style={{ color: "var(--cb-primary)" }}>
                   {formatCurrency(resumoFinanceiro.valorFinal)}
                 </span>
               </p>
-              <p>
-                <span className="text-gray-500">Média final/sessão </span>
-                <span className="font-medium tabular-nums">{formatCurrency(resumoFinanceiro.valorPorSessaoComDesconto)}</span>
-              </p>
+              {ehPacote ? null : (
+                <p>
+                  <span className="text-gray-500">Média por sessão </span>
+                  <span className="font-medium tabular-nums">{formatCurrency(resumoFinanceiro.valorPorSessaoComDesconto)}</span>
+                </p>
+              )}
             </div>
             <p className="mt-1 text-[11px] text-gray-500">
-              Médias dividem o pacote pelo nº de sessões; no Receber cada sessão cobra a composição da grade. Cadastro não gera recebimento.
+              {ehPacote
+                ? "A situação financeira não depende da execução. Pacote quitado não gera nova cobrança. O cadastro não recebe sozinho."
+                : "A média divide o valor final pelo número de sessões. Cada sessão cobra a própria composição. O cadastro não gera recebimento."}
             </p>
           </div>
         ) : null}
@@ -1071,11 +1194,11 @@ export function ProtocoloPersonalizadoModal({ patientId, onClose }: ProtocoloPer
           <button
             type="button"
             onClick={() => void salvar()}
-            disabled={salvando || carregando || escolhidos.length === 0}
+            disabled={salvando || carregando || escolhidos.length === 0 || (!ehPacote && gradeInconsistente)}
             className="px-4 py-2 text-sm text-white rounded-lg disabled:opacity-50"
             style={{ backgroundColor: "var(--cb-primary)" }}
           >
-            {salvando ? "Salvando..." : editandoId ? "Salvar alterações" : "Cadastrar protocolo"}
+            {salvando ? "Salvando..." : editandoId ? "Salvar alterações" : ehPacote ? "Cadastrar pacote" : "Cadastrar protocolo"}
           </button>
           ) : null}
         </div>

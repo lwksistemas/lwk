@@ -153,7 +153,7 @@ def _normalizar_distribuicao(item: dict, sessoes: int) -> list[dict]:
     return [{"sessao": s, "quantidade": mapa[s]} for s in sorted(mapa)]
 
 
-def _validar_itens(procedimentos, produtos, *, sessoes: int):
+def _validar_itens(procedimentos, produtos, *, sessoes: int, exigir_grade: bool = True):
     procedimentos = [_normalizar_procedimento(item) for item in (procedimentos or [])]
     if not procedimentos:
         raise AgendaValidationError("Inclua ao menos um procedimento.")
@@ -165,7 +165,10 @@ def _validar_itens(procedimentos, produtos, *, sessoes: int):
         if not getattr(procedure, "is_active", True):
             raise AgendaValidationError(f"O procedimento {procedure.nome} está inativo.")
         vistos.add(procedure.id)
-        item["distribuicao"] = _normalizar_distribuicao(item, sessoes)
+        if exigir_grade:
+            item["distribuicao"] = _normalizar_distribuicao(item, sessoes)
+        else:
+            item["distribuicao"] = []
 
     produtos = list(produtos or [])
     produtos_vistos = set()
@@ -181,22 +184,37 @@ def _validar_itens(procedimentos, produtos, *, sessoes: int):
             raise AgendaValidationError("Cada produto entra uma vez por sessão.")
         if not getattr(produto, "is_active", True):
             raise AgendaValidationError(f"O produto {produto.nome} está inativo.")
+        sessoes_item = []
+        for bruto in item.get("sessoes") or []:
+            try:
+                numero = int(bruto)
+            except (TypeError, ValueError):
+                raise AgendaValidationError("Revise as sessões do produto.")
+            if numero < 1 or (exigir_grade and numero > int(sessoes)):
+                raise AgendaValidationError(f"A sessão {numero} está fora do protocolo.")
+            if numero not in sessoes_item:
+                sessoes_item.append(numero)
         item["quantidade"] = quantidade
+        item["sessoes"] = sorted(sessoes_item)
         produtos_vistos.add(produto.id)
     return procedimentos, produtos
 
 
-def _linhas_de_preco(patient, procedimentos):
+def _linhas_de_preco(patient, procedimentos, precos_contratados=None):
     from .convenio_service import resolver_preco_procedimento
 
     convenio = None
     convenio_paciente = getattr(patient, "convenio", None)
     if convenio_paciente is not None and getattr(convenio_paciente, "is_active", False):
         convenio = convenio_paciente
+    gravados = precos_contratados or {}
     linhas = []
     for item in procedimentos:
         procedure = item["procedure"]
-        unitario = Decimal(str(resolver_preco_procedimento(convenio, procedure) or 0)).quantize(Decimal("0.01"))
+        if procedure.id in gravados:
+            unitario = Decimal(str(gravados[procedure.id] or 0)).quantize(Decimal("0.01"))
+        else:
+            unitario = Decimal(str(resolver_preco_procedimento(convenio, procedure) or 0)).quantize(Decimal("0.01"))
         qty = max(1, int(item.get("quantidade") or 1))
         linhas.append({
             "procedure": procedure,
@@ -361,6 +379,15 @@ def motivo_impede_exclusao(status_agendamentos, tem_pagamento: bool) -> str:
     return ""
 
 
+def _modalidade_do_pedido(valor: str) -> str:
+    from .models import ProtocoloContrato
+
+    texto = (valor or ProtocoloContrato.MODALIDADE_PROTOCOLO).strip().lower()
+    if texto not in (ProtocoloContrato.MODALIDADE_PACOTE, ProtocoloContrato.MODALIDADE_PROTOCOLO):
+        raise AgendaValidationError("Escolha pacote de procedimentos ou protocolo de tratamento.")
+    return texto
+
+
 def criar_protocolo_personalizado(
     *,
     patient,
@@ -369,40 +396,51 @@ def criar_protocolo_personalizado(
     desconto_tipo: str,
     desconto_valor,
     desconto_escopo: str = "total",
-    sessoes: int,
-    intervalo_quantidade: int,
-    intervalo_unidade: str,
-    tempo_minutos: int,
+    sessoes: int | None = None,
+    intervalo_quantidade: int | None = None,
+    intervalo_unidade: str = "",
+    tempo_minutos: int | None = None,
     nome: str = "",
     etapas: dict | None = None,
+    modalidade: str = "protocolo",
     request=None,
 ) -> dict:
-    """Grava o pacote da cliente. Profissional, agenda e pagamento ficam para depois."""
+    """Grava o contrato da cliente. Profissional, agenda e pagamento ficam para depois."""
     from .agenda_service import _bloquear_se_paciente_inadimplente
-    from .models import ProtocoloContrato, ProtocoloContratoProcedimento, ProtocoloContratoProduto
+    from .models import ProtocoloContrato
 
     if not patient:
         raise AgendaValidationError("Selecione a cliente.")
-    if intervalo_unidade not in UNIDADES_INTERVALO:
-        raise AgendaValidationError("Escolha o intervalo em dias, semanas ou meses.")
-    if int(sessoes) < 1:
-        raise AgendaValidationError("O protocolo precisa de ao menos uma sessão.")
-    if int(intervalo_quantidade) < 1:
-        raise AgendaValidationError("Informe o intervalo entre as sessões.")
-    if int(tempo_minutos) < 1:
-        raise AgendaValidationError("Informe a duração de cada atendimento, em minutos.")
-
-    qtd_sessoes = int(sessoes)
-    procedimentos, produtos = _validar_itens(procedimentos, produtos, sessoes=qtd_sessoes)
+    tipo = _modalidade_do_pedido(modalidade)
+    eh_pacote = tipo == ProtocoloContrato.MODALIDADE_PACOTE
+    if not eh_pacote:
+        if intervalo_unidade not in UNIDADES_INTERVALO:
+            raise AgendaValidationError("Escolha o intervalo em dias, semanas ou meses.")
+        if int(sessoes or 0) < 1:
+            raise AgendaValidationError("O protocolo precisa de ao menos uma sessão.")
+        if int(intervalo_quantidade or 0) < 1:
+            raise AgendaValidationError("Informe o intervalo entre as sessões.")
+        if int(tempo_minutos or 0) < 1:
+            raise AgendaValidationError("Informe a duração de cada atendimento, em minutos.")
+        qtd_sessoes = int(sessoes)
+        produtos_pedido = produtos
+        etapas_pedido = etapas
+    else:
+        qtd_sessoes = 1
+        produtos_pedido = []
+        etapas_pedido = None
+    procedimentos, produtos_pedido = _validar_itens(
+        procedimentos, produtos_pedido, sessoes=qtd_sessoes, exigir_grade=not eh_pacote,
+    )
     _convenio, linhas = _linhas_de_preco(patient, procedimentos)
     conta, modo = _conta_do_pacote(linhas, desconto_escopo, desconto_tipo, desconto_valor)
     _bloquear_se_paciente_inadimplente(patient, request=request)
 
-    titulo = (nome or "").strip() or "Protocolo personalizado"
+    titulo = (nome or "").strip() or ("Pacote de procedimentos" if eh_pacote else "Protocolo personalizado")
     loja_id = patient.loja_id
     tipo_gravado = "" if modo == "individual" else (desconto_tipo or "").strip().lower()
     valor_gravado = conta["desconto"] if modo == "individual" else Decimal(str(desconto_valor or 0)).quantize(Decimal("0.01"))
-    # Totais do pacote = Σ (unitário × quantidade de aplicações), sem × sessoes.
+    # Totais = Σ (unitário × quantidade de aplicações), sem multiplicar pelas sessões.
     valor_bruto_pacote = Decimal(str(conta["bruto"])).quantize(Decimal("0.01"))
     valor_total_pacote = Decimal(str(conta["liquido"])).quantize(Decimal("0.01"))
 
@@ -412,6 +450,7 @@ def criar_protocolo_personalizado(
             patient=patient,
             professional=None,
             local_atendimento=None,
+            modalidade=tipo,
             forma_cobranca="",
             nome=titulo,
             valor_bruto=valor_bruto_pacote,
@@ -419,16 +458,16 @@ def criar_protocolo_personalizado(
             desconto_tipo=tipo_gravado,
             desconto_valor=valor_gravado,
             valor_total=valor_total_pacote,
-            tempo_minutos=int(tempo_minutos),
-            intervalo_quantidade=int(intervalo_quantidade),
-            intervalo_unidade=intervalo_unidade,
+            tempo_minutos=int(tempo_minutos) if tempo_minutos else None,
+            intervalo_quantidade=None if eh_pacote else int(intervalo_quantidade),
+            intervalo_unidade="" if eh_pacote else intervalo_unidade,
             data_inicio=None,
-            sessoes=qtd_sessoes,
+            sessoes=None if eh_pacote else qtd_sessoes,
             composicao_version=2,
             loja_id=loja_id,
-            **etapas_do_pedido(etapas),
+            **etapas_do_pedido(etapas_pedido),
         )
-        _gravar_itens(contrato, conta["linhas"], produtos, loja_id, modo)
+        _gravar_itens(contrato, conta["linhas"], produtos_pedido, loja_id, modo)
 
     _auditar_protocolo(
         request,
@@ -449,11 +488,13 @@ def _gravar_itens(contrato, linhas, produtos, loja_id, modo: str):
     from .models import (
         ProtocoloContratoProcedimento,
         ProtocoloContratoProduto,
+        ProtocoloContratoProdutoSessao,
         ProtocoloContratoSessaoProcedimento,
     )
 
     contrato.procedimentos.all().delete()
     contrato.produtos_sessao.all().delete()
+    contrato.produtos_por_sessao.all().delete()
     contrato.distribuicao_sessoes.all().delete()
     for linha in linhas:
         unitario = Decimal(str(linha.get("preco_unitario") or linha["preco"])).quantize(Decimal("0.01"))
@@ -476,12 +517,24 @@ def _gravar_itens(contrato, linhas, produtos, loja_id, modo: str):
                 loja_id=loja_id,
             )
     for item in produtos:
-        ProtocoloContratoProduto.objects.create(
-            contrato=contrato,
-            produto=item["produto"],
-            quantidade=Decimal(str(item["quantidade"])).quantize(Decimal("0.01")),
-            loja_id=loja_id,
-        )
+        quantidade = Decimal(str(item["quantidade"])).quantize(Decimal("0.01"))
+        sessoes_item = item.get("sessoes") or []
+        if sessoes_item:
+            for numero in sessoes_item:
+                ProtocoloContratoProdutoSessao.objects.create(
+                    contrato=contrato,
+                    produto=item["produto"],
+                    sessao_numero=int(numero),
+                    quantidade=quantidade,
+                    loja_id=loja_id,
+                )
+        else:
+            ProtocoloContratoProduto.objects.create(
+                contrato=contrato,
+                produto=item["produto"],
+                quantidade=quantidade,
+                loja_id=loja_id,
+            )
 
 
 def atualizar_protocolo_personalizado(
@@ -517,18 +570,28 @@ def atualizar_protocolo_personalizado(
         raise AgendaValidationError(
             "Este protocolo já teve recebimento. Valores e grade das sessões pagas não mudam.",
         )
-    if intervalo_unidade not in UNIDADES_INTERVALO:
-        raise AgendaValidationError("Escolha o intervalo em dias, semanas ou meses.")
-    if int(sessoes) < 1:
-        raise AgendaValidationError("O protocolo precisa de ao menos uma sessão.")
-    if int(intervalo_quantidade) < 1:
-        raise AgendaValidationError("Informe o intervalo entre as sessões.")
-    if int(tempo_minutos) < 1:
-        raise AgendaValidationError("Informe a duração de cada atendimento, em minutos.")
+    from .models import ProtocoloContrato
 
-    qtd_sessoes = int(sessoes)
-    procedimentos, produtos = _validar_itens(procedimentos, produtos, sessoes=qtd_sessoes)
-    _convenio, linhas = _linhas_de_preco(contrato.patient, procedimentos)
+    eh_pacote = getattr(contrato, "modalidade", ProtocoloContrato.MODALIDADE_PROTOCOLO) == ProtocoloContrato.MODALIDADE_PACOTE
+    if not eh_pacote:
+        if intervalo_unidade not in UNIDADES_INTERVALO:
+            raise AgendaValidationError("Escolha o intervalo em dias, semanas ou meses.")
+        if int(sessoes or 0) < 1:
+            raise AgendaValidationError("O protocolo precisa de ao menos uma sessão.")
+        if int(intervalo_quantidade or 0) < 1:
+            raise AgendaValidationError("Informe o intervalo entre as sessões.")
+        if int(tempo_minutos or 0) < 1:
+            raise AgendaValidationError("Informe a duração de cada atendimento, em minutos.")
+        qtd_sessoes = int(sessoes)
+    else:
+        qtd_sessoes = 1
+        produtos = []
+        etapas = None
+    procedimentos, produtos = _validar_itens(
+        procedimentos, produtos, sessoes=qtd_sessoes, exigir_grade=not eh_pacote,
+    )
+    precos = {linha.procedure_id: linha.valor for linha in contrato.procedimentos.all()}
+    _convenio, linhas = _linhas_de_preco(contrato.patient, procedimentos, precos)
     conta, modo = _conta_do_pacote(linhas, desconto_escopo, desconto_tipo, desconto_valor)
     _bloquear_se_paciente_inadimplente(contrato.patient, request=request)
     titulo = (nome or "").strip() or "Protocolo personalizado"
@@ -544,16 +607,16 @@ def atualizar_protocolo_personalizado(
         contrato.desconto_tipo = tipo_gravado
         contrato.desconto_valor = valor_gravado
         contrato.valor_total = valor_total_pacote
-        contrato.tempo_minutos = int(tempo_minutos)
-        contrato.intervalo_quantidade = int(intervalo_quantidade)
-        contrato.intervalo_unidade = intervalo_unidade
-        contrato.sessoes = qtd_sessoes
+        contrato.tempo_minutos = int(tempo_minutos) if tempo_minutos else None
+        contrato.intervalo_quantidade = None if eh_pacote else int(intervalo_quantidade)
+        contrato.intervalo_unidade = "" if eh_pacote else intervalo_unidade
+        contrato.sessoes = None if eh_pacote else qtd_sessoes
         contrato.composicao_version = 2
         for chave, texto in etapas_do_pedido(etapas).items():
             setattr(contrato, chave, texto)
         contrato.save()
         _gravar_itens(contrato, conta["linhas"], produtos, contrato.loja_id, modo)
-        if tem_vivos and forcar_admin:
+        if tem_vivos and forcar_admin and not eh_pacote:
             _realinhar_sessoes_futuras_sem_pagamento(contrato, conta["linhas"], modo)
 
     depois = snapshot_contrato_personalizado(contrato)
@@ -597,7 +660,7 @@ def _realinhar_sessoes_futuras_sem_pagamento(contrato, linhas_conta, modo: str) 
             break
 
     for appt in contrato.agendamentos.order_by("sessao_numero", "date"):
-        if appt.status in _STATUS_IGNORADO:
+        if appt.status in _STATUS_IGNORADO or appt.status in _STATUS_IMPEDE_EXCLUSAO:
             continue
         if Payment.objects.filter(appointment_id=appt.id).exclude(status="CANCELLED").exists():
             continue
@@ -666,6 +729,223 @@ def excluir_protocolo_personalizado(contrato, request=None) -> None:
     )
 
 
+def mapa_quantidades_pacote(contrato) -> tuple[dict, dict, dict]:
+    """Contratado, reservado (menos cancelados) e realizado."""
+    from .pacote_quantidades import STATUS_NAO_CONTA, STATUS_REALIZADO
+
+    contratado = {
+        linha.procedure_id: int(linha.quantidade or 1)
+        for linha in contrato.procedimentos.all()
+    }
+    reservado = {chave: 0 for chave in contratado}
+    realizado = {chave: 0 for chave in contratado}
+    agendamentos = contrato.agendamentos.prefetch_related("appointment_procedures")
+    for appointment in agendamentos:
+        if appointment.status in STATUS_NAO_CONTA:
+            continue
+        for item in appointment.appointment_procedures.all():
+            quantidade = int(item.quantidade or 1)
+            reservado[item.procedure_id] = reservado.get(item.procedure_id, 0) + quantidade
+            if appointment.status == STATUS_REALIZADO:
+                realizado[item.procedure_id] = realizado.get(item.procedure_id, 0) + quantidade
+    return contratado, reservado, realizado
+
+
+def _agendar_visita_pacote(
+    *,
+    contrato,
+    professional,
+    local_atendimento,
+    data_inicio,
+    procedimentos=None,
+    request=None,
+):
+    """Uma visita com os procedimentos escolhidos. Outra data usa o que ainda sobrou."""
+    from .agenda_service import registrar_criacao_agendamento, validar_regras_agendamento
+    from .models import Appointment, AppointmentProcedure, ProtocoloContrato
+    from .pacote_quantidades import (
+        disponivel_por_procedimento,
+        limitar_cobranca_ao_saldo,
+        validar_reserva,
+        valor_da_visita,
+    )
+    from .protocolo_comercial import _ciente
+
+    if not professional:
+        raise AgendaValidationError("Selecione a profissional.")
+    if not local_atendimento:
+        raise AgendaValidationError("Selecione o local de atendimento.")
+    linhas_db = list(contrato.procedimentos.select_related("procedure").order_by("id"))
+    if not linhas_db:
+        raise AgendaValidationError("O pacote não tem procedimentos.")
+    contratado, reservado, _realizado = mapa_quantidades_pacote(contrato)
+    livre = disponivel_por_procedimento(contratado, reservado)
+    pedido = {}
+    if procedimentos:
+        for item in procedimentos:
+            if not isinstance(item, dict):
+                continue
+            try:
+                procedure_id = int(item.get("procedure") or item.get("id"))
+                quantidade = int(item.get("quantidade") or livre.get(procedure_id, 0))
+            except (TypeError, ValueError):
+                raise AgendaValidationError("Revise os procedimentos desta visita.")
+            if quantidade > 0:
+                pedido[procedure_id] = pedido.get(procedure_id, 0) + quantidade
+    else:
+        pedido = {chave: quantidade for chave, quantidade in livre.items() if quantidade > 0}
+    if not pedido:
+        raise AgendaValidationError("Não há procedimentos pendentes neste pacote.")
+    try:
+        validar_reserva(contratado, reservado, pedido)
+    except ValueError as exc:
+        raise AgendaValidationError(str(exc)) from exc
+
+    duracao = int(contrato.tempo_minutos or 0)
+    if duracao < 1:
+        duracao = max(int(getattr(linha.procedure, "tempo_estimado", 0) or 0) for linha in linhas_db) or 30
+    inicio = _ciente(data_inicio)
+    encaixes = encaixar_horarios(
+        [inicio],
+        duracao,
+        intervalos_ocupados_profissional(professional, inicio, inicio + LIMITE_BUSCA_HORARIO),
+    )
+    encaixe = encaixes[0]
+    validar_regras_agendamento(
+        "AGENDAMENTO_CRIADO",
+        professional,
+        encaixe["inicio"],
+        encaixe["fim"],
+        appointment_id=None,
+    )
+    linhas_preco = []
+    for linha in linhas_db:
+        unit = Decimal(str(linha.valor or 0)).quantize(Decimal("0.01"))
+        qty = max(1, int(linha.quantidade or 1))
+        linhas_preco.append({
+            "procedure": linha.procedure,
+            "preco_unitario": unit,
+            "preco": (unit * qty).quantize(Decimal("0.01")),
+            "quantidade": qty,
+            "distribuicao": [],
+            "desconto_tipo": linha.desconto_tipo or "",
+            "desconto_valor": linha.desconto_valor or 0,
+        })
+    conta, _modo = _conta_do_pacote(
+        linhas_preco,
+        contrato.desconto_escopo or "total",
+        contrato.desconto_tipo or "",
+        contrato.desconto_valor or 0,
+    )
+    liquido_por_id = {
+        linha["procedure"].id: Decimal(str(linha.get("liquido") or 0)).quantize(Decimal("0.01"))
+        for linha in conta["linhas"]
+    }
+    quitado = protocolo_quitado(contrato)
+    titulo = contrato.nome or "Pacote de procedimentos"
+    loja_id = contrato.loja_id
+    with transaction.atomic():
+        contrato_locked = (
+            ProtocoloContrato.objects.select_for_update().filter(pk=contrato.pk).first()
+        )
+        if contrato_locked is None:
+            raise AgendaValidationError("Pacote não encontrado.")
+        contratado, reservado, _realizado = mapa_quantidades_pacote(contrato_locked)
+        try:
+            validar_reserva(contratado, reservado, pedido)
+        except ValueError as exc:
+            raise AgendaValidationError(str(exc)) from exc
+        notes = titulo
+        if encaixe["ajustado"]:
+            notes = f"{notes}\nHorário ajustado para o próximo horário livre."
+        appointment = Appointment.objects.create(
+            date=encaixe["inicio"],
+            status="SCHEDULED",
+            patient=contrato_locked.patient,
+            professional=professional,
+            procedure=linhas_db[0].procedure,
+            local_atendimento=local_atendimento,
+            duracao_minutos=duracao,
+            protocolo_contrato=contrato_locked,
+            sessao_numero=None,
+            notes=notes,
+            loja_id=loja_id,
+        )
+        registrar_criacao_agendamento(
+            appointment,
+            getattr(request, "user", None) if request is not None else None,
+            request=request,
+        )
+        from .protocolo_acompanhamento import montar_acompanhamento_contrato
+
+        recebido = Decimal(str(montar_acompanhamento_contrato(contrato_locked).get("valor_recebido") or 0))
+        alocado = Decimal("0.00")
+        for outro in contrato_locked.agendamentos.prefetch_related("appointment_procedures"):
+            if outro.status in ("CANCELLED", "NO_SHOW"):
+                continue
+            for item in outro.appointment_procedures.all():
+                alocado += Decimal(str(item.valor or 0))
+        saldo = (
+            Decimal(str(contrato_locked.valor_total or 0)) - recebido - alocado
+        ).quantize(Decimal("0.01"))
+        partes = []
+        linhas_visita = []
+        for procedure_id, quantidade in pedido.items():
+            linha = next(item for item in linhas_db if item.procedure_id == procedure_id)
+            bruto = Decimal("0.00") if quitado else valor_da_visita(
+                liquido_por_id.get(procedure_id, 0),
+                contratado[procedure_id],
+                reservado.get(procedure_id, 0),
+                quantidade,
+            )
+            partes.append(bruto)
+            linhas_visita.append((linha, quantidade))
+        partes = limitar_cobranca_ao_saldo(partes, saldo)
+        for ordem, ((linha, quantidade), valor) in enumerate(zip(linhas_visita, partes, strict=False)):
+            AppointmentProcedure.objects.create(
+                appointment=appointment,
+                procedure=linha.procedure,
+                duracao_minutos=duracao,
+                valor=valor,
+                quantidade=quantidade,
+                ordem=ordem,
+                loja_id=loja_id,
+            )
+        if contrato_locked.professional_id is None:
+            contrato_locked.professional = professional
+            contrato_locked.local_atendimento = local_atendimento
+            contrato_locked.data_inicio = encaixe["inicio"]
+            contrato_locked.save(update_fields=["professional", "local_atendimento", "data_inicio"])
+    return {
+        "contrato_id": contrato.id,
+        "nome": titulo,
+        "valor_total": str(contrato.valor_total),
+        "agendamentos": [{
+            "id": appointment.id,
+            "sessao": None,
+            "date": timezone.localtime(encaixe["inicio"]).isoformat(),
+            "ajustado": encaixe["ajustado"],
+        }],
+    }
+
+
+def procedimentos_da_sessao(linhas_conta, sessao: int) -> list:
+    """Só os procedimentos distribuídos para esta sessão."""
+    itens = []
+    for linha in linhas_conta:
+        qty_s = next(
+            (
+                int(c["quantidade"])
+                for c in (linha.get("distribuicao") or [])
+                if int(c["sessao"]) == int(sessao)
+            ),
+            0,
+        )
+        if qty_s >= 1:
+            itens.append((linha, qty_s))
+    return itens
+
+
 def agendar_protocolo_personalizado(
     *,
     contrato,
@@ -673,9 +953,21 @@ def agendar_protocolo_personalizado(
     local_atendimento,
     data_inicio,
     forma_cobranca: str = "",
+    procedimentos=None,
     request=None,
 ) -> dict:
     """A secretaria escolhe a profissional e cria as sessões no horário livre dela."""
+    from .models import ProtocoloContrato
+
+    if getattr(contrato, "modalidade", ProtocoloContrato.MODALIDADE_PROTOCOLO) == ProtocoloContrato.MODALIDADE_PACOTE:
+        return _agendar_visita_pacote(
+            contrato=contrato,
+            professional=professional,
+            local_atendimento=local_atendimento,
+            data_inicio=data_inicio,
+            procedimentos=procedimentos,
+            request=request,
+        )
     from .agenda_service import registrar_criacao_agendamento, validar_regras_agendamento
     from .models import Appointment, AppointmentProcedure
     from .protocolo_comercial import _ciente
@@ -790,20 +1082,9 @@ def agendar_protocolo_personalizado(
                 getattr(request, "user", None) if request is not None else None,
                 request=request,
             )
-            itens_sessao = []
+            itens_sessao = procedimentos_da_sessao(linhas_conta, slot["sessao"])
             pesos = []
-            for linha in linhas_conta:
-                qty_s = next(
-                    (
-                        int(c["quantidade"])
-                        for c in (linha.get("distribuicao") or [])
-                        if int(c["sessao"]) == slot["sessao"]
-                    ),
-                    0,
-                )
-                if qty_s < 1:
-                    continue
-                itens_sessao.append((linha, qty_s))
+            for linha, qty_s in itens_sessao:
                 unit = Decimal(str(linha.get("preco_unitario") or 0))
                 pesos.append((unit * qty_s).quantize(Decimal("0.01")))
             if partes is None:

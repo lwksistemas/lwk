@@ -22,7 +22,7 @@ type Props = {
   paciente: ProntuarioPacienteHeaderData | null;
   loading?: boolean;
   alergiasTexto?: string | null;
-  /** Baixar PDF e Protocolo personalizado, na mesma linha do nome. */
+  /** Baixar PDF e Pacotes e protocolos, na mesma linha do nome. */
   acoes?: ReactNode;
 };
 

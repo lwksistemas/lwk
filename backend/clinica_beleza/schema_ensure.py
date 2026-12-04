@@ -776,6 +776,33 @@ def _ensure_protocolo_personalizado(cursor) -> None:
             "CREATE INDEX IF NOT EXISTS clinica_beleza_protocolo_contrato_produto_loja_id_idx "
             "ON clinica_beleza_protocolo_contrato_produto (loja_id)",
         )
+    if not column_exists(cursor, "clinica_beleza_protocolo_contrato", "modalidade"):
+        cursor.execute(
+            "ALTER TABLE clinica_beleza_protocolo_contrato "
+            "ADD COLUMN modalidade VARCHAR(20) NOT NULL DEFAULT 'protocolo'",
+        )
+    cursor.execute(
+        "ALTER TABLE clinica_beleza_protocolo_contrato ALTER COLUMN sessoes DROP NOT NULL",
+    )
+    if not table_exists(cursor, "clinica_beleza_protocolo_contrato_produto_sessao"):
+        cursor.execute("""
+            CREATE TABLE clinica_beleza_protocolo_contrato_produto_sessao (
+                id BIGSERIAL PRIMARY KEY,
+                loja_id INTEGER NOT NULL,
+                sessao_numero INTEGER NOT NULL,
+                quantidade NUMERIC(10,2) NOT NULL,
+                contrato_id BIGINT NOT NULL
+                    REFERENCES clinica_beleza_protocolo_contrato(id) ON DELETE CASCADE,
+                produto_id BIGINT NOT NULL
+                    REFERENCES clinica_beleza_produtoestoque(id) ON DELETE RESTRICT,
+                CONSTRAINT cb_protocolo_contrato_produto_sessao_uniq
+                    UNIQUE (contrato_id, produto_id, sessao_numero)
+            )
+        """)
+        cursor.execute(
+            "CREATE INDEX IF NOT EXISTS clinica_beleza_protocolo_contrato_produto_sessao_loja_id_idx "
+            "ON clinica_beleza_protocolo_contrato_produto_sessao (loja_id)",
+        )
 
 
 MIGRATION_TERMO_MULTI_PROC = "0123_termo_multi_proc_documento"

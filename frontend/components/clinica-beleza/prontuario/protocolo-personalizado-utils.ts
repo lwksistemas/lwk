@@ -112,6 +112,31 @@ export function somaDistribuicao(distribuicao: CelulaDistribuicao[]): number {
   return distribuicao.reduce((acc, cell) => acc + Math.max(0, Math.floor(Number(cell.quantidade) || 0)), 0);
 }
 
+/** Parte o líquido na proporção dos brutos. O resto de centavos fica na última linha. */
+export function ratearValor(total: number, pesos: number[]): number[] {
+  const liquido = Math.round((Number(total) || 0) * 100) / 100;
+  if (pesos.length === 0) return [];
+  const soma = pesos.reduce((acc, peso) => acc + (Number(peso) || 0), 0);
+  if (soma <= 0) {
+    const base = Math.floor((liquido / pesos.length) * 100) / 100;
+    const partes = pesos.map(() => base);
+    partes[partes.length - 1] = Math.round((liquido - base * (pesos.length - 1)) * 100) / 100;
+    return partes;
+  }
+  const partes: number[] = [];
+  let acumulado = 0;
+  pesos.forEach((peso, indice) => {
+    if (indice === pesos.length - 1) {
+      partes.push(Math.round((liquido - acumulado) * 100) / 100);
+      return;
+    }
+    const parte = Math.floor(((liquido * (Number(peso) || 0)) / soma) * 100) / 100;
+    partes.push(parte);
+    acumulado += parte;
+  });
+  return partes;
+}
+
 export function distribuicaoTodasSessoes(sessoes: number): CelulaDistribuicao[] {
   const n = Math.max(1, Math.floor(Number(sessoes) || 1));
   return Array.from({ length: n }, (_, i) => ({ sessao: i + 1, quantidade: 1 }));

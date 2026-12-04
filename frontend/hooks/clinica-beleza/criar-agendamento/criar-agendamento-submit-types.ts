@@ -5,11 +5,14 @@ import type { UseCriarAgendamentoOptions } from "./criar-agendamento-types";
 export interface ProtocoloClientePendente {
   id: number;
   nome: string;
+  modalidade?: "pacote" | "protocolo";
   sessoes: number;
   intervalo_quantidade: number;
   intervalo_unidade: "dias" | "semanas" | "meses";
   tempo_minutos: number;
   valor_total: string;
+  valores_sessoes?: string[];
+  procedimentos_disponiveis?: Array<{ id: number; nome: string; quantidade: number }>;
 }
 
 export interface CriarAgendamentoSubmitContext {
@@ -35,6 +38,7 @@ export interface CriarAgendamentoSubmitContext {
   protocoloModeloId: number | "";
   protocolosDaCliente: ProtocoloClientePendente[];
   setProtocoloClienteId: (id: number | "") => void;
+  procedimentosVisita?: number[];
   createLoading: boolean;
   disponibilidadeError: string;
   setCreateLoading: (v: boolean) => void;

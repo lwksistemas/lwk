@@ -49,4 +49,10 @@ describe("canSubmitCriarAgendamento", () => {
       }),
     ).toBe(true);
   });
+
+  it("exige o pacote quando o tipo de agenda é pacote e não mexe na consulta", () => {
+    expect(canSubmitCriarAgendamento({ ...base, agendaEhPacote: true, protocoloClienteId: "" })).toBe(false);
+    expect(canSubmitCriarAgendamento({ ...base, agendaEhPacote: true, protocoloClienteId: 4 })).toBe(true);
+    expect(canSubmitCriarAgendamento(base)).toBe(true);
+  });
 });

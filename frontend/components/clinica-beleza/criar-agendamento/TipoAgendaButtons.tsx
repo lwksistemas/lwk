@@ -4,6 +4,7 @@ import {
   CalendarCheck2,
   ClipboardList,
   Layers,
+  Package,
   RefreshCw,
   Stethoscope,
 } from "lucide-react";
@@ -17,6 +18,7 @@ const ICONES: Record<string, typeof Stethoscope> = {
   RETORNO: RefreshCw,
   ATENDIMENTO: ClipboardList,
   PROTOCOLO: Layers,
+  PACOTE: Package,
 };
 
 export function iconeTipoAgenda(nome: string) {

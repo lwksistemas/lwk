@@ -8,6 +8,7 @@ export type CriarAgendamentoCanSubmitInput = {
   time: string;
   nomeAgendaId: number | "";
   agendaEhProtocolo: boolean;
+  agendaEhPacote?: boolean;
   protocoloClienteId: number | "";
   protocoloModeloId: number | "";
   protocolosClienteCarregando?: boolean;
@@ -24,10 +25,11 @@ export function canSubmitCriarAgendamento(input: CriarAgendamentoCanSubmitInput)
   if (!input.nomeAgendaId) return false;
   if (input.disponibilidadeError) return false;
 
-  if (input.agendaEhProtocolo) {
+  if (input.agendaEhProtocolo || input.agendaEhPacote) {
     if (input.protocolosClienteCarregando || input.protocolosCarregando) return false;
-    if (!input.protocoloClienteId && !input.protocoloModeloId) return false;
   }
+  if (input.agendaEhPacote && !input.protocoloClienteId) return false;
+  if (input.agendaEhProtocolo && !input.protocoloClienteId && !input.protocoloModeloId) return false;
 
   return true;
 }

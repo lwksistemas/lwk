@@ -32,6 +32,7 @@ export async function submitProtocoloPersonalizado(input: {
   localId: number | "";
   date: Date;
   formaCobranca?: "POR_CONSULTA" | "TOTAL";
+  procedimentos?: Array<{ procedure: number; quantidade: number }>;
 }): Promise<{ agendamentos: Array<{ ajustado?: boolean }> }> {
   const res = await clinicaBelezaFetch(`/protocolos/personalizados/${input.contratoId}/agendar/`, {
     method: "POST",
@@ -40,6 +41,7 @@ export async function submitProtocoloPersonalizado(input: {
       local_atendimento: input.localId || undefined,
       data_inicio: input.date.toISOString(),
       forma_cobranca: input.formaCobranca || undefined,
+      procedimentos: input.procedimentos,
     }),
   });
   const data = await res.json().catch(() => ({}));

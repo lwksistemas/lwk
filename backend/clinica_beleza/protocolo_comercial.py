@@ -265,6 +265,16 @@ def intervalos_ocupados_profissional(professional, inicio: datetime, fim_busca: 
     return ocupados
 
 
+def linhas_produto_da_sessao(por_sessao, sessao, legado) -> list:
+    """Com grade por sessão, só copia o que foi marcado nela. Sem grade, vale em todas."""
+    if por_sessao:
+        if not sessao:
+            return []
+        numero = int(sessao)
+        return [linha for linha in por_sessao if int(linha.sessao_numero) == numero]
+    return list(legado)
+
+
 def copiar_produtos_protocolo_na_consulta(consulta) -> None:
     """Copia os produtos do protocolo para a consulta, sem baixar o estoque."""
     appointment = getattr(consulta, "appointment", None)
@@ -272,14 +282,23 @@ def copiar_produtos_protocolo_na_consulta(consulta) -> None:
     if not contrato_id:
         return
     contrato = appointment.protocolo_contrato
-    linhas = list(contrato.produtos_sessao.select_related("produto").all())
+    sessao = getattr(appointment, "sessao_numero", None)
+    por_sessao = list(contrato.produtos_por_sessao.select_related("produto").all())
+    legado = [] if por_sessao else list(contrato.produtos_sessao.select_related("produto").all())
+    linhas = linhas_produto_da_sessao(por_sessao, sessao, legado)
     if not linhas and getattr(contrato, "protocol_id", None):
         linhas = contrato.protocol.produtos.select_related("produto").all()
-    ja = set(consulta.produtos_estoque.values_list("produto_id", flat=True))
     from .models import ConsultaProdutoUtilizado
 
     for linha in linhas:
-        if linha.produto_id in ja:
+        existente = consulta.produtos_estoque.filter(produto_id=linha.produto_id).first()
+        if existente is not None:
+            # O procedimento já lançou o produto. Sobe a quantidade se o protocolo
+            # pede mais e o estoque ainda não foi baixado. Não reduz o que já foi lançado.
+            pedido = linha.quantidade
+            if not existente.estoque_baixado and pedido > existente.quantidade:
+                existente.quantidade = pedido
+                existente.save(update_fields=["quantidade"])
             continue
         ConsultaProdutoUtilizado.objects.create(
             consulta=consulta,

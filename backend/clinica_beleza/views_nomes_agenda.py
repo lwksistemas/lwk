@@ -19,6 +19,13 @@ class NomeAgendaListView(APIView):
     permission_classes = CLINICA_RECEPCAO
 
     def get(self, request):
+        from core.loja_request import resolve_loja_id_from_request
+
+        from .catalogo_service import garantir_nomes_agenda_padrao
+
+        loja_id = resolve_loja_id_from_request(request)
+        if loja_id:
+            garantir_nomes_agenda_padrao("default", int(loja_id))
         queryset = NomeAgenda.objects.filter(is_active=True).order_by("nome")
         return Response(NomeAgendaSerializer(queryset, many=True).data)
 
@@ -67,7 +74,7 @@ class NomeAgendaDetailView(GetObjectMixin, APIView):
             return error
         if is_tipo_agenda_sistema(obj.nome):
             return Response(
-                {"detail": "Consulta e Retorno são tipos padrão do sistema e não podem ser removidos."},
+                {"detail": "Consulta, Retorno e Pacote são tipos padrão do sistema e não podem ser removidos."},
                 status=status.HTTP_400_BAD_REQUEST,
             )
         obj.is_active = False

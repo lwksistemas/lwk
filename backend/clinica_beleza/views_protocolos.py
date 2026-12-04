@@ -212,6 +212,7 @@ class ProtocoloPersonalizadoOpcoesView(APIView):
                 "id": produto.id,
                 "nome": produto.nome,
                 "unidade_medida": produto.unidade_medida,
+                "tipo_item": getattr(produto, "tipo_item", "") or "consumo",
                 "categoria": slug,
                 "categoria_nome": rotulo,
             })
@@ -245,8 +246,9 @@ class ProtocoloPersonalizadoCreateView(APIView):
             .prefetch_related(
                 "procedimentos__procedure",
                 "produtos_sessao__produto",
+                "produtos_por_sessao__produto",
                 "distribuicao_sessoes",
-                "agendamentos",
+                "agendamentos__appointment_procedures",
             )
             .order_by("-created_at")
         )
@@ -273,6 +275,7 @@ class ProtocoloPersonalizadoCreateView(APIView):
                 tempo_minutos=int(data.get("tempo_minutos") or 0),
                 nome=str(data.get("nome") or ""),
                 etapas=data,
+                modalidade=str(data.get("modalidade") or "protocolo"),
                 request=request,
             )
         except (TypeError, ValueError):
@@ -334,6 +337,19 @@ class ProtocoloPersonalizadoDetailView(GetObjectMixin, APIView):
         return Response(status=status.HTTP_204_NO_CONTENT)
 
 
+def _valores_da_composicao(contrato) -> list[str]:
+    """Valor de cada sessão pela grade contratada, já com o desconto."""
+    from .protocolo_personalizado import _linhas_conta_do_contrato, _partes_cobranca_composicao
+
+    linhas_db = list(contrato.procedimentos.all())
+    dist = list(contrato.distribuicao_sessoes.all())
+    if not linhas_db or not dist or not contrato.sessoes:
+        return []
+    linhas_conta = _linhas_conta_do_contrato(contrato, linhas_db, dist)
+    partes = _partes_cobranca_composicao(contrato, linhas_conta, "POR_CONSULTA")
+    return [str(parte) for parte in partes]
+
+
 class ProtocoloPersonalizadoPendentesView(APIView):
     """GET /clinica-beleza/protocolos/personalizados/pendentes/?patient="""
 
@@ -355,20 +371,65 @@ class ProtocoloPersonalizadoPendentesView(APIView):
                 ),
             )
             .filter(sessoes_vivas=0)
+            .prefetch_related("procedimentos__procedure", "distribuicao_sessoes")
             .order_by("-created_at")
         )
-        return Response([
-            {
+        from .models import ProtocoloContrato
+        from .pacote_quantidades import disponivel_por_procedimento
+        from .protocolo_personalizado import mapa_quantidades_pacote
+
+        protocolos = []
+        for item in contratos:
+            if getattr(item, "modalidade", "") == ProtocoloContrato.MODALIDADE_PACOTE:
+                continue
+            protocolos.append({
                 "id": item.id,
                 "nome": item.nome or "Protocolo personalizado",
+                "modalidade": "protocolo",
                 "sessoes": item.sessoes,
                 "intervalo_quantidade": item.intervalo_quantidade,
                 "intervalo_unidade": item.intervalo_unidade,
                 "tempo_minutos": item.tempo_minutos,
                 "valor_total": str(item.valor_total),
-            }
-            for item in contratos
-        ])
+                "valores_sessoes": _valores_da_composicao(item),
+                "procedimentos_disponiveis": [],
+            })
+        pacotes = (
+            ProtocoloContrato.objects.filter(
+                patient=patient,
+                protocol__isnull=True,
+                modalidade=ProtocoloContrato.MODALIDADE_PACOTE,
+            )
+            .prefetch_related("procedimentos__procedure", "agendamentos__appointment_procedures")
+            .order_by("-created_at")
+        )
+        for item in pacotes:
+            contratado, reservado, _realizado = mapa_quantidades_pacote(item)
+            livre = disponivel_por_procedimento(contratado, reservado)
+            disponiveis = []
+            for linha in item.procedimentos.all():
+                quantidade = int(livre.get(linha.procedure_id, 0))
+                if quantidade < 1:
+                    continue
+                disponiveis.append({
+                    "id": linha.procedure_id,
+                    "nome": linha.procedure.nome,
+                    "quantidade": quantidade,
+                })
+            if not disponiveis:
+                continue
+            protocolos.append({
+                "id": item.id,
+                "nome": item.nome or "Pacote de procedimentos",
+                "modalidade": "pacote",
+                "sessoes": 1,
+                "intervalo_quantidade": item.intervalo_quantidade,
+                "intervalo_unidade": item.intervalo_unidade,
+                "tempo_minutos": item.tempo_minutos,
+                "valor_total": str(item.valor_total),
+                "procedimentos_disponiveis": disponiveis,
+            })
+        return Response(protocolos)
 
 
 class ProtocoloPersonalizadoAgendarView(APIView):
@@ -413,6 +474,7 @@ class ProtocoloPersonalizadoAgendarView(APIView):
                 local_atendimento=local,
                 data_inicio=inicio,
                 forma_cobranca=str(data.get("forma_cobranca") or "").strip(),
+                procedimentos=data.get("procedimentos") or None,
                 request=request,
             )
         except AgendaValidationError as exc:
@@ -456,20 +518,72 @@ def _serializar_protocolo_personalizado(contrato):
             "desconto_valor": str(linha.desconto_valor or 0),
         })
     produtos = []
-    for linha in contrato.produtos_sessao.all():
-        slug, rotulo = _categoria_de_produto(linha.produto)
-        produtos.append({
-            "produto_id": linha.produto_id,
-            "nome": linha.produto.nome,
-            "quantidade": str(linha.quantidade),
-            "unidade": linha.produto.unidade_medida or "",
-            "categoria": slug,
-            "categoria_nome": rotulo,
-        })
+    por_sessao = list(contrato.produtos_por_sessao.all())
+    if por_sessao:
+        agrupado: dict[int, dict] = {}
+        for linha in por_sessao:
+            atual = agrupado.setdefault(linha.produto_id, {
+                "produto": linha.produto,
+                "quantidade": linha.quantidade,
+                "sessoes": [],
+            })
+            atual["sessoes"].append(linha.sessao_numero)
+        for produto_id, linha in agrupado.items():
+            slug, rotulo = _categoria_de_produto(linha["produto"])
+            produtos.append({
+                "produto_id": produto_id,
+                "nome": linha["produto"].nome,
+                "quantidade": str(linha["quantidade"]),
+                "unidade": linha["produto"].unidade_medida or "",
+                "tipo_item": getattr(linha["produto"], "tipo_item", "") or "consumo",
+                "sessoes": sorted(linha["sessoes"]),
+                "categoria": slug,
+                "categoria_nome": rotulo,
+            })
+    else:
+        for linha in contrato.produtos_sessao.all():
+            slug, rotulo = _categoria_de_produto(linha.produto)
+            produtos.append({
+                "produto_id": linha.produto_id,
+                "nome": linha.produto.nome,
+                "quantidade": str(linha.quantidade),
+                "unidade": linha.produto.unidade_medida or "",
+                "tipo_item": getattr(linha.produto, "tipo_item", "") or "consumo",
+                "sessoes": [],
+                "categoria": slug,
+                "categoria_nome": rotulo,
+            })
     acompanhamento = montar_acompanhamento_contrato(contrato)
+    from .models import ProtocoloContrato
+    from .protocolo_personalizado import mapa_quantidades_pacote
+
+    modalidade = getattr(contrato, "modalidade", None) or ProtocoloContrato.MODALIDADE_PROTOCOLO
+    recebido = Decimal(str(acompanhamento.get("valor_recebido") or 0))
+    total = Decimal(str(contrato.valor_total or 0))
+    if total > 0 and recebido >= total:
+        situacao_financeira = "quitado"
+    elif recebido > 0:
+        situacao_financeira = "parcial"
+    else:
+        situacao_financeira = "em_aberto"
+    progresso_execucao = acompanhamento
+    if modalidade == ProtocoloContrato.MODALIDADE_PACOTE:
+        contratado, _reservado, realizado = mapa_quantidades_pacote(contrato)
+        qtd_contratada = sum(contratado.values())
+        qtd_feita = sum(realizado.values())
+        qtd_pendente = max(0, qtd_contratada - qtd_feita)
+        progresso_execucao = {
+            **acompanhamento,
+            "procedimentos_contratados": qtd_contratada,
+            "procedimentos_realizados": qtd_feita,
+            "procedimentos_pendentes": qtd_pendente,
+            "progresso_percentual": min(100, round((qtd_feita / qtd_contratada) * 100)) if qtd_contratada else 0,
+        }
     return {
         "id": contrato.id,
-        "nome": contrato.nome or "Protocolo personalizado",
+        "modalidade": modalidade,
+        "situacao_financeira": situacao_financeira,
+        "nome": contrato.nome or ("Pacote de procedimentos" if modalidade == "pacote" else "Protocolo personalizado"),
         "sessoes": contrato.sessoes,
         "intervalo_quantidade": contrato.intervalo_quantidade,
         "intervalo_unidade": contrato.intervalo_unidade,
@@ -491,7 +605,7 @@ def _serializar_protocolo_personalizado(contrato):
         "pode_excluir": motivo_impede_exclusao(status_lista, tem_pagamento) == "",
         "procedimentos": procedimentos,
         "produtos": produtos,
-        **acompanhamento,
+        **progresso_execucao,
     }
 
 
@@ -587,7 +701,11 @@ def _produtos_do_pedido(raw):
         produto = encontrados.get(int(item.get("produto_id")))
         if produto is None:
             raise AgendaValidationError("Produto não encontrado.")
-        produtos.append({"produto": produto, "quantidade": item.get("quantidade")})
+        produtos.append({
+            "produto": produto,
+            "quantidade": item.get("quantidade"),
+            "sessoes": item.get("sessoes") or [],
+        })
     return produtos
 
 

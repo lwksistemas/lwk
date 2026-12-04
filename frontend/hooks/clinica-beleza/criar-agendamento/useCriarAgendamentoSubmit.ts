@@ -137,11 +137,17 @@ export function useCriarAgendamentoSubmit(
 
     const protocoloDaCliente = protocolosDaCliente.find((item) => item.id === protocoloClienteId) ?? null;
     const tipoAgenda = nomesAgenda.find((item) => item.id === Number(agendaId))?.nome || "";
-    const agendaEhProtocolo = normalizarTipoAgendaNome(tipoAgenda) === "PROTOCOLO";
+    const tipoNormalizado = normalizarTipoAgendaNome(tipoAgenda);
+    const agendaEhProtocolo = tipoNormalizado === "PROTOCOLO";
+    const agendaEhPacote = tipoNormalizado === "PACOTE";
     const protocoloModelo = agendaEhProtocolo
       ? protocolos.find((item) => item.id === protocoloModeloId) ?? null
       : null;
     const proceduresDoHorario = agendaEhProtocolo ? [] : selectedProcedures;
+    if (agendaEhPacote && protocoloDaCliente?.modalidade !== "pacote") {
+      setCreateError("Escolha o pacote do paciente.");
+      return;
+    }
     if (agendaEhProtocolo && !protocoloDaCliente && !protocoloModelo) {
       setCreateError(
         protocolosDaCliente.length > 0 || protocolos.length > 0
@@ -150,11 +156,11 @@ export function useCriarAgendamentoSubmit(
       );
       return;
     }
-    if (protocoloDaCliente && proceduresDoHorario.length > 0) {
+    if (agendaEhProtocolo && protocoloDaCliente && selectedProcedures.length > 0) {
       setCreateError("O protocolo personalizado é agendado sozinho. Tire os outros procedimentos.");
       return;
     }
-    if (protocoloDaCliente) {
+    if ((agendaEhPacote || agendaEhProtocolo) && protocoloDaCliente) {
       if (!localId) {
         setCreateError("Selecione o local de atendimento.");
         return;
@@ -173,18 +179,30 @@ export function useCriarAgendamentoSubmit(
         return;
       }
       if (isBrowserOffline()) {
-        setCreateError("O protocolo personalizado precisa de conexão para criar as sessões.");
+        setCreateError(
+          agendaEhPacote
+            ? "O pacote precisa de conexão para agendar a visita."
+            : "O protocolo personalizado precisa de conexão para criar as sessões.",
+        );
         return;
       }
       setCreateLoading(true);
       setCreateError("");
       try {
+        const escolhidos = agendaEhPacote
+          ? (ctx.procedimentosVisita || [])
+              .map((id) => protocoloDaCliente.procedimentos_disponiveis?.find((item) => item.id === id))
+              .filter((item): item is { id: number; nome: string; quantidade: number } => Boolean(item))
+          : [];
         await submitProtocoloPersonalizado({
           contratoId: protocoloDaCliente.id,
           professionalId: Number(professionalId),
           localId,
           date,
-          formaCobranca,
+          formaCobranca: agendaEhPacote ? undefined : formaCobranca,
+          procedimentos: escolhidos.length
+            ? escolhidos.map((item) => ({ procedure: item.id, quantidade: item.quantidade }))
+            : undefined,
         });
         resetAndClose();
         onSuccess();

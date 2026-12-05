@@ -1,11 +1,11 @@
 "use client";
 
-import { CalendarDays, Loader2, Plus } from "lucide-react";
+import { CalendarDays, Loader2 } from "lucide-react";
 import { ClinicaBelezaPortraitModal } from "@/components/clinica-beleza/ClinicaBelezaPortraitModal";
 import { isTipoAgendaSistema } from "@/lib/clinica-beleza-tipo-agenda";
 import { NomeAgendaFormSection } from "./nomes-agenda/NomeAgendaFormSection";
+import { NomeAgendaGrade } from "./nomes-agenda/NomeAgendaListItem";
 import { modoCobrancaTipo } from "./nomes-agenda/nomes-agenda-utils";
-import { NomeAgendaListItem } from "./nomes-agenda/NomeAgendaListItem";
 import { useNomesAgenda } from "./nomes-agenda/useNomesAgenda";
 
 interface NomesAgendaModalProps {
@@ -19,7 +19,6 @@ export function NomesAgendaModal({ open, onClose }: NomesAgendaModalProps) {
     loading,
     saving,
     editingId,
-    isCreating,
     formNome,
     formCobra,
     formValor,
@@ -53,22 +52,11 @@ export function NomesAgendaModal({ open, onClose }: NomesAgendaModalProps) {
       subtitle="Consulta, Retorno, Pacote e Protocolo já vêm no sistema. A taxa fica neste cadastro."
       icon={<CalendarDays size={20} style={{ color: "var(--cb-primary, #8B3D52)" }} className="shrink-0 mt-0.5" />}
       footer={
-        <div className="flex justify-between gap-2">
-          {!formBusy && (
-            <button
-              type="button"
-              onClick={startNew}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium text-white"
-              style={{ backgroundColor: 'var(--cb-primary, #8B3D52)' }}
-            >
-              <Plus size={14} />
-              Novo tipo
-            </button>
-          )}
+        <div className="flex justify-end">
           <button
             type="button"
             onClick={onClose}
-            className="px-3 py-1.5 rounded-lg text-sm font-medium text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-neutral-800 ml-auto"
+            className="px-3 py-1.5 rounded-lg text-sm font-medium text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-neutral-800"
           >
             Fechar
           </button>
@@ -107,22 +95,17 @@ export function NomesAgendaModal({ open, onClose }: NomesAgendaModalProps) {
           <Loader2 size={24} className="animate-spin mx-auto mb-2" />
           Carregando...
         </div>
-      ) : nomes.length === 0 && !isCreating ? (
-        <p className="text-center text-gray-500 text-sm py-8">Nenhum nome cadastrado.</p>
       ) : (
-        <ul className="space-y-2">
-          {nomes.map((item) => (
-            <NomeAgendaListItem
-              key={item.id}
-              item={item}
-              isEditing={editingId === item.id}
-              formBusy={formBusy}
-              onSetPadrao={(id) => void handleSetPadrao(id)}
-              onStartEdit={startEdit}
-              onDelete={(id) => void handleDelete(id)}
-            />
-          ))}
-        </ul>
+        <NomeAgendaGrade
+          nomes={nomes}
+          editingId={editingId}
+          formBusy={formBusy}
+          mostrarNovo={!showForm}
+          onSetPadrao={(id) => void handleSetPadrao(id)}
+          onStartEdit={startEdit}
+          onDelete={(id) => void handleDelete(id)}
+          onNovo={startNew}
+        />
       )}
     </ClinicaBelezaPortraitModal>
   );

@@ -16,7 +16,7 @@ import {
   quantosChipsCabem,
   quantosChipsVisiveisComMais,
 } from "@/components/clinica-beleza/procedure-picker-state";
-import { Layers, Stethoscope, RefreshCw } from "lucide-react";
+import { ClipboardCheck, Layers, Stethoscope, RefreshCw } from "lucide-react";
 import { buildAgendaPatientSearchQuery } from "@/components/clinica-beleza/patient-quick-register/patient-quick-register-utils";
 
 describe("formatDuracaoPrevista", () => {
@@ -81,6 +81,7 @@ describe("iconeTipoAgenda", () => {
     expect(iconeTipoAgenda("Consulta")).toBe(Stethoscope);
     expect(iconeTipoAgenda("RETORNO")).toBe(RefreshCw);
     expect(iconeTipoAgenda("Protocolo")).toBe(Layers);
+    expect(iconeTipoAgenda("Avaliação")).toBe(ClipboardCheck);
   });
 });
 

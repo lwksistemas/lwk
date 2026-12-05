@@ -2,6 +2,7 @@
 
 import {
   CalendarCheck2,
+  ClipboardCheck,
   ClipboardList,
   Layers,
   Package,
@@ -17,12 +18,15 @@ const ICONES: Record<string, typeof Stethoscope> = {
   CONSULTA: Stethoscope,
   RETORNO: RefreshCw,
   ATENDIMENTO: ClipboardList,
+  AVALIACAO: ClipboardCheck,
   PROTOCOLO: Layers,
   PACOTE: Package,
 };
 
 export function iconeTipoAgenda(nome: string) {
-  const n = normalizarTipoAgendaNome(nome);
+  const n = normalizarTipoAgendaNome(nome)
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "");
   return ICONES[n] || CalendarCheck2;
 }
 

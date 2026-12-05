@@ -1,5 +1,9 @@
 import { Loader2 } from "lucide-react";
 import type { ModoCobrancaTipo } from "./nomes-agenda-utils";
+import { taxaParaCampo } from "./nomes-agenda-utils";
+
+const CAMPO =
+  "mt-1 w-full px-3 py-2 rounded-lg border border-gray-300 dark:border-neutral-600 bg-white dark:bg-neutral-800 text-sm disabled:opacity-70";
 
 export function NomeAgendaFormSection({
   formNome,
@@ -46,7 +50,7 @@ export function NomeAgendaFormSection({
           disabled={nomeTravado}
           onChange={(e) => onNomeChange(e.target.value)}
           placeholder="Ex: Avaliação, Atendimento..."
-          className="mt-1 w-full px-3 py-2 rounded-lg border border-gray-300 dark:border-neutral-600 bg-white dark:bg-neutral-800 text-sm disabled:opacity-70"
+          className={CAMPO}
           autoFocus
         />
       </label>
@@ -57,10 +61,10 @@ export function NomeAgendaFormSection({
         <p className="text-sm text-gray-600 dark:text-gray-300">Conforme o valor contratado. Esta tela não cria outra taxa.</p>
       ) : null}
       {modo === "taxa" ? (
-        <>
-          <fieldset className="space-y-2">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-3">
+          <fieldset className="space-y-2 min-w-0">
             <legend className="text-xs font-medium text-gray-600 dark:text-gray-400">Cobrar taxa de atendimento</legend>
-            <div className="flex gap-3 text-sm">
+            <div className="flex gap-3 text-sm text-gray-800 dark:text-gray-200">
               <label className="inline-flex items-center gap-1.5">
                 <input type="radio" checked={formCobra} onChange={() => onCobraChange(true)} />
                 Sim
@@ -72,24 +76,29 @@ export function NomeAgendaFormSection({
             </div>
           </fieldset>
           {formCobra ? (
-            <label className="block text-xs font-medium text-gray-600 dark:text-gray-400">
+            <label className="block text-xs font-medium text-gray-600 dark:text-gray-400 min-w-0">
               Valor da taxa (R$)
               <input
                 type="text"
                 inputMode="decimal"
                 value={formValor}
                 onChange={(e) => onValorChange(e.target.value)}
+                onBlur={() => onValorChange(taxaParaCampo(formValor))}
                 placeholder="0,00"
-                className="mt-1 w-full px-3 py-2 rounded-lg border border-gray-300 dark:border-neutral-600 bg-white dark:bg-neutral-800 text-sm"
+                className={`${CAMPO} tabular-nums`}
               />
             </label>
           ) : (
-            <p className="text-sm text-gray-600 dark:text-gray-300">Sem taxa. Os procedimentos continuam sendo cobrados.</p>
+            <p className="text-sm text-gray-600 dark:text-gray-300 sm:pt-5">
+              Sem taxa. Os procedimentos continuam sendo cobrados.
+            </p>
           )}
           {formCobra ? (
-            <fieldset className="space-y-2">
-              <legend className="text-xs font-medium text-gray-600 dark:text-gray-400">Cobrar taxa junto com o procedimento</legend>
-              <div className="flex gap-3 text-sm">
+            <fieldset className="space-y-2 min-w-0">
+              <legend className="text-xs font-medium text-gray-600 dark:text-gray-400">
+                Cobrar taxa junto com o procedimento
+              </legend>
+              <div className="flex gap-3 text-sm text-gray-800 dark:text-gray-200">
                 <label className="inline-flex items-center gap-1.5">
                   <input type="radio" checked={formJunto} onChange={() => onJuntoChange(true)} />
                   Sim
@@ -101,12 +110,17 @@ export function NomeAgendaFormSection({
               </div>
             </fieldset>
           ) : null}
-        </>
-      ) : null}
-      <label className="inline-flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300">
-        <input type="checkbox" checked={formPadrao} onChange={(e) => onPadraoChange(e.target.checked)} />
-        Definir como padrão
-      </label>
+          <label className={`inline-flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300 ${formCobra ? "sm:pt-5" : ""}`}>
+            <input type="checkbox" checked={formPadrao} onChange={(e) => onPadraoChange(e.target.checked)} />
+            Definir como padrão
+          </label>
+        </div>
+      ) : (
+        <label className="inline-flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300">
+          <input type="checkbox" checked={formPadrao} onChange={(e) => onPadraoChange(e.target.checked)} />
+          Definir como padrão
+        </label>
+      )}
       <div className="flex flex-wrap gap-2">
         <button
           type="button"

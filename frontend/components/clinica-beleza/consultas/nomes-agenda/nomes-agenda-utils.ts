@@ -18,12 +18,36 @@ export function modoCobrancaTipo(nome: string): ModoCobrancaTipo {
   return "taxa";
 }
 
-function reais(valor: string | number | null | undefined): string {
-  const n = Number(valor || 0);
-  const sinal = n < 0 ? "-" : "";
-  const [inteiro, centavos] = Math.abs(n).toFixed(2).split(".");
+/** Lê 150,00, 1.500,00 ou o 150.00 que vem da API. */
+export function numeroDaTaxa(valor: string | number | null | undefined): number | null {
+  if (valor === null || valor === undefined) return null;
+  if (typeof valor === "number") return Number.isFinite(valor) ? valor : null;
+  const texto = valor.trim();
+  if (!texto) return null;
+  const normalizado = texto.includes(",")
+    ? texto.replace(/\./g, "").replace(",", ".")
+    : /^\d{1,3}(\.\d{3})+$/.test(texto)
+      ? texto.replace(/\./g, "")
+      : texto;
+  const numero = Number(normalizado);
+  return Number.isFinite(numero) ? numero : null;
+}
+
+/** Campo do formulário, sem o R$. 150.00 da API vira 150,00. */
+export function taxaParaCampo(valor: string | number | null | undefined): string {
+  const numero = numeroDaTaxa(valor);
+  if (numero === null) return "";
+  const sinal = numero < 0 ? "-" : "";
+  const [inteiro, centavos] = Math.abs(numero).toFixed(2).split(".");
   const milhar = inteiro.replace(/\B(?=(\d{3})+(?!\d))/g, ".");
-  return `${sinal}R$ ${milhar},${centavos}`;
+  return `${sinal}${milhar},${centavos}`;
+}
+
+function reais(valor: string | number | null | undefined): string {
+  const campo = taxaParaCampo(valor ?? 0);
+  if (!campo) return "R$ 0,00";
+  if (campo.startsWith("-")) return `-R$ ${campo.slice(1)}`;
+  return `R$ ${campo}`;
 }
 
 export function detalheCobrancaTipo(item: NomeAgendaItem): { regra: string; soma: string | null } {

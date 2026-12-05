@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { ClinicaBelezaAPI, type NomeAgendaItem } from "@/lib/clinica-beleza-api";
 import { isTipoAgendaSistema } from "@/lib/clinica-beleza-tipo-agenda";
-import { extractNomesAgendaError, modoCobrancaTipo } from "./nomes-agenda-utils";
+import { extractNomesAgendaError, modoCobrancaTipo, numeroDaTaxa, taxaParaCampo } from "./nomes-agenda-utils";
 
 export function useNomesAgenda(open: boolean) {
   const [nomes, setNomes] = useState<NomeAgendaItem[]>([]);
@@ -69,7 +69,7 @@ export function useNomesAgenda(open: boolean) {
     setEditingId(item.id);
     setFormNome(item.nome);
     setFormCobra(item.cobra_taxa !== false);
-    setFormValor(item.valor_taxa === null || item.valor_taxa === undefined ? "" : String(item.valor_taxa));
+    setFormValor(taxaParaCampo(item.valor_taxa));
     setFormJunto(item.cobra_taxa_com_procedimento !== false);
     setFormPadrao(Boolean(item.is_padrao));
     setError("");
@@ -82,8 +82,8 @@ export function useNomesAgenda(open: boolean) {
       return;
     }
     const modo = modoCobrancaTipo(nome);
-    const valor = formValor.trim().replace(",", ".");
-    if (modo === "taxa" && formCobra && (valor === "" || Number.isNaN(Number(valor)) || Number(valor) < 0)) {
+    const valor = numeroDaTaxa(formValor);
+    if (modo === "taxa" && formCobra && (valor === null || valor < 0)) {
       setError("Informe o valor da taxa, zero ou maior.");
       return;
     }
@@ -92,7 +92,7 @@ export function useNomesAgenda(open: boolean) {
           nome,
           is_padrao: formPadrao,
           cobra_taxa: formCobra,
-          valor_taxa: formCobra ? valor : "0",
+          valor_taxa: formCobra ? valor!.toFixed(2) : "0",
           cobra_taxa_com_procedimento: formCobra ? formJunto : false,
         }
       : { nome, is_padrao: formPadrao };

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { detalheCobrancaTipo, rotuloCobrancaTipo } from "@/components/clinica-beleza/consultas/nomes-agenda/nomes-agenda-utils";
+import { detalheCobrancaTipo, numeroDaTaxa, rotuloCobrancaTipo, taxaParaCampo } from "@/components/clinica-beleza/consultas/nomes-agenda/nomes-agenda-utils";
 import type { NomeAgendaItem } from "@/lib/clinica-beleza-api";
 
 function moeda(texto: string): string {
@@ -15,6 +15,19 @@ function item(parcial: Partial<NomeAgendaItem> & Pick<NomeAgendaItem, "nome">): 
     ...parcial,
   };
 }
+
+describe("taxaParaCampo", () => {
+  it("mostra o valor da API no formato brasileiro", () => {
+    expect(taxaParaCampo("150.00")).toBe("150,00");
+    expect(taxaParaCampo(80)).toBe("80,00");
+    expect(taxaParaCampo("1.500,50")).toBe("1.500,50");
+    expect(taxaParaCampo("")).toBe("");
+    expect(numeroDaTaxa("150,00")).toBe(150);
+    expect(numeroDaTaxa("1.500,00")).toBe(1500);
+    expect(numeroDaTaxa("150.00")).toBe(150);
+    expect(numeroDaTaxa("abc")).toBeNull();
+  });
+});
 
 describe("detalheCobrancaTipo", () => {
   it("separa valor e soma sem alterar a regra do tipo", () => {

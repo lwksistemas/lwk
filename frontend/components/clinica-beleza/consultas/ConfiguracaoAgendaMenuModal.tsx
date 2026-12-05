@@ -1,6 +1,6 @@
 "use client";
 
-import { CalendarDays, FileText, MapPin, MessageCircle, RotateCcw } from "lucide-react";
+import { BadgeDollarSign, CalendarDays, FileText, MapPin, MessageCircle, RotateCcw } from "lucide-react";
 import { ClinicaBelezaPortraitModal } from "@/components/clinica-beleza/ClinicaBelezaPortraitModal";
 
 interface ConfiguracaoAgendaMenuModalProps {
@@ -8,6 +8,7 @@ interface ConfiguracaoAgendaMenuModalProps {
   onClose: () => void;
   onLocais: () => void;
   onNomesAgenda: () => void;
+  onTaxaAvaliacao: () => void;
   onMensagensWhatsApp: () => void;
   onNovoConvenio: () => void;
   onRetorno: () => void;
@@ -17,20 +18,20 @@ const OPTIONS = [
   {
     id: "locais",
     label: "Locais de Atendimento",
-    description: "Salas, consultórios e locais onde o atendimento é realizado",
+    description: "Onde o atendimento acontece. A clínica escolhe os nomes e o local padrão",
     icon: MapPin,
   },
   {
     id: "nomes",
     label: "Tipos de agenda",
-    description: "Consulta e Retorno vêm no sistema; cadastre outros tipos se precisar",
+    description: "Consulta, Retorno, Protocolo e Pacote já vêm no sistema. Outros tipos continuam livres",
     icon: CalendarDays,
   },
   {
-    id: "whatsapp",
-    label: "Mensagem WhatsApp",
-    description: "Texto personalizado enviado com o link de confirmação do agendamento",
-    icon: MessageCircle,
+    id: "taxa",
+    label: "Taxa de avaliação",
+    description: "Valor comercial da avaliação, separado do local físico",
+    icon: BadgeDollarSign,
   },
   {
     id: "retorno",
@@ -39,8 +40,14 @@ const OPTIONS = [
     icon: RotateCcw,
   },
   {
+    id: "whatsapp",
+    label: "Mensagem WhatsApp",
+    description: "Texto personalizado enviado com o link de confirmação do agendamento",
+    icon: MessageCircle,
+  },
+  {
     id: "convenio",
-    label: "Cadastrar convênio",
+    label: "Convênios",
     description: "Gerenciar convênios da clínica — cadastre, visualize e exclua",
     icon: FileText,
   },
@@ -51,6 +58,7 @@ export function ConfiguracaoAgendaMenuModal({
   onClose,
   onLocais,
   onNomesAgenda,
+  onTaxaAvaliacao,
   onMensagensWhatsApp,
   onNovoConvenio,
   onRetorno,
@@ -58,6 +66,7 @@ export function ConfiguracaoAgendaMenuModal({
   const handlers: Record<(typeof OPTIONS)[number]["id"], () => void> = {
     locais: onLocais,
     nomes: onNomesAgenda,
+    taxa: onTaxaAvaliacao,
     whatsapp: onMensagensWhatsApp,
     retorno: onRetorno,
     convenio: onNovoConvenio,
@@ -84,7 +93,7 @@ export function ConfiguracaoAgendaMenuModal({
               <button
                 type="button"
                 onClick={() => handleSelect(opt.id)}
-                className="w-full h-full flex items-center gap-3 p-3.5 rounded-xl text-left border border-gray-100 dark:border-neutral-800 hover:bg-gray-50 dark:hover:bg-neutral-800 hover:border-purple-200 dark:hover:border-purple-800 transition-colors"
+                className="w-full h-full flex items-center gap-3 p-3.5 rounded-xl text-left border border-gray-100 dark:border-neutral-800 hover:bg-gray-50 dark:hover:bg-neutral-800 transition-colors hover:border-[color:var(--cb-primary,#8B3D52)]"
               >
                 <span
                   className="flex w-11 h-11 shrink-0 items-center justify-center rounded-xl"

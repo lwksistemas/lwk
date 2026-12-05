@@ -15,7 +15,11 @@ from .professionals import Professional
 
 
 def _taxa_base_agenda(local_atendimento=None, consulta=None) -> Decimal:
-    """Taxa de consulta a partir do local ou da consulta vinculada."""
+    """Taxa já gravada na consulta prevalece. Sem isso, usa o valor do local."""
+    if consulta is not None and not getattr(consulta, "retorno_gratuito", False):
+        gravada = Decimal(str(getattr(consulta, "valor_consulta", 0) or 0))
+        if gravada > 0:
+            return gravada
     if local_atendimento is not None:
         return Decimal(str(getattr(local_atendimento, "valor_consulta", 0) or 0))
     if consulta is not None:

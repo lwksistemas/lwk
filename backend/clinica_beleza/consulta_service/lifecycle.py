@@ -40,13 +40,13 @@ def _resolver_local_convenio_avulso(local_atendimento_id, convenio_id, patient, 
     return local_atendimento, convenio
 
 
-def _resolver_valor_final_avulso(valor_consulta, local_atendimento) -> "Decimal":
-    """Resolve valor final da consulta avulsa."""
+def _resolver_valor_final_avulso(valor_consulta, local_atendimento, nome_agenda=None, loja_id=None) -> "Decimal":
+    """Resolve valor final da consulta avulsa. Avaliação usa a taxa configurada."""
     if valor_consulta is not None and Decimal(str(valor_consulta)) > 0:
         return Decimal(str(valor_consulta))
-    if local_atendimento:
-        return Decimal(str(local_atendimento.valor_consulta or 0))
-    return Decimal(0)
+    from .valores import _taxa_do_atendimento
+
+    return _taxa_do_atendimento(local_atendimento, nome_agenda, loja_id)
 
 
 def _resolver_statuses_avulso(iniciar: bool) -> tuple[str, str]:
@@ -132,7 +132,9 @@ def criar_consulta_avulsa(
     if retorno_procedure_id:
         retorno_procedure = Procedure.objects.filter(pk=retorno_procedure_id, is_active=True).first()
 
-    valor_final = _resolver_valor_final_avulso(valor_consulta, local_atendimento)
+    valor_final = _resolver_valor_final_avulso(
+        valor_consulta, local_atendimento, nome_agenda=nome_agenda, loja_id=loja_id,
+    )
     appointment_status, consulta_status = _resolver_statuses_avulso(iniciar)
 
     from ..agenda_service import registrar_criacao_agendamento, validar_disponibilidade_janela

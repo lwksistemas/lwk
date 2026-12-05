@@ -152,15 +152,36 @@ def _consulta_defaults_from_appointment(appointment, **extra):
     return defaults
 
 
+def _taxa_configurada_da_loja(loja_id):
+    from ..retorno_service import taxa_avaliacao_configurada
+
+    return taxa_avaliacao_configurada(loja_id)
+
+
+def _taxa_do_atendimento(local, nome_agenda, loja_id):
+    from ..retorno_service import resolver_taxa_atendimento
+
+    return resolver_taxa_atendimento(local, nome_agenda, _taxa_configurada_da_loja(loja_id))
+
+
 def _valor_consulta(appointment, consulta=None):
     """Valor padrão da taxa de consulta ao criar registro (procedimentos têm valores à parte)."""
+    local = None
     if consulta is not None:
         local = getattr(consulta, "local_atendimento", None)
-        if local is not None:
-            return Decimal(str(local.valor_consulta or 0))
-    local_appt = getattr(appointment, "local_atendimento", None)
-    if local_appt is not None:
-        return Decimal(str(local_appt.valor_consulta or 0))
+    if local is None:
+        local = getattr(appointment, "local_atendimento", None)
+    nome = getattr(appointment, "nome_agenda", None)
+    loja_id = getattr(consulta, "loja_id", None) if consulta is not None else None
+    loja_id = loja_id or getattr(appointment, "loja_id", None)
+    taxa = _taxa_do_atendimento(local, nome, loja_id)
+    from ..retorno_service import nome_agenda_eh_avaliacao
+
+    nome_txt = getattr(nome, "nome", "") if nome is not None else ""
+    if taxa > 0 or (nome_agenda_eh_avaliacao(nome_txt) and _taxa_configurada_da_loja(loja_id) is not None):
+        return taxa
+    if local is not None:
+        return Decimal(str(local.valor_consulta or 0))
     if appointment.appointment_procedures.exists():
         return Decimal(0)
     try:
@@ -217,13 +238,16 @@ def _garantir_valor_consulta_consulta(consulta) -> None:
         return
     if Decimal(str(consulta.valor_consulta or 0)) > 0:
         return
-    local = getattr(consulta, "local_atendimento", None)
-    if local is None:
+    appointment = getattr(consulta, "appointment", None)
+    local = getattr(consulta, "local_atendimento", None) or getattr(appointment, "local_atendimento", None)
+    taxa = _taxa_do_atendimento(
+        local,
+        getattr(appointment, "nome_agenda", None),
+        getattr(consulta, "loja_id", None) or getattr(appointment, "loja_id", None),
+    )
+    if taxa <= 0:
         return
-    local_vc = Decimal(str(local.valor_consulta or 0))
-    if local_vc <= 0:
-        return
-    consulta.valor_consulta = local_vc
+    consulta.valor_consulta = taxa
     consulta.save(update_fields=["valor_consulta", "updated_at"])
 
 
@@ -246,7 +270,11 @@ def _aplicar_local_na_consulta(consulta, local_atendimento_id=None) -> None:
         and not _consulta_de_protocolo(consulta)
         and _cobrar_taxa_com_procedimento_no_atendimento(getattr(consulta, "appointment", None))
     ):
-        consulta.valor_consulta = Decimal(str(local.valor_consulta or 0))
+        consulta.valor_consulta = _taxa_do_atendimento(
+            local,
+            getattr(getattr(consulta, "appointment", None), "nome_agenda", None),
+            getattr(consulta, "loja_id", None),
+        )
         campos.append("valor_consulta")
     consulta.save(update_fields=campos)
 

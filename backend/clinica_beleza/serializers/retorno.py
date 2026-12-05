@@ -14,12 +14,20 @@ class AgendaRetornoConfigSerializer(serializers.ModelSerializer):
             "retorno_procedimento_ativo",
             "retorno_consulta_ativo",
             "dias_retorno_consulta",
+            "taxa_avaliacao",
             "cobrar_taxa_com_procedimento",
             "created_at",
             "updated_at",
             "loja_id",
         ]
         read_only_fields = ["created_at", "updated_at", "loja_id"]
+
+    def validate_taxa_avaliacao(self, value):
+        if value is None:
+            return value
+        if value < 0:
+            raise serializers.ValidationError("A taxa de avaliação não pode ser negativa.")
+        return value
 
     def validate_dias_retorno_consulta(self, value):
         if value is not None and value < 1:

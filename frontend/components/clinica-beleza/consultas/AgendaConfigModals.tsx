@@ -38,6 +38,13 @@ const NovoConvenioModal = dynamic(
     })),
 );
 
+const TaxaAvaliacaoModal = dynamic(
+  () =>
+    import("@/components/clinica-beleza/consultas/TaxaAvaliacaoModal").then((m) => ({
+      default: m.TaxaAvaliacaoModal,
+    })),
+);
+
 const RetornoAgendaModal = dynamic(
   () =>
     import("@/components/clinica-beleza/consultas/RetornoAgendaModal").then((m) => ({
@@ -63,6 +70,8 @@ export function AgendaConfigModals({
     setShowNovoConvenioModal,
     showRetornoModal,
     setShowRetornoModal,
+    showTaxaAvaliacaoModal,
+    setShowTaxaAvaliacaoModal,
   } = agendaModals;
 
   return (
@@ -73,6 +82,7 @@ export function AgendaConfigModals({
           onClose={() => setShowConfigAgendaMenu(false)}
           onLocais={() => setShowLocaisModal(true)}
           onNomesAgenda={() => setShowNomesAgendaModal(true)}
+          onTaxaAvaliacao={() => setShowTaxaAvaliacaoModal(true)}
           onMensagensWhatsApp={() => setShowMensagensWhatsAppModal(true)}
           onNovoConvenio={() => setShowNovoConvenioModal(true)}
           onRetorno={() => setShowRetornoModal(true)}
@@ -92,6 +102,9 @@ export function AgendaConfigModals({
       )}
       {showNovoConvenioModal && (
         <NovoConvenioModal open={showNovoConvenioModal} onClose={() => setShowNovoConvenioModal(false)} />
+      )}
+      {showTaxaAvaliacaoModal && (
+        <TaxaAvaliacaoModal open={showTaxaAvaliacaoModal} onClose={() => setShowTaxaAvaliacaoModal(false)} />
       )}
       {showRetornoModal && (
         <RetornoAgendaModal open={showRetornoModal} onClose={() => setShowRetornoModal(false)} />

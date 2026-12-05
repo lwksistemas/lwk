@@ -41,6 +41,50 @@ class RetornoElegibilidade:
         }
 
 
+def nome_agenda_eh_avaliacao(nome: str) -> bool:
+    """Tipo Avaliação, com ou sem acento. Não trata outros nomes da clínica."""
+    import unicodedata
+
+    base = "".join(
+        char for char in unicodedata.normalize("NFD", nome or "")
+        if unicodedata.category(char) != "Mn"
+    )
+    return base.strip().casefold() == "avaliacao"
+
+
+def resolver_taxa_atendimento(local, nome_agenda, taxa_configurada):
+    """Avaliação usa a taxa configurada. Os outros tipos continuam no valor do local."""
+    from decimal import Decimal
+
+    nome = getattr(nome_agenda, "nome", nome_agenda)
+    if nome_agenda_eh_avaliacao(str(nome or "")) and taxa_configurada is not None:
+        return Decimal(str(taxa_configurada))
+    if local is not None:
+        return Decimal(str(getattr(local, "valor_consulta", 0) or 0))
+    return Decimal(0)
+
+
+def taxa_avaliacao_configurada(loja_id):
+    """None enquanto a clínica não gravar a taxa. Não cria valor sozinho."""
+    from decimal import Decimal
+
+    from .models import AgendaRetornoConfig
+
+    if not loja_id:
+        return None
+    try:
+        config = AgendaRetornoConfig.objects.filter(loja_id=loja_id).only("taxa_avaliacao").first()
+    except Exception:
+        logger.exception("Erro ao ler a taxa de avaliação")
+        return None
+    if config is None:
+        return None
+    valor = getattr(config, "taxa_avaliacao", None)
+    if valor is None:
+        return None
+    return Decimal(str(valor))
+
+
 def get_agenda_retorno_config(loja_id):
     from tenants.middleware import get_current_loja_id
 

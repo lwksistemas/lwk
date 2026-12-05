@@ -37,7 +37,7 @@ export function LocaisAtendimentoModal({ open, onClose }: LocaisAtendimentoModal
       open={open}
       onClose={onClose}
       title="Locais de Atendimento"
-      subtitle="Cadastre consultório, home care e outros locais"
+      subtitle="Onde o atendimento acontece. O valor daqui só muda a taxa quando este local cobra diferente"
       footer={
         <div className="flex justify-between gap-2">
           {!formBusy && (

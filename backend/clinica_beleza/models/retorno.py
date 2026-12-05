@@ -25,6 +25,14 @@ class AgendaRetornoConfig(LojaIsolationMixin, models.Model):
         default=30,
         verbose_name="Prazo retorno por consulta (dias)",
     )
+    taxa_avaliacao = models.DecimalField(
+        max_digits=10,
+        decimal_places=2,
+        null=True,
+        blank=True,
+        verbose_name="Taxa de avaliação",
+        help_text="Valor dos atendimentos novos do tipo Avaliação. Consultas já cobradas não mudam.",
+    )
     cobrar_taxa_com_procedimento = models.BooleanField(
         default=True,
         verbose_name="Cobrar taxa de consulta junto com o procedimento",

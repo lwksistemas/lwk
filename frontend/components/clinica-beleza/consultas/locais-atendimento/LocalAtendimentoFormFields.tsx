@@ -36,7 +36,7 @@ export function LocalAtendimentoFormFields({
       </div>
       <div>
         <label className="block text-xs font-medium text-gray-600 dark:text-gray-400 mb-1">
-          Valor da avaliação (R$)
+          Valor neste local (R$)
         </label>
         <input
           type="number"
@@ -47,6 +47,9 @@ export function LocalAtendimentoFormFields({
           placeholder="0,00"
           className="w-full px-3 py-2 rounded-lg border border-gray-300 dark:border-neutral-600 bg-white dark:bg-neutral-800 text-sm text-gray-900 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-purple-500/40"
         />
+        <p className="mt-1 text-[11px] text-gray-500 dark:text-gray-400">
+          Opcional. A taxa de avaliação fica na configuração da agenda.
+        </p>
       </div>
       <div className="flex flex-wrap gap-2">
         <button

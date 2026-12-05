@@ -164,6 +164,15 @@ def ensure_retorno_gratuito_tables(cursor) -> bool:
             )
 
     if (
+        table_exists(cursor, "clinica_beleza_agenda_retorno_config")
+        and not column_exists(cursor, "clinica_beleza_agenda_retorno_config", "taxa_avaliacao")
+    ):
+        cursor.execute(
+            "ALTER TABLE clinica_beleza_agenda_retorno_config "
+            "ADD COLUMN taxa_avaliacao NUMERIC(10, 2) NULL",
+        )
+
+    if (
         not column_exists(cursor, "clinica_beleza_appointment", "retorno_procedure_id")
         and table_exists(cursor, "clinica_beleza_procedure")
     ):

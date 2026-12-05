@@ -171,15 +171,10 @@ def _valor_consulta(appointment, consulta=None):
         local = getattr(consulta, "local_atendimento", None)
     if local is None:
         local = getattr(appointment, "local_atendimento", None)
-    nome = getattr(appointment, "nome_agenda", None)
-    loja_id = getattr(consulta, "loja_id", None) if consulta is not None else None
-    loja_id = loja_id or getattr(appointment, "loja_id", None)
-    taxa = _taxa_do_atendimento(local, nome, loja_id)
-    from ..retorno_service import nome_agenda_eh_avaliacao
+    if getattr(appointment, "taxa_tipo_aplicada", False):
+        from ..taxa_tipo import taxa_snapshot_efetiva
 
-    nome_txt = getattr(nome, "nome", "") if nome is not None else ""
-    if taxa > 0 or (nome_agenda_eh_avaliacao(nome_txt) and _taxa_configurada_da_loja(loja_id) is not None):
-        return taxa
+        return taxa_snapshot_efetiva(appointment)
     if local is not None:
         return Decimal(str(local.valor_consulta or 0))
     if appointment.appointment_procedures.exists():
@@ -231,20 +226,21 @@ def _cobrar_taxa_com_procedimento_no_atendimento(appointment) -> bool:
 
 
 def _garantir_valor_consulta_consulta(consulta) -> None:
-    """Persiste taxa de consulta a partir do local quando ainda está zerada."""
+    """Persiste a taxa quando ainda está zerada. Agendamento novo usa o tipo; o antigo usa o local."""
     if _consulta_de_protocolo(consulta) or getattr(consulta, "retorno_gratuito", False):
-        return
-    if not _cobrar_taxa_com_procedimento_no_atendimento(getattr(consulta, "appointment", None)):
         return
     if Decimal(str(consulta.valor_consulta or 0)) > 0:
         return
     appointment = getattr(consulta, "appointment", None)
-    local = getattr(consulta, "local_atendimento", None) or getattr(appointment, "local_atendimento", None)
-    taxa = _taxa_do_atendimento(
-        local,
-        getattr(appointment, "nome_agenda", None),
-        getattr(consulta, "loja_id", None) or getattr(appointment, "loja_id", None),
-    )
+    if getattr(appointment, "taxa_tipo_aplicada", False):
+        from ..taxa_tipo import taxa_snapshot_efetiva
+
+        taxa = taxa_snapshot_efetiva(appointment)
+    else:
+        if not _cobrar_taxa_com_procedimento_no_atendimento(appointment):
+            return
+        local = getattr(consulta, "local_atendimento", None) or getattr(appointment, "local_atendimento", None)
+        taxa = Decimal(str(getattr(local, "valor_consulta", 0) or 0)) if local is not None else Decimal("0")
     if taxa <= 0:
         return
     consulta.valor_consulta = taxa
@@ -264,17 +260,15 @@ def _aplicar_local_na_consulta(consulta, local_atendimento_id=None) -> None:
 
     consulta.local_atendimento = local
     campos = ["local_atendimento", "updated_at"]
+    appointment = getattr(consulta, "appointment", None)
     sem_taxa = Decimal(str(consulta.valor_consulta or 0)) <= 0
     if (
         sem_taxa
         and not _consulta_de_protocolo(consulta)
-        and _cobrar_taxa_com_procedimento_no_atendimento(getattr(consulta, "appointment", None))
+        and not getattr(appointment, "taxa_tipo_aplicada", False)
+        and _cobrar_taxa_com_procedimento_no_atendimento(appointment)
     ):
-        consulta.valor_consulta = _taxa_do_atendimento(
-            local,
-            getattr(getattr(consulta, "appointment", None), "nome_agenda", None),
-            getattr(consulta, "loja_id", None),
-        )
+        consulta.valor_consulta = Decimal(str(local.valor_consulta or 0))
         campos.append("valor_consulta")
     consulta.save(update_fields=campos)
 

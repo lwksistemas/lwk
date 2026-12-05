@@ -137,6 +137,7 @@ export function NovoConvenioModal({ open, onClose, onSuccess }: NovoConvenioModa
       open={open}
       onClose={handleClose}
       closeDisabled={salvando}
+      layout="landscape"
       title="Convênios"
       subtitle="Gerencie os convênios aceitos pela clínica"
       footer={

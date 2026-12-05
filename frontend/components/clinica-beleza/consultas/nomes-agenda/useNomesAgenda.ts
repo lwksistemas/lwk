@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { ClinicaBelezaAPI, type NomeAgendaItem } from "@/lib/clinica-beleza-api";
 import { isTipoAgendaSistema } from "@/lib/clinica-beleza-tipo-agenda";
-import { extractNomesAgendaError } from "./nomes-agenda-utils";
+import { extractNomesAgendaError, modoCobrancaTipo } from "./nomes-agenda-utils";
 
 export function useNomesAgenda(open: boolean) {
   const [nomes, setNomes] = useState<NomeAgendaItem[]>([]);
@@ -10,6 +10,10 @@ export function useNomesAgenda(open: boolean) {
   const [editingId, setEditingId] = useState<number | null>(null);
   const [isCreating, setIsCreating] = useState(false);
   const [formNome, setFormNome] = useState("");
+  const [formCobra, setFormCobra] = useState(true);
+  const [formValor, setFormValor] = useState("");
+  const [formJunto, setFormJunto] = useState(true);
+  const [formPadrao, setFormPadrao] = useState(false);
   const [error, setError] = useState("");
 
   const loadNomes = useCallback(async () => {
@@ -30,12 +34,20 @@ export function useNomesAgenda(open: boolean) {
       setIsCreating(false);
       setEditingId(null);
       setFormNome("");
+      setFormCobra(true);
+      setFormValor("");
+      setFormJunto(true);
+      setFormPadrao(false);
       setError("");
     }
   }, [open, loadNomes]);
 
   const resetForm = () => {
     setFormNome("");
+    setFormCobra(true);
+    setFormValor("");
+    setFormJunto(true);
+    setFormPadrao(false);
     setEditingId(null);
     setIsCreating(false);
     setError("");
@@ -44,6 +56,10 @@ export function useNomesAgenda(open: boolean) {
   const startNew = () => {
     setEditingId(null);
     setFormNome("");
+    setFormCobra(true);
+    setFormValor("");
+    setFormJunto(true);
+    setFormPadrao(false);
     setIsCreating(true);
     setError("");
   };
@@ -52,6 +68,10 @@ export function useNomesAgenda(open: boolean) {
     setIsCreating(false);
     setEditingId(item.id);
     setFormNome(item.nome);
+    setFormCobra(item.cobra_taxa !== false);
+    setFormValor(item.valor_taxa === null || item.valor_taxa === undefined ? "" : String(item.valor_taxa));
+    setFormJunto(item.cobra_taxa_com_procedimento !== false);
+    setFormPadrao(Boolean(item.is_padrao));
     setError("");
   };
 
@@ -61,13 +81,30 @@ export function useNomesAgenda(open: boolean) {
       setError("O tipo de agenda é obrigatório.");
       return;
     }
+    const modo = modoCobrancaTipo(nome);
+    const valor = formValor.trim().replace(",", ".");
+    if (modo === "taxa" && formCobra && (valor === "" || Number.isNaN(Number(valor)) || Number(valor) < 0)) {
+      setError("Informe o valor da taxa, zero ou maior.");
+      return;
+    }
+    const payload = modo === "taxa"
+      ? {
+          nome,
+          is_padrao: formPadrao,
+          cobra_taxa: formCobra,
+          valor_taxa: formCobra ? valor : "0",
+          cobra_taxa_com_procedimento: formCobra ? formJunto : false,
+        }
+      : { nome, is_padrao: formPadrao };
     setSaving(true);
     setError("");
     try {
       if (editingId) {
-        await ClinicaBelezaAPI.nomesAgenda.update(editingId, { nome });
+        const atual = nomes.find((item) => item.id === editingId);
+        const corpo = atual && isTipoAgendaSistema(atual.nome) ? { ...payload, nome: atual.nome } : payload;
+        await ClinicaBelezaAPI.nomesAgenda.update(editingId, corpo);
       } else {
-        await ClinicaBelezaAPI.nomesAgenda.create({ nome });
+        await ClinicaBelezaAPI.nomesAgenda.create(payload);
       }
       resetForm();
       await loadNomes();
@@ -113,10 +150,18 @@ export function useNomesAgenda(open: boolean) {
     editingId,
     isCreating,
     formNome,
+    formCobra,
+    formValor,
+    formJunto,
+    formPadrao,
     error,
     formBusy,
     showForm,
     setFormNome,
+    setFormCobra,
+    setFormValor,
+    setFormJunto,
+    setFormPadrao,
     resetForm,
     startNew,
     startEdit,

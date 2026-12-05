@@ -12,6 +12,7 @@ export function useRetornoAgenda(open: boolean) {
   const [procedures, setProcedures] = useState<{ id: number; nome?: string; name?: string }[]>([]);
   const [loading, setLoading] = useState(false);
   const [salvando, setSalvando] = useState(false);
+  const [salvo, setSalvo] = useState(false);
   const [erro, setErro] = useState("");
   const [novaRegraProc, setNovaRegraProc] = useState<number | "">("");
   const [novaRegraDias, setNovaRegraDias] = useState("30");
@@ -56,6 +57,7 @@ export function useRetornoAgenda(open: boolean) {
     try {
       const updated = await ClinicaBelezaAPI.retorno.updateConfig(patch);
       setConfig(updated);
+      setSalvo(true);
     } catch (e: unknown) {
       setErro(extractRetornoAgendaError(e, "Erro ao salvar configuração."));
     } finally {
@@ -89,6 +91,7 @@ export function useRetornoAgenda(open: boolean) {
       await ClinicaBelezaAPI.retorno.createRegra({ procedure: Number(novaRegraProc), dias_retorno: dias });
       setNovaRegraProc("");
       setNovaRegraDias("30");
+      setSalvo(true);
       await loadAll();
     } catch (e: unknown) {
       setErro(extractRetornoAgendaError(e, "Erro ao adicionar regra."));
@@ -103,6 +106,7 @@ export function useRetornoAgenda(open: boolean) {
     setErro("");
     try {
       await ClinicaBelezaAPI.retorno.deleteRegra(id);
+      setSalvo(true);
       await loadAll();
     } catch (e: unknown) {
       setErro(extractRetornoAgendaError(e, "Erro ao excluir regra."));
@@ -116,6 +120,7 @@ export function useRetornoAgenda(open: boolean) {
     regras,
     loading,
     salvando,
+    salvo,
     erro,
     novaRegraProc,
     novaRegraDias,

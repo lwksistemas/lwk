@@ -65,6 +65,9 @@ export interface NomeAgendaItem {
   id: number;
   nome: string;
   is_padrao?: boolean;
+  cobra_taxa?: boolean | null;
+  valor_taxa?: string | number | null;
+  cobra_taxa_com_procedimento?: boolean | null;
   is_active: boolean;
   created_at: string;
   updated_at: string;

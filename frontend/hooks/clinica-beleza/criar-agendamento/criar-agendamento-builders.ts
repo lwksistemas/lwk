@@ -130,16 +130,37 @@ export function buildCriarAgendamentoPayload({
   return basePayload;
 }
 
+function semAcentoTipo(nome: string): string {
+  return (nome || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().toUpperCase();
+}
+
 export function computeCriarAgendamentoPricing(
   localAtendimentoId: number | "",
   locaisAtendimento: LocalAtendimentoItem[],
   retornoInfo: RetornoVerificacaoResult | null,
   resumoValor: number,
+  tipo?: { nome: string; cobra_taxa?: boolean | null; valor_taxa?: string | number | null; cobra_taxa_com_procedimento?: boolean | null },
+  tipos?: { nome: string; cobra_taxa?: boolean | null; valor_taxa?: string | number | null; cobra_taxa_com_procedimento?: boolean | null }[],
+  temProcedimento = false,
 ) {
   const localSel = localAtendimentoId
     ? locaisAtendimento.find((l) => l.id === localAtendimentoId)
     : undefined;
-  const taxaConsultaBase = localSel ? Number(localSel.valor_consulta) || 0 : 0;
+  const taxaLocal = localSel ? Number(localSel.valor_consulta) || 0 : 0;
+  const chave = semAcentoTipo(tipo?.nome || "");
+  let taxaConsultaBase = taxaLocal;
+  if (chave === "PACOTE" || chave === "PROTOCOLO") {
+    taxaConsultaBase = 0;
+  } else if (chave === "RETORNO") {
+    const consulta = (tipos || []).find((item) => semAcentoTipo(item.nome) === "CONSULTA");
+    if (consulta?.cobra_taxa === false) taxaConsultaBase = 0;
+    else if (consulta?.cobra_taxa === true) taxaConsultaBase = Number(consulta.valor_taxa) || 0;
+  } else if (tipo?.cobra_taxa === false) {
+    taxaConsultaBase = 0;
+  } else if (tipo?.cobra_taxa === true) {
+    taxaConsultaBase = Number(tipo.valor_taxa) || 0;
+    if (temProcedimento && tipo.cobra_taxa_com_procedimento === false) taxaConsultaBase = 0;
+  }
   const taxaConsulta = retornoInfo?.elegivel ? 0 : taxaConsultaBase;
   const totalEstimado = taxaConsulta + resumoValor;
   const regrasRetornoProc = retornoInfo?.regras_procedimento ?? [];

@@ -1,10 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { ClinicaBelezaAPI, type LocalAtendimentoItem } from "@/lib/clinica-beleza-api";
-import {
-  extractLocaisAtendimentoError,
-  parseValorInput,
-  valorToInput,
-} from "./locais-atendimento-utils";
+import { extractLocaisAtendimentoError } from "./locais-atendimento-utils";
 
 export function useLocaisAtendimento(open: boolean) {
   const [locais, setLocais] = useState<LocalAtendimentoItem[]>([]);
@@ -13,7 +9,6 @@ export function useLocaisAtendimento(open: boolean) {
   const [editingId, setEditingId] = useState<number | null>(null);
   const [isCreating, setIsCreating] = useState(false);
   const [formNome, setFormNome] = useState("");
-  const [formValor, setFormValor] = useState("");
   const [error, setError] = useState("");
 
   const loadLocais = useCallback(async () => {
@@ -34,14 +29,12 @@ export function useLocaisAtendimento(open: boolean) {
       setIsCreating(false);
       setEditingId(null);
       setFormNome("");
-      setFormValor("");
       setError("");
     }
   }, [open, loadLocais]);
 
   const resetForm = () => {
     setFormNome("");
-    setFormValor("");
     setEditingId(null);
     setIsCreating(false);
     setError("");
@@ -51,39 +44,31 @@ export function useLocaisAtendimento(open: boolean) {
     setIsCreating(false);
     setEditingId(local.id);
     setFormNome(local.nome);
-    setFormValor(valorToInput(local.valor_consulta));
     setError("");
   };
 
   const startNew = () => {
     setEditingId(null);
     setFormNome("");
-    setFormValor("");
     setIsCreating(true);
     setError("");
   };
 
   const handleSave = async () => {
     const nome = formNome.trim();
-    const valor = parseValorInput(formValor);
 
     if (!nome) {
       setError("O nome do local é obrigatório.");
-      return;
-    }
-    if (!Number.isFinite(valor) || valor < 0) {
-      setError("O valor deve ser um número maior ou igual a zero.");
       return;
     }
 
     setSaving(true);
     setError("");
     try {
-      const payload = { nome, valor_consulta: valor };
       if (editingId) {
-        await ClinicaBelezaAPI.locaisAtendimento.update(editingId, payload);
+        await ClinicaBelezaAPI.locaisAtendimento.update(editingId, { nome });
       } else {
-        await ClinicaBelezaAPI.locaisAtendimento.create(payload);
+        await ClinicaBelezaAPI.locaisAtendimento.create({ nome });
       }
       resetForm();
       await loadLocais();
@@ -123,11 +108,9 @@ export function useLocaisAtendimento(open: boolean) {
     editingId,
     isCreating,
     formNome,
-    formValor,
     error,
     formBusy,
     setFormNome,
-    setFormValor,
     resetForm,
     startEdit,
     startNew,

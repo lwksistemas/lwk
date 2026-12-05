@@ -108,7 +108,7 @@ export function TabGeral({
 
       <SectionCard
         title="Avaliação (sem procedimento)"
-        description="Valor usado na página pública quando o cliente agenda só a avaliação. Vem do local de atendimento."
+        description="Valor usado na página pública quando o cliente agenda só a avaliação. Vem do tipo Avaliação."
       >
         <ToggleRow
           label="Mostrar valor da Avaliação"

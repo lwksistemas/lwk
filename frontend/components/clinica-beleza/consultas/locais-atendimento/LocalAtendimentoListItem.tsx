@@ -1,6 +1,5 @@
 import { Pencil, Trash2 } from "lucide-react";
 import type { LocalAtendimentoItem } from "@/lib/clinica-beleza-api";
-import { formatCurrencyBR } from "./locais-atendimento-utils";
 import { LocalAtendimentoFormFields } from "./LocalAtendimentoFormFields";
 
 export function LocalAtendimentoListItem({
@@ -8,10 +7,8 @@ export function LocalAtendimentoListItem({
   isEditing,
   formBusy,
   formNome,
-  formValor,
   saving,
   onNomeChange,
-  onValorChange,
   onSave,
   onCancel,
   onSetPadrao,
@@ -22,10 +19,8 @@ export function LocalAtendimentoListItem({
   isEditing: boolean;
   formBusy: boolean;
   formNome: string;
-  formValor: string;
   saving: boolean;
   onNomeChange: (v: string) => void;
-  onValorChange: (v: string) => void;
   onSave: () => void;
   onCancel: () => void;
   onSetPadrao: (id: number) => void;
@@ -47,9 +42,7 @@ export function LocalAtendimentoListItem({
           </p>
           <LocalAtendimentoFormFields
             formNome={formNome}
-            formValor={formValor}
             onNomeChange={onNomeChange}
-            onValorChange={onValorChange}
             onSave={onSave}
             onCancel={onCancel}
             saving={saving}
@@ -66,9 +59,6 @@ export function LocalAtendimentoListItem({
                   Padrão
                 </span>
               )}
-              <span className="text-gray-500 dark:text-gray-400 text-sm">
-                {formatCurrencyBR(local.valor_consulta)}
-              </span>
             </div>
           </div>
           <div className="flex flex-wrap items-center gap-1">

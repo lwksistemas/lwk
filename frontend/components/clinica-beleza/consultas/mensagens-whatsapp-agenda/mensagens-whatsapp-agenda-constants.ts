@@ -7,6 +7,13 @@ export const MENSAGEM_WHATSAPP_PLACEHOLDERS = [
   "{link}",
 ] as const;
 
+export const MENSAGEM_WHATSAPP_PLACEHOLDERS_OPCIONAIS = [
+  "{clinica}",
+  "{tipo}",
+  "{local}",
+  "{sessao}",
+] as const;
+
 export const MENSAGEM_WHATSAPP_PADRAO = `Olá {nome} 😊
 
 Você tem um agendamento:

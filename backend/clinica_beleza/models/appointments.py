@@ -14,8 +14,16 @@ from .procedures import Procedure
 from .professionals import Professional
 
 
-def _taxa_base_agenda(local_atendimento=None, consulta=None) -> Decimal:
-    """Taxa já gravada na consulta prevalece. Sem isso, usa o valor do local."""
+def _taxa_base_agenda(local_atendimento=None, consulta=None, appointment=None) -> Decimal:
+    """Taxa já gravada na consulta prevalece. Agendamento novo usa a taxa do tipo."""
+    if appointment is not None and getattr(appointment, "taxa_tipo_aplicada", False):
+        if consulta is not None and not getattr(consulta, "retorno_gratuito", False):
+            gravada = Decimal(str(getattr(consulta, "valor_consulta", 0) or 0))
+            if gravada > 0:
+                return gravada
+        from ..taxa_tipo import taxa_snapshot_efetiva
+
+        return taxa_snapshot_efetiva(appointment)
     if consulta is not None and not getattr(consulta, "retorno_gratuito", False):
         gravada = Decimal(str(getattr(consulta, "valor_consulta", 0) or 0))
         if gravada > 0:
@@ -86,14 +94,16 @@ def calcular_valor_exibicao_agenda(
 ) -> Decimal:
     """Valor exibido na agenda: taxa do local + procedimentos (sem duplicar legacy procedure)."""
     total_proc = Decimal(str(proc_total or 0))
-    taxa = _taxa_base_agenda(local_atendimento, consulta)
+    taxa = _taxa_base_agenda(local_atendimento, consulta, appointment=appointment)
     taxa = _aplicar_retorno_na_taxa(
         taxa,
         appointment=appointment,
         consulta=consulta,
         retorno_elegivel=retorno_elegivel,
     )
-    if local_atendimento is not None:
+    if local_atendimento is not None or (
+        appointment is not None and getattr(appointment, "taxa_tipo_aplicada", False)
+    ):
         return taxa + total_proc
     return _fallback_valor_agenda(
         total_proc,
@@ -196,6 +206,23 @@ class Appointment(LojaIsolationMixin, models.Model):
         verbose_name="Retorno do procedimento",
         help_text="Indica retorno de acompanhamento deste procedimento (sem repetir cobrança da consulta).",
     )
+    taxa_tipo_aplicada = models.BooleanField(
+        default=False,
+        verbose_name="Taxa do tipo aplicada",
+        help_text="Marcada só em agendamentos novos. Os anteriores continuam no valor já gravado ou no local.",
+    )
+    valor_taxa_tipo = models.DecimalField(
+        max_digits=10,
+        decimal_places=2,
+        null=True,
+        blank=True,
+        verbose_name="Taxa do tipo no agendamento",
+    )
+    cobra_taxa_junto = models.BooleanField(
+        null=True,
+        blank=True,
+        verbose_name="Cobra a taxa junto com o procedimento",
+    )
     duracao_minutos = models.PositiveIntegerField(
         null=True,
         blank=True,
@@ -264,7 +291,12 @@ class Appointment(LojaIsolationMixin, models.Model):
             fields = kwargs.get("update_fields")
             if fields is not None:
                 kwargs["update_fields"] = list(dict.fromkeys([*fields, "convenio"]))
+        criando = self._state.adding
         super().save(*args, **kwargs)
+        if criando:
+            from ..taxa_tipo import aplicar_snapshot_taxa_no_agendamento
+
+            aplicar_snapshot_taxa_no_agendamento(self)
 
     def _linhas_procedimentos(self):
         """Usa o prefetch da listagem; .select_related() no related manager dispara N+1."""

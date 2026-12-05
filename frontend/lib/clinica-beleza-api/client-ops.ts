@@ -479,7 +479,7 @@ export const nfceApi = {
 
 export const locaisAtendimentoApi = {
   list: () => cbGet<LocalAtendimentoItem[]>("/locais-atendimento/"),
-  create: (data: { nome: string; valor_consulta: number | string; tempo_consulta_minutos?: number }) =>
+  create: (data: { nome: string; valor_consulta?: number | string; tempo_consulta_minutos?: number }) =>
     cbPost<LocalAtendimentoItem>("/locais-atendimento/", data),
   update: (
     id: number,
@@ -490,8 +490,20 @@ export const locaisAtendimentoApi = {
 
 export const nomesAgendaApi = {
   list: () => cbGet<NomeAgendaItem[]>("/nomes-agenda/"),
-  create: (data: { nome: string }) => cbPost<NomeAgendaItem>("/nomes-agenda/", data),
-  update: (id: number, data: { nome?: string; is_padrao?: boolean }) =>
+  create: (data: {
+    nome: string;
+    cobra_taxa?: boolean | null;
+    valor_taxa?: number | string | null;
+    cobra_taxa_com_procedimento?: boolean | null;
+    is_padrao?: boolean;
+  }) => cbPost<NomeAgendaItem>("/nomes-agenda/", data),
+  update: (id: number, data: {
+    nome?: string;
+    is_padrao?: boolean;
+    cobra_taxa?: boolean | null;
+    valor_taxa?: number | string | null;
+    cobra_taxa_com_procedimento?: boolean | null;
+  }) =>
     cbPatch<NomeAgendaItem>(`/nomes-agenda/${id}/`, data),
   delete: (id: number) => cbDelete(`/nomes-agenda/${id}/`),
 };

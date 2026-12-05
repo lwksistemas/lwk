@@ -1,6 +1,7 @@
 import { Pencil, Trash2 } from "lucide-react";
 import type { NomeAgendaItem } from "@/lib/clinica-beleza-api";
 import { isTipoAgendaSistema } from "@/lib/clinica-beleza-tipo-agenda";
+import { rotuloCobrancaTipo } from "./nomes-agenda-utils";
 
 export function NomeAgendaListItem({
   item,
@@ -36,6 +37,7 @@ export function NomeAgendaListItem({
                 Sistema
               </span>
             )}
+            <span className="mt-1 block text-xs text-gray-500 dark:text-gray-400">{rotuloCobrancaTipo(item)}</span>
             {item.is_padrao && (
               <span className="ml-1.5 text-xs font-normal px-2 py-0.5 rounded-full bg-purple-100 text-purple-800 dark:bg-purple-900/40 dark:text-purple-200 whitespace-nowrap">
                 Padrão

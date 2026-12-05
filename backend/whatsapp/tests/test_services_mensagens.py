@@ -44,7 +44,12 @@ class TelefoneWhatsappTests(SimpleTestCase):
 class MensagensAgendaTests(SimpleTestCase):
     def test_template_substitui_o_nome(self):
         self.assertEqual(_render_mensagem_template("Oi {nome}", {"nome": "Ana"}), "Oi Ana")
-        self.assertEqual(_render_mensagem_template("Oi {nome}", {"nome": ""}), "Oi ")
+        self.assertEqual(_render_mensagem_template("Oi {nome}", {"nome": ""}), "")
+        self.assertEqual(
+            _render_mensagem_template("Olá {nome}\nLocal: {local}", {"nome": "Ana", "local": ""}),
+            "Olá Ana",
+        )
+        self.assertNotIn("{sessao}", _render_mensagem_template("Sessão {sessao}", {"sessao": ""}))
 
     def test_cobranca_formata_valor_com_virgula(self):
         texto = msg_cobranca(SimpleNamespace(name="Ana"), 10.5)

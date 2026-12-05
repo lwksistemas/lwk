@@ -162,7 +162,6 @@ export function useConsultasAgendaModals() {
   const [showMensagensWhatsAppModal, setShowMensagensWhatsAppModal] = useState(false);
   const [showNovoConvenioModal, setShowNovoConvenioModal] = useState(false);
   const [showRetornoModal, setShowRetornoModal] = useState(false);
-  const [showTaxaAvaliacaoModal, setShowTaxaAvaliacaoModal] = useState(false);
 
   return {
     showConfigAgendaMenu,
@@ -177,7 +176,5 @@ export function useConsultasAgendaModals() {
     setShowNovoConvenioModal,
     showRetornoModal,
     setShowRetornoModal,
-    showTaxaAvaliacaoModal,
-    setShowTaxaAvaliacaoModal,
   };
 }

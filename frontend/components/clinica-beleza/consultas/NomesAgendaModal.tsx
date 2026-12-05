@@ -2,7 +2,9 @@
 
 import { CalendarDays, Loader2, Plus } from "lucide-react";
 import { ClinicaBelezaPortraitModal } from "@/components/clinica-beleza/ClinicaBelezaPortraitModal";
+import { isTipoAgendaSistema } from "@/lib/clinica-beleza-tipo-agenda";
 import { NomeAgendaFormSection } from "./nomes-agenda/NomeAgendaFormSection";
+import { modoCobrancaTipo } from "./nomes-agenda/nomes-agenda-utils";
 import { NomeAgendaListItem } from "./nomes-agenda/NomeAgendaListItem";
 import { useNomesAgenda } from "./nomes-agenda/useNomesAgenda";
 
@@ -19,10 +21,18 @@ export function NomesAgendaModal({ open, onClose }: NomesAgendaModalProps) {
     editingId,
     isCreating,
     formNome,
+    formCobra,
+    formValor,
+    formJunto,
+    formPadrao,
     error,
     formBusy,
     showForm,
     setFormNome,
+    setFormCobra,
+    setFormValor,
+    setFormJunto,
+    setFormPadrao,
     resetForm,
     startNew,
     startEdit,
@@ -30,14 +40,18 @@ export function NomesAgendaModal({ open, onClose }: NomesAgendaModalProps) {
     handleSetPadrao,
     handleDelete,
   } = useNomesAgenda(open);
+  const editando = nomes.find((item) => item.id === editingId);
+  const modo = modoCobrancaTipo(editando?.nome || formNome);
+  const nomeTravado = Boolean(editando && isTipoAgendaSistema(editando.nome));
 
   return (
     <ClinicaBelezaPortraitModal
       open={open}
       onClose={onClose}
+      layout="landscape"
       title="Tipos de agenda"
-      subtitle="Consulta e Retorno já vêm no sistema. Cadastre outros tipos conforme a clínica (ex.: Estética, Avaliação)."
-      icon={<CalendarDays size={20} className="text-purple-600 shrink-0 mt-0.5" />}
+      subtitle="Consulta, Retorno, Pacote e Protocolo já vêm no sistema. A taxa fica neste cadastro."
+      icon={<CalendarDays size={20} style={{ color: "var(--cb-primary, #8B3D52)" }} className="shrink-0 mt-0.5" />}
       footer={
         <div className="flex justify-between gap-2">
           {!formBusy && (
@@ -48,7 +62,7 @@ export function NomesAgendaModal({ open, onClose }: NomesAgendaModalProps) {
               style={{ backgroundColor: 'var(--cb-primary, #8B3D52)' }}
             >
               <Plus size={14} />
-              Novo nome
+              Novo tipo
             </button>
           )}
           <button
@@ -70,9 +84,19 @@ export function NomesAgendaModal({ open, onClose }: NomesAgendaModalProps) {
       {showForm && (
         <NomeAgendaFormSection
           formNome={formNome}
+          nomeTravado={nomeTravado}
+          modo={modo}
+          formCobra={formCobra}
+          formValor={formValor}
+          formJunto={formJunto}
+          formPadrao={formPadrao}
           editingId={editingId}
           saving={saving}
           onNomeChange={setFormNome}
+          onCobraChange={setFormCobra}
+          onValorChange={setFormValor}
+          onJuntoChange={setFormJunto}
+          onPadraoChange={setFormPadrao}
           onSave={() => void handleSave()}
           onCancel={resetForm}
         />

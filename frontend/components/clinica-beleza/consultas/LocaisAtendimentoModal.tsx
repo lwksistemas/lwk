@@ -19,11 +19,9 @@ export function LocaisAtendimentoModal({ open, onClose }: LocaisAtendimentoModal
     editingId,
     isCreating,
     formNome,
-    formValor,
     error,
     formBusy,
     setFormNome,
-    setFormValor,
     resetForm,
     startEdit,
     startNew,
@@ -36,8 +34,9 @@ export function LocaisAtendimentoModal({ open, onClose }: LocaisAtendimentoModal
     <ClinicaBelezaPortraitModal
       open={open}
       onClose={onClose}
+      layout="landscape"
       title="Locais de Atendimento"
-      subtitle="Onde o atendimento acontece. O valor daqui só muda a taxa quando este local cobra diferente"
+      subtitle="Onde o atendimento acontece. A clínica escolhe os nomes e o local padrão"
       footer={
         <div className="flex justify-between gap-2">
           {!formBusy && (
@@ -72,9 +71,7 @@ export function LocaisAtendimentoModal({ open, onClose }: LocaisAtendimentoModal
           <p className="text-sm font-medium text-gray-900 dark:text-gray-100 mb-3">Novo local</p>
           <LocalAtendimentoFormFields
             formNome={formNome}
-            formValor={formValor}
             onNomeChange={setFormNome}
-            onValorChange={setFormValor}
             onSave={() => void handleSave()}
             onCancel={resetForm}
             saving={saving}
@@ -101,10 +98,8 @@ export function LocaisAtendimentoModal({ open, onClose }: LocaisAtendimentoModal
               isEditing={editingId === local.id}
               formBusy={formBusy}
               formNome={formNome}
-              formValor={formValor}
               saving={saving}
               onNomeChange={setFormNome}
-              onValorChange={setFormValor}
               onSave={() => void handleSave()}
               onCancel={resetForm}
               onSetPadrao={(id) => void handleSetPadrao(id)}

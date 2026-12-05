@@ -445,8 +445,21 @@ def loja_tem_avaliacao_online() -> bool:
 
 
 def valor_consulta_avaliacao_loja(loja_id: int | None = None):
-    """Taxa de avaliação = valor_consulta do local de atendimento ativo (primeiro cadastrado)."""
-    from .models import LocalAtendimento
+    """Taxa da página pública: tipo Avaliação, quando estiver configurado. Senão, o local."""
+    from decimal import Decimal
+
+    from .models import LocalAtendimento, NomeAgenda
+    from .taxa_tipo import nome_eh_avaliacao
+
+    tipos = NomeAgenda.objects.filter(is_active=True).order_by("id")
+    if loja_id:
+        tipos = tipos.filter(loja_id=loja_id)
+    for nome in tipos:
+        if not nome_eh_avaliacao(nome.nome) or nome.cobra_taxa is None:
+            continue
+        if not nome.cobra_taxa:
+            return Decimal("0")
+        return Decimal(str(nome.valor_taxa or 0))
 
     qs = LocalAtendimento.objects.filter(is_active=True).order_by("id")
     if loja_id:

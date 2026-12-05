@@ -1,6 +1,6 @@
 "use client";
 
-import { BadgeDollarSign, CalendarDays, FileText, MapPin, MessageCircle, RotateCcw } from "lucide-react";
+import { CalendarDays, FileText, MapPin, MessageCircle, RotateCcw } from "lucide-react";
 import { ClinicaBelezaPortraitModal } from "@/components/clinica-beleza/ClinicaBelezaPortraitModal";
 
 interface ConfiguracaoAgendaMenuModalProps {
@@ -8,7 +8,6 @@ interface ConfiguracaoAgendaMenuModalProps {
   onClose: () => void;
   onLocais: () => void;
   onNomesAgenda: () => void;
-  onTaxaAvaliacao: () => void;
   onMensagensWhatsApp: () => void;
   onNovoConvenio: () => void;
   onRetorno: () => void;
@@ -16,40 +15,39 @@ interface ConfiguracaoAgendaMenuModalProps {
 
 const OPTIONS = [
   {
+    id: "nomes",
+    label: "Tipos de agenda",
+    description: "Nome, taxa de atendimento e se a taxa entra junto com o procedimento",
+    icon: CalendarDays,
+    wide: true,
+  },
+  {
     id: "locais",
     label: "Locais de Atendimento",
     description: "Onde o atendimento acontece. A clínica escolhe os nomes e o local padrão",
     icon: MapPin,
-  },
-  {
-    id: "nomes",
-    label: "Tipos de agenda",
-    description: "Consulta, Retorno, Protocolo e Pacote já vêm no sistema. Outros tipos continuam livres",
-    icon: CalendarDays,
-  },
-  {
-    id: "taxa",
-    label: "Taxa de avaliação",
-    description: "Valor comercial da avaliação, separado do local físico",
-    icon: BadgeDollarSign,
+    wide: false,
   },
   {
     id: "retorno",
     label: "Retorno gratuito",
-    description: "Retorno da avaliação ou do procedimento — prazo definido pelo administrador",
+    description: "Isenta a taxa do tipo dentro do prazo. O procedimento da visita continua",
     icon: RotateCcw,
+    wide: false,
   },
   {
     id: "whatsapp",
     label: "Mensagem WhatsApp",
     description: "Texto personalizado enviado com o link de confirmação do agendamento",
     icon: MessageCircle,
+    wide: false,
   },
   {
     id: "convenio",
     label: "Convênios",
     description: "Gerenciar convênios da clínica — cadastre, visualize e exclua",
     icon: FileText,
+    wide: false,
   },
 ] as const;
 
@@ -58,7 +56,6 @@ export function ConfiguracaoAgendaMenuModal({
   onClose,
   onLocais,
   onNomesAgenda,
-  onTaxaAvaliacao,
   onMensagensWhatsApp,
   onNovoConvenio,
   onRetorno,
@@ -66,7 +63,6 @@ export function ConfiguracaoAgendaMenuModal({
   const handlers: Record<(typeof OPTIONS)[number]["id"], () => void> = {
     locais: onLocais,
     nomes: onNomesAgenda,
-    taxa: onTaxaAvaliacao,
     whatsapp: onMensagensWhatsApp,
     retorno: onRetorno,
     convenio: onNovoConvenio,
@@ -89,7 +85,7 @@ export function ConfiguracaoAgendaMenuModal({
         {OPTIONS.map((opt) => {
           const Icon = opt.icon;
           return (
-            <li key={opt.id}>
+            <li key={opt.id} className={opt.wide ? "sm:col-span-2" : undefined}>
               <button
                 type="button"
                 onClick={() => handleSelect(opt.id)}

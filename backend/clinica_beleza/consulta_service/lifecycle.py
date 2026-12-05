@@ -41,12 +41,12 @@ def _resolver_local_convenio_avulso(local_atendimento_id, convenio_id, patient, 
 
 
 def _resolver_valor_final_avulso(valor_consulta, local_atendimento, nome_agenda=None, loja_id=None) -> "Decimal":
-    """Resolve valor final da consulta avulsa. Avaliação usa a taxa configurada."""
+    """Override explícito ou o valor do local. A taxa do tipo substitui isso depois, no agendamento novo."""
     if valor_consulta is not None and Decimal(str(valor_consulta)) > 0:
         return Decimal(str(valor_consulta))
-    from .valores import _taxa_do_atendimento
-
-    return _taxa_do_atendimento(local_atendimento, nome_agenda, loja_id)
+    if local_atendimento:
+        return Decimal(str(local_atendimento.valor_consulta or 0))
+    return Decimal(0)
 
 
 def _resolver_statuses_avulso(iniciar: bool) -> tuple[str, str]:
@@ -161,6 +161,10 @@ def criar_consulta_avulsa(
     registrar_criacao_agendamento(appointment, usuario, request=request)
     if proc_list:
         criar_appointment_procedures(appointment, proc_list, convenio=convenio)
+    if not (valor_consulta is not None and Decimal(str(valor_consulta)) > 0) and appointment.taxa_tipo_aplicada:
+        from ..taxa_tipo import taxa_snapshot_efetiva
+
+        valor_final = taxa_snapshot_efetiva(appointment)
 
     consulta = consulta_service.Consulta.objects.create(
         appointment=appointment, patient=patient, professional=professional,

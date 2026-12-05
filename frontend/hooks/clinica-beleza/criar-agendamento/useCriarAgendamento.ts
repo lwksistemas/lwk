@@ -295,11 +295,15 @@ export function useCriarAgendamento(options: UseCriarAgendamentoOptions) {
     const pacote = protocoloSelecionado
       ? { sessoes: protocoloSelecionado.sessoes || 1, valor: valorProtocolo }
       : pacoteCliente;
+    const tipoSelecionado = nomesAgenda.find((item) => item.id === nomeAgendaId);
     const base = computeCriarAgendamentoPricing(
       localAtendimentoId,
       locaisAtendimento,
       pacote ? null : retornoInfo,
       novaConsulta.resumo.valor,
+      tipoSelecionado,
+      nomesAgenda,
+      novaConsulta.selectedProcedures.length > 0,
     );
     if (!pacote) return base;
     const composicao = (protocoloCliente?.valores_sessoes || []).map((valor) => Number(valor) || 0);
@@ -318,6 +322,9 @@ export function useCriarAgendamento(options: UseCriarAgendamentoOptions) {
     locaisAtendimento,
     retornoInfo,
     novaConsulta.resumo.valor,
+    novaConsulta.selectedProcedures,
+    nomeAgendaId,
+    nomesAgenda,
     protocoloSelecionado,
     protocoloCliente,
     formaCobranca,

@@ -106,6 +106,40 @@ describe("computeCriarAgendamentoPricing", () => {
     );
     expect(result.totalEstimado).toBe(50);
   });
+
+  it("usa a taxa do tipo e ignora o valor do local", () => {
+    const tipo = { nome: "Consulta", cobra_taxa: true, valor_taxa: 150, cobra_taxa_com_procedimento: true };
+    const localCaro = computeCriarAgendamentoPricing(
+      1,
+      [{ id: 1, nome: "Sala", valor_consulta: 400, is_active: true, created_at: "", updated_at: "" }],
+      null,
+      0,
+      tipo,
+    );
+    const localBarato = computeCriarAgendamentoPricing(
+      2,
+      [{ id: 2, nome: "Outra", valor_consulta: 10, is_active: true, created_at: "", updated_at: "" }],
+      null,
+      0,
+      tipo,
+    );
+    expect(localCaro.totalEstimado).toBe(150);
+    expect(localBarato.totalEstimado).toBe(150);
+  });
+
+  it("não soma a taxa quando o tipo está marcado para não cobrar junto com o procedimento", () => {
+    const tipo = { nome: "Consulta", cobra_taxa: true, valor_taxa: 150, cobra_taxa_com_procedimento: false };
+    const result = computeCriarAgendamentoPricing(
+      1,
+      [{ id: 1, nome: "Sala", valor_consulta: 400, is_active: true, created_at: "", updated_at: "" }],
+      null,
+      80,
+      tipo,
+      [],
+      true,
+    );
+    expect(result.totalEstimado).toBe(80);
+  });
 });
 
 describe("buildQuickPatientBody", () => {

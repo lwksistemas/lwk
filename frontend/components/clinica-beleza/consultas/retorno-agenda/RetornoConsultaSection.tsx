@@ -18,7 +18,7 @@ export function RetornoConsultaSection({
     <section className="space-y-3">
       <h3 className="text-sm font-semibold text-gray-900 dark:text-gray-100">Retorno da avaliação</h3>
       <p className="text-xs text-gray-500 dark:text-gray-400">
-        Cliente com avaliação concluída retorna dentro do prazo → não paga taxa de avaliação.
+        Cliente com avaliação concluída retorna dentro do prazo → não paga a taxa do tipo.
       </p>
       <label className="flex items-center gap-2 text-sm text-gray-800 dark:text-gray-200">
         <input

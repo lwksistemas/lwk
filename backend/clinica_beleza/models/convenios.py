@@ -50,6 +50,25 @@ class NomeAgenda(LojaIsolationMixin, models.Model):
         verbose_name="Padrão",
         help_text="Tipo pré-selecionado ao criar agendamento (Consulta, salvo retorno no prazo).",
     )
+    cobra_taxa = models.BooleanField(
+        null=True,
+        blank=True,
+        verbose_name="Cobra taxa de atendimento",
+        help_text="Vazio: agendamento antigo ainda usa o valor do local. Sim ou não vale para agendamentos novos.",
+    )
+    valor_taxa = models.DecimalField(
+        max_digits=10,
+        decimal_places=2,
+        null=True,
+        blank=True,
+        verbose_name="Valor da taxa (R$)",
+    )
+    cobra_taxa_com_procedimento = models.BooleanField(
+        null=True,
+        blank=True,
+        verbose_name="Cobra taxa junto com o procedimento",
+        help_text="Não: a visita com procedimento fica sem a taxa deste tipo. O procedimento continua sendo cobrado.",
+    )
     is_active = models.BooleanField(default=True, verbose_name="Ativo")
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)

@@ -61,6 +61,28 @@ class Command(BaseCommand):
                         )
                         changed = True
 
+                    if table_exists(cursor, "clinica_beleza_nomes_agenda"):
+                        for coluna, tipo in (
+                            ("cobra_taxa", "BOOLEAN NULL"),
+                            ("valor_taxa", "NUMERIC(10, 2) NULL"),
+                            ("cobra_taxa_com_procedimento", "BOOLEAN NULL"),
+                        ):
+                            if not column_exists(cursor, "clinica_beleza_nomes_agenda", coluna):
+                                cursor.execute(
+                                    f"ALTER TABLE clinica_beleza_nomes_agenda ADD COLUMN {coluna} {tipo}",
+                                )
+                                changed = True
+                        for coluna, tipo in (
+                            ("taxa_tipo_aplicada", "BOOLEAN NOT NULL DEFAULT FALSE"),
+                            ("valor_taxa_tipo", "NUMERIC(10, 2) NULL"),
+                            ("cobra_taxa_junto", "BOOLEAN NULL"),
+                        ):
+                            if not column_exists(cursor, "clinica_beleza_appointment", coluna):
+                                cursor.execute(
+                                    f"ALTER TABLE clinica_beleza_appointment ADD COLUMN {coluna} {tipo}",
+                                )
+                                changed = True
+
                     if not column_exists(cursor, "clinica_beleza_appointment", "nome_agenda_id"):
                         cursor.execute("""
                             ALTER TABLE clinica_beleza_appointment

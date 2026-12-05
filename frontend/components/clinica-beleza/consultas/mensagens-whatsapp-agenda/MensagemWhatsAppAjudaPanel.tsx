@@ -1,6 +1,7 @@
 import {
   MENSAGEM_WHATSAPP_PADRAO,
   MENSAGEM_WHATSAPP_PLACEHOLDERS,
+  MENSAGEM_WHATSAPP_PLACEHOLDERS_OPCIONAIS,
 } from "./mensagens-whatsapp-agenda-constants";
 
 export function MensagemWhatsAppAjudaPanel() {
@@ -15,6 +16,19 @@ export function MensagemWhatsAppAjudaPanel() {
         <p className="text-xs font-medium text-gray-500 dark:text-gray-400 mb-1.5">Variáveis disponíveis</p>
         <div className="flex flex-wrap gap-1.5">
           {MENSAGEM_WHATSAPP_PLACEHOLDERS.map((ph) => (
+            <code
+              key={ph}
+              className="text-xs px-2 py-0.5 rounded bg-gray-100 dark:bg-neutral-800 text-gray-700 dark:text-gray-300"
+            >
+              {ph}
+            </code>
+          ))}
+        </div>
+        <p className="text-xs font-medium text-gray-500 dark:text-gray-400 mt-3 mb-1.5">
+          Opcionais. Se estiverem vazias, a linha não sai na mensagem
+        </p>
+        <div className="flex flex-wrap gap-1.5">
+          {MENSAGEM_WHATSAPP_PLACEHOLDERS_OPCIONAIS.map((ph) => (
             <code
               key={ph}
               className="text-xs px-2 py-0.5 rounded bg-gray-100 dark:bg-neutral-800 text-gray-700 dark:text-gray-300"

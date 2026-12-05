@@ -611,16 +611,48 @@ def _procedure_label(agendamento):
 
 
 def _render_mensagem_template(template: str, context: dict) -> str:
-    msg = template
-    for key, value in context.items():
-        msg = msg.replace(f"{{{key}}}", value or "")
-    return msg
+    import re
+
+    linhas = []
+    for linha in (template or "").splitlines():
+        vazia = False
+        for key, value in context.items():
+            if f"{{{key}}}" in linha and not str(value or "").strip():
+                vazia = True
+                break
+        if vazia:
+            continue
+        for key, value in context.items():
+            linha = linha.replace(f"{{{key}}}", str(value or ""))
+        linha = re.sub(r"\{[a-zA-Z0-9_]+\}", "", linha)
+        if linha.strip() and not re.search(r"[A-Za-zÀ-ÿ0-9]", linha):
+            continue
+        linhas.append(linha.rstrip())
+    return "\n".join(linhas).strip()
+
+
+def _texto_atributo(obj, campo: str) -> str:
+    valor = getattr(obj, campo, None) if obj is not None else None
+    return valor if isinstance(valor, str) else ""
+
+
+def _nome_clinica(agendamento) -> str:
+    loja_id = getattr(agendamento, "loja_id", None)
+    if not isinstance(loja_id, int):
+        return ""
+    try:
+        from superadmin.models import Loja
+
+        return Loja.objects.filter(pk=loja_id).values_list("nome", flat=True).first() or ""
+    except Exception:
+        return ""
 
 
 def _contexto_confirmacao_agenda(agendamento, *, link_confirmacao=None) -> dict:
     from clinica_beleza.agenda_display import format_agenda_data, format_agenda_hora
 
-    prof = getattr(agendamento.professional, "nome", "") or ""
+    prof = _texto_atributo(getattr(agendamento, "professional", None), "nome")
+    sessao = getattr(agendamento, "sessao_numero", None)
     return {
         "nome": getattr(agendamento.patient, "name", "") or "Cliente",
         "data": format_agenda_data(agendamento),
@@ -628,6 +660,10 @@ def _contexto_confirmacao_agenda(agendamento, *, link_confirmacao=None) -> dict:
         "procedimento": _procedure_label(agendamento),
         "profissional": prof,
         "link": (link_confirmacao or "").strip(),
+        "clinica": _nome_clinica(agendamento),
+        "tipo": _texto_atributo(getattr(agendamento, "nome_agenda", None), "nome"),
+        "local": _texto_atributo(getattr(agendamento, "local_atendimento", None), "nome"),
+        "sessao": str(sessao) if isinstance(sessao, int) and sessao > 0 else "",
     }
 
 

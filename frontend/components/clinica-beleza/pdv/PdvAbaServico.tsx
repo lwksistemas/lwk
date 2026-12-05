@@ -4,7 +4,7 @@ import type { Consulta, ConsultaProcedimento } from "@/components/clinica-beleza
 import type { AgendaEventData } from "@/lib/clinica-beleza-agenda-types";
 import { formatCurrency } from "@/lib/financeiro-helpers";
 import { Bloco, LinhaCarrinho } from "./PdvPecas";
-import { rosa, type ProdutoLinha, type ProdutoOpcao } from "./pdv-tipos";
+import { campoPdv, rosa, type ProdutoLinha, type ProdutoOpcao } from "./pdv-tipos";
 
 export function PdvAbaServico({
   selecionado,
@@ -52,10 +52,10 @@ export function PdvAbaServico({
   return (
     <div className="space-y-4">
       <div>
-        <p className="mb-1 text-xs font-medium text-gray-500">Cliente</p>
-        <div className="flex items-center gap-2 rounded-xl border px-3 py-2">
+        <p className="mb-1 text-xs font-medium text-gray-500 dark:text-gray-400">Cliente</p>
+        <div className="flex items-center gap-2 rounded-xl border border-[#f0e4e6] px-3 py-2 dark:border-gray-600">
           <UserRound size={16} className="text-gray-400" />
-          <span className="flex-1 text-sm">{selecionado?.extendedProps?.patient_name || "Selecione um agendamento"}</span>
+          <span className="flex-1 text-sm text-gray-900 dark:text-gray-100">{selecionado?.extendedProps?.patient_name || "Selecione um agendamento"}</span>
           {selecionado && <button type="button" onClick={onLimparCliente} aria-label="Limpar cliente"><X size={14} /></button>}
         </div>
       </div>
@@ -76,7 +76,7 @@ export function PdvAbaServico({
       )}
       {incluindo && ((incluindo === "produto" && !consultaFinalizada) || (incluindo === "servico" && alteraServico)) && (
         <div className="flex gap-2">
-          <select value={escolha} onChange={(e) => onEscolha(e.target.value)} className="flex-1 rounded-xl border px-3 py-2 text-sm">
+          <select value={escolha} onChange={(e) => onEscolha(e.target.value)} className={`${campoPdv} flex-1 px-3 py-2`}>
             <option value="">{incluindo === "produto" ? "Produto" : "Serviço"}</option>
             {(incluindo === "produto" ? catalogo : procedimentosCat).map((item) => (
               <option key={item.id} value={item.id}>{item.nome}</option>
@@ -90,15 +90,15 @@ export function PdvAbaServico({
         {alteraServico && <button type="button" onClick={() => onIncluir("servico")} className="inline-flex items-center gap-1 rounded-full border px-3 py-2 text-sm" style={{ color: rosa, borderColor: rosa }}><Plus size={14} /> + Adicionar serviço</button>}
       </div>
       {selecionado && !alteraServico && (
-        <p className="text-xs text-gray-500">
+        <p className="text-xs text-gray-500 dark:text-gray-400">
           {selecionado.extendedProps?.status === "COMPLETED"
             ? "Com a consulta finalizada não é possível incluir ou remover procedimentos."
             : "Procedimentos só podem ser incluídos ou removidos com a cliente presente ou em atendimento."}
         </p>
       )}
-      <label className="block text-sm text-gray-600">
+      <label className="block text-sm text-gray-600 dark:text-gray-300">
         Observações (opcional)
-        <textarea value={observacao} onChange={(e) => onObservacao(e.target.value)} onBlur={() => { if (consulta?.id) void ClinicaBelezaAPI.consultas.update(consulta.id, { observacoes_gerais: observacao }); }} placeholder="Adicionar uma observação à cobrança..." className="mt-1 w-full rounded-xl border px-3 py-2 text-sm" rows={3} />
+        <textarea value={observacao} onChange={(e) => onObservacao(e.target.value)} onBlur={() => { if (consulta?.id) void ClinicaBelezaAPI.consultas.update(consulta.id, { observacoes_gerais: observacao }); }} placeholder="Adicionar uma observação à cobrança..." className={`${campoPdv} mt-1 w-full px-3 py-2`} rows={3} />
       </label>
     </div>
   );

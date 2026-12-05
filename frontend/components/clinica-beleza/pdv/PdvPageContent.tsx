@@ -1,7 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
 import { useParams } from "next/navigation";
+import { ArrowLeftRight, CalendarDays, History } from "lucide-react";
 import { ClinicaBelezaPageContent } from "@/components/clinica-beleza/ClinicaBelezaPageContent";
 import { ModalReceberConsulta } from "@/components/clinica-beleza/consultas/ModalReceberConsulta";
 import { useToast } from "@/components/ui/Toast";
@@ -74,7 +76,6 @@ export function PdvPageContent() {
   const [funcionarios, setFuncionarios] = useState<{ id: number; nome: string }[]>([]);
   const [abrindoCaixa, setAbrindoCaixa] = useState(false);
   const [responsavelCaixa, setResponsavelCaixa] = useState("");
-  const [menuCaixa, setMenuCaixa] = useState(false);
   const [painel, setPainel] = useState<"historico" | "fechamento" | null>(null);
   const [incluindo, setIncluindo] = useState<"produto" | "servico" | null>(null);
   const [escolha, setEscolha] = useState("");
@@ -323,7 +324,6 @@ export function PdvPageContent() {
   const vendasProdutos = caixaAberto ? reais(caixaVendas) : 0;
 
   const fecharCaixa = async () => {
-    setMenuCaixa(false);
     if (!podeFecharCaixa) {
       setErro(`Só ${caixaResponsavel || "quem abriu"} pode fechar este caixa.`);
       return;
@@ -588,15 +588,12 @@ export function PdvPageContent() {
       : [];
 
   return (
-    <ClinicaBelezaPageContent className="!pt-4">
+    <ClinicaBelezaPageContent className="flex min-h-0 flex-1 flex-col gap-3 overflow-hidden !p-3 sm:!p-4 md:!p-4 lg:!p-4 !min-h-0">
       <PdvCabecalho
-        onHistorico={() => setPainel("historico")}
         caixaAberto={caixaAberto}
-        onFechamento={() => { setMenuCaixa(false); setPainel("fechamento"); }}
-        onAlternarMenu={() => setMenuCaixa((atual) => !atual)}
         caixaResponsavel={caixaResponsavel}
         onAbrirCaixa={() => { setErro(""); setAbrindoCaixa(true); }}
-        menuCaixa={menuCaixa}
+        onFecharCaixa={() => setPainel("fechamento")}
       />
       <PdvIndicadores
         agendamentos={agendaHoje.length}
@@ -605,9 +602,8 @@ export function PdvPageContent() {
         recebidoHoje={recebidoHoje}
         vendasProdutos={vendasProdutos}
       />
-      <div className="grid items-start gap-4 xl:grid-cols-[minmax(240px,0.9fr)_minmax(320px,1.4fr)_minmax(260px,0.85fr)]">
+      <div className="grid min-h-0 flex-1 grid-rows-[minmax(16rem,0.9fr)_minmax(14rem,1.2fr)_minmax(13rem,0.85fr)] gap-3 overflow-y-auto sm:grid-cols-2 sm:grid-rows-[minmax(16rem,0.8fr)_minmax(14rem,1fr)] lg:grid-cols-[minmax(250px,0.92fr)_minmax(340px,1.4fr)_minmax(280px,0.95fr)] lg:grid-rows-[minmax(0,1fr)] lg:overflow-hidden">
         <PdvListaAgenda
-          slug={slug}
           agendaHoje={agendaHoje}
           consultas={consultas}
           selecionadoId={selecionadoId}
@@ -711,6 +707,17 @@ export function PdvPageContent() {
           onEnviarRecibo={(canal) => void enviarReciboAtendimento(canal)}
         />
       </div>
+      <nav className="flex shrink-0 flex-wrap gap-2">
+        <button type="button" onClick={() => setPainel("historico")} className="inline-flex items-center gap-1.5 rounded-full border border-[#f0e4e6] bg-white px-3 py-2 text-sm text-gray-700 hover:bg-[#fbf6f4] dark:border-gray-700 dark:bg-gray-800 dark:text-gray-200 dark:hover:bg-gray-700">
+          <History size={15} /> Histórico de vendas
+        </button>
+        <button type="button" onClick={() => setPainel("fechamento")} className="inline-flex items-center gap-1.5 rounded-full border border-[#f0e4e6] bg-white px-3 py-2 text-sm text-gray-700 hover:bg-[#fbf6f4] dark:border-gray-700 dark:bg-gray-800 dark:text-gray-200 dark:hover:bg-gray-700">
+          <ArrowLeftRight size={15} /> Movimentações do caixa
+        </button>
+        <Link href={`/loja/${slug}/agenda`} className="inline-flex items-center gap-1.5 rounded-full border border-[#f0e4e6] bg-white px-3 py-2 text-sm text-gray-700 hover:bg-[#fbf6f4] dark:border-gray-700 dark:bg-gray-800 dark:text-gray-200 dark:hover:bg-gray-700">
+          <CalendarDays size={15} /> Ver agenda
+        </Link>
+      </nav>
 
       {receberAberto && consulta?.id ? (
         <ModalReceberConsulta

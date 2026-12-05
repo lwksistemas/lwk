@@ -25,7 +25,7 @@ export function PdvAbrirCaixa({
   if (!aberto) return null;
   return (
     <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/40 p-4" onClick={onFechar}>
-      <div className="w-full max-w-md rounded-2xl bg-white p-5" onClick={(clique) => clique.stopPropagation()}>
+      <div className="w-full max-w-md rounded-2xl bg-white p-5 dark:bg-gray-800 dark:text-gray-100" onClick={(clique) => clique.stopPropagation()}>
         <div className="mb-3 flex items-center justify-between">
           <h2 className="text-lg font-semibold">Abrir caixa</h2>
           <button type="button" onClick={onFechar} aria-label="Fechar"><X size={16} /></button>
@@ -33,7 +33,7 @@ export function PdvAbrirCaixa({
         <p className="mb-3 text-sm text-gray-500">Caixa Recepção</p>
         <label className="mb-4 block text-sm text-gray-600">
           Operador do caixa
-          <select value={responsavelCaixa} onChange={(e) => onResponsavel(e.target.value)} className="mt-1 w-full rounded-xl border px-3 py-2 text-sm">
+          <select value={responsavelCaixa} onChange={(e) => onResponsavel(e.target.value)} className="mt-1 w-full rounded-xl border border-[#f0e4e6] bg-white px-3 py-2 text-sm dark:border-gray-600 dark:bg-gray-900">
             <option value="">Selecione o funcionário</option>
             {funcionarios.map((pessoa) => <option key={pessoa.id} value={pessoa.id}>{pessoa.nome}</option>)}
           </select>
@@ -84,9 +84,9 @@ export function PdvPainelCaixa({
   if (!painel) return null;
   return (
     <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/40 p-4" onClick={onFechar}>
-      <div className="max-h-[80vh] w-full max-w-lg overflow-y-auto rounded-2xl bg-white p-5" onClick={(clique) => clique.stopPropagation()}>
+      <div className="max-h-[80vh] w-full max-w-lg overflow-y-auto rounded-2xl bg-white p-5 dark:bg-gray-800 dark:text-gray-100" onClick={(clique) => clique.stopPropagation()}>
         <div className="mb-3 flex items-center justify-between">
-          <h2 className="text-lg font-semibold">{resumoCaixa ? "Resumo do caixa" : painel === "historico" ? "Caixa fechado" : "Fechamento do caixa"}</h2>
+          <h2 className="text-lg font-semibold">{resumoCaixa ? "Resumo do caixa" : painel === "historico" ? "Histórico de vendas" : "Movimentações do caixa"}</h2>
           <button type="button" onClick={onFechar} aria-label="Fechar"><X size={16} /></button>
         </div>
         {painel === "historico" && resumoCaixa ? (
@@ -111,7 +111,7 @@ export function PdvPainelCaixa({
           <div className="space-y-1 text-sm">
             {fechamentos.length === 0 && <p className="text-gray-500">Nenhum caixa fechado hoje.</p>}
             {fechamentos.map((item) => (
-              <button key={item.id} type="button" onClick={() => onVerResumo(item)} className="flex w-full items-center justify-between gap-3 rounded-xl px-2 py-2 text-left hover:bg-gray-50">
+              <button key={item.id} type="button" onClick={() => onVerResumo(item)} className="flex w-full items-center justify-between gap-3 rounded-xl px-2 py-2 text-left hover:bg-gray-50 dark:hover:bg-gray-700">
                 <span>
                   <span className="block font-medium" style={{ color: rosa }}>{item.operador || "Operador"}</span>
                   <span className="block text-xs text-gray-500">{item.nome || "Recepção"} • fechado {quandoRecibo(item.fechada_em)}</span>

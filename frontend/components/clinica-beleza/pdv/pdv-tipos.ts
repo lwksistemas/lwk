@@ -1,5 +1,13 @@
 export const rosa = "var(--cb-primary, #8B3D52)";
 
+export type SeloFiltro = "todos" | "aguardando" | "presente" | "atendimento" | "pago" | "prazo" | "finalizada" | "cancelado";
+
+export const painelPdv =
+  "flex min-h-0 flex-col overflow-hidden rounded-3xl border border-[#f0e4e6] bg-white dark:border-gray-700 dark:bg-gray-800";
+
+export const campoPdv =
+  "rounded-xl border border-[#f0e4e6] bg-white text-sm text-gray-900 placeholder:text-gray-400 focus:border-[var(--cb-primary,#8B3D52)] focus:outline-none dark:border-gray-600 dark:bg-gray-900 dark:text-gray-100";
+
 export type ProdutoLinha = {
   id: number;
   produto: number;

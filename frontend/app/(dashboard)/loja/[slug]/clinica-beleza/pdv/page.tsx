@@ -5,8 +5,10 @@ import { PdvPageContent } from "@/components/clinica-beleza/pdv/PdvPageContent";
 
 export default function PdvPage() {
   return (
-    <ConsultasOperacionalGate>
-      <PdvPageContent />
-    </ConsultasOperacionalGate>
+    <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+      <ConsultasOperacionalGate>
+        <PdvPageContent />
+      </ConsultasOperacionalGate>
+    </div>
   );
 }

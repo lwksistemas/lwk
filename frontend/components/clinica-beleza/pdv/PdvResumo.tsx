@@ -1,10 +1,19 @@
 import Link from "next/link";
-import { DollarSign, PenLine } from "lucide-react";
+import { ArrowLeftRight, Banknote, CalendarClock, CreditCard, DollarSign, PenLine, QrCode, Wallet } from "lucide-react";
 import { EnviarReciboAssinaturaAcao } from "@/components/clinica-beleza/consultas/receber/EnviarReciboAssinaturaAcao";
 import { ReceberReciboActions } from "@/components/clinica-beleza/consultas/receber/ReceberReciboActions";
 import { formatCurrency } from "@/lib/financeiro-helpers";
 import { FORMAS_PDV } from "./pdv-utils";
-import { rosa } from "./pdv-tipos";
+import { campoPdv, painelPdv, rosa } from "./pdv-tipos";
+
+const ICONE_FORMA = {
+  PIX: QrCode,
+  CASH: Banknote,
+  CREDIT_CARD: CreditCard,
+  DEBIT_CARD: Wallet,
+  TRANSFER: ArrowLeftRight,
+  PRAZO: CalendarClock,
+} as const;
 
 export function PdvResumo({
   subtotal,
@@ -65,92 +74,114 @@ export function PdvResumo({
   onImprimirRecibo: () => void;
   onEnviarRecibo: (canal: "email" | "whatsapp") => void;
 }) {
+  const podeCobrar = !vendaAPrazo && !atendimentoIsento && !aguardandoChegada && !(aba === "servico" && quitado);
+
   return (
-    <section className="rounded-2xl border border-gray-200 bg-white p-4">
-      <h2 className="mb-3 font-semibold text-gray-900">Resumo e pagamento</h2>
-      <div className="space-y-2 text-sm">
-        <div className="flex justify-between"><span className="text-gray-500">Subtotal</span><span>{formatCurrency(subtotal)}</span></div>
-        <div className="flex justify-between">
-          <span className="text-gray-500">Desconto</span>
+    <section className={`${painelPdv} h-full min-h-0`}>
+      <h2 className="shrink-0 border-b border-[#f0e4e6] px-4 py-3 font-semibold text-gray-900 dark:border-gray-700 dark:text-gray-100">Resumo e pagamento</h2>
+      <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-4 py-3 text-sm">
+        <div className="flex justify-between text-gray-700 dark:text-gray-200"><span className="text-gray-500 dark:text-gray-400">Subtotal</span><span>{formatCurrency(subtotal)}</span></div>
+        <div className="flex justify-between text-gray-700 dark:text-gray-200">
+          <span className="text-gray-500 dark:text-gray-400">Desconto</span>
           {aba === "venda" && editandoDesconto ? (
-            <input autoFocus value={desconto} onChange={(e) => onDesconto(e.target.value)} onBlur={() => onEditarDesconto(false)} className="w-24 rounded border px-2 py-1 text-right text-sm" />
+            <input autoFocus value={desconto} onChange={(e) => onDesconto(e.target.value)} onBlur={() => onEditarDesconto(false)} className={`${campoPdv} w-24 px-2 py-1 text-right`} />
           ) : aba === "venda" ? (
             <button type="button" className="inline-flex items-center gap-1" onClick={() => onEditarDesconto(true)}>{formatCurrency(descontoNum)} <PenLine size={12} /></button>
           ) : (
             <span>{formatCurrency(descontoNum)}</span>
           )}
         </div>
-        {pago > 0.009 && aba === "servico" && <div className="flex justify-between"><span className="text-gray-500">Já recebido</span><span>{formatCurrency(pago)}</span></div>}
-      </div>
-      <div className="my-4 flex items-center justify-between rounded-xl bg-pink-50 px-3 py-3">
-        <span className="text-sm font-medium" style={{ color: rosa }}>Total a receber</span>
-        <span className="text-lg font-semibold" style={{ color: rosa }}>{formatCurrency(total)}</span>
-      </div>
-      {vendaAPrazo ? (
-        <p className="mb-4 rounded-xl bg-amber-50 px-3 py-2 text-sm text-amber-800">
-          Esta venda está a prazo. O recebimento fica no{" "}
-          <Link href={`/loja/${slug}/clinica-beleza/financeiro`} className="font-medium underline">Financeiro</Link>.
-        </p>
-      ) : atendimentoIsento ? (
-        <p className="mb-4 rounded-xl bg-sky-50 px-3 py-2 text-sm text-sky-800">Retorno isento. Sem valor a receber.</p>
-      ) : aguardandoChegada ? (
-        <p className="mb-4 rounded-xl bg-amber-50 px-3 py-2 text-sm text-amber-800">
-          A cliente ainda não chegou. Marque como presente para o caixa receber.
-        </p>
-      ) : aba === "venda" ? (
-        <>
-          <label className="mb-1 block text-sm text-gray-600">Forma de pagamento</label>
-          <select value={forma} onChange={(e) => onForma(e.target.value)} className="mb-3 w-full rounded-xl border px-3 py-2 text-sm">
-            {FORMAS_PDV.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
-          </select>
-        </>
-      ) : null}
-      {!vendaAPrazo && !atendimentoIsento && !aguardandoChegada && !caixaAberto && (
-        <p className="mb-3 rounded-xl bg-amber-50 px-3 py-2 text-sm text-amber-800">Abra o caixa para vender ou receber um atendimento.</p>
-      )}
-      {mostrarFormas && (
-        <div className="mb-3 space-y-2">
-          <p className="text-sm text-gray-600">Formas de pagamento</p>
-          {formasExibidas.map((linha) => (
-            <div key={linha.id} className="flex items-center justify-between rounded-xl border px-3 py-2 text-sm">
-              <span>{linha.rotulo}</span>
-              <strong>{formatCurrency(linha.valor)}</strong>
+        {pago > 0.009 && aba === "servico" && <div className="flex justify-between text-gray-700 dark:text-gray-200"><span className="text-gray-500 dark:text-gray-400">Já recebido</span><span>{formatCurrency(pago)}</span></div>}
+        {vendaAPrazo ? (
+          <p className="rounded-xl bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
+            Esta venda está a prazo. O recebimento fica no{" "}
+            <Link href={`/loja/${slug}/clinica-beleza/financeiro`} className="font-medium underline">Financeiro</Link>.
+          </p>
+        ) : atendimentoIsento ? (
+          <p className="rounded-xl bg-sky-50 px-3 py-2 text-sm text-sky-800 dark:bg-sky-950/40 dark:text-sky-200">Retorno isento. Sem valor a receber.</p>
+        ) : aguardandoChegada ? (
+          <p className="rounded-xl bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
+            A cliente ainda não chegou. Marque como presente para o caixa receber.
+          </p>
+        ) : aba === "venda" ? (
+          <div>
+            <p className="mb-2 text-sm text-gray-600 dark:text-gray-300">Forma de pagamento</p>
+            <div className="grid grid-cols-2 gap-2">
+              {FORMAS_PDV.map((item) => {
+                const Icone = ICONE_FORMA[item.id];
+                const ativo = forma === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    aria-pressed={ativo}
+                    onClick={() => onForma(item.id)}
+                    className={ativo
+                      ? "flex items-center gap-2 rounded-xl border px-2.5 py-2 text-left text-xs font-medium text-white"
+                      : "flex items-center gap-2 rounded-xl border border-[#f0e4e6] px-2.5 py-2 text-left text-xs font-medium text-gray-700 dark:border-gray-600 dark:text-gray-200"}
+                    style={ativo ? { backgroundColor: rosa, borderColor: rosa } : undefined}
+                  >
+                    <Icone size={15} className="shrink-0" />
+                    <span>{item.label}</span>
+                  </button>
+                );
+              })}
             </div>
-          ))}
-          {quitado && !consultaFinalizada && (
-            <p className="rounded-xl bg-amber-50 px-3 py-2 text-sm text-amber-800">
-              Pagamento registrado. O recibo só pode ser impresso ou enviado depois de finalizar o atendimento.
-            </p>
-          )}
+          </div>
+        ) : null}
+        {!vendaAPrazo && !atendimentoIsento && !aguardandoChegada && !caixaAberto && (
+          <p className="rounded-xl bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:bg-amber-950/40 dark:text-amber-200">Abra o caixa para vender ou receber um atendimento.</p>
+        )}
+        {mostrarFormas && (
+          <div className="space-y-2">
+            <p className="text-sm text-gray-600 dark:text-gray-300">Formas de pagamento</p>
+            {formasExibidas.map((linha) => (
+              <div key={linha.id} className="flex items-center justify-between rounded-xl border border-[#f0e4e6] px-3 py-2 text-sm dark:border-gray-600">
+                <span className="text-gray-800 dark:text-gray-100">{linha.rotulo}</span>
+                <strong className="text-gray-900 dark:text-gray-100">{formatCurrency(linha.valor)}</strong>
+              </div>
+            ))}
+            {quitado && !consultaFinalizada && (
+              <p className="rounded-xl bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
+                Pagamento registrado. O recibo só pode ser impresso ou enviado depois de finalizar o atendimento.
+              </p>
+            )}
+          </div>
+        )}
+        {mostrarRecibo && paymentRecibo > 0 && (
+          <div className="space-y-3">
+            <ReceberReciboActions
+              onImprimir={onImprimirRecibo}
+              onEmail={() => onEnviarRecibo("email")}
+              onWhatsApp={() => onEnviarRecibo("whatsapp")}
+            />
+            {vendaAPrazo && <EnviarReciboAssinaturaAcao paymentId={paymentRecibo} />}
+          </div>
+        )}
+      </div>
+      <div className="shrink-0 space-y-3 border-t border-[#f0e4e6] px-4 py-3 dark:border-gray-700">
+        <div className="flex items-center justify-between rounded-xl px-3 py-3" style={{ backgroundColor: "color-mix(in srgb, var(--cb-primary, #8B3D52) 12%, transparent)" }}>
+          <span className="text-sm font-medium" style={{ color: rosa }}>Total a receber</span>
+          <span className="text-lg font-semibold" style={{ color: rosa }}>{formatCurrency(total)}</span>
         </div>
-      )}
-      {!vendaAPrazo && !atendimentoIsento && !aguardandoChegada && !(aba === "servico" && quitado) && (
-        <button
-          type="button"
-          disabled={salvando || !caixaAberto || (aba === "venda" ? total <= 0 : (!consultaId || total <= 0))}
-          onClick={() => {
-            if (aba === "servico") {
-              onReceberServico();
-              return;
-            }
-            onReceberVenda();
-          }}
-          className="mb-4 flex w-full items-center justify-center gap-2 rounded-xl py-3 text-sm font-semibold text-white disabled:opacity-50"
-          style={{ backgroundColor: rosa }}
-        >
-          <DollarSign size={16} /> {salvando ? "Recebendo..." : "Receber pagamento"}
-        </button>
-      )}
-      {mostrarRecibo && paymentRecibo > 0 && (
-        <div className="space-y-3">
-          <ReceberReciboActions
-            onImprimir={onImprimirRecibo}
-            onEmail={() => onEnviarRecibo("email")}
-            onWhatsApp={() => onEnviarRecibo("whatsapp")}
-          />
-          {vendaAPrazo && <EnviarReciboAssinaturaAcao paymentId={paymentRecibo} />}
-        </div>
-      )}
+        {podeCobrar && (
+          <button
+            type="button"
+            disabled={salvando || !caixaAberto || (aba === "venda" ? total <= 0 : (!consultaId || total <= 0))}
+            onClick={() => {
+              if (aba === "servico") {
+                onReceberServico();
+                return;
+              }
+              onReceberVenda();
+            }}
+            className="flex w-full items-center justify-center gap-2 rounded-xl py-3 text-sm font-semibold text-white disabled:opacity-50"
+            style={{ backgroundColor: rosa }}
+          >
+            <DollarSign size={16} /> {salvando ? "Recebendo..." : aba === "venda" ? "Finalizar venda" : "Receber pagamento"}
+          </button>
+        )}
+      </div>
     </section>
   );
 }

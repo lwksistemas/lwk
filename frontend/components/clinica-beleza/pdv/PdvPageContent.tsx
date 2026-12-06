@@ -36,6 +36,7 @@ import {
 import {
   listaDe,
   mensagemErro,
+  rosa,
   type EntregaRecibo,
   type FechamentoCaixa,
   type ProdutoLinha,
@@ -707,15 +708,15 @@ export function PdvPageContent() {
           onEnviarRecibo={(canal) => void enviarReciboAtendimento(canal)}
         />
       </div>
-      <nav className="flex shrink-0 flex-wrap gap-2">
-        <button type="button" onClick={() => setPainel("historico")} className="inline-flex items-center gap-1.5 rounded-full border border-[#f0e4e6] bg-white px-3 py-2 text-sm text-gray-700 hover:bg-[#fbf6f4] dark:border-gray-700 dark:bg-gray-800 dark:text-gray-200 dark:hover:bg-gray-700">
-          <History size={15} /> Histórico de vendas
+      <nav className="grid shrink-0 grid-cols-3 gap-2">
+        <button type="button" onClick={() => setPainel("historico")} className="inline-flex items-center justify-center gap-1.5 rounded-2xl border border-[#f0e4e6] bg-white px-2 py-2.5 text-xs font-medium text-gray-700 hover:bg-[#fbf6f4] dark:border-gray-700 dark:bg-gray-800 dark:text-gray-200 dark:hover:bg-gray-700 sm:text-sm">
+          <History size={15} style={{ color: rosa }} /> <span className="truncate">Histórico de vendas</span>
         </button>
-        <button type="button" onClick={() => setPainel("fechamento")} className="inline-flex items-center gap-1.5 rounded-full border border-[#f0e4e6] bg-white px-3 py-2 text-sm text-gray-700 hover:bg-[#fbf6f4] dark:border-gray-700 dark:bg-gray-800 dark:text-gray-200 dark:hover:bg-gray-700">
-          <ArrowLeftRight size={15} /> Movimentações do caixa
+        <button type="button" onClick={() => setPainel("fechamento")} className="inline-flex items-center justify-center gap-1.5 rounded-2xl border border-[#f0e4e6] bg-white px-2 py-2.5 text-xs font-medium text-gray-700 hover:bg-[#fbf6f4] dark:border-gray-700 dark:bg-gray-800 dark:text-gray-200 dark:hover:bg-gray-700 sm:text-sm">
+          <ArrowLeftRight size={15} style={{ color: rosa }} /> <span className="truncate">Movimentações do caixa</span>
         </button>
-        <Link href={`/loja/${slug}/agenda`} className="inline-flex items-center gap-1.5 rounded-full border border-[#f0e4e6] bg-white px-3 py-2 text-sm text-gray-700 hover:bg-[#fbf6f4] dark:border-gray-700 dark:bg-gray-800 dark:text-gray-200 dark:hover:bg-gray-700">
-          <CalendarDays size={15} /> Ver agenda
+        <Link href={`/loja/${slug}/agenda`} className="inline-flex items-center justify-center gap-1.5 rounded-2xl border border-[#f0e4e6] bg-white px-2 py-2.5 text-xs font-medium text-gray-700 hover:bg-[#fbf6f4] dark:border-gray-700 dark:bg-gray-800 dark:text-gray-200 dark:hover:bg-gray-700 sm:text-sm">
+          <CalendarDays size={15} style={{ color: rosa }} /> <span className="truncate">Ver agenda</span>
         </Link>
       </nav>
 

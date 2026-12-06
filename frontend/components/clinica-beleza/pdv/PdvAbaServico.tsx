@@ -1,4 +1,4 @@
-import { Plus, ShoppingCart, UserRound, X } from "lucide-react";
+import { ClipboardList, Plus, ShoppingCart, UserRound, X } from "lucide-react";
 import { ClinicaBelezaAPI } from "@/lib/clinica-beleza-api";
 import type { Consulta, ConsultaProcedimento } from "@/components/clinica-beleza/consultas/consultas-types";
 import type { AgendaEventData } from "@/lib/clinica-beleza-agenda-types";
@@ -55,11 +55,18 @@ export function PdvAbaServico({
         <p className="mb-1 text-xs font-medium text-gray-500 dark:text-gray-400">Cliente</p>
         <div className="flex items-center gap-2 rounded-xl border border-[#f0e4e6] px-3 py-2 dark:border-gray-600">
           <UserRound size={16} className="text-gray-400" />
-          <span className="flex-1 text-sm text-gray-900 dark:text-gray-100">{selecionado?.extendedProps?.patient_name || "Selecione um agendamento"}</span>
+          <span className="flex-1 truncate text-sm text-gray-900 dark:text-gray-100">{selecionado?.extendedProps?.patient_name || "Selecione um atendimento"}</span>
           {selecionado && <button type="button" onClick={onLimparCliente} aria-label="Limpar cliente"><X size={14} /></button>}
         </div>
       </div>
       <Bloco titulo="Procedimentos / Serviços">
+        {procedimentos.length === 0 && (
+          <div className="rounded-xl border border-dashed border-[#f0e4e6] px-3 py-5 text-center dark:border-gray-600">
+            <ClipboardList size={22} className="mx-auto text-gray-300" />
+            <p className="mt-2 text-sm font-medium text-gray-700 dark:text-gray-200">Nenhum procedimento</p>
+            <p className="mt-0.5 text-xs text-gray-500 dark:text-gray-400">Selecione um atendimento ou adicione um serviço.</p>
+          </div>
+        )}
         {procedimentos.map((item) => {
           const procedimentoId = item.appointment_procedure_id || 0;
           return (

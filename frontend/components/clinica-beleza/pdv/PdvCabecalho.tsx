@@ -1,4 +1,7 @@
-import { DollarSign, Lock, ShoppingCart } from "lucide-react";
+"use client";
+
+import { Lock, ShoppingCart } from "lucide-react";
+import { ClinicaBelezaPageHeader } from "@/components/clinica-beleza/ClinicaBelezaPageHeaderContext";
 import { rosa } from "./pdv-tipos";
 
 export function PdvCabecalho({
@@ -13,47 +16,49 @@ export function PdvCabecalho({
   onFecharCaixa: () => void;
 }) {
   return (
-    <div className="flex shrink-0 flex-wrap items-center justify-between gap-3">
-      <div className="flex min-w-0 items-center gap-3">
-        <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl text-white" style={{ backgroundColor: rosa }}>
-          <ShoppingCart size={20} />
+    <ClinicaBelezaPageHeader>
+      <div className="flex min-w-0 items-center gap-2">
+        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-white" style={{ backgroundColor: rosa }}>
+          <ShoppingCart size={16} />
         </span>
-        <div className="min-w-0">
-          <h1 className="text-xl font-semibold text-gray-900 dark:text-gray-100 sm:text-2xl">PDV / Caixa</h1>
-          <div className="mt-0.5 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-            <span
-              className={`inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium ${
-                caixaAberto
-                  ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300"
-                  : "bg-gray-100 text-gray-600 dark:bg-gray-700 dark:text-gray-300"
-              }`}
+        <h1 className="shrink-0 text-sm font-semibold text-gray-900 dark:text-gray-100">PDV / Caixa</h1>
+        <span
+          className={`inline-flex min-w-0 items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium ${
+            caixaAberto
+              ? "border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300"
+              : "bg-white text-gray-700 dark:bg-gray-900 dark:text-gray-200"
+          }`}
+          style={caixaAberto ? undefined : { borderColor: rosa, color: rosa }}
+          title={caixaAberto && caixaResponsavel ? caixaResponsavel : undefined}
+        >
+          <Lock size={11} className="shrink-0" />
+          <span className="truncate">{caixaAberto ? "Caixa aberto" : "Caixa fechado"}</span>
+        </span>
+        {caixaAberto && caixaResponsavel ? (
+          <span className="hidden max-w-[7rem] truncate text-xs text-gray-500 sm:inline dark:text-gray-300">{caixaResponsavel}</span>
+        ) : null}
+        <span className="ml-auto shrink-0">
+          {caixaAberto ? (
+            <button
+              type="button"
+              onClick={onFecharCaixa}
+              className="inline-flex items-center gap-1 rounded-lg border bg-white px-2.5 py-1.5 text-xs font-medium dark:bg-gray-900"
+              style={{ borderColor: rosa, color: rosa }}
             >
-              {caixaAberto ? "Caixa aberto" : "Caixa fechado"}
-            </span>
-            {caixaAberto && caixaResponsavel ? (
-              <span className="truncate text-sm text-gray-600 dark:text-gray-300">{caixaResponsavel}</span>
-            ) : null}
-          </div>
-        </div>
+              <Lock size={13} /> Fechar caixa
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={onAbrirCaixa}
+              className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-medium text-white"
+              style={{ backgroundColor: rosa }}
+            >
+              <Lock size={13} /> Abrir caixa
+            </button>
+          )}
+        </span>
       </div>
-      {caixaAberto ? (
-        <button
-          type="button"
-          onClick={onFecharCaixa}
-          className="inline-flex items-center gap-1.5 rounded-full border border-gray-200 bg-white px-3 py-2 text-sm font-medium text-gray-800 hover:bg-gray-50 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-100 dark:hover:bg-gray-700"
-        >
-          <Lock size={15} /> Fechar caixa
-        </button>
-      ) : (
-        <button
-          type="button"
-          onClick={onAbrirCaixa}
-          className="inline-flex items-center gap-1.5 rounded-full px-3 py-2 text-sm font-medium text-white"
-          style={{ backgroundColor: rosa }}
-        >
-          <DollarSign size={15} /> Abrir caixa
-        </button>
-      )}
-    </div>
+    </ClinicaBelezaPageHeader>
   );
 }

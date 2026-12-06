@@ -2,7 +2,9 @@
 
 import { useMemo, useState } from "react";
 import { Search } from "lucide-react";
+import { useClinicaBelezaTheme } from "@/components/clinica-beleza/ClinicaBelezaThemeContext";
 import { ConsultaTermoConsentimentoButton } from "@/components/clinica-beleza/consultas/ConsultaTermoConsentimentoButton";
+import { getAgendaStatusColor } from "@/lib/shared/agenda/constants";
 import { consultaPagamentoUi } from "@/hooks/clinica-beleza/consulta-detail-actions/consulta-detail-actions-utils";
 import type { AgendaEventData } from "@/lib/clinica-beleza-agenda-types";
 import { classeStatusPdv, horaCurta, podeMarcarPresente, rotuloStatusPdv, seloCaixaPdv } from "./pdv-utils";
@@ -48,6 +50,7 @@ export function PdvListaAgenda({
   onSelecionar: (id: number) => void;
   onMarcarPresente: (id: number) => void;
 }) {
+  const { agendaStatusColors } = useClinicaBelezaTheme();
   const [busca, setBusca] = useState("");
   const [filtro, setFiltro] = useState<SeloFiltro>("todos");
   const termo = busca.trim().toLocaleLowerCase("pt-BR");
@@ -67,32 +70,26 @@ export function PdvListaAgenda({
     <section className={`${painelPdv} h-full sm:col-span-2 lg:col-span-1`}>
       <div className="shrink-0 space-y-1.5 border-b border-[#f0e4e6] p-2.5 dark:border-gray-700">
         <h2 className="font-semibold text-gray-900 dark:text-gray-100">Agenda de hoje</h2>
-        <label className="relative block">
-          <Search size={14} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
-          <input
-            value={busca}
-            onChange={(evento) => setBusca(evento.target.value)}
-            placeholder="Buscar paciente"
-            className={`${campoPdv} w-full py-2 pl-8 pr-3`}
-          />
-        </label>
-        <div className="flex gap-1.5 overflow-x-auto pb-0.5">
-          {FILTROS.map((item) => {
-            const ativo = filtro === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => setFiltro(item.id)}
-                className={ativo
-                  ? "shrink-0 rounded-full px-2.5 py-1 text-[11px] font-medium text-white"
-                  : "shrink-0 rounded-full border border-[#f0e4e6] px-2.5 py-1 text-[11px] font-medium text-gray-600 dark:border-gray-600 dark:text-gray-300"}
-                style={ativo ? { backgroundColor: rosa } : undefined}
-              >
-                {item.label}
-              </button>
-            );
-          })}
+        <div className="flex gap-2">
+          <label className="relative min-w-0 flex-1">
+            <Search size={14} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
+            <input
+              value={busca}
+              onChange={(evento) => setBusca(evento.target.value)}
+              placeholder="Buscar paciente"
+              className={`${campoPdv} w-full py-2 pl-8 pr-3`}
+            />
+          </label>
+          <select
+            value={filtro}
+            onChange={(evento) => setFiltro(evento.target.value as SeloFiltro)}
+            aria-label="Filtrar por situação"
+            className={`${campoPdv} w-[7.25rem] shrink-0 px-2 py-2`}
+          >
+            {FILTROS.map((item) => (
+              <option key={item.id} value={item.id}>{item.label}</option>
+            ))}
+          </select>
         </div>
       </div>
       <div className="min-h-0 flex-1 space-y-1 overflow-y-auto p-2">
@@ -123,18 +120,28 @@ export function PdvListaAgenda({
                   <span className="block truncate text-xs text-gray-500 dark:text-gray-400">{evento.extendedProps?.procedure_name || "Consulta"} • {evento.extendedProps?.professional_name || "Profissional"}</span>
                 </span>
               </button>
-              {podeMarcarPresente(status) ? (
-                <button type="button" onClick={() => onMarcarPresente(id)} className="shrink-0 rounded-full border px-2 py-1 text-[11px] font-medium" style={{ color: rosa, borderColor: rosa }}>Marcar presente</button>
-              ) : (
-                <span className={`shrink-0 rounded-full px-2 py-1 text-[11px] font-medium ${isento ? "bg-sky-100 text-sky-800 dark:bg-sky-950/50 dark:text-sky-200" : classeStatusPdv(status, selo)}`}>{isento ? "Isento" : rotuloStatusPdv(status, selo)}</span>
-              )}
-              {termoNoPdv && consultaItem?.id && (
-                <ConsultaTermoConsentimentoButton
-                  consultaId={consultaItem.id}
-                  compacto
-                  permitirAssinaturaProfissional={false}
-                />
-              )}
+              <span className="flex shrink-0 flex-col items-end gap-1">
+                {isento || selo ? (
+                  <span className={`rounded-full px-2 py-1 text-[11px] font-medium ${isento ? "bg-sky-100 text-sky-800 dark:bg-sky-950/50 dark:text-sky-200" : classeStatusPdv(status, selo)}`}>{isento ? "Isento" : rotuloStatusPdv(status, selo)}</span>
+                ) : (
+                  <span
+                    className="rounded-full px-2 py-1 text-[11px] font-medium text-white"
+                    style={{ backgroundColor: getAgendaStatusColor(status || "SCHEDULED", agendaStatusColors).bg }}
+                  >
+                    {rotuloStatusPdv(status, selo)}
+                  </span>
+                )}
+                {podeMarcarPresente(status) ? (
+                  <button type="button" onClick={() => onMarcarPresente(id)} className="rounded-full border px-2 py-1 text-[11px] font-medium" style={{ color: rosa, borderColor: rosa }}>Marcar presente</button>
+                ) : null}
+                {termoNoPdv && consultaItem?.id ? (
+                  <ConsultaTermoConsentimentoButton
+                    consultaId={consultaItem.id}
+                    compacto
+                    permitirAssinaturaProfissional={false}
+                  />
+                ) : null}
+              </span>
             </div>
           );
         })}

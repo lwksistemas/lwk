@@ -92,6 +92,10 @@ export function PdvResumo({
           )}
         </div>
         {pago > 0.009 && aba === "servico" && <div className="flex justify-between text-gray-700 dark:text-gray-200"><span className="text-gray-500 dark:text-gray-400">Já recebido</span><span>{formatCurrency(pago)}</span></div>}
+        <div className="flex items-center justify-between rounded-xl px-3 py-3" style={{ backgroundColor: "color-mix(in srgb, var(--cb-primary, #8B3D52) 12%, transparent)" }}>
+          <span className="text-sm font-medium" style={{ color: rosa }}>Total a receber</span>
+          <span className="text-lg font-semibold" style={{ color: rosa }}>{formatCurrency(total)}</span>
+        </div>
         {vendaAPrazo ? (
           <p className="rounded-xl bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
             Esta venda está a prazo. O recebimento fica no{" "}
@@ -103,22 +107,22 @@ export function PdvResumo({
           <p className="rounded-xl bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
             A cliente ainda não chegou. Marque como presente para o caixa receber.
           </p>
-        ) : aba === "venda" ? (
+        ) : podeCobrar ? (
           <div>
             <p className="mb-2 text-sm text-gray-600 dark:text-gray-300">Forma de pagamento</p>
             <div className="grid grid-cols-2 gap-2">
               {FORMAS_PDV.map((item) => {
                 const Icone = ICONE_FORMA[item.id];
-                const ativo = forma === item.id;
+                const ativo = aba === "venda" && forma === item.id;
                 return (
                   <button
                     key={item.id}
                     type="button"
                     aria-pressed={ativo}
-                    onClick={() => onForma(item.id)}
+                    onClick={() => { if (aba === "venda") onForma(item.id); }}
                     className={ativo
                       ? "flex items-center gap-2 rounded-xl border px-2.5 py-2 text-left text-xs font-medium text-white"
-                      : "flex items-center gap-2 rounded-xl border border-[#f0e4e6] px-2.5 py-2 text-left text-xs font-medium text-gray-700 dark:border-gray-600 dark:text-gray-200"}
+                      : "flex items-center gap-2 rounded-xl border border-[#f0e4e6] bg-white px-2.5 py-2 text-left text-xs font-medium text-gray-700 dark:border-gray-600 dark:bg-gray-900 dark:text-gray-200"}
                     style={ativo ? { backgroundColor: rosa, borderColor: rosa } : undefined}
                   >
                     <Icone size={15} className="shrink-0" />
@@ -130,7 +134,7 @@ export function PdvResumo({
           </div>
         ) : null}
         {!vendaAPrazo && !atendimentoIsento && !aguardandoChegada && !caixaAberto && (
-          <p className="rounded-xl bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:bg-amber-950/40 dark:text-amber-200">Abra o caixa para vender ou receber um atendimento.</p>
+          <p className="rounded-xl bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:bg-amber-950/40 dark:text-amber-200">Abra o caixa para receber.</p>
         )}
         {mostrarFormas && (
           <div className="space-y-2">
@@ -159,11 +163,7 @@ export function PdvResumo({
           </div>
         )}
       </div>
-      <div className="shrink-0 space-y-3 border-t border-[#f0e4e6] px-4 py-3 dark:border-gray-700">
-        <div className="flex items-center justify-between rounded-xl px-3 py-3" style={{ backgroundColor: "color-mix(in srgb, var(--cb-primary, #8B3D52) 12%, transparent)" }}>
-          <span className="text-sm font-medium" style={{ color: rosa }}>Total a receber</span>
-          <span className="text-lg font-semibold" style={{ color: rosa }}>{formatCurrency(total)}</span>
-        </div>
+      <div className="shrink-0 border-t border-[#f0e4e6] px-4 py-3 dark:border-gray-700">
         {podeCobrar && (
           <button
             type="button"

@@ -143,7 +143,7 @@ export function ConsultaAcoesMenu({
             {whatsappOk
               ? item("whatsapp", "Abrir WhatsApp", <MessageCircle size={14} />)
               : null}
-            {acessoClinico && acoes.podeExcluir && !finalizadaOuCancelada
+            {acessoClinico && !finalizadaOuCancelada && (acoes.podeExcluir || consulta.status === "IN_PROGRESS")
               ? item("cancelar", "Cancelar atendimento", <Trash2 size={14} />, true)
               : null}
           </div>,

@@ -5,6 +5,7 @@ from rest_framework.views import APIView
 
 from ..consulta_service import (
     MSG_PROFISSIONAL_OBRIGATORIO,
+    cancelar_consulta,
     estornar_recebimento_consulta,
     finalizar_consulta,
     iniciar_consulta,
@@ -208,6 +209,28 @@ class ConsultaEstornarPagamentoView(APIView):
             "payment": PaymentSerializer(payment).data,
             "message": "Pagamento estornado. Você pode lançar novamente.",
         })
+
+
+class ConsultaCancelarView(APIView):
+    """POST /clinica-beleza/consultas/<id>/cancelar/ — cancela atendimento não finalizado."""
+
+    permission_classes = CLINICA_CLINICAL
+
+    def post(self, request, pk):
+        consulta, error = get_consulta_or_404(pk, select_related=(
+            "patient", "professional", "procedure", "protocol", "appointment",
+            "appointment__procedure",
+        ))
+        if error:
+            return error
+        try:
+            consulta = cancelar_consulta(consulta, usuario=request.user)
+        except ValueError as exc:
+            return Response({"error": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        consulta = Consulta.objects.select_related(
+            "patient", "professional", "procedure", "protocol", "appointment",
+        ).get(pk=consulta.pk)
+        return Response(ConsultaSerializer(consulta, context={"request": request}).data)
 
 
 class ConsultaEmitirNfseView(APIView):

@@ -95,6 +95,7 @@ from .views_assinatura_recibo import (
 )
 from .views_consultas import (
     ConsultaAplicarProtocoloView,
+    ConsultaCancelarView,
     ConsultaDetailView,
     ConsultaEmitirNfseView,
     ConsultaEstornarPagamentoView,
@@ -352,6 +353,7 @@ urlpatterns = [
     path("consultas/<int:pk>/iniciar/", ConsultaIniciarView.as_view(), name="consultas-iniciar"),
     path("consultas/<int:pk>/trocar-profissional/", ConsultaTrocarProfissionalView.as_view(), name="consultas-trocar-profissional"),
     path("consultas/<int:pk>/receber/", ConsultaReceberView.as_view(), name="consultas-receber"),
+    path("consultas/<int:pk>/cancelar/", ConsultaCancelarView.as_view(), name="consultas-cancelar"),
     path("consultas/<int:pk>/estornar-pagamento/", ConsultaEstornarPagamentoView.as_view(), name="consultas-estornar-pagamento"),
     path("consultas/<int:pk>/emitir-nfse/", ConsultaEmitirNfseView.as_view(), name="consultas-emitir-nfse"),
     path("consultas/<int:pk>/finalizar/", ConsultaFinalizarView.as_view(), name="consultas-finalizar"),

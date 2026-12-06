@@ -1,20 +1,25 @@
-import { CheckCircle2, Trash2 } from "lucide-react";
+import { CheckCircle2 } from "lucide-react";
 
 export function ConsultaDetailHeaderActions({
   consultaAtiva,
-  podeExcluir,
   onFinalizar,
-  onExcluir,
+  onCancelar,
 }: {
   consultaAtiva: boolean;
-  podeExcluir: boolean;
   onFinalizar: () => void;
-  onExcluir: () => void;
+  onCancelar: () => void;
 }) {
   if (!consultaAtiva) return null;
 
   return (
     <>
+      <button
+        type="button"
+        onClick={onCancelar}
+        className="inline-flex items-center gap-1 px-2.5 sm:px-3 py-1.5 rounded-lg text-xs sm:text-sm font-medium border border-red-300 dark:border-red-700 text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/20"
+      >
+        <span>Cancelar</span>
+      </button>
       <button
         type="button"
         onClick={onFinalizar}
@@ -25,16 +30,6 @@ export function ConsultaDetailHeaderActions({
         <span className="hidden sm:inline">Finalizar atendimento</span>
         <span className="sm:hidden">Finalizar</span>
       </button>
-      {podeExcluir && (
-        <button
-          type="button"
-          onClick={onExcluir}
-          className="inline-flex items-center gap-1 px-2.5 sm:px-3 py-1.5 rounded-lg text-xs sm:text-sm font-medium border border-red-300 dark:border-red-700 text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/20"
-        >
-          <Trash2 size={15} />
-          <span className="hidden sm:inline">Excluir</span>
-        </button>
-      )}
     </>
   );
 }

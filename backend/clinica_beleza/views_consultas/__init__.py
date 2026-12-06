@@ -8,6 +8,7 @@ from .clinical import (
 )
 from .crud import (
     ConsultaAplicarProtocoloView,
+    ConsultaCancelarView,
     ConsultaDetailView,
     ConsultaEmitirNfseView,
     ConsultaEstornarPagamentoView,
@@ -30,6 +31,7 @@ from .produtos import ConsultaProdutoDetailView, ConsultaProdutoListView
 
 __all__ = [
     "ConsultaAplicarProtocoloView",
+    "ConsultaCancelarView",
     "ConsultaDetailView",
     "ConsultaEmitirNfseView",
     "ConsultaEstornarPagamentoView",

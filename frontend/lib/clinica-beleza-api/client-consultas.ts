@@ -50,6 +50,7 @@ export const consultasApi = {
   update: (id: number, data: Partial<Consulta> | Record<string, unknown>) =>
     cbPatch<Consulta>(`/consultas/${id}/`, data),
   excluir: (id: number) => cbDelete(`/consultas/${id}/`),
+  cancelar: (id: number) => cbPost<Partial<Consulta>>(`/consultas/${id}/cancelar/`, {}),
   aplicarProtocolo: (id: number, protocolId: number) =>
     cbPost<Consulta>(`/consultas/${id}/aplicar-protocolo/`, { protocol_id: protocolId }),
   iniciar: (id: number, body?: { professional?: number }) =>

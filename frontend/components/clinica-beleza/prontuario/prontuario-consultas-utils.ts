@@ -44,6 +44,19 @@ export function consultaFoiRealizada(
   return consultaEstaConcluida(c) && c.status !== "CANCELLED";
 }
 
+/** Texto do cancelamento. Com recebimento, o estorno entra porque o atendimento não foi finalizado. */
+export function mensagemCancelarConsulta(
+  c: Pick<Consulta, "valor_pago" | "payment_status" | "payment_method" | "payment_id">,
+): string {
+  if (consultaTemMovimentacaoFinanceira(c)) {
+    return (
+      "Cancelar este atendimento em andamento? O pagamento recebido será estornado, " +
+      "porque o atendimento ainda não foi finalizado, e o agendamento será cancelado."
+    );
+  }
+  return "Cancelar este atendimento? O agendamento vinculado será cancelado.";
+}
+
 /** Há recebimento, parcial/quitado ou lançamento a prazo — não pode excluir. */
 export function consultaTemMovimentacaoFinanceira(
   c: Pick<Consulta, "valor_pago" | "payment_status" | "payment_method" | "payment_id">,

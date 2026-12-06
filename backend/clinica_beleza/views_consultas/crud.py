@@ -2,6 +2,7 @@
 from .consulta_detail import ConsultaDetailView
 from .consulta_fluxo import (
     ConsultaAplicarProtocoloView,
+    ConsultaCancelarView,
     ConsultaEmitirNfseView,
     ConsultaEstornarPagamentoView,
     ConsultaFinalizarView,
@@ -14,6 +15,7 @@ from .consulta_list import ConsultaListView, ConsultaResumoFinanceiroView
 
 __all__ = [
     "ConsultaAplicarProtocoloView",
+    "ConsultaCancelarView",
     "ConsultaDetailView",
     "ConsultaEmitirNfseView",
     "ConsultaEstornarPagamentoView",

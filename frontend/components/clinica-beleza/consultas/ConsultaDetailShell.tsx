@@ -65,9 +65,8 @@ export function ConsultaDetailShell({
         extraActions={
           <ConsultaDetailHeaderActions
             consultaAtiva={actions.consultaAtiva}
-            podeExcluir={actions.podeExcluir}
             onFinalizar={actions.abrirFinalizarModal}
-            onExcluir={actions.excluirConsulta}
+            onCancelar={actions.cancelarConsulta}
           />
         }
       />

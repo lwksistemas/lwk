@@ -17,6 +17,7 @@ import { ConsultaProfessionalSelectModal } from "@/components/clinica-beleza/con
 import { textoModalProfissional } from "@/components/clinica-beleza/consultas/consulta-acesso";
 import { prepararInicioConsulta } from "@/components/clinica-beleza/consultas/iniciar-consulta-fluxo";
 import type { Consulta } from "@/components/clinica-beleza/consultas/consultas-types";
+import { mensagemCancelarConsulta } from "@/components/clinica-beleza/prontuario/prontuario-consultas-utils";
 import {
   buildProntuarioFinanceiroPath,
   buildProntuarioPacientePath,
@@ -244,10 +245,14 @@ function ConsultasPageWorkspace({ slug }: { slug: string }) {
 
   const excluirNaLista = useCallback(
     async (consulta: Consulta) => {
-      if (!confirm("Cancelar este atendimento? O agendamento vinculado será cancelado.")) return;
+      if (!confirm(mensagemCancelarConsulta(consulta))) return;
       setExcluindoId(consulta.id);
       try {
-        await ClinicaBelezaAPI.consultas.excluir(consulta.id);
+        if (consulta.status === "IN_PROGRESS") {
+          await ClinicaBelezaAPI.consultas.cancelar(consulta.id);
+        } else {
+          await ClinicaBelezaAPI.consultas.excluir(consulta.id);
+        }
         toast.success("Atendimento cancelado.");
         await loadConsultas();
         await queryClient.invalidateQueries({ queryKey: ["consultas-resumo-financeiro"] });

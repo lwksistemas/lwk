@@ -5,6 +5,7 @@ import { formatApiErrorBody } from "@/lib/api-errors";
 import { logger } from "@/lib/logger";
 import { useToast } from "@/components/ui/Toast";
 import { consultaEstaConcluida, type Consulta } from "@/components/clinica-beleza/consultas/consultas-types";
+import { mensagemCancelarConsulta } from "@/components/clinica-beleza/prontuario/prontuario-consultas-utils";
 import { prepararInicioConsulta } from "@/components/clinica-beleza/consultas/iniciar-consulta-fluxo";
 import type { ConsultaDetailLoaderSlice } from "./consulta-detail-actions-types";
 import type { MemedPrescricaoHandle } from "@/components/clinica-beleza/consultas/MemedPrescricao";
@@ -184,6 +185,22 @@ export function useConsultaLifecycleHandlers(
     });
   }, [memedRef, toast]);
 
+  const cancelarConsulta = useCallback(async () => {
+    if (consultaEstaConcluida(selected) || selected.status === "CANCELLED") {
+      toast.warning("Consultas concluídas não podem ser canceladas.");
+      return;
+    }
+    if (!confirm(mensagemCancelarConsulta(selected))) return;
+    try {
+      await ClinicaBelezaAPI.consultas.cancelar(selected.id);
+      await onListRefresh();
+      toast.success("Atendimento cancelado.");
+      onBack();
+    } catch (e: unknown) {
+      toast.error(formatApiErrorBody(e) || "Erro ao cancelar consulta.");
+    }
+  }, [onBack, onListRefresh, selected, toast]);
+
   const excluirConsulta = useCallback(async () => {
     if (consultaEstaConcluida(selected)) {
       toast.warning("Consultas concluídas não podem ser excluídas.");
@@ -224,6 +241,7 @@ export function useConsultaLifecycleHandlers(
     abrirFinalizarModal,
     reabrirConsulta,
     abrirMemed,
+    cancelarConsulta,
     excluirConsulta,
     emitirNfseConsulta,
   };

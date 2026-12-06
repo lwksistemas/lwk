@@ -420,3 +420,71 @@ def reabrir_consulta(consulta):
     logger.info("Consulta %s reaberta (COMPLETED → IN_PROGRESS)", consulta.pk)
     consulta.refresh_from_db()
     return consulta
+
+
+def cancelar_consulta(consulta, *, usuario=None):
+    """Cancela atendimento ainda não finalizado, inclusive em andamento.
+
+    O registro permanece. Se já houve recebimento, o valor é estornado antes,
+    porque a consulta não foi concluída. O agendamento vinculado é cancelado.
+    """
+    from decimal import Decimal
+
+    from ..estoque_service import tenant_atomic
+    from ..models import Consulta, Payment
+    from ..venda_produto_service import estornar_vendas_da_consulta
+    from .messages import (
+        MSG_CONSULTA_CONCLUIDA_NAO_EXCLUI,
+        consulta_esta_concluida,
+        consulta_tem_movimentacao_financeira,
+    )
+    from .payment.estorno import estornar_recebimento_consulta
+
+    if consulta_esta_concluida(consulta):
+        raise ValueError(MSG_CONSULTA_CONCLUIDA_NAO_EXCLUI)
+
+    with tenant_atomic():
+        consulta = (
+            Consulta.objects.select_for_update(of=("self",))
+            .select_related("appointment")
+            .get(pk=consulta.pk)
+        )
+        if consulta.status == "CANCELLED":
+            return consulta
+        if consulta_esta_concluida(consulta):
+            raise ValueError(MSG_CONSULTA_CONCLUIDA_NAO_EXCLUI)
+
+        appointment = consulta.appointment
+        payment = None
+        if appointment is not None:
+            payment = Payment.objects.filter(appointment=appointment).order_by("-id").first()
+        if payment is not None and consulta_tem_movimentacao_financeira(consulta):
+            try:
+                pago = Decimal(str(payment.valor_pago_parcelas or 0))
+            except (TypeError, ArithmeticError, ValueError):
+                pago = Decimal(str(payment.amount or 0))
+            if pago > Decimal("0.009") or payment.status in ("PAID", "PARTIAL", "DRAFT"):
+                try:
+                    estornar_recebimento_consulta(consulta, usuario=usuario)
+                except ValueError as exc:
+                    if "Não há valor pago" not in str(exc):
+                        raise
+            consulta.refresh_from_db()
+            payment.refresh_from_db()
+            if consulta_tem_movimentacao_financeira(consulta) and payment.status != "CANCELLED":
+                payment.status = "CANCELLED"
+                payment.amount = Decimal(0)
+                payment.save(update_fields=["status", "amount", "updated_at"])
+
+        estornar_vendas_da_consulta(consulta)
+
+        if appointment is not None and appointment.status != "CANCELLED":
+            appointment.status = "CANCELLED"
+            appointment.version = (appointment.version or 1) + 1
+            appointment.save(update_fields=["status", "version", "updated_at"])
+
+        consulta.status = "CANCELLED"
+        consulta.save(update_fields=["status", "updated_at"])
+
+    consulta.refresh_from_db()
+    return consulta

@@ -7,6 +7,7 @@ from decimal import Decimal
 from ..comissao_relatorio_service import calcular_comissao_payment_atendimento
 from ._deps import Appointment, Consulta, Payment, logger
 from .lifecycle import (
+    cancelar_consulta,
     criar_consulta_avulsa,
     finalizar_consulta,
     iniciar_consulta,
@@ -63,6 +64,7 @@ __all__ = [
     "_valor_pagamento_padrao",
     "aplicar_valor_procedimentos_atendimento",
     "calcular_comissao_payment_atendimento",
+    "cancelar_consulta",
     "consulta_esta_concluida",
     "consulta_tem_movimentacao_financeira",
     "criar_consulta_avulsa",

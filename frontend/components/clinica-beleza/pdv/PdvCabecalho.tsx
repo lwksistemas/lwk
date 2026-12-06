@@ -18,10 +18,10 @@ export function PdvCabecalho({
   return (
     <ClinicaBelezaPageHeader>
       <div className="flex min-w-0 items-center gap-2">
-        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-white" style={{ backgroundColor: rosa }}>
-          <ShoppingCart size={16} />
+        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-white" style={{ backgroundColor: rosa }}>
+          <ShoppingCart size={18} />
         </span>
-        <h1 className="shrink-0 text-sm font-semibold text-gray-900 dark:text-gray-100">PDV / Caixa</h1>
+        <h1 className="shrink-0 text-base font-semibold text-gray-900 dark:text-gray-100">PDV / Caixa</h1>
         <span
           className={`inline-flex min-w-0 items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium ${
             caixaAberto
@@ -42,19 +42,19 @@ export function PdvCabecalho({
             <button
               type="button"
               onClick={onFecharCaixa}
-              className="inline-flex items-center gap-1 rounded-lg border bg-white px-2.5 py-1.5 text-xs font-medium dark:bg-gray-900"
+              className="inline-flex items-center gap-1.5 rounded-lg border bg-white px-3.5 py-2 text-sm font-medium dark:bg-gray-900"
               style={{ borderColor: rosa, color: rosa }}
             >
-              <Lock size={13} /> Fechar caixa
+              <Lock size={15} /> Fechar caixa
             </button>
           ) : (
             <button
               type="button"
               onClick={onAbrirCaixa}
-              className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-medium text-white"
+              className="inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-sm font-medium text-white"
               style={{ backgroundColor: rosa }}
             >
-              <Lock size={13} /> Abrir caixa
+              <Lock size={15} /> Abrir caixa
             </button>
           )}
         </span>

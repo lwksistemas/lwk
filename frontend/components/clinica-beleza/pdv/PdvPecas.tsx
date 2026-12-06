@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { Trash2 } from "lucide-react";
+import { rosa } from "./pdv-tipos";
 import { formatCurrency } from "@/lib/financeiro-helpers";
 
 export function Indicador({ icone, cor, titulo, valor, estiloIcone }: { icone: ReactNode; cor: string; titulo: string; valor: string; estiloIcone?: { color?: string; backgroundColor?: string } }) {
@@ -10,6 +11,20 @@ export function Indicador({ icone, cor, titulo, valor, estiloIcone }: { icone: R
         <span className="block truncate text-[11px] text-gray-500 dark:text-gray-400">{titulo}</span>
         <span className="block truncate text-base font-semibold text-gray-900 dark:text-gray-100">{valor}</span>
       </span>
+    </div>
+  );
+}
+
+export function TituloPainel({ icone, children }: { icone: ReactNode; children: ReactNode }) {
+  return (
+    <div className="flex items-center gap-2">
+      <span
+        className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg"
+        style={{ color: rosa, backgroundColor: "color-mix(in srgb, var(--cb-primary, #8B3D52) 12%, transparent)" }}
+      >
+        {icone}
+      </span>
+      <h2 className="font-semibold text-gray-900 dark:text-gray-100">{children}</h2>
     </div>
   );
 }

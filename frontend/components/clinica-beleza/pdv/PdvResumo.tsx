@@ -1,9 +1,10 @@
 import Link from "next/link";
-import { ArrowLeftRight, Banknote, CalendarClock, CreditCard, DollarSign, PenLine, QrCode, Wallet } from "lucide-react";
+import { ArrowLeftRight, Banknote, CalendarClock, CreditCard, DollarSign, PenLine, QrCode, Receipt, Wallet } from "lucide-react";
 import { EnviarReciboAssinaturaAcao } from "@/components/clinica-beleza/consultas/receber/EnviarReciboAssinaturaAcao";
 import { ReceberReciboActions } from "@/components/clinica-beleza/consultas/receber/ReceberReciboActions";
 import { formatCurrency } from "@/lib/financeiro-helpers";
 import { FORMAS_PDV } from "./pdv-utils";
+import { TituloPainel } from "./PdvPecas";
 import { campoPdv, painelPdv, rosa } from "./pdv-tipos";
 
 const ICONE_FORMA = {
@@ -78,7 +79,9 @@ export function PdvResumo({
 
   return (
     <section className={`${painelPdv} h-full min-h-0`}>
-      <h2 className="shrink-0 border-b border-[#f0e4e6] px-4 py-3 font-semibold text-gray-900 dark:border-gray-700 dark:text-gray-100">Resumo e pagamento</h2>
+      <div className="shrink-0 border-b border-[#f0e4e6] px-3 py-2.5 dark:border-gray-700">
+        <TituloPainel icone={<Receipt size={16} />}>Resumo e pagamento</TituloPainel>
+      </div>
       <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-4 py-3 text-sm">
         <div className="flex justify-between text-gray-700 dark:text-gray-200"><span className="text-gray-500 dark:text-gray-400">Subtotal</span><span>{formatCurrency(subtotal)}</span></div>
         <div className="flex justify-between text-gray-700 dark:text-gray-200">

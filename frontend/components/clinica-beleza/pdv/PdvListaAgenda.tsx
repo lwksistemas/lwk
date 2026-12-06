@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { Search } from "lucide-react";
+import { CalendarDays, Search } from "lucide-react";
 import { useClinicaBelezaTheme } from "@/components/clinica-beleza/ClinicaBelezaThemeContext";
 import { ConsultaTermoConsentimentoButton } from "@/components/clinica-beleza/consultas/ConsultaTermoConsentimentoButton";
 import { getAgendaStatusColor } from "@/lib/shared/agenda/constants";
@@ -9,6 +9,7 @@ import { consultaPagamentoUi } from "@/hooks/clinica-beleza/consulta-detail-acti
 import type { AgendaEventData } from "@/lib/clinica-beleza-agenda-types";
 import { classeStatusPdv, horaCurta, podeMarcarPresente, rotuloStatusPdv, seloCaixaPdv } from "./pdv-utils";
 import type { Consulta } from "@/components/clinica-beleza/consultas/consultas-types";
+import { TituloPainel } from "./PdvPecas";
 import { campoPdv, painelPdv, rosa, type SeloFiltro } from "./pdv-tipos";
 
 type ConsultaDia = Consulta & { appointment?: number | null };
@@ -67,9 +68,9 @@ export function PdvListaAgenda({
   );
 
   return (
-    <section className={`${painelPdv} h-full sm:col-span-2 lg:col-span-1`}>
+    <section className={`${painelPdv} h-full min-h-0 sm:col-span-2 lg:col-span-1`}>
       <div className="shrink-0 space-y-1.5 border-b border-[#f0e4e6] p-2.5 dark:border-gray-700">
-        <h2 className="font-semibold text-gray-900 dark:text-gray-100">Agenda de hoje</h2>
+        <TituloPainel icone={<CalendarDays size={16} />}>Agenda de hoje</TituloPainel>
         <div className="flex gap-2">
           <label className="relative min-w-0 flex-1">
             <Search size={14} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />

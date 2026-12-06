@@ -589,7 +589,7 @@ export function PdvPageContent() {
       : [];
 
   return (
-    <ClinicaBelezaPageContent className="flex min-h-0 flex-1 flex-col gap-3 overflow-hidden !p-3 sm:!p-4 md:!p-4 lg:!p-4 !min-h-0">
+    <ClinicaBelezaPageContent className="flex h-full min-h-0 flex-1 flex-col gap-3 overflow-hidden !p-3 sm:!p-4 md:!p-4 lg:!p-4 !min-h-0">
       <PdvCabecalho
         caixaAberto={caixaAberto}
         caixaResponsavel={caixaResponsavel}
@@ -603,7 +603,7 @@ export function PdvPageContent() {
         recebidoHoje={recebidoHoje}
         vendasProdutos={vendasProdutos}
       />
-      <div className="grid min-h-0 flex-1 grid-rows-[minmax(16rem,0.9fr)_minmax(14rem,1.2fr)_minmax(13rem,0.85fr)] gap-3 overflow-y-auto sm:grid-cols-2 sm:grid-rows-[minmax(16rem,0.8fr)_minmax(14rem,1fr)] lg:grid-cols-[minmax(250px,0.92fr)_minmax(340px,1.4fr)_minmax(280px,0.95fr)] lg:grid-rows-[minmax(0,1fr)] lg:overflow-hidden">
+      <div className="grid h-full min-h-0 flex-1 grid-rows-[minmax(0,0.9fr)_minmax(0,1.15fr)_minmax(0,0.85fr)] gap-3 overflow-hidden sm:grid-cols-2 sm:grid-rows-[minmax(0,0.72fr)_minmax(0,1fr)] lg:grid-cols-[minmax(250px,0.92fr)_minmax(340px,1.4fr)_minmax(280px,0.95fr)] lg:grid-rows-[minmax(0,1fr)]">
         <PdvListaAgenda
           agendaHoje={agendaHoje}
           consultas={consultas}

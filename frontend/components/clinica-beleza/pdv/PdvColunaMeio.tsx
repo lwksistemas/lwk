@@ -2,6 +2,7 @@ import type { Dispatch, SetStateAction } from "react";
 import type { Consulta, ConsultaProcedimento } from "@/components/clinica-beleza/consultas/consultas-types";
 import type { AgendaEventData } from "@/lib/clinica-beleza-agenda-types";
 import { Stethoscope } from "lucide-react";
+import { TituloPainel } from "./PdvPecas";
 import { PdvAbaServico } from "./PdvAbaServico";
 import { PdvAbaVenda } from "./PdvAbaVenda";
 import { painelPdv, rosa, type ProdutoLinha, type ProdutoOpcao, type VendaLinha } from "./pdv-tipos";
@@ -70,9 +71,8 @@ export function PdvColunaMeio({
   return (
     <section className={`${painelPdv} h-full min-h-0`}>
       <div className="shrink-0 border-b border-[#f0e4e6] px-3 py-3 dark:border-gray-700">
-        <div className="mb-2 flex items-center gap-2">
-          <Stethoscope size={16} style={{ color: rosa }} />
-          <h2 className="font-semibold text-gray-900 dark:text-gray-100">Atendimento / Venda</h2>
+        <div className="mb-2">
+          <TituloPainel icone={<Stethoscope size={16} />}>Atendimento / Venda</TituloPainel>
         </div>
         <div className="flex gap-2">
         <button type="button" onClick={() => onAba("servico")} className={aba === "servico" ? "rounded-full px-4 py-2 text-sm font-medium text-white" : "rounded-full px-4 py-2 text-sm font-medium text-gray-500 dark:text-gray-300"} style={aba === "servico" ? { backgroundColor: rosa } : undefined}>Serviço do atendimento</button>

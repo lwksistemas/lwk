@@ -121,7 +121,7 @@ export function RelatoriosPainel({
     <div className="space-y-4">
       {dados.aba === 'notas_fiscais' ? (
         <p className="text-xs text-gray-500 dark:text-gray-400">
-          NFS-e das comissões no período. Não são notas das vendas.
+          NFS-e emitidas da loja no período, as mesmas do PDF. O filtro de vendedor não se aplica a esta aba.
         </p>
       ) : null}
 

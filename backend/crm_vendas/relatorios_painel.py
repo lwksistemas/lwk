@@ -569,18 +569,44 @@ def _prestadoras(ganhos, inicio, fim, prestadora_id, ve_comissao, pagina, tamanh
 
 
 def _notas(inicio, fim, prestadora_id, pagina, tamanho):
-    base = RelatorioComissao.objects.filter(nfse_emitida_em__date__gte=inicio, nfse_emitida_em__date__lte=fim).exclude(nfse_numero="")
-    if prestadora_id:
-        base = base.filter(empresa_prestadora_id=prestadora_id)
-    agg = base.aggregate(valor=Sum("valor_total_comissao"), qtd=Count("id"))
+    """Lê as NFS-e emitidas da loja, o mesmo registro do PDF.
+
+    O número no relatório de comissão fica vazio quando a nota foi emitida
+    direto no provedor, então não serve como fonte desta aba.
+    """
+    from nfse_integration.models import NFSe
+
+    from .models import Conta
+    from .relatorios_nfse_pdf import _intervalo, agrupar_notas_por_empresa
+
+    inicio_dt, fim_dt = _intervalo(inicio, fim)
+    campos = (
+        "id", "numero_nf", "data_emissao", "valor", "status",
+        "tomador_nome", "tomador_cpf_cnpj",
+    )
+    emitidas = list(
+        NFSe.objects.filter(status="emitida", data_emissao__gte=inicio_dt, data_emissao__lte=fim_dt)
+        .only(*campos)
+        .order_by("-data_emissao", "-id")
+    )
+    canceladas = list(
+        NFSe.objects.filter(status="cancelada", data_emissao__gte=inicio_dt, data_emissao__lte=fim_dt)
+        .only("id", "tomador_cpf_cnpj", "tomador_nome", "valor")
+    )
+    contas = list(Conta.objects.filter(tipo__in=["prestadora", "ambos"]))
+    grupos = agrupar_notas_por_empresa(emitidas, contas, prestadora_id)
+    selecionadas = [nota for grupo in grupos for nota in grupo["notas"]]
+    qtd_canceladas = sum(
+        len(grupo["notas"])
+        for grupo in agrupar_notas_por_empresa(canceladas, contas, prestadora_id)
+    )
+    nome_por_id = {
+        nota.id: grupo["nome"]
+        for grupo in grupos
+        for nota in grupo["notas"]
+    }
+    valor_total = sum(float(nota.valor or 0) for nota in selecionadas)
     meses = meses_considerados(inicio, fim)
-    canceladas = RelatorioComissao.objects.filter(
-        status="cancelado",
-        updated_at__date__gte=inicio,
-        updated_at__date__lte=fim,
-    ).exclude(nfse_numero="")
-    if prestadora_id:
-        canceladas = canceladas.filter(empresa_prestadora_id=prestadora_id)
     pendentes = RelatorioComissao.objects.filter(
         status="pago",
         nfse_numero="",
@@ -589,35 +615,35 @@ def _notas(inicio, fim, prestadora_id, pagina, tamanho):
     )
     if prestadora_id:
         pendentes = pendentes.filter(empresa_prestadora_id=prestadora_id)
-    por = [
-        {
-            "nome": row["empresa_prestadora__nome"] or "Sem prestadora",
-            "quantidade": row["qtd"],
-            "valor": float(row["valor"] or 0),
-        }
-        for row in base.values("empresa_prestadora__nome").annotate(qtd=Count("id"), valor=Sum("valor_total_comissao")).order_by("-valor")
-    ]
     linhas = []
-    consulta = base.select_related("empresa_prestadora", "vendedor").order_by("-nfse_emitida_em")
-    for nota in consulta:
+    for nota in selecionadas:
+        quando = timezone.localtime(nota.data_emissao).date() if nota.data_emissao else None
         linhas.append({
-            "numero": nota.nfse_numero,
-            "emissao": nota.nfse_emitida_em.date().isoformat() if nota.nfse_emitida_em else "",
-            "prestadora": getattr(nota.empresa_prestadora, "nome", "") or "",
-            "vendedor": getattr(nota.vendedor, "nome", "") or "",
-            "valor": float(nota.valor_total_comissao or 0),
+            "numero": nota.numero_nf,
+            "emissao": quando.isoformat() if quando else "",
+            "prestadora": nome_por_id.get(nota.id) or nota.tomador_nome or "",
+            "valor": float(nota.valor or 0),
             "situacao": nota.get_status_display(),
         })
+    por = sorted(
+        (
+            {"nome": grupo["nome"], "quantidade": len(grupo["notas"]), "valor": float(grupo["total"] or 0)}
+            for grupo in grupos
+            if grupo["notas"]
+        ),
+        key=lambda item: item["valor"],
+        reverse=True,
+    )
     return {
         "indicadores": {
-            "quantidade": indicador(agg["qtd"] or 0, tipo="quantidade"),
-            "valor_total": indicador(agg["valor"] or 0, tipo="dinheiro"),
-            "media_mensal": indicador(media_mensal(agg["valor"] or 0, meses), tipo="dinheiro"),
-            "canceladas": indicador(canceladas.count(), tipo="quantidade"),
-            "pendencias": indicador(pendentes.count(), tipo="quantidade", rotulo="Pagas sem número de NFS-e"),
+            "quantidade": indicador(len(selecionadas), tipo="quantidade"),
+            "valor_total": indicador(valor_total, tipo="dinheiro"),
+            "media_mensal": indicador(media_mensal(valor_total, meses), tipo="dinheiro"),
+            "canceladas": indicador(qtd_canceladas, tipo="quantidade"),
+            "pendencias": indicador(pendentes.count(), tipo="quantidade", rotulo="Relatórios pagos sem número de NFS-e"),
         },
         "por_prestadora": por[:8],
-        "serie": _serie_notas(base, inicio, fim),
+        "serie": _serie_notas(selecionadas, inicio, fim),
         "tabela": _paginar_linhas(
             linhas,
             pagina,
@@ -626,7 +652,6 @@ def _notas(inicio, fim, prestadora_id, pagina, tamanho):
                 ("numero", "Nº da NFS-e"),
                 ("emissao", "Emissão"),
                 ("prestadora", "Prestadora"),
-                ("vendedor", "Vendedor"),
                 ("valor", "Valor (R$)"),
                 ("situacao", "Situação"),
             ],
@@ -858,22 +883,23 @@ def _serie_comissao(ganhos, inicio, fim, periodo):
     ]
 
 
-def _serie_notas(qs, inicio, fim):
+def _serie_notas(notas, inicio, fim):
     por_chave: dict[str, dict] = {}
-    for row in qs.values("nfse_emitida_em", "valor_total_comissao"):
-        quando = row["nfse_emitida_em"]
+    for nota in notas:
+        quando = getattr(nota, "data_emissao", None)
         if not quando:
             continue
-        chave, _rotulo = _chave_periodo(quando.date().isoformat(), "mes")
+        chave, _rotulo = _chave_periodo(timezone.localtime(quando).date().isoformat(), "mes")
         bucket = por_chave.setdefault(chave, {"quantidade": 0, "valor": 0.0})
         bucket["quantidade"] += 1
-        bucket["valor"] += float(row["valor_total_comissao"] or 0)
+        bucket["valor"] += float(getattr(nota, "valor", 0) or 0)
     return [
         {
             "data": chave,
             "rotulo": rotulo,
             "quantidade": por_chave.get(chave, {}).get("quantidade", 0),
             "valor": round(por_chave.get(chave, {}).get("valor", 0), 2),
+            "vendas": round(por_chave.get(chave, {}).get("valor", 0), 2),
         }
         for chave, rotulo in _buckets_serie(inicio, fim, "mes")
     ]

@@ -260,6 +260,46 @@ export const consultasApi = {
     },
     excluir: (consultaId: number, resultadoId: number) =>
       cbDelete(`/consultas/${consultaId}/resultados-exame/${resultadoId}/`),
+    listPaciente: (patientId: number) =>
+      cbGet<{
+        pode_importar: boolean;
+        resultados: Array<{
+          id: number;
+          pdf_url: string;
+          nome_arquivo: string;
+          marcadores: Array<{
+            codigo: string;
+            nome: string;
+            valor: number;
+            unidade: string;
+            faixa_min: number | null;
+            faixa_max: number | null;
+            status: string;
+          }>;
+          sugestao_texto: string;
+          aviso_cadastro: string;
+          created_at: string | null;
+        }>;
+        series: Array<{
+          codigo: string;
+          nome: string;
+          unidade: string;
+          faixa_min: number | null;
+          faixa_max: number | null;
+          pontos: Array<{ data: string | null; valor: number; status: string; resultado_id: number | null }>;
+        }>;
+        perfil?: { aviso?: string };
+      }>(`/patients/${patientId}/resultados-exame/`),
+    importarPaciente: (patientId: number, file: File) => {
+      const formData = new FormData();
+      formData.append("arquivo", file);
+      return cbPostFormData<{ message: string }>(`/patients/${patientId}/resultados-exame/`, formData);
+    },
+    corrigirPaciente: (
+      patientId: number,
+      resultadoId: number,
+      marcadores: Array<Record<string, unknown>>,
+    ) => cbPatch(`/patients/${patientId}/resultados-exame/${resultadoId}/`, { marcadores }),
     pdfUrl: (consultaId: number, resultadoId: number) =>
       `/consultas/${consultaId}/resultados-exame/${resultadoId}/?pdf=1`,
   },

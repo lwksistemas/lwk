@@ -19,10 +19,20 @@ class ResultadoExamePaciente(LojaIsolationMixin, models.Model):
     )
     consulta = models.ForeignKey(
         Consulta,
-        on_delete=models.CASCADE,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
         related_name="resultados_exame",
         verbose_name="Consulta do retorno",
-        help_text="Consulta em que o profissional importou o PDF.",
+        help_text="Consulta em que o PDF foi importado. Vazio quando a importação partiu do prontuário.",
+    )
+    professional = models.ForeignKey(
+        "Professional",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="resultados_exame_importados",
+        verbose_name="Profissional que importou",
     )
     consulta_origem = models.ForeignKey(
         Consulta,

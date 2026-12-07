@@ -337,6 +337,48 @@ def criar_documento(
     return documento
 
 
+def criar_documento_paciente(
+    *,
+    patient,
+    professional,
+    tipo: str,
+    conteudo: str,
+    template=None,
+    titulo: str = "",
+) -> DocumentoClinico:
+    """Emite receita ou pedido de exame no prontuário, sem consulta nem cobrança."""
+    if tipo not in ("receituario", "pedido_exame"):
+        raise ValueError("No prontuário, só receita e pedido de exame podem ser emitidos por aqui.")
+    if professional is None:
+        raise ValueError("Profissional não encontrado para o usuário logado.")
+    if not (conteudo or "").strip():
+        raise ValueError("Informe o conteúdo do documento.")
+
+    residuais = placeholders_residuais(conteudo)
+    if residuais:
+        raise ValueError(
+            "O documento ainda contém campos não preenchidos ou inválidos: "
+            + ", ".join(residuais),
+        )
+
+    from tenants.middleware import get_current_tenant_db
+
+    tenant_db = get_current_tenant_db()
+    manager = DocumentoClinico.objects
+    if tenant_db and tenant_db != "default":
+        manager = manager.using(tenant_db)
+    return manager.create(
+        consulta=None,
+        patient=patient,
+        professional=professional,
+        template=template,
+        tipo=tipo,
+        titulo=titulo,
+        conteudo=conteudo,
+        loja_id=getattr(patient, "loja_id", None) or getattr(professional, "loja_id", None),
+    )
+
+
 def listar_prontuario_paciente(patient_id: int, secao: str = None) -> dict:
     """Agrega o prontuário do paciente por seções.
 
@@ -348,8 +390,8 @@ def listar_prontuario_paciente(patient_id: int, secao: str = None) -> dict:
         - evolucao: ConsultaEvolucao
         - anamnese: PatientAnamnese
 
-    Apenas documentos de consultas com status COMPLETED ou IN_PROGRESS são incluídos
-    (Requisito 3.2). Documentos são ordenados cronologicamente do mais recente
+    Entram documentos de consultas concluídas ou em atendimento e os emitidos
+    no prontuário, sem consulta. Documentos são ordenados do mais recente
     para o mais antigo (Requisito 3.3).
 
     Se `secao` for informada, retorna apenas a seção solicitada (Requisito 3.4).
@@ -358,6 +400,7 @@ def listar_prontuario_paciente(patient_id: int, secao: str = None) -> dict:
 
     # Status de consulta válidos para exibição no prontuário
     STATUS_PRONTUARIO = ["COMPLETED", "IN_PROGRESS"]
+    visivel = Q(consulta__status__in=STATUS_PRONTUARIO) | Q(consulta__isnull=True)
 
     prontuario = {}
 
@@ -379,9 +422,9 @@ def listar_prontuario_paciente(patient_id: int, secao: str = None) -> dict:
     if secao is None or secao == "receituario":
         docs_receituario = list(
             DocumentoClinico.objects.filter(
+                visivel,
                 patient_id=patient_id,
                 tipo="receituario",
-                consulta__status__in=STATUS_PRONTUARIO,
             ).select_related("professional", "consulta").order_by("-created_at"),
         )
         prontuario["receituario"] = docs_receituario + memed_por_secao["receituario"]
@@ -390,17 +433,14 @@ def listar_prontuario_paciente(patient_id: int, secao: str = None) -> dict:
     if secao is None or secao == "pedido_exame":
         docs_exame = list(
             DocumentoClinico.objects.filter(
+                visivel,
                 patient_id=patient_id,
                 tipo="pedido_exame",
-                consulta__status__in=STATUS_PRONTUARIO,
             ).select_related("professional", "consulta").order_by("-created_at"),
         )
         resultados_exame = list(
-            ResultadoExamePaciente.objects.filter(
-                patient_id=patient_id,
-                consulta__status__in=STATUS_PRONTUARIO,
-            )
-            .select_related("consulta", "consulta__professional")
+            ResultadoExamePaciente.objects.filter(visivel, patient_id=patient_id)
+            .select_related("consulta", "consulta__professional", "professional")
             .order_by("-created_at"),
         )
         misturados = docs_exame + resultados_exame + memed_por_secao["pedido_exame"]
@@ -414,9 +454,9 @@ def listar_prontuario_paciente(patient_id: int, secao: str = None) -> dict:
     if secao is None or secao == "atestado":
         docs_atestado = list(
             DocumentoClinico.objects.filter(
+                visivel,
                 patient_id=patient_id,
                 tipo="atestado",
-                consulta__status__in=STATUS_PRONTUARIO,
             ).select_related("professional", "consulta").order_by("-created_at"),
         )
         misturados_atestado = docs_atestado + memed_por_secao["atestado"]
@@ -430,9 +470,9 @@ def listar_prontuario_paciente(patient_id: int, secao: str = None) -> dict:
     if secao is None or secao == "documento_personalizado":
         prontuario["documento_personalizado"] = list(
             DocumentoClinico.objects.filter(
+                visivel,
                 patient_id=patient_id,
                 tipo="documento_personalizado",
-                consulta__status__in=STATUS_PRONTUARIO,
             ).select_related("professional", "consulta").order_by("-created_at"),
         )
 

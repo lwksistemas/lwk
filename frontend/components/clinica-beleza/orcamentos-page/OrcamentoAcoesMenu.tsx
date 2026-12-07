@@ -19,13 +19,14 @@ import type { OrcamentoLista, OrcamentoListAction } from "./orcamentos-page-util
 interface Props {
   orcamento: OrcamentoLista;
   acessoClinico?: boolean;
+  ocultarProntuario?: boolean;
   onAction: (action: OrcamentoListAction, orcamento: OrcamentoLista) => void;
 }
 
 const MENU_WIDTH = 224;
 const MENU_ESTIMATED_HEIGHT = 340;
 
-export function OrcamentoAcoesMenu({ orcamento, acessoClinico = false, onAction }: Props) {
+export function OrcamentoAcoesMenu({ orcamento, acessoClinico = false, ocultarProntuario = false, onAction }: Props) {
   const [open, setOpen] = useState(false);
   const [coords, setCoords] = useState<{ top: number; left: number; flipUp: boolean } | null>(null);
   const btnRef = useRef<HTMLButtonElement>(null);
@@ -113,7 +114,7 @@ export function OrcamentoAcoesMenu({ orcamento, acessoClinico = false, onAction 
             {!aceito ? item("aceitar", "Aceitar", <Check size={14} />) : null}
             {!aceito && !recusado ? item("recusar", "Recusar", <Ban size={14} />) : null}
             {!aceito ? item("editar", "Editar", <Pencil size={14} />) : null}
-            {acessoClinico ? item("prontuario", "Ver prontuário", <BookOpen size={14} />) : null}
+            {acessoClinico && !ocultarProntuario ? item("prontuario", "Ver prontuário", <BookOpen size={14} />) : null}
             {!aceito ? item("excluir", "Excluir", <Trash2 size={14} />, true) : null}
           </div>,
           document.body,

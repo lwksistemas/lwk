@@ -119,6 +119,10 @@ def comparar_marcadores(
         vb = _valor_num(b)
         if va is None or vb is None:
             continue
+        unidade_a = str(a.get("unidade") or "").strip().lower()
+        unidade_b = str(b.get("unidade") or "").strip().lower()
+        if unidade_a and unidade_b and unidade_a != unidade_b:
+            continue
         delta = va - vb
         pct = (delta / vb * 100.0) if abs(vb) > 1e-9 else None
         evolucao = _classificar_evolucao(
@@ -175,3 +179,49 @@ def comparar_marcadores(
         "itens": linhas,
         "texto": texto,
     }
+
+
+def series_evolucao(resultados: list) -> list[dict]:
+    """Pontos do mesmo marcador e da mesma unidade, do mais antigo ao mais recente.
+
+    Unidades diferentes não entram na mesma série.
+    """
+    grupos: dict[tuple[str, str], dict] = {}
+    ordenados = sorted(
+        resultados,
+        key=lambda r: str(getattr(r, "created_at", None) or ""),
+    )
+    for resultado in ordenados:
+        quando = getattr(resultado, "created_at", None)
+        data_iso = None
+        if quando is not None:
+            data_iso = quando.date().isoformat() if hasattr(quando, "date") else str(quando)[:10]
+        for item in getattr(resultado, "marcadores", None) or []:
+            if not isinstance(item, dict):
+                continue
+            codigo = str(item.get("codigo") or "").strip()
+            valor = _valor_num(item)
+            if not codigo or valor is None:
+                continue
+            unidade = str(item.get("unidade") or "").strip()
+            chave = (codigo, unidade.lower())
+            serie = grupos.get(chave)
+            if serie is None:
+                serie = {
+                    "codigo": codigo,
+                    "nome": item.get("nome") or codigo,
+                    "unidade": unidade,
+                    "faixa_min": item.get("faixa_min"),
+                    "faixa_max": item.get("faixa_max"),
+                    "pontos": [],
+                }
+                grupos[chave] = serie
+            serie["pontos"].append({
+                "data": data_iso,
+                "valor": valor,
+                "status": item.get("status") or "",
+                "resultado_id": getattr(resultado, "id", None),
+            })
+    series = [s for s in grupos.values() if len(s["pontos"]) >= 2]
+    series.sort(key=lambda s: (s.get("nome") or s["codigo"]))
+    return series

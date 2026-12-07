@@ -166,7 +166,12 @@ from .views_fornecedores import (
     FornecedorListView,
     FornecedorProdutoListView,
 )
-from .views_resultado_exame import ConsultaResultadoExameDetailView, ConsultaResultadoExameView
+from .views_resultado_exame import (
+    ConsultaResultadoExameDetailView,
+    ConsultaResultadoExameView,
+    PatientResultadoExameDetailView,
+    PatientResultadoExameView,
+)
 from .views_foto_paciente import (
     ConsultaFotoDeleteView,
     ConsultaFotoQrView,
@@ -345,6 +350,16 @@ urlpatterns = [
     path("patients/<int:patient_id>/consultas/", PatientHistoricoConsultasView.as_view(), name="patient-consultas-historico"),
     path("patients/<int:patient_id>/prescricoes/", PatientPrescricaoView.as_view(), name="patient-prescricoes"),
     path("patients/<int:patient_id>/documentos/", PatientDocumentosView.as_view(), name="patient-documentos"),
+    path(
+        "patients/<int:patient_id>/resultados-exame/",
+        PatientResultadoExameView.as_view(),
+        name="patient-resultados-exame",
+    ),
+    path(
+        "patients/<int:patient_id>/resultados-exame/<int:resultado_id>/",
+        PatientResultadoExameDetailView.as_view(),
+        name="patient-resultados-exame-detail",
+    ),
 
     # Consultas (criadas via agenda)
     path("consultas/", ConsultaListView.as_view(), name="consultas-list"),

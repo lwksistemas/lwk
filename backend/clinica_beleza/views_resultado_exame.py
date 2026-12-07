@@ -16,6 +16,7 @@ from .resultado_exame_service import (
     atualizar_marcadores,
     importar_pdf_resultado,
     listar_resultados_consulta,
+    listar_resultados_paciente,
     reprocessar_resultado_salvo,
     serializar_resultado,
 )
@@ -158,3 +159,70 @@ class ConsultaResultadoExameDetailView(GetObjectMixin, APIView):
             return Response({"error": "Resultado não encontrado."}, status=status.HTTP_404_NOT_FOUND)
         resultado.delete()
         return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class PatientResultadoExameView(APIView):
+    """GET lista laudos do paciente. POST importa o PDF sem criar consulta."""
+
+    permission_classes = CLINICA_CLINICAL
+
+    def _patient(self, patient_id):
+        from .models import Patient
+
+        return Patient.objects.filter(pk=patient_id).first()
+
+    def get(self, request, patient_id):
+        patient = self._patient(patient_id)
+        if not patient:
+            return Response({"error": "Paciente não encontrado."}, status=status.HTTP_404_NOT_FOUND)
+        registrar_leitura_clinica(request, patient.id, "Resultados de exame")
+        return Response(listar_resultados_paciente(patient))
+
+    def post(self, request, patient_id):
+        patient = self._patient(patient_id)
+        if not patient:
+            return Response({"error": "Paciente não encontrado."}, status=status.HTTP_404_NOT_FOUND)
+        arquivo = request.FILES.get("arquivo") or request.FILES.get("file")
+        if not arquivo:
+            return Response({"error": "Envie o PDF em 'arquivo'."}, status=status.HTTP_400_BAD_REQUEST)
+        from .views_documentos import _get_professional_from_request
+
+        professional = _get_professional_from_request(request)
+        try:
+            resultado = importar_pdf_resultado(
+                None,
+                arquivo_bytes=arquivo.read(),
+                nome_arquivo=getattr(arquivo, "name", "") or "resultado_exame.pdf",
+                patient=patient,
+                professional=professional,
+                loja_id=getattr(patient, "loja_id", None),
+            )
+        except ResultadoExameErro as exc:
+            return Response({"error": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        except Exception:
+            logger.exception("Erro ao importar resultado de exame no prontuário")
+            return Response({"error": "Não foi possível importar o PDF."}, status=status.HTTP_400_BAD_REQUEST)
+        return Response(
+            {"message": "Resultado importado.", "resultado": serializar_resultado(resultado)},
+            status=status.HTTP_201_CREATED,
+        )
+
+
+class PatientResultadoExameDetailView(APIView):
+    """PATCH corrige marcadores de um laudo do paciente."""
+
+    permission_classes = CLINICA_CLINICAL
+
+    def patch(self, request, patient_id, resultado_id):
+        resultado = (
+            ResultadoExamePaciente.objects.filter(id=resultado_id, patient_id=patient_id)
+            .select_related("patient")
+            .first()
+        )
+        if not resultado:
+            return Response({"error": "Resultado não encontrado."}, status=status.HTTP_404_NOT_FOUND)
+        try:
+            atualizado = atualizar_marcadores(resultado, request.data.get("marcadores") or [])
+        except ResultadoExameErro as exc:
+            return Response({"error": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        return Response({"resultado": serializar_resultado(atualizado)})

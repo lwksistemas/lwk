@@ -535,14 +535,35 @@ def listar_resultados_consulta(consulta: Consulta) -> dict:
     }
 
 
+def listar_resultados_paciente(patient) -> dict:
+    """Laudos do paciente, inclusive os importados no prontuário sem consulta."""
+    from .exame_comparacao import series_evolucao
+
+    resultados = list(
+        ResultadoExamePaciente.objects.filter(patient_id=patient.id)
+        .select_related("patient", "professional")
+        .order_by("-created_at")[:40]
+    )
+    resultados = [reprocessar_resultado_salvo(r) for r in resultados]
+    return {
+        "pode_importar": True,
+        "resultados": [serializar_resultado(r) for r in resultados],
+        "series": series_evolucao(resultados),
+        "perfil": perfil_paciente(patient),
+    }
+
+
 def importar_pdf_resultado(
-    consulta: Consulta,
+    consulta: Consulta | None = None,
     *,
     arquivo_bytes: bytes,
     nome_arquivo: str = "resultado_exame.pdf",
     documento_origem_id: int | None = None,
     prescricao_origem_id: int | None = None,
     consulta_origem_id: int | None = None,
+    patient=None,
+    professional=None,
+    loja_id: int | None = None,
 ) -> ResultadoExamePaciente:
     if not arquivo_bytes:
         raise ResultadoExameErro("Envie o arquivo PDF do resultado.")
@@ -551,9 +572,12 @@ def importar_pdf_resultado(
     if not (nome_arquivo or "").lower().endswith(".pdf"):
         nome_arquivo = f"{(nome_arquivo or 'resultado_exame').rstrip('.')}.pdf"
 
-    patient = consulta.patient
+    if consulta is not None:
+        patient = consulta.patient
+        loja_id = consulta.loja_id
     if patient is None:
-        raise ResultadoExameErro("Consulta sem paciente.")
+        raise ResultadoExameErro("Paciente não encontrado.")
+    loja_id = loja_id or getattr(patient, "loja_id", None)
 
     documento = None
     prescricao = None
@@ -575,7 +599,7 @@ def importar_pdf_resultado(
     if consulta_origem_id and consulta_origem is None:
         consulta_origem = Consulta.objects.filter(id=consulta_origem_id, patient_id=patient.id).first()
 
-    url = salvar_pdf_pessoa(consulta.loja_id, patient, arquivo_bytes, nome_arquivo)
+    url = salvar_pdf_pessoa(loja_id, patient, arquivo_bytes, nome_arquivo)
     if not url:
         raise ResultadoExameErro("Não foi possível gravar o PDF no servidor de mídia.")
 
@@ -592,9 +616,10 @@ def importar_pdf_resultado(
     marcadores, sugestao, aviso = montar_sugestao(brutos, patient, date.today())
 
     return ResultadoExamePaciente.objects.create(
-        loja_id=consulta.loja_id,
+        loja_id=loja_id,
         patient=patient,
         consulta=consulta,
+        professional=professional,
         consulta_origem=consulta_origem,
         documento_origem=documento,
         prescricao_origem=prescricao,

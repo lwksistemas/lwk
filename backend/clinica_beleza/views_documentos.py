@@ -8,6 +8,7 @@ from rest_framework.views import APIView
 from .documento_service import (
     contexto_preview_ficticio,
     criar_documento,
+    criar_documento_paciente,
     duplicar_template,
     placeholders_residuais,
     render_template,
@@ -328,6 +329,7 @@ class DocumentTemplatePreviewView(APIView):
             return Response({"error": "Informe o conteúdo do modelo."}, status=status.HTTP_400_BAD_REQUEST)
 
         consulta_id = request.data.get("consulta_id")
+        patient_id = request.data.get("patient_id")
         if consulta_id:
             consulta = _get_consulta_or_none(consulta_id)
             if not consulta:
@@ -342,6 +344,24 @@ class DocumentTemplatePreviewView(APIView):
                 "patient": consulta.patient,
                 "professional": professional,
                 "consulta": consulta,
+            }
+            ficticio = False
+        elif patient_id:
+            from .models import Patient
+
+            patient = Patient.objects.filter(pk=patient_id).first()
+            if not patient:
+                return Response({"error": "Paciente não encontrado."}, status=status.HTTP_404_NOT_FOUND)
+            professional = _get_professional_from_request(request)
+            if not professional:
+                return Response(
+                    {"error": "Profissional não encontrado para o usuário logado."},
+                    status=status.HTTP_403_FORBIDDEN,
+                )
+            context = {
+                "patient": patient,
+                "professional": professional,
+                "consulta": None,
             }
             ficticio = False
         else:
@@ -482,7 +502,7 @@ class ConsultaDocumentoDeleteView(GetObjectMixin, APIView):
             return Response({"error": "Documento não encontrado."}, status=status.HTTP_404_NOT_FOUND)
 
         # Valida que a consulta está IN_PROGRESS
-        if obj.consulta.status != "IN_PROGRESS":
+        if obj.consulta_id is None or obj.consulta.status != "IN_PROGRESS":
             return Response(
                 {"error": "Só é possível excluir documentos de consultas em atendimento (IN_PROGRESS)."},
                 status=status.HTTP_400_BAD_REQUEST,
@@ -529,3 +549,62 @@ class PatientDocumentosView(APIView):
             for chave, itens in por_consulta.items()
         }
         return Response({"por_consulta": serializado, "truncated": truncado})
+
+    def post(self, request, patient_id):
+        """Emite receita ou pedido de exame no prontuário, sem consulta."""
+        from .models import Patient
+
+        patient = Patient.objects.filter(pk=patient_id).first()
+        if not patient:
+            return Response({"error": "Paciente não encontrado."}, status=status.HTTP_404_NOT_FOUND)
+
+        professional = _get_professional_from_request(request)
+        if not professional:
+            return Response(
+                {"error": "Profissional não encontrado para o usuário logado."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
+        data = request.data
+        tipo = data.get("tipo", "")
+        if tipo not in ("receituario", "pedido_exame"):
+            return Response(
+                {"error": "No prontuário, use receita ou pedido de exame. Atestado continua no atendimento."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        titulo = data.get("titulo", "")
+        template_id = data.get("template_id")
+        conteudo_enviado = data.get("conteudo")
+        conteudo = conteudo_enviado if isinstance(conteudo_enviado, str) else ""
+
+        template_obj = None
+        if template_id:
+            try:
+                template_obj = DocumentTemplate.objects.get(
+                    pk=template_id, is_active=True, professional=professional,
+                )
+            except DocumentTemplate.DoesNotExist:
+                return Response({"error": "Template não encontrado."}, status=status.HTTP_404_NOT_FOUND)
+            if template_obj.tipo != tipo:
+                return Response(
+                    {"error": "O tipo do modelo não corresponde ao documento selecionado."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            if not (isinstance(conteudo_enviado, str) and conteudo_enviado.strip()):
+                conteudo = render_template(
+                    template_obj.conteudo,
+                    {"patient": patient, "professional": professional, "consulta": None},
+                )
+
+        try:
+            documento = criar_documento_paciente(
+                patient=patient,
+                professional=professional,
+                tipo=tipo,
+                conteudo=conteudo,
+                template=template_obj,
+                titulo=titulo,
+            )
+        except ValueError as exc:
+            return Response({"error": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        return Response(DocumentoClinicoSerializer(documento).data, status=status.HTTP_201_CREATED)

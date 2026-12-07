@@ -16,7 +16,8 @@ type Etapa = "modelos" | "edicao";
 interface Props {
   tipo: DocumentoTipo;
   acao: Exclude<DocumentoAcao, "memed">;
-  consultaId: number;
+  consultaId?: number;
+  patientId?: number;
   professionalId?: number;
   onCancelar: () => void;
   onEmitido: (created?: DocumentoClinicoItem) => void | Promise<void>;
@@ -26,6 +27,7 @@ export function DocumentoEmissaoPanel({
   tipo,
   acao,
   consultaId,
+  patientId,
   professionalId,
   onCancelar,
   onEmitido,
@@ -86,7 +88,7 @@ export function DocumentoEmissaoPanel({
     try {
       const data = await ClinicaBelezaAPI.templates.preview({
         template_id: tpl.id,
-        consulta_id: consultaId,
+        ...(consultaId ? { consulta_id: consultaId } : { patient_id: patientId }),
       });
       setConteudo(data.conteudo);
       setConteudoOriginal(data.conteudo);
@@ -119,12 +121,21 @@ export function DocumentoEmissaoPanel({
     setEmitindo(true);
     setErro("");
     try {
-      const created = await ClinicaBelezaAPI.documentos.create(consultaId, {
+      const payload = {
         tipo,
         titulo: titulo.trim() || undefined,
         conteudo: conteudo.trim(),
         template_id: template?.id,
-      });
+      };
+      const created = consultaId
+        ? await ClinicaBelezaAPI.documentos.create(consultaId, payload)
+        : patientId
+          ? await ClinicaBelezaAPI.documentos.createPaciente(patientId, payload)
+          : null;
+      if (!created) {
+        setErro("Não foi possível identificar o paciente ou o atendimento.");
+        return;
+      }
       await onEmitido(created);
     } catch (e: unknown) {
       logger.warn("Erro ao emitir documento:", e);

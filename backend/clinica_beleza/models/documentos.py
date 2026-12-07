@@ -53,8 +53,13 @@ class DocumentoClinico(LojaIsolationMixin, models.Model):
     TIPO_CHOICES = DocumentTemplate.TIPO_CHOICES
 
     consulta = models.ForeignKey(
-        "Consulta", on_delete=models.CASCADE, related_name="documentos",
+        "Consulta",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="documentos",
         verbose_name="Consulta",
+        help_text="Vazio quando o documento foi emitido no prontuário, sem atendimento.",
     )
     patient = models.ForeignKey(
         "Patient", on_delete=models.CASCADE, related_name="documentos_clinicos",

@@ -7,7 +7,10 @@ import { ProntuarioDocumentosSection } from "./ProntuarioDocumentosSection";
 import { ProntuarioEvolucaoSection } from "./ProntuarioEvolucaoSection";
 import { ProntuarioFinanceiroSection } from "./ProntuarioFinanceiroSection";
 import { ProntuarioFotosSection } from "./ProntuarioFotosSection";
+import { ProntuarioLaudosSection } from "./ProntuarioLaudosSection";
+import { ProntuarioOrcamentosSection } from "./ProntuarioOrcamentosSection";
 import { ProntuarioResumoSection } from "./ProntuarioResumoSection";
+import { DocumentoEmissaoPanel } from "@/components/clinica-beleza/consultas/documentos/DocumentoEmissaoPanel";
 import { getProntuarioDocsForTab, isProntuarioDocTab } from "./prontuario-utils";
 import type { ProntuarioTabId } from "./prontuario-types";
 
@@ -28,6 +31,10 @@ interface ProntuarioTabContentProps {
   onReceberConsulta: (consulta: Consulta) => void;
   onExcluirConsulta: (consulta: Consulta) => void;
   mostrarFinanceiro?: boolean;
+  emissao?: { tipo: "receituario" | "pedido_exame"; acao: "manual" | "template" } | null;
+  onCancelarEmissao?: () => void;
+  onDocumentoEmitido?: () => void;
+  novoOrcamento?: number;
 }
 
 export function ProntuarioTabContent({
@@ -47,6 +54,10 @@ export function ProntuarioTabContent({
   onReceberConsulta,
   onExcluirConsulta,
   mostrarFinanceiro = false,
+  emissao = null,
+  onCancelarEmissao,
+  onDocumentoEmitido,
+  novoOrcamento = 0,
 }: ProntuarioTabContentProps) {
   if (activeTab === "resumo") {
     return (
@@ -90,6 +101,16 @@ export function ProntuarioTabContent({
     );
   }
 
+  if (activeTab === "orcamentos" && patientId) {
+    return (
+      <ProntuarioOrcamentosSection
+        patientId={patientId}
+        pacienteNome={pacienteNome}
+        novoOrcamento={novoOrcamento}
+      />
+    );
+  }
+
   if (!data) {
     return (
       <ClinicaBelezaPanel className="p-12 text-center text-gray-500 dark:text-gray-400 text-sm">
@@ -116,5 +137,36 @@ export function ProntuarioTabContent({
   }
 
   const docs = getProntuarioDocsForTab(data, activeTab);
-  return <ProntuarioDocumentosSection docs={docs} />;
+  const painel =
+    emissao && emissao.tipo === activeTab && patientId ? (
+      <DocumentoEmissaoPanel
+        tipo={emissao.tipo}
+        acao={emissao.acao}
+        patientId={patientId}
+        onCancelar={() => onCancelarEmissao?.()}
+        onEmitido={() => onDocumentoEmitido?.()}
+      />
+    ) : null;
+
+  if (activeTab === "pedido_exame") {
+    return (
+      <div className="space-y-4">
+        {painel}
+        <ProntuarioDocumentosSection
+          docs={docs.filter((doc) => doc.source !== "resultado_exame")}
+          semFiltros
+          ocultarAtendimento
+          emptyMessage="Nenhum pedido de exame neste prontuário."
+        />
+        <ProntuarioLaudosSection patientId={patientId} />
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-4">
+      {painel}
+      <ProntuarioDocumentosSection docs={docs} />
+    </div>
+  );
 }

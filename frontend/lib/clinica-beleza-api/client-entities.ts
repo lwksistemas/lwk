@@ -224,7 +224,7 @@ export const templatesApi = {
   delete: (id: number, opts?: { permanente?: boolean }) =>
     cbDelete(opts?.permanente ? `/templates/${id}/?permanente=1` : `/templates/${id}/`),
   duplicar: (id: number) => cbPost<DocumentTemplateItem>(`/templates/${id}/duplicar/`, {}),
-  preview: (data: { conteudo?: string; template_id?: number; consulta_id?: number }) =>
+  preview: (data: { conteudo?: string; template_id?: number; consulta_id?: number; patient_id?: number }) =>
     cbPost<{ conteudo: string; ficticio: boolean; residuais: string[] }>("/templates/preview/", data),
 };
 
@@ -238,6 +238,10 @@ export const documentosApi = {
     consultaId: number,
     data: { tipo: string; conteudo?: string; template_id?: number; titulo?: string },
   ) => cbPost<DocumentoClinicoItem>(`/consultas/${consultaId}/documentos/`, data),
+  createPaciente: (
+    patientId: number,
+    data: { tipo: string; conteudo?: string; template_id?: number; titulo?: string },
+  ) => cbPost<DocumentoClinicoItem>(`/patients/${patientId}/documentos/`, data),
   delete: (consultaId: number, docId: number) =>
     cbDelete(`/consultas/${consultaId}/documentos/${docId}/`),
 };

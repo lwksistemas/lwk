@@ -15,9 +15,10 @@ import {
 
 interface ProntuarioDocumentoCardProps {
   doc: ProntuarioDocItem;
+  ocultarAtendimento?: boolean;
 }
 
-export function ProntuarioDocumentoCard({ doc }: ProntuarioDocumentoCardProps) {
+export function ProntuarioDocumentoCard({ doc, ocultarAtendimento = false }: ProntuarioDocumentoCardProps) {
   const toast = useToast();
   const [opening, setOpening] = useState(false);
   const [expandido, setExpandido] = useState(false);
@@ -128,9 +129,9 @@ export function ProntuarioDocumentoCard({ doc }: ProntuarioDocumentoCardProps) {
           <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
             {doc.created_at ? formatProntuarioDate(doc.created_at) : "—"}
             {doc.professional_name ? ` · ${doc.professional_name}` : ""}
-            {doc.consulta_numero
+            {!ocultarAtendimento && doc.consulta_numero
               ? ` · Atendimento #${doc.consulta_numero}`
-              : doc.consulta_id
+              : !ocultarAtendimento && doc.consulta_id
                 ? ` · Atendimento #${doc.consulta_id}`
                 : ""}
           </p>

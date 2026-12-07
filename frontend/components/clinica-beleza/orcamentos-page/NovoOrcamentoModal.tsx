@@ -54,13 +54,15 @@ interface Props {
   profissionais: ClinicaProfessionalOption[];
   /** Quando informado, abre pré-preenchido; ao salvar cria o novo e remove o anterior. */
   edicao?: OrcamentoEdicao | null;
+  /** No prontuário o cliente já está definido e não pode ser trocado. */
+  pacienteFixo?: { id: number; nome: string } | null;
   onClose: () => void;
   onSaved: () => void;
 }
 
 const INPUT = FORM_INPUT_CLASS;
 
-export function NovoOrcamentoModal({ open, profissionais, edicao, onClose, onSaved }: Props) {
+export function NovoOrcamentoModal({ open, profissionais, edicao, pacienteFixo, onClose, onSaved }: Props) {
   const toast = useToast();
   const [procedures, setProcedures] = useState<Procedure[]>([]);
   const [catalog, setCatalog] = useState<CategoriaCatalogItem[]>([]);
@@ -130,7 +132,7 @@ export function NovoOrcamentoModal({ open, profissionais, edicao, onClose, onSav
       }
       setShowProcSelector(itensEdit.length === 0);
     } else {
-      setCliente(null);
+      setCliente(pacienteFixo ? { id: pacienteFixo.id, nome: pacienteFixo.nome } : null);
       setProfessionalId("");
       setDataValidade(dataValidadeDesdeHoje(VALIDADE_PADRAO_DIAS));
       setCondicoes("");
@@ -138,7 +140,7 @@ export function NovoOrcamentoModal({ open, profissionais, edicao, onClose, onSav
       setItens([]);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, edicao]);
+  }, [open, edicao, pacienteFixo]);
 
   useEffect(() => {
     if (!open) return;
@@ -329,7 +331,7 @@ export function NovoOrcamentoModal({ open, profissionais, edicao, onClose, onSav
                     </p>
                     {cliente.cpf ? <p className="text-xs text-gray-500">{cliente.cpf}</p> : null}
                   </div>
-                  {!editando ? (
+                  {!editando && !pacienteFixo ? (
                     <button
                       type="button"
                       className="text-sm font-medium shrink-0"

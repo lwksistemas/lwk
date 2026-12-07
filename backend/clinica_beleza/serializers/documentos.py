@@ -197,7 +197,9 @@ class ProntuarioSectionSerializer(serializers.Serializer):
     def _serialize_resultado_exame(self, resultado):
         profissional = None
         consulta = getattr(resultado, "consulta", None)
-        if consulta is not None and getattr(consulta, "professional", None):
+        if getattr(resultado, "professional", None):
+            profissional = resultado.professional.nome
+        elif consulta is not None and getattr(consulta, "professional", None):
             profissional = consulta.professional.nome
         arquivo = (resultado.nome_arquivo or "").strip()
         titulo = "Análise automatizada de exame"

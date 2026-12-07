@@ -1,7 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
-import { BookOpen } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ConsultaProfessionalSelectModal } from "@/components/clinica-beleza/consultas/ConsultaProfessionalSelectModal";
 import { textoModalProfissional } from "@/components/clinica-beleza/consultas/consulta-acesso";
 import { ModalReceberConsulta } from "@/components/clinica-beleza/consultas/ModalReceberConsulta";
@@ -37,6 +36,7 @@ export function ProntuarioPageContent() {
     profissionaisDisponiveis,
     consultaParaIniciar,
     handleTabChange,
+    recarregarProntuario,
     abrirConsulta,
     handleBaixarPdf,
     iniciarConsulta,
@@ -103,19 +103,48 @@ export function ProntuarioPageContent() {
     };
   }, [activeTab, alergiasTexto]);
 
+  const [emissao, setEmissao] = useState<null | { tipo: "receituario" | "pedido_exame"; acao: "manual" | "template" }>(null);
+  const [novoOrcamento, setNovoOrcamento] = useState(0);
+
+  useEffect(() => {
+    setEmissao(null);
+  }, [activeTab]);
+
+  const acaoCabecalho = useMemo(() => {
+    if (activeTab === "receituario") {
+      return {
+        tipo: "documento" as const,
+        label: "Nova receita",
+        onManual: () => setEmissao({ tipo: "receituario", acao: "manual" }),
+        onModelo: () => setEmissao({ tipo: "receituario", acao: "template" }),
+      };
+    }
+    if (activeTab === "pedido_exame") {
+      return {
+        tipo: "documento" as const,
+        label: "Novo exame",
+        onManual: () => setEmissao({ tipo: "pedido_exame", acao: "manual" }),
+        onModelo: () => setEmissao({ tipo: "pedido_exame", acao: "template" }),
+      };
+    }
+    if (activeTab === "orcamentos") {
+      return {
+        tipo: "direto" as const,
+        label: "Novo orçamento",
+        onClick: () => setNovoOrcamento((n) => n + 1),
+      };
+    }
+    return undefined;
+  }, [activeTab]);
+
   const showDocsLoading = loading && !isProntuarioLocalTab(activeTab);
 
   return (
     <>
-      <ClinicaBelezaStandardPageHeader
-        title={`Prontuário — ${patientName || "Paciente"}`}
-        subtitle="Identificação do paciente, histórico e documentos clínicos."
-        backHref={`/loja/${slug}/clinica-beleza/pacientes`}
-        icon={BookOpen}
-      />
+      <ClinicaBelezaStandardPageHeader actionsOnly title="" />
 
       <div className="flex min-h-full flex-col bg-[var(--cb-page-bg,#f7f2f4)] dark:bg-gray-950">
-        <div className="sticky top-0 z-40 px-4 pt-3 md:px-6">
+        <div className="sticky top-0 z-40 px-4 pt-1 md:px-6">
           <div
             ref={stickyHeaderRef}
             className="space-y-2 rounded-xl border border-gray-200/90 bg-white px-3 py-2 shadow-sm dark:border-neutral-800 dark:bg-neutral-900"
@@ -132,6 +161,7 @@ export function ProntuarioPageContent() {
                 onAbrirProtocolo={() => setProtocoloAberto(true)}
               />
             }
+            acaoCabecalho={acaoCabecalho}
           />
 
           <ProntuarioTabBar
@@ -167,6 +197,13 @@ export function ProntuarioPageContent() {
               excluindoId={excluindoId}
               recebendoId={abrindoReceberId}
               mostrarFinanceiro={podeVerFinanceiro}
+              emissao={emissao}
+              onCancelarEmissao={() => setEmissao(null)}
+              onDocumentoEmitido={() => {
+                setEmissao(null);
+                void recarregarProntuario();
+              }}
+              novoOrcamento={novoOrcamento}
               onAbrirConsulta={abrirConsulta}
               onIniciarConsulta={(c) => void iniciarConsulta(c)}
               onReceberConsulta={(c) => void abrirReceber(c)}

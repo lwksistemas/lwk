@@ -20,6 +20,7 @@ import {
 interface Props {
   orcamentos: OrcamentoLista[];
   acessoClinico?: boolean;
+  ocultarProntuario?: boolean;
   onVisualizar: (orcamento: OrcamentoLista) => void;
   onMenuAction: (action: OrcamentoListAction, orcamento: OrcamentoLista) => void;
 }
@@ -51,7 +52,13 @@ export function OrcamentoSituacaoBadges({ orcamento }: { orcamento: OrcamentoLis
   );
 }
 
-export function OrcamentosListTable({ orcamentos, acessoClinico = true, onVisualizar, onMenuAction }: Props) {
+export function OrcamentosListTable({
+  orcamentos,
+  acessoClinico = true,
+  ocultarProntuario = false,
+  onVisualizar,
+  onMenuAction,
+}: Props) {
   const columns = useMemo<EntityListColumn<OrcamentoLista>[]>(
     () => [
       {
@@ -150,7 +157,12 @@ export function OrcamentosListTable({ orcamentos, acessoClinico = true, onVisual
             <Eye size={12} />
             Visualizar
           </button>
-          <OrcamentoAcoesMenu orcamento={o} acessoClinico={acessoClinico} onAction={onMenuAction} />
+          <OrcamentoAcoesMenu
+            orcamento={o}
+            acessoClinico={acessoClinico}
+            ocultarProntuario={ocultarProntuario}
+            onAction={onMenuAction}
+          />
         </div>
       )}
     />

@@ -22,11 +22,15 @@ import {
 interface ProntuarioDocumentosSectionProps {
   docs: ProntuarioDocItem[];
   emptyMessage?: string;
+  semFiltros?: boolean;
+  ocultarAtendimento?: boolean;
 }
 
 export function ProntuarioDocumentosSection({
   docs,
   emptyMessage = "Nenhum registro encontrado nesta seção.",
+  semFiltros = false,
+  ocultarAtendimento = false,
 }: ProntuarioDocumentosSectionProps) {
   const [filtros, setFiltros] = useState<ProntuarioDocsFiltros>(DOCS_FILTROS_VAZIOS);
 
@@ -38,9 +42,23 @@ export function ProntuarioDocumentosSection({
 
   if (docs.length === 0) {
     return (
-      <ClinicaBelezaPanel className="p-12 text-center text-sm text-gray-500 dark:text-gray-400">
+      <ClinicaBelezaPanel className={`${semFiltros ? "p-6" : "p-12"} text-center text-sm text-gray-500 dark:text-gray-400`}>
         {emptyMessage}
       </ClinicaBelezaPanel>
+    );
+  }
+
+  if (semFiltros) {
+    return (
+      <div className="space-y-3">
+        {docs.map((doc) => (
+          <ProntuarioDocumentoCard
+            key={documentoCardKey(doc)}
+            doc={doc}
+            ocultarAtendimento={ocultarAtendimento}
+          />
+        ))}
+      </div>
     );
   }
 

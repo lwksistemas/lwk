@@ -38,7 +38,8 @@ export function useProntuarioPage() {
     tabParam === "evolucao" ||
     tabParam === "receituario" ||
     tabParam === "pedido_exame" ||
-    tabParam === "atestado"
+    tabParam === "atestado" ||
+    tabParam === "orcamentos"
       ? tabParam
       : "resumo";
   const [activeTab, setActiveTab] = useState<ProntuarioTabId>(tabFromUrl);
@@ -311,6 +312,7 @@ export function useProntuarioPage() {
     profissionaisDisponiveis,
     consultaParaIniciar,
     handleTabChange,
+    recarregarProntuario: () => loadProntuario(activeTab),
     voltarHub,
     abrirConsulta,
     handleBaixarPdf,

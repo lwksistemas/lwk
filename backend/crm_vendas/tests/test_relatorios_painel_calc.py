@@ -81,11 +81,12 @@ class RelatoriosPainelCalcTests(SimpleTestCase):
         self.assertEqual(sum(partes.values()), 225)
 
     def test_sem_retorno_comeca_no_31_dia(self):
-        self.assertEqual(classificar_retorno(True, False, 30), "")
-        self.assertEqual(classificar_retorno(True, False, 31), "sem_retorno")
-        self.assertEqual(classificar_retorno(True, False, None), "sem_retorno")
-        self.assertEqual(classificar_retorno(True, True, 90), "")
-        self.assertEqual(classificar_retorno(False, False, 90), "")
+        self.assertEqual(classificar_retorno(True, False, 30, 90), "")
+        self.assertEqual(classificar_retorno(True, False, 31, 1), "sem_retorno")
+        self.assertEqual(classificar_retorno(True, False, None, 10), "")
+        self.assertEqual(classificar_retorno(True, False, None, 31), "sem_retorno")
+        self.assertEqual(classificar_retorno(True, True, 90, 90), "")
+        self.assertEqual(classificar_retorno(False, False, 90, 90), "")
 
     def test_telefone_brasileiro(self):
         self.assertEqual(formatar_telefone("11999998888"), "(11) 99999-8888")

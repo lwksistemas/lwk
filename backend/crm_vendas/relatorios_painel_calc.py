@@ -83,11 +83,20 @@ def texto_conversao(convertidos: int, leads: int) -> str | None:
     return f"{numero}% ({convertidos} de {leads})"
 
 
-def classificar_retorno(aberta: bool, tem_atividade_futura: bool, dias_desde_ultimo: int | None) -> str:
-    """Sem retorno a partir do 31º dia sem contato e sem atividade futura."""
+def classificar_retorno(
+    aberta: bool,
+    tem_atividade_futura: bool,
+    dias_desde_ultimo: int | None,
+    dias_desde_criacao: int | None = None,
+) -> str:
+    """Sem retorno a partir do 31º dia sem contato e sem atividade futura.
+
+    Sem contato cadastrado, a contagem usa a data de criação da oportunidade.
+    """
     if not aberta or tem_atividade_futura:
         return ""
-    if dias_desde_ultimo is None or dias_desde_ultimo > 30:
+    dias = dias_desde_ultimo if dias_desde_ultimo is not None else dias_desde_criacao
+    if dias is None or dias > 30:
         return "sem_retorno"
     return ""
 

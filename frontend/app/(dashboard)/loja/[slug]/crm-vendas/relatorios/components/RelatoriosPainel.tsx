@@ -19,10 +19,9 @@ import {
   YAxis,
 } from 'recharts';
 import { formatCrmBrl } from '@/lib/crm-utils';
+import { corDaEtapa, corDaPrestadora } from '@/lib/crm-relatorios';
 import type { IndicadorRelatorio, PainelRelatorio, TabelaRelatorio } from '@/hooks/crm-vendas/useCrmRelatoriosPainel';
 import { RelatoriosVisaoGeral } from './RelatoriosVisaoGeral';
-
-const CORES = ['#0176d3', '#16a34a', '#f59e0b', '#7c3aed', '#0891b2', '#dc2626'];
 
 const ROTULOS: Record<string, string> = {
   total_vendas: 'Total de vendas',
@@ -61,6 +60,7 @@ const ROTULOS: Record<string, string> = {
   contratados: 'Serviços contratados',
   acompanhamento: 'Em acompanhamento',
   sem_retorno: 'Sem retorno',
+  acoes_atrasadas: 'Ações atrasadas',
   satisfacao: 'Satisfação',
   tempo_resposta: 'Tempo de resposta',
   cumprimento_acoes: 'Cumprimento das ações',
@@ -121,7 +121,7 @@ export function RelatoriosPainel({
     <div className="space-y-4">
       {dados.aba === 'notas_fiscais' ? (
         <p className="text-xs text-gray-500 dark:text-gray-400">
-          NFS-e emitidas da loja no período, as mesmas do PDF. O filtro de vendedor não se aplica a esta aba.
+          NFS-e emitidas da loja no período. O valor e a média usam só as notas emitidas. As canceladas aparecem na tabela para consulta e não entram na soma. O PDF lista as emitidas e informa as canceladas à parte. O filtro de vendedor não se aplica a esta aba.
         </p>
       ) : null}
 
@@ -142,7 +142,7 @@ export function RelatoriosPainel({
             const titulo = chave === 'melhor_mes'
               ? (dados.agrupamento === 'dia' ? 'Melhor dia' : 'Melhor mês')
               : (ROTULOS[chave] || chave);
-            const apoio = item.rotulo && item.rotulo.length <= 42 ? item.rotulo : '';
+            const apoio = item.disponivel && item.rotulo && item.rotulo !== 'Não disponível' && item.rotulo.length <= 42 ? item.rotulo : '';
             const corpo = (
               <>
                 <p className="truncate text-xs text-gray-500 dark:text-gray-400" title={titulo}>{titulo}</p>
@@ -150,7 +150,7 @@ export function RelatoriosPainel({
                 <p className="h-4 truncate text-[11px] leading-4 text-gray-500 dark:text-gray-400" title={item.rotulo || ''}>{apoio}</p>
               </>
             );
-            const classe = `flex h-[4.75rem] flex-col justify-center rounded-xl border bg-white px-3 text-left dark:bg-[#16325c] ${ativo ? 'border-[#0176d3] ring-1 ring-[#0176d3]' : 'border-gray-200 dark:border-[#0d1f3c]'} ${chave === 'sem_retorno' ? 'bg-amber-50 dark:bg-amber-950/20' : ''}`;
+            const classe = `flex h-[4.75rem] flex-col justify-center rounded-xl border px-3 text-left dark:bg-[#16325c] ${ativo ? 'border-[#0176d3] ring-1 ring-[#0176d3]' : 'border-gray-200 dark:border-[#0d1f3c]'} ${chave === 'sem_retorno' ? 'border-amber-300 bg-amber-50 dark:bg-amber-950/20' : chave === 'acoes_atrasadas' ? 'border-red-300 bg-red-50 dark:bg-red-950/20' : 'bg-white'}`;
             if (!clicavel) {
               return <article key={chave} className={classe}>{corpo}</article>;
             }
@@ -175,7 +175,7 @@ export function RelatoriosPainel({
       ) : null}
       {dados.aba === 'qualidade' ? (
         <p className="flex flex-wrap gap-3 text-xs text-gray-500 dark:text-gray-400">
-          <span className="inline-flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-sm bg-amber-200" /> Sem retorno: aberta, sem próxima atividade e último contato há mais de 30 dias</span>
+          <span className="inline-flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-sm bg-amber-200" /> Sem retorno: aberta, sem próxima atividade e mais de 30 dias sem contato. Sem atividade, a conta começa na criação</span>
           <span className="inline-flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-sm bg-red-200" /> Ação atrasada: atividade pendente com data vencida</span>
           <span>Clientes conta pessoas. Oportunidades e a tabela contam negociações. O clique no indicador filtra essas linhas.</span>
         </p>
@@ -260,7 +260,7 @@ export function RelatoriosPainel({
         ) : null}
 
         {(dados.aba === 'graficos' || dados.aba === 'qualidade') && dados.funil && dados.funil.length > 0 ? (
-          <Grafico titulo="Conversão da coorte">
+          <Grafico titulo="Conversão das oportunidades">
             <p className="mb-2 text-[11px] text-gray-500">
               Percentual sobre as oportunidades criadas no período. Cada uma está em uma etapa só; não é uma sequência de avanço.
             </p>
@@ -272,7 +272,7 @@ export function RelatoriosPainel({
                     <span className="shrink-0">{faixa.quantidade}{faixa.percentual != null ? ` (${faixa.percentual.toLocaleString('pt-BR')}%)` : ''}</span>
                   </div>
                   <div className="h-3 overflow-hidden rounded-full bg-gray-100 dark:bg-[#0d1f3c]">
-                    <div className="h-full rounded-full" style={{ width: `${Math.min(faixa.percentual || 0, 100)}%`, backgroundColor: cor }} />
+                    <div className="h-full rounded-full" style={{ width: `${Math.min(faixa.percentual || 0, 100)}%`, backgroundColor: corDaEtapa(faixa.nome, cor) }} />
                   </div>
                 </li>
               ))}
@@ -299,7 +299,7 @@ export function RelatoriosPainel({
         ) : null}
 
         {dados.aba === 'qualidade' && dados.serie_conversao ? (
-          <Grafico titulo="Evolução da conversão">
+          <Grafico titulo="Evolução da conversão" largo>
             <SerieLinha dados={dados.serie_conversao} chave="conversao" nome="Conversão" cor={cor} percentual />
           </Grafico>
         ) : null}
@@ -336,9 +336,9 @@ function mostrarSerieComissao(dados: PainelRelatorio): boolean {
   return Boolean(dados.serie_comissao && dados.serie_comissao.length > 0);
 }
 
-function Grafico({ titulo, children }: { titulo: string; children: ReactNode }) {
+function Grafico({ titulo, children, largo = false }: { titulo: string; children: ReactNode; largo?: boolean }) {
   return (
-    <section className="rounded-xl border border-gray-200 bg-white p-4 dark:border-[#0d1f3c] dark:bg-[#16325c]">
+    <section className={`rounded-xl border border-gray-200 bg-white p-4 dark:border-[#0d1f3c] dark:bg-[#16325c] ${largo ? 'xl:col-span-2' : ''}`}>
       <h3 className="mb-3 text-sm font-semibold text-gray-800 dark:text-gray-100">{titulo}</h3>
       {children}
     </section>
@@ -406,15 +406,14 @@ function Rosca({ itens, cor }: { itens: Array<Record<string, string | number | n
   const fatias = itens.filter((item) => Number(item.valor || 0) > 0);
   if (fatias.length === 0) return <p className="py-8 text-center text-sm text-gray-500">{itens.length ? 'Nenhum valor no período' : 'Sem dados'}</p>;
   const total = fatias.reduce((soma, item) => soma + Number(item.valor || 0), 0);
-  const cores = [cor, ...CORES.filter((item) => item.toLowerCase() !== cor.toLowerCase())];
   return (
     <div className="flex h-[220px] items-center gap-3">
       <div className="relative aspect-square h-full max-w-[58%]">
         <ResponsiveContainer width="100%" height="100%">
           <PieChart>
             <Pie data={fatias} dataKey="valor" nameKey="nome" innerRadius="58%" outerRadius="88%" paddingAngle={2}>
-              {fatias.map((item, indice) => (
-                <Cell key={String(item.nome)} fill={cores[indice % cores.length]} />
+              {fatias.map((item) => (
+                <Cell key={String(item.nome)} fill={corDaPrestadora(String(item.nome), cor)} />
               ))}
             </Pie>
             <Tooltip formatter={(valor) => {
@@ -430,13 +429,14 @@ function Rosca({ itens, cor }: { itens: Array<Record<string, string | number | n
         </div>
       </div>
       <ul className="min-w-0 flex-1 space-y-1.5">
-        {fatias.map((item, indice) => {
+        {fatias.map((item) => {
           const valor = Number(item.valor || 0);
           const parte = total > 0 ? Math.round((valor / total) * 1000) / 10 : 0;
+          const tinta = corDaPrestadora(String(item.nome), cor);
           return (
             <li key={String(item.nome)} className="min-w-0 text-xs leading-tight">
               <span className="flex items-center gap-1.5 text-gray-700 dark:text-gray-200">
-                <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: cores[indice % cores.length] }} />
+                <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: tinta }} />
                 <span className="truncate" title={String(item.nome)}>{item.nome}</span>
               </span>
               <span className="block pl-4 font-medium text-gray-900 dark:text-white">

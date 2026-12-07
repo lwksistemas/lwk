@@ -321,12 +321,13 @@ export default function RelatoriosPage() {
             </select>
           </label>
           {!restrito ? (
-            <label className="block text-[11px] font-medium leading-none text-gray-500 dark:text-gray-400">
+            <label className={`block text-[11px] font-medium leading-none text-gray-500 dark:text-gray-400 ${aba === 'notas_fiscais' ? 'opacity-50' : ''}`}>
               Vendedor
               <select
                 value={vendedorId}
+                disabled={aba === 'notas_fiscais'}
                 onChange={(e) => { setVendedorId(e.target.value); setPagina(1); }}
-                className="mt-1 w-full rounded-lg border border-gray-300 bg-white px-2.5 py-1.5 text-[13px] text-gray-900 dark:border-gray-600 dark:bg-gray-700 dark:text-white"
+                className="mt-1 w-full rounded-lg border border-gray-300 bg-white px-2.5 py-1.5 text-[13px] text-gray-900 disabled:cursor-not-allowed dark:border-gray-600 dark:bg-gray-700 dark:text-white"
               >
                 <option value="">Todos os vendedores</option>
                 {vendedores.map((item) => <option key={item.id} value={String(item.id)}>{item.nome}</option>)}

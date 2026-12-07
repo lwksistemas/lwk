@@ -27,9 +27,8 @@ import {
   YAxis,
 } from 'recharts';
 import { formatCrmBrl } from '@/lib/crm-utils';
+import { corDaPrestadora } from '@/lib/crm-relatorios';
 import type { IndicadorRelatorio, PainelRelatorio } from '@/hooks/crm-vendas/useCrmRelatoriosPainel';
-
-const FATIAS = ['#16a34a', '#7c3aed', '#f59e0b', '#0891b2', '#64748b', '#dc2626'];
 
 const CARDS: Array<{
   chave: string;
@@ -76,7 +75,6 @@ export function RelatoriosVisaoGeral({ dados, cor }: { dados: PainelRelatorio; c
   const crescimentoPositivo = (crescimentoItem?.valor ?? 0) > 0;
   const prestadoras = (dados.por_prestadora || []).filter((item) => Number(item.valor) > 0);
   const totalPrestadoras = prestadoras.reduce((soma, item) => soma + Number(item.valor || 0), 0);
-  const fatias = [cor, ...FATIAS.filter((item) => item.toLowerCase() !== cor.toLowerCase())];
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-2">
@@ -149,8 +147,8 @@ export function RelatoriosVisaoGeral({ dados, cor }: { dados: PainelRelatorio; c
                 <ResponsiveContainer width="100%" height="100%">
                   <PieChart>
                     <Pie data={prestadoras} dataKey="valor" nameKey="nome" innerRadius="58%" outerRadius="88%" paddingAngle={2}>
-                      {prestadoras.map((item, indice) => (
-                        <Cell key={String(item.nome)} fill={fatias[indice % fatias.length]} />
+                      {prestadoras.map((item) => (
+                        <Cell key={String(item.nome)} fill={corDaPrestadora(String(item.nome), cor)} />
                       ))}
                     </Pie>
                     <Tooltip formatter={(valor) => formatCrmBrl(Number(valor))} />
@@ -162,13 +160,14 @@ export function RelatoriosVisaoGeral({ dados, cor }: { dados: PainelRelatorio; c
                 </div>
               </div>
               <ul className="min-w-0 flex-1 space-y-1.5">
-                {prestadoras.map((item, indice) => {
+                {prestadoras.map((item) => {
                   const valor = Number(item.valor || 0);
                   const parte = totalPrestadoras > 0 ? Math.round((valor / totalPrestadoras) * 1000) / 10 : 0;
+                  const tinta = corDaPrestadora(String(item.nome), cor);
                   return (
                     <li key={String(item.nome)} className="min-w-0 text-xs leading-tight">
                       <span className="flex items-center gap-1.5 text-gray-700 dark:text-gray-200">
-                        <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: fatias[indice % fatias.length] }} />
+                        <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: tinta }} />
                         <span className="truncate">{String(item.nome)}</span>
                       </span>
                       <span className="block truncate pl-4 font-medium text-gray-900 dark:text-white">

@@ -20,6 +20,30 @@ export interface CrmRelatorioSerieDia {
 
 export type CrmSerieAgrupamento = 'dia' | 'mes' | 'trimestre' | 'semestre' | 'ano';
 
+const PALETA_PRESTADORA = ['#0f766e', '#7c3aed', '#ea580c', '#0891b2', '#be185d', '#65a30d', '#4f46e5', '#b45309'];
+
+/** A mesma prestadora recebe a mesma cor em todas as abas. A cor da loja entra na paleta. */
+export function corDaPrestadora(nome: string, corLoja: string): string {
+  let hash = 0;
+  const texto = nome || '';
+  for (let indice = 0; indice < texto.length; indice += 1) {
+    hash = (Math.imul(hash, 31) + texto.charCodeAt(indice)) >>> 0;
+  }
+  const paleta = [corLoja, ...PALETA_PRESTADORA.filter((item) => item.toLowerCase() !== corLoja.toLowerCase())];
+  return paleta[hash % paleta.length];
+}
+
+/** Cores da situação da oportunidade. Não seguem a marca da loja. */
+export function corDaEtapa(nome: string, corLoja: string): string {
+  const texto = nome.toLowerCase();
+  if (texto.includes('ganh')) return '#16a34a';
+  if (texto.includes('perdid')) return '#dc2626';
+  if (texto.includes('negoc')) return '#d97706';
+  if (texto.includes('propost')) return '#2563eb';
+  if (texto.includes('criad')) return corLoja;
+  return '#94a3b8';
+}
+
 export interface CrmRelatorioDashboardData {
   receita: number;
   comissao_total_mes: number;

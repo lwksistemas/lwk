@@ -289,20 +289,29 @@ export function ProntuarioAtendimentoSection({
           Nenhum atendimento com esses filtros.
         </ClinicaBelezaPanel>
       ) : (
-        <ul className="grid grid-cols-1 items-stretch gap-3 lg:grid-cols-2">
+        <ul className="grid grid-cols-1 items-start gap-3 sm:grid-cols-[repeat(auto-fill,minmax(28rem,32rem))]">
           {lista.map((c) => {
             const dataRef = c.data_inicio || c.appointment_date || c.data_fim;
             const statusLabel = CLINICA_CONSULTA_STATUS_LABEL[c.status] || c.status;
             const ind = indicadores[c.id] || indicadoresVazios(c);
             return (
-              <li key={c.id} className="h-full min-w-0">
-                <ClinicaBelezaPanel className="flex h-full flex-col p-4 sm:p-5">
-                  <div className="min-w-0 flex-1 space-y-1.5">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <p className="text-sm font-semibold text-gray-900 dark:text-gray-100">
+              <li key={c.id} className="min-w-0">
+                <ClinicaBelezaPanel className="p-3.5">
+                  <div className="space-y-1.5">
+                    <div className="flex items-center gap-2">
+                      <p className="shrink-0 text-sm font-semibold text-gray-900 dark:text-gray-100">
                         Atendimento #{numeroAtendimentoLabel(c)}
                       </p>
                       <ConsultaStatusBadge consulta={c} />
+                      <button
+                        type="button"
+                        onClick={() => setDetalhe(c)}
+                        className="ml-auto inline-flex shrink-0 items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-white"
+                        style={{ backgroundColor: "var(--cb-primary, #8B3D52)" }}
+                      >
+                        <Eye size={14} />
+                        Visualizar atendimento
+                      </button>
                     </div>
                     <p className="text-xs text-gray-500 dark:text-gray-400">
                       {dataRef ? formatProntuarioDate(dataRef) : "—"}
@@ -316,17 +325,6 @@ export function ProntuarioAtendimentoSection({
                       {c.data_fim ? ` · Finalizado em ${formatarDataCurtaBr(c.data_fim)}` : ""}
                     </p>
                     <IndicadoresChips ind={ind} />
-                  </div>
-                  <div className="mt-3 flex justify-end">
-                    <button
-                      type="button"
-                      onClick={() => setDetalhe(c)}
-                      className="inline-flex shrink-0 items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold text-white"
-                      style={{ backgroundColor: "var(--cb-primary, #8B3D52)" }}
-                    >
-                      <Eye size={14} />
-                      Visualizar atendimento
-                    </button>
                   </div>
                 </ClinicaBelezaPanel>
               </li>

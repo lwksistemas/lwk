@@ -7,6 +7,7 @@ import {
   Building2,
   Calendar,
   ChevronDown,
+  Info,
   FileCheck,
   FileSpreadsheet,
   FileText,
@@ -210,15 +211,15 @@ export default function RelatoriosPage() {
   }
 
   return (
-    <div className="space-y-4">
-      <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-        <div className="flex items-center gap-3">
-          <span className="flex h-10 w-10 items-center justify-center rounded-lg text-white" style={{ backgroundColor: cor }}>
-            <BarChart3 size={20} />
+    <div className="space-y-2">
+      <div className="flex flex-col gap-2 lg:flex-row lg:items-center lg:justify-between">
+        <div className="flex items-center gap-2.5">
+          <span className="flex h-9 w-9 items-center justify-center rounded-lg text-white" style={{ backgroundColor: cor }}>
+            <BarChart3 size={18} />
           </span>
           <div>
-            <h1 className="text-2xl font-bold text-gray-900 dark:text-white">Relatórios</h1>
-            <p className="text-sm text-gray-500 dark:text-gray-400">
+            <h1 className="text-xl font-bold leading-tight text-gray-900 dark:text-white">Relatórios</h1>
+            <p className="text-xs text-gray-500 dark:text-gray-400">
               Análises de vendas, comissões e desempenho comercial
             </p>
           </div>
@@ -228,7 +229,7 @@ export default function RelatoriosPage() {
             <button
               type="button"
               onClick={() => setAprovacaoAberta(true)}
-              className="inline-flex items-center gap-2 rounded-lg border bg-white px-3 py-2 text-sm font-medium dark:bg-[#16325c]"
+              className="inline-flex items-center gap-2 rounded-lg border bg-white px-3 py-1.5 text-sm font-medium dark:bg-[#16325c]"
               style={{ borderColor: cor, color: cor }}
             >
               <FileCheck size={16} /> Gerar Aprovação/Prestador
@@ -239,7 +240,7 @@ export default function RelatoriosPage() {
               type="button"
               onClick={() => setMenuExportar((aberto) => !aberto)}
               disabled={exportando}
-              className="inline-flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium text-white disabled:opacity-60"
+              className="inline-flex items-center gap-2 rounded-lg px-3 py-1.5 text-sm font-medium text-white disabled:opacity-60"
               style={{ backgroundColor: cor }}
             >
               Exportar <ChevronDown size={16} />
@@ -261,7 +262,7 @@ export default function RelatoriosPage() {
         </div>
       </div>
 
-      <div className="flex gap-2 overflow-x-auto pb-1">
+      <div className="flex w-full gap-1.5 overflow-x-auto">
         {abasVisiveis.map((item) => {
           const Icone = item.icone;
           const ativa = aba === item.id;
@@ -270,46 +271,58 @@ export default function RelatoriosPage() {
               key={item.id}
               type="button"
               onClick={() => trocarAba(item.id)}
-              className={`inline-flex shrink-0 items-center gap-2 rounded-lg border px-3 py-2 text-sm font-medium ${ativa ? 'text-white' : 'border-gray-200 bg-white text-gray-600 dark:border-[#0d1f3c] dark:bg-[#16325c] dark:text-gray-300'}`}
+              className={`inline-flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border px-2.5 py-1.5 text-[13px] font-medium lg:min-w-0 lg:flex-1 ${ativa ? 'text-white' : 'border-gray-200 bg-white text-gray-600 dark:border-[#0d1f3c] dark:bg-[#16325c] dark:text-gray-300'}`}
               style={ativa ? { backgroundColor: cor, borderColor: cor } : undefined}
             >
-              <Icone size={16} />
+              <Icone size={15} />
               {item.label}
             </button>
           );
         })}
       </div>
 
-      <div className="rounded-xl border border-gray-200 bg-white p-4 dark:border-[#0d1f3c] dark:bg-[#16325c]">
-        <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
-          <label className="block text-xs font-medium text-gray-500 dark:text-gray-400">
-            <span className="mb-1 flex items-center gap-1"><Calendar size={14} /> Período</span>
+      <div className="rounded-xl border border-gray-200 bg-white px-3 py-2 dark:border-[#0d1f3c] dark:bg-[#16325c]">
+        <div className="grid grid-cols-1 gap-2 md:grid-cols-3">
+          <label className="block text-[11px] font-medium leading-none text-gray-500 dark:text-gray-400">
+            <span className="mb-1 flex items-center gap-1">
+              <Calendar size={13} /> Período
+              {aba === 'visao_geral' && dados?.periodo?.incompleto ? (
+                <span className="group relative inline-flex">
+                  <button type="button" className="text-gray-400 hover:text-gray-600" aria-label="Período incompleto">
+                    <Info size={13} />
+                  </button>
+                  <span className="pointer-events-none absolute left-0 top-full z-30 mt-1 hidden w-64 rounded-md bg-gray-900 px-2 py-1.5 text-[11px] font-normal leading-snug text-white group-hover:block group-focus-within:block">
+                    Período incompleto: a média reparte o total pelos meses do intervalo, inclusive os que não tiveram movimento.
+                  </span>
+                </span>
+              ) : null}
+            </span>
             <select
               value={periodo}
               onChange={(e) => { setPeriodo(e.target.value); setPagina(1); }}
-              className="mt-1 w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 dark:border-gray-600 dark:bg-gray-700 dark:text-white"
+              className="mt-1 w-full rounded-lg border border-gray-300 bg-white px-2.5 py-1.5 text-[13px] text-gray-900 dark:border-gray-600 dark:bg-gray-700 dark:text-white"
             >
               {PERIODOS.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
             </select>
           </label>
-          <label className="block text-xs font-medium text-gray-500 dark:text-gray-400">
+          <label className="block text-[11px] font-medium leading-none text-gray-500 dark:text-gray-400">
             Prestadora
             <select
               value={prestadoraId}
               onChange={(e) => { setPrestadoraId(e.target.value); setPagina(1); }}
-              className="mt-1 w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 dark:border-gray-600 dark:bg-gray-700 dark:text-white"
+              className="mt-1 w-full rounded-lg border border-gray-300 bg-white px-2.5 py-1.5 text-[13px] text-gray-900 dark:border-gray-600 dark:bg-gray-700 dark:text-white"
             >
               <option value="">Todas as prestadoras</option>
               {empresasPrestadoras.map((item) => <option key={item.id} value={String(item.id)}>{item.nome}</option>)}
             </select>
           </label>
           {!restrito ? (
-            <label className="block text-xs font-medium text-gray-500 dark:text-gray-400">
+            <label className="block text-[11px] font-medium leading-none text-gray-500 dark:text-gray-400">
               Vendedor
               <select
                 value={vendedorId}
                 onChange={(e) => { setVendedorId(e.target.value); setPagina(1); }}
-                className="mt-1 w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 dark:border-gray-600 dark:bg-gray-700 dark:text-white"
+                className="mt-1 w-full rounded-lg border border-gray-300 bg-white px-2.5 py-1.5 text-[13px] text-gray-900 dark:border-gray-600 dark:bg-gray-700 dark:text-white"
               >
                 <option value="">Todos os vendedores</option>
                 {vendedores.map((item) => <option key={item.id} value={String(item.id)}>{item.nome}</option>)}
@@ -318,34 +331,34 @@ export default function RelatoriosPage() {
           ) : null}
           {periodo === 'personalizado' ? (
             <>
-              <label className="block text-xs font-medium text-gray-500 dark:text-gray-400">
+              <label className="block text-[11px] font-medium leading-none text-gray-500 dark:text-gray-400">
                 Início
-                <input type="date" value={dataInicio} onChange={(e) => { setDataInicio(e.target.value); setPagina(1); }} className="mt-1 w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 dark:border-gray-600 dark:bg-gray-700 dark:text-white" />
+                <input type="date" value={dataInicio} onChange={(e) => { setDataInicio(e.target.value); setPagina(1); }} className="mt-1 w-full rounded-lg border border-gray-300 bg-white px-2.5 py-1.5 text-[13px] text-gray-900 dark:border-gray-600 dark:bg-gray-700 dark:text-white" />
               </label>
-              <label className="block text-xs font-medium text-gray-500 dark:text-gray-400">
+              <label className="block text-[11px] font-medium leading-none text-gray-500 dark:text-gray-400">
                 Fim
-                <input type="date" value={dataFim} onChange={(e) => { setDataFim(e.target.value); setPagina(1); }} className="mt-1 w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 dark:border-gray-600 dark:bg-gray-700 dark:text-white" />
+                <input type="date" value={dataFim} onChange={(e) => { setDataFim(e.target.value); setPagina(1); }} className="mt-1 w-full rounded-lg border border-gray-300 bg-white px-2.5 py-1.5 text-[13px] text-gray-900 dark:border-gray-600 dark:bg-gray-700 dark:text-white" />
               </label>
             </>
           ) : null}
           {aba === 'vendas' ? (
             <>
-              <label className="block text-xs font-medium text-gray-500 dark:text-gray-400">
+              <label className="block text-[11px] font-medium leading-none text-gray-500 dark:text-gray-400">
                 Situação
                 <select
                   value={situacao}
                   onChange={(e) => { setSituacao(e.target.value); setPagina(1); }}
-                  className="mt-1 w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 dark:border-gray-600 dark:bg-gray-700 dark:text-white"
+                  className="mt-1 w-full rounded-lg border border-gray-300 bg-white px-2.5 py-1.5 text-[13px] text-gray-900 dark:border-gray-600 dark:bg-gray-700 dark:text-white"
                 >
                   {SITUACOES.map((item) => <option key={item.value || 'ganhas'} value={item.value}>{item.label}</option>)}
                 </select>
               </label>
-              <label className="block text-xs font-medium text-gray-500 dark:text-gray-400">
+              <label className="block text-[11px] font-medium leading-none text-gray-500 dark:text-gray-400">
                 Produto ou serviço
                 <select
                   value={produtoId}
                   onChange={(e) => { setProdutoId(e.target.value); setPagina(1); }}
-                  className="mt-1 w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 dark:border-gray-600 dark:bg-gray-700 dark:text-white"
+                  className="mt-1 w-full rounded-lg border border-gray-300 bg-white px-2.5 py-1.5 text-[13px] text-gray-900 dark:border-gray-600 dark:bg-gray-700 dark:text-white"
                 >
                   <option value="">Todos os produtos e serviços</option>
                   {produtos.map((item) => <option key={item.id} value={String(item.id)}>{item.nome}</option>)}

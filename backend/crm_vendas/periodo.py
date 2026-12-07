@@ -66,6 +66,16 @@ def calcular_intervalo_datas(periodo, data_inicio_param=None, data_fim_param=Non
         return hoje - timedelta(days=90), hoje
     if periodo in ("este_ano", "ano_atual"):
         return hoje.replace(month=1, day=1), hoje
+    if periodo == "ano_anterior":
+        ano = hoje.year - 1
+        return hoje.replace(year=ano, month=1, day=1), hoje.replace(year=ano, month=12, day=31)
+    if periodo == "ultimos_12_meses":
+        mes = hoje.month - 11
+        ano = hoje.year
+        while mes <= 0:
+            mes += 12
+            ano -= 1
+        return hoje.replace(year=ano, month=mes, day=1), hoje
     # mes_atual (padrão)
     return hoje.replace(day=1), hoje
 

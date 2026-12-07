@@ -1,161 +1,359 @@
 'use client';
 
-import { useState } from 'react';
-import { FileCheck, FileText } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import { useParams } from 'next/navigation';
+import { ChevronDown, FileCheck, FileSpreadsheet, FileText, Mail } from 'lucide-react';
+import apiClient from '@/lib/api-client';
+import { useToast } from '@/components/ui/Toast';
+import { downloadBlobPdf, parseBlobErrorDetail } from '@/lib/crm-relatorios';
+import { getCrmApiErrorDetail, normalizeListResponse } from '@/lib/crm-utils';
 import { useCrmRelatoriosPage } from '@/hooks/crm-vendas/useCrmRelatoriosPage';
-import { StatsCards } from './components/StatsCards';
-import { RelatorioForm } from './components/RelatorioForm';
-import { RelatorioVendasGrafico } from './components/RelatorioVendasGrafico';
+import {
+  useCrmRelatoriosPainel,
+  type AbaRelatorio,
+} from '@/hooks/crm-vendas/useCrmRelatoriosPainel';
 import { RelatoriosComissao } from './components/RelatoriosComissao';
-import { CRM_GRAFICO_PERIODOS } from '@/lib/crm-relatorios';
+import { RelatoriosPainel } from './components/RelatoriosPainel';
+
+const COR_PADRAO = '#0176d3';
+
+const PERIODOS = [
+  { value: 'mes_atual', label: 'Este mês' },
+  { value: 'mes_passado', label: 'Mês anterior' },
+  { value: 'trimestre_atual', label: 'Trimestre' },
+  { value: 'semestre_atual', label: 'Semestre' },
+  { value: 'ano_atual', label: 'Este ano' },
+  { value: 'ano_anterior', label: 'Ano anterior' },
+  { value: 'ultimos_12_meses', label: 'Últimos 12 meses' },
+  { value: 'personalizado', label: 'Personalizado' },
+];
+
+const ABAS: Array<{ id: AbaRelatorio; label: string; admin?: boolean }> = [
+  { id: 'visao_geral', label: 'Visão Geral' },
+  { id: 'graficos', label: 'Gráficos' },
+  { id: 'vendas', label: 'Vendas' },
+  { id: 'comissoes', label: 'Comissões' },
+  { id: 'vendedores', label: 'Vendedores' },
+  { id: 'prestadoras', label: 'Prestadoras' },
+  { id: 'notas_fiscais', label: 'Notas Fiscais', admin: true },
+  { id: 'qualidade', label: 'Controle de Qualidade' },
+];
+
+const SITUACOES = [
+  { value: '', label: 'Vendas ganhas' },
+  { value: 'perdidas', label: 'Perdidas' },
+  { value: 'abertas', label: 'Abertas' },
+  { value: 'proposta', label: 'Proposta' },
+  { value: 'negociacao', label: 'Negociação' },
+];
+
+function corDaLoja(slug: string): string {
+  try {
+    const bruto = sessionStorage.getItem(`crm_loja_info:${slug}`);
+    const cor = bruto ? (JSON.parse(bruto)?.data?.cor_primaria as string) : '';
+    return /^#[0-9a-fA-F]{6}$/.test(cor || '') ? cor : COR_PADRAO;
+  } catch {
+    return COR_PADRAO;
+  }
+}
+
+function tipoPdf(aba: AbaRelatorio, restrito: boolean): string {
+  if (aba === 'graficos' || aba === 'visao_geral') return 'vendas_leads';
+  if (aba === 'comissoes') return 'comissoes';
+  if (aba === 'notas_fiscais') return 'nfse_emitidas';
+  if (aba === 'qualidade') return 'negociacao_ganhos';
+  return restrito ? 'vendas_vendedor' : 'vendas_total';
+}
 
 export default function RelatoriosPage() {
+  const params = useParams();
+  const slug = params.slug as string;
+  const toast = useToast();
   const {
-    periodo,
-    setPeriodo,
-    dataInicio,
-    setDataInicio,
-    dataFim,
-    setDataFim,
-    tipoRelatorio,
-    setTipoRelatorio,
-    vendedorSelecionado,
-    setVendedorSelecionado,
-    empresaPrestadoraSelecionada,
-    setEmpresaPrestadoraSelecionada,
-    gerando,
     vendedores,
     empresasPrestadoras,
-    dashboardData,
-    loading,
-    loadingDashboard,
     isVendedor,
     controleQualidade,
-    handleGerar,
-    handleBaixarPdfGrafico,
+    loading,
   } = useCrmRelatoriosPage();
 
-  const [painel, setPainel] = useState<'gerar' | 'aprovacao'>('gerar');
-  const mostrarAprovacao = !isVendedor && painel === 'aprovacao';
-  const periodoLabel =
-    CRM_GRAFICO_PERIODOS.find((p) => p.value === periodo)?.label
-    || (periodo === 'personalizado' ? 'Personalizado' : 'Período');
+  const [aba, setAba] = useState<AbaRelatorio>('visao_geral');
+  const [periodo, setPeriodo] = useState('mes_atual');
+  const [dataInicio, setDataInicio] = useState('');
+  const [dataFim, setDataFim] = useState('');
+  const [vendedorId, setVendedorId] = useState('');
+  const [prestadoraId, setPrestadoraId] = useState('');
+  const [produtoId, setProdutoId] = useState('');
+  const [situacao, setSituacao] = useState('');
+  const [pagina, setPagina] = useState(1);
+  const [aprovacaoAberta, setAprovacaoAberta] = useState(false);
+  const [menuExportar, setMenuExportar] = useState(false);
+  const [exportando, setExportando] = useState(false);
+  const [cor, setCor] = useState(COR_PADRAO);
+  const [produtos, setProdutos] = useState<Array<{ id: number; nome: string }>>([]);
+
+  const restrito = isVendedor && !controleQualidade;
+  const abasVisiveis = ABAS.filter((item) => !item.admin || !isVendedor);
+  const esperaDatas = periodo === 'personalizado' && (!dataInicio || !dataFim);
+
+  const filtro = useMemo(() => ({
+    aba,
+    periodo,
+    dataInicio,
+    dataFim,
+    vendedorId: restrito ? '' : vendedorId,
+    prestadoraId,
+    produtoId: aba === 'vendas' ? produtoId : '',
+    situacao: aba === 'vendas' ? situacao : '',
+    pagina,
+  }), [aba, periodo, dataInicio, dataFim, restrito, vendedorId, prestadoraId, produtoId, situacao, pagina]);
+
+  const { dados, carregando, erro } = useCrmRelatoriosPainel(filtro);
+
+  useEffect(() => {
+    if (isVendedor && aba === 'notas_fiscais') setAba('visao_geral');
+  }, [isVendedor, aba]);
+
+  useEffect(() => {
+    const ler = () => setCor(corDaLoja(slug));
+    ler();
+    const timer = window.setTimeout(ler, 800);
+    return () => window.clearTimeout(timer);
+  }, [slug]);
+
+  useEffect(() => {
+    if (aba !== 'vendas' || produtos.length > 0) return;
+    void apiClient.get('/crm-vendas/produtos-servicos/', { params: { page_size: 500 } })
+      .then((res) => setProdutos(normalizeListResponse(res.data)))
+      .catch(() => setProdutos([]));
+  }, [aba, produtos.length]);
+
+  function trocarAba(proxima: AbaRelatorio) {
+    setAba(proxima);
+    setPagina(1);
+    setAprovacaoAberta(false);
+  }
+
+  async function exportar(acao: 'pdf' | 'email' | 'xlsx') {
+    if (esperaDatas) {
+      toast.warning('Informe a data de início e fim para o período personalizado.');
+      return;
+    }
+    setMenuExportar(false);
+    setExportando(true);
+    const tipo = tipoPdf(aba, restrito);
+    try {
+      if (acao === 'xlsx') {
+        const res = await apiClient.get('/crm-vendas/relatorios/painel/', {
+          params: {
+            aba,
+            periodo,
+            data_inicio: dataInicio || undefined,
+            data_fim: dataFim || undefined,
+            vendedor_id: filtro.vendedorId || undefined,
+            empresa_prestadora_id: prestadoraId || undefined,
+            produto_id: filtro.produtoId || undefined,
+            situacao: filtro.situacao || undefined,
+            formato: 'xlsx',
+          },
+          responseType: 'blob',
+        });
+        downloadBlobPdf(new Blob([res.data]), `relatorio_${aba}.xlsx`);
+        toast.success('Planilha gerada.');
+        return;
+      }
+      const payload: Record<string, unknown> = {
+        tipo,
+        periodo,
+        acao,
+        vendedor_id: filtro.vendedorId || null,
+        empresa_prestadora_id: prestadoraId ? Number(prestadoraId) : null,
+      };
+      if (periodo === 'personalizado') {
+        payload.data_inicio = dataInicio;
+        payload.data_fim = dataFim;
+      }
+      if (acao === 'pdf') {
+        const res = await apiClient.post('/crm-vendas/relatorios/gerar/', payload, { responseType: 'blob' });
+        const disposition = String(res.headers?.['content-disposition'] || '');
+        const nome = disposition.match(/filename="?([^";\n]+)"?/)?.[1] || `relatorio_${tipo}.pdf`;
+        downloadBlobPdf(new Blob([res.data]), nome);
+        toast.success('PDF gerado.');
+      } else {
+        const res = await apiClient.post<{ message?: string }>('/crm-vendas/relatorios/gerar/', payload);
+        toast.success(res.data.message || 'Relatório enviado por e-mail.');
+      }
+    } catch (error: unknown) {
+      const err = error as { response?: { data?: unknown } };
+      const msg = await parseBlobErrorDetail(
+        err.response?.data,
+        getCrmApiErrorDetail(error, 'Não foi possível exportar o relatório.'),
+      );
+      toast.error(msg);
+    } finally {
+      setExportando(false);
+    }
+  }
 
   return (
-    <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold text-gray-900 dark:text-white flex items-center gap-2">
-          <FileText size={28} className="text-[#0176d3]" /> Relatórios de Vendas
-        </h1>
-        <p className="text-sm text-gray-600 dark:text-gray-400 mt-1">
-          Gere relatórios detalhados de vendas, comissões e desempenho
-        </p>
+    <div className="space-y-4">
+      <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
+        <div>
+          <h1 className="flex items-center gap-2 text-2xl font-bold text-gray-900 dark:text-white">
+            <FileText size={26} style={{ color: cor }} /> Relatórios
+          </h1>
+          <p className="mt-1 text-sm text-gray-600 dark:text-gray-400">
+            Vendas, comissões e qualidade no período selecionado
+          </p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          {!isVendedor ? (
+            <button
+              type="button"
+              onClick={() => setAprovacaoAberta(true)}
+              className="inline-flex items-center gap-2 rounded-lg border px-3 py-2 text-sm font-medium text-white"
+              style={{ backgroundColor: cor, borderColor: cor }}
+            >
+              <FileCheck size={16} /> Gerar Aprovação/Prestador
+            </button>
+          ) : null}
+          <div className="relative">
+            <button
+              type="button"
+              onClick={() => setMenuExportar((aberto) => !aberto)}
+              disabled={exportando}
+              className="inline-flex items-center gap-2 rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm font-medium text-gray-800 disabled:opacity-60 dark:border-[#0d1f3c] dark:bg-[#16325c] dark:text-gray-100"
+            >
+              Exportar <ChevronDown size={16} />
+            </button>
+            {menuExportar ? (
+              <div className="absolute right-0 z-20 mt-1 w-44 rounded-lg border border-gray-200 bg-white py-1 shadow-lg dark:border-[#0d1f3c] dark:bg-[#16325c]">
+                <button type="button" onClick={() => void exportar('pdf')} className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm hover:bg-gray-50 dark:hover:bg-[#0d1f3c]">
+                  <FileText size={15} /> PDF
+                </button>
+                <button type="button" onClick={() => void exportar('xlsx')} className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm hover:bg-gray-50 dark:hover:bg-[#0d1f3c]">
+                  <FileSpreadsheet size={15} /> Excel
+                </button>
+                <button type="button" onClick={() => void exportar('email')} className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm hover:bg-gray-50 dark:hover:bg-[#0d1f3c]">
+                  <Mail size={15} /> E-mail
+                </button>
+              </div>
+            ) : null}
+          </div>
+        </div>
       </div>
 
-      <StatsCards
-        totalVendas={dashboardData?.receita || 0}
-        vendedoresAtivos={dashboardData?.performance_vendedores?.length || 0}
-        totalComissoes={dashboardData?.comissao_total_mes || 0}
-        leadsMes={dashboardData?.leads || 0}
-        qtdVendasGanhas={dashboardData?.qtd_vendas_ganhas || 0}
-        loading={loading || loadingDashboard}
-      />
-
-      <RelatorioVendasGrafico
-        serie={dashboardData?.serie_mes || []}
-        loading={loading || loadingDashboard}
-        titulo={`Vendas e leads — ${periodoLabel}`}
-        periodo={periodo}
-        dataInicio={dataInicio}
-        dataFim={dataFim}
-        serieAgrupamento={dashboardData?.serie_agrupamento}
-        onPeriodoChange={setPeriodo}
-        onDataInicioChange={setDataInicio}
-        onDataFimChange={setDataFim}
-        onBaixarPdf={handleBaixarPdfGrafico}
-      />
-
-      {!isVendedor && (
-        <div className="flex flex-wrap gap-2">
+      <div className="flex gap-1 overflow-x-auto border-b border-gray-200 dark:border-[#0d1f3c]">
+        {abasVisiveis.map((item) => (
           <button
+            key={item.id}
             type="button"
-            onClick={() => setPainel('gerar')}
-            className={`px-4 py-2 rounded-lg text-sm font-medium border ${
-              painel === 'gerar'
-                ? 'bg-[#0176d3] text-white border-[#0176d3]'
-                : 'bg-white dark:bg-[#16325c] text-gray-700 dark:text-gray-200 border-gray-200 dark:border-[#0d1f3c]'
-            }`}
+            onClick={() => trocarAba(item.id)}
+            className={`shrink-0 border-b-2 px-3 py-2 text-sm font-medium ${aba === item.id ? '' : 'text-gray-600 dark:text-gray-300'}`}
+            style={{
+              borderColor: aba === item.id ? cor : 'transparent',
+              color: aba === item.id ? cor : undefined,
+            }}
           >
-            Gerar Relatório
+            {item.label}
           </button>
-          <button
-            type="button"
-            onClick={() => setPainel('aprovacao')}
-            className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium border ${
-              painel === 'aprovacao'
-                ? 'bg-[#0176d3] text-white border-[#0176d3]'
-                : 'bg-white dark:bg-[#16325c] text-gray-700 dark:text-gray-200 border-gray-200 dark:border-[#0d1f3c]'
-            }`}
-          >
-            <FileCheck size={16} />
-            Aprovação/Prestador
-          </button>
-        </div>
-      )}
+        ))}
+      </div>
 
-      {mostrarAprovacao && (
+      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-4">
+        <select
+          value={periodo}
+          onChange={(e) => { setPeriodo(e.target.value); setPagina(1); }}
+          className="rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm dark:border-gray-600 dark:bg-gray-700 dark:text-white"
+          aria-label="Período"
+        >
+          {PERIODOS.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
+        </select>
+        {periodo === 'personalizado' ? (
+          <>
+            <input type="date" value={dataInicio} onChange={(e) => { setDataInicio(e.target.value); setPagina(1); }} className="rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm dark:border-gray-600 dark:bg-gray-700 dark:text-white" aria-label="Data inicial" />
+            <input type="date" value={dataFim} onChange={(e) => { setDataFim(e.target.value); setPagina(1); }} className="rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm dark:border-gray-600 dark:bg-gray-700 dark:text-white" aria-label="Data final" />
+          </>
+        ) : null}
+        {!restrito ? (
+          <select
+            value={vendedorId}
+            onChange={(e) => { setVendedorId(e.target.value); setPagina(1); }}
+            className="rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm dark:border-gray-600 dark:bg-gray-700 dark:text-white"
+            aria-label="Vendedor"
+          >
+            <option value="">Todos os vendedores</option>
+            {vendedores.map((item) => <option key={item.id} value={String(item.id)}>{item.nome}</option>)}
+          </select>
+        ) : null}
+        <select
+          value={prestadoraId}
+          onChange={(e) => { setPrestadoraId(e.target.value); setPagina(1); }}
+          className="rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm dark:border-gray-600 dark:bg-gray-700 dark:text-white"
+          aria-label="Prestadora"
+        >
+          <option value="">Todas as prestadoras</option>
+          {empresasPrestadoras.map((item) => <option key={item.id} value={String(item.id)}>{item.nome}</option>)}
+        </select>
+        {aba === 'vendas' ? (
+          <>
+            <select
+              value={situacao}
+              onChange={(e) => { setSituacao(e.target.value); setPagina(1); }}
+              className="rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm dark:border-gray-600 dark:bg-gray-700 dark:text-white"
+              aria-label="Situação"
+            >
+              {SITUACOES.map((item) => <option key={item.value || 'ganhas'} value={item.value}>{item.label}</option>)}
+            </select>
+            <select
+              value={produtoId}
+              onChange={(e) => { setProdutoId(e.target.value); setPagina(1); }}
+              className="rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm dark:border-gray-600 dark:bg-gray-700 dark:text-white"
+              aria-label="Produto ou serviço"
+            >
+              <option value="">Todos os produtos e serviços</option>
+              {produtos.map((item) => <option key={item.id} value={String(item.id)}>{item.nome}</option>)}
+            </select>
+          </>
+        ) : null}
+      </div>
+
+      {aba === 'vendas' && situacao ? (
+        <p className="text-xs text-gray-500 dark:text-gray-400">
+          Os indicadores continuam nas vendas ganhas. A tabela segue a situação escolhida.
+        </p>
+      ) : null}
+
+      {aprovacaoAberta ? (
         <RelatoriosComissao
           empresasPrestadoras={empresasPrestadoras}
           vendedores={vendedores}
           isVendedor={isVendedor}
           painel
-          onVoltar={() => setPainel('gerar')}
+          onVoltar={() => setAprovacaoAberta(false)}
         />
+      ) : esperaDatas ? (
+        <p className="py-10 text-center text-sm text-gray-500">Informe o início e o fim do período.</p>
+      ) : (
+        <div className={carregando ? 'opacity-60' : undefined}>
+          <RelatoriosPainel
+            dados={dados}
+            carregando={carregando || loading}
+            erro={erro}
+            cor={cor}
+            slug={slug}
+            onPagina={setPagina}
+          />
+        </div>
       )}
 
-      {!mostrarAprovacao && (
-        <RelatorioForm
-          tipoRelatorio={tipoRelatorio}
-          periodo={periodo}
-          dataInicio={dataInicio}
-          dataFim={dataFim}
-          vendedorSelecionado={vendedorSelecionado}
-          vendedores={vendedores}
-          empresasPrestadoras={empresasPrestadoras}
-          empresaPrestadoraSelecionada={empresaPrestadoraSelecionada}
-          isVendedor={isVendedor && !controleQualidade}
-          gerando={gerando}
-          loading={loading}
-          onTipoChange={setTipoRelatorio}
-          onPeriodoChange={setPeriodo}
-          onDataInicioChange={setDataInicio}
-          onDataFimChange={setDataFim}
-          onVendedorChange={setVendedorSelecionado}
-          onEmpresaPrestadoraChange={setEmpresaPrestadoraSelecionada}
-          onGerar={handleGerar}
-        />
-      )}
-
-      {isVendedor && (
+      {isVendedor && aba === 'comissoes' && !aprovacaoAberta ? (
         <RelatoriosComissao
           empresasPrestadoras={empresasPrestadoras}
           vendedores={vendedores}
           isVendedor={isVendedor}
         />
-      )}
-
-      <div className="bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-800 rounded-lg p-4">
-        <h3 className="text-sm font-semibold text-blue-800 dark:text-blue-300 mb-2">Sobre os Relatórios</h3>
-        <ul className="text-sm text-blue-700 dark:text-blue-400 space-y-1">
-          <li>• <strong>Total de Vendas:</strong> Resumo geral de todas as vendas fechadas no período</li>
-          <li>• <strong>Vendas por Vendedor:</strong> Detalhamento individual com valores de comissão</li>
-          <li>• <strong>Exportar comissões (PDF):</strong> Relatório pontual para download ou e-mail</li>
-          <li>• <strong>Aprovação/Prestador:</strong> Relatório da loja para a prestadora, com os clientes fechados e ganhos. Pessoa jurídica sai pela razão social.</li>
-          <li>• <strong>Notas fiscais:</strong> NFS-e emitidas no período. Uma empresa prestadora ou o total de todas. O tomador é a empresa.</li>
-          <li>• <strong>Controle de qualidade:</strong> Nome, telefone e histórico de negociação de cada venda fechada</li>
-          <li>• Os relatórios incluem apenas oportunidades com status &quot;Fechado ganho&quot;</li>
-        </ul>
-      </div>
+      ) : null}
     </div>
   );
 }

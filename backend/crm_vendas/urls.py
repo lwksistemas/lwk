@@ -45,6 +45,7 @@ from .views_google_calendar import (
     google_calendar_status,
     google_calendar_sync,
 )
+from .views_relatorios_painel import relatorios_painel
 from .views_relatorio_comissao import (
     confirmar_pagamento_manual_view,
     criar_relatorio_comissao_view,
@@ -101,6 +102,7 @@ urlpatterns = [
     path("produtos-servicos/importar-pdf/", CatalogoPdfPreviewView.as_view()),
     path("produtos-servicos/importar-pdf/confirmar/", CatalogoPdfImportarView.as_view()),
     path("relatorios/gerar/", gerar_relatorio),
+    path("relatorios/painel/", relatorios_painel),
     path("financeiro/resumo/", financeiro_crm_resumo),
     path("financeiro/relatorio/", financeiro_crm_relatorio_pdf),
     path("financeiro/sync-comissoes/", financeiro_crm_sync_comissoes),

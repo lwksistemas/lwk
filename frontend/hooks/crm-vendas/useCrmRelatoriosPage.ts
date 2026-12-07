@@ -9,7 +9,6 @@ import {
   CRM_GRAFICO_PERIODOS,
   downloadBlobPdf,
   parseBlobErrorDetail,
-  type CrmRelatorioDashboardData,
   type CrmRelatorioEmpresaPrestadora,
   type CrmRelatorioVendedor,
   type CrmSerieAgrupamento,
@@ -32,37 +31,10 @@ export function useCrmRelatoriosPage() {
   const [gerando, setGerando] = useState(false);
   const [vendedores, setVendedores] = useState<CrmRelatorioVendedor[]>([]);
   const [empresasPrestadoras, setEmpresasPrestadoras] = useState<CrmRelatorioEmpresaPrestadora[]>([]);
-  const [dashboardData, setDashboardData] = useState<CrmRelatorioDashboardData | null>(null);
   const [loading, setLoading] = useState(true);
-  const [loadingDashboard, setLoadingDashboard] = useState(false);
-  const [metaPronta, setMetaPronta] = useState(false);
   const [isVendedor, setIsVendedor] = useState(false);
   const [controleQualidade, setControleQualidade] = useState(false);
   const [meuVendedorId, setMeuVendedorId] = useState<number | null>(null);
-
-  const carregarDashboard = useCallback(async () => {
-    if (periodo === 'personalizado' && (!dataInicio || !dataFim)) {
-      return;
-    }
-    setLoadingDashboard(true);
-    try {
-      const params = new URLSearchParams({ periodo });
-      if (periodo === 'personalizado') {
-        params.set('data_inicio', dataInicio);
-        params.set('data_fim', dataFim);
-      }
-      const agrup = agrupamentoDoPeriodo(periodo);
-      if (agrup) params.set('serie_agrupamento', agrup);
-      const resD = await apiClient.get<CrmRelatorioDashboardData>(
-        `/crm-vendas/dashboard/?${params.toString()}`,
-      );
-      setDashboardData(resD.data);
-    } catch (err) {
-      logger.warn('Erro ao carregar dashboard de relatórios:', err);
-    } finally {
-      setLoadingDashboard(false);
-    }
-  }, [periodo, dataInicio, dataFim]);
 
   useEffect(() => {
     (async () => {
@@ -97,15 +69,9 @@ export function useCrmRelatoriosPage() {
         logger.warn('Erro ao carregar dados:', err);
       } finally {
         setLoading(false);
-        setMetaPronta(true);
       }
     })();
   }, []);
-
-  useEffect(() => {
-    if (!metaPronta) return;
-    void carregarDashboard();
-  }, [carregarDashboard, metaPronta]);
 
   useEffect(() => {
     if (isVendedor && !controleQualidade && tipoRelatorio === 'vendas_total') {
@@ -187,7 +153,7 @@ export function useCrmRelatoriosPage() {
         periodo,
         acao: 'pdf',
       };
-      const agrup = agrupamentoDoPeriodo(periodo) || dashboardData?.serie_agrupamento;
+      const agrup = agrupamentoDoPeriodo(periodo);
       if (agrup) payload.serie_agrupamento = agrup;
       if (periodo === 'personalizado') {
         payload.data_inicio = dataInicio;
@@ -207,7 +173,7 @@ export function useCrmRelatoriosPage() {
       );
       toast.error(msg);
     }
-  }, [periodo, dataInicio, dataFim, dashboardData?.serie_agrupamento, toast]);
+  }, [periodo, dataInicio, dataFim, toast]);
 
   return {
     periodo,
@@ -225,9 +191,9 @@ export function useCrmRelatoriosPage() {
     gerando,
     vendedores,
     empresasPrestadoras,
-    dashboardData,
+    dashboardData: null,
     loading,
-    loadingDashboard,
+    loadingDashboard: false,
     isVendedor,
     controleQualidade,
     handleGerar,

@@ -56,7 +56,7 @@ const ROTULOS: Record<string, string> = {
   carteira: 'Clientes na carteira',
   oportunidades: 'Oportunidades',
   negociacao: 'Em negociação',
-  propostas: 'Propostas enviadas',
+  propostas: 'Propostas em aberto',
   contratados: 'Serviços contratados',
   acompanhamento: 'Em acompanhamento',
   sem_retorno: 'Sem retorno',
@@ -74,6 +74,13 @@ function textoIndicador(item: IndicadorRelatorio | undefined): string {
   if (item.tipo === 'percentual') return `${item.valor.toLocaleString('pt-BR')}%`;
   if (item.tipo === 'numero') return item.valor.toLocaleString('pt-BR');
   return item.valor.toLocaleString('pt-BR');
+}
+
+function textoPercentual(valor: unknown): string {
+  if (valor == null || valor === '') return 'Sem dados';
+  const numero = typeof valor === 'number' ? valor : Number(String(valor).replace(',', '.'));
+  if (!Number.isFinite(numero)) return 'Sem dados';
+  return `${numero.toLocaleString('pt-BR', { maximumFractionDigits: 1 })}%`;
 }
 
 function moedaTooltip(valor: unknown): string {
@@ -141,7 +148,9 @@ export function RelatoriosPainel({
             const ativo = recorte === chave;
             const titulo = chave === 'melhor_mes'
               ? (dados.agrupamento === 'dia' ? 'Melhor dia' : 'Melhor mês')
-              : (ROTULOS[chave] || chave);
+              : chave === 'quantidade' && dados.aba === 'notas_fiscais'
+                ? 'Notas emitidas'
+                : (ROTULOS[chave] || chave);
             const apoio = item.disponivel && item.rotulo && item.rotulo !== 'Não disponível' && item.rotulo.length <= 42 ? item.rotulo : '';
             const corpo = (
               <>
@@ -150,7 +159,13 @@ export function RelatoriosPainel({
                 <p className="h-4 truncate text-[11px] leading-4 text-gray-500 dark:text-gray-400" title={item.rotulo || ''}>{apoio}</p>
               </>
             );
-            const classe = `flex h-[4.75rem] flex-col justify-center rounded-xl border px-3 text-left dark:bg-[#16325c] ${ativo ? 'border-[#0176d3] ring-1 ring-[#0176d3]' : 'border-gray-200 dark:border-[#0d1f3c]'} ${chave === 'sem_retorno' ? 'border-amber-300 bg-amber-50 dark:bg-amber-950/20' : chave === 'acoes_atrasadas' ? 'border-red-300 bg-red-50 dark:bg-red-950/20' : 'bg-white'}`;
+            const quantidade = typeof item.valor === 'number' ? item.valor : 0;
+            const destaque = chave === 'sem_retorno' && quantidade > 0
+              ? 'border-amber-300 bg-amber-50 dark:bg-amber-950/20'
+              : chave === 'acoes_atrasadas' && quantidade > 0
+                ? 'border-red-300 bg-red-50 dark:bg-red-950/20'
+                : 'bg-white';
+            const classe = `flex h-[4.75rem] flex-col justify-center rounded-xl border px-3 text-left dark:bg-[#16325c] ${ativo ? 'border-[#0176d3] ring-1 ring-[#0176d3]' : 'border-gray-200 dark:border-[#0d1f3c]'} ${destaque}`;
             if (!clicavel) {
               return <article key={chave} className={classe}>{corpo}</article>;
             }
@@ -177,7 +192,7 @@ export function RelatoriosPainel({
         <p className="flex flex-wrap gap-3 text-xs text-gray-500 dark:text-gray-400">
           <span className="inline-flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-sm bg-amber-200" /> Sem retorno: aberta, sem próxima atividade e mais de 30 dias sem contato. Sem atividade, a conta começa na criação</span>
           <span className="inline-flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-sm bg-red-200" /> Ação atrasada: atividade pendente com data vencida</span>
-          <span>Clientes conta pessoas. Oportunidades e a tabela contam negociações. O clique no indicador filtra essas linhas.</span>
+          <span>Clientes conta pessoas. Oportunidades conta as criadas no período. A tabela também inclui as ganhas no período que foram criadas antes, por isso pode ter mais linhas.</span>
         </p>
       ) : null}
 
@@ -372,8 +387,8 @@ function SerieLinha({ dados, chave, nome, cor, percentual = false }: { dados: Ar
       <LineChart data={dados}>
         <CartesianGrid strokeDasharray="3 3" stroke="#e5e7eb" />
         <XAxis dataKey="rotulo" tick={{ fontSize: 12 }} />
-        <YAxis allowDecimals={false} tick={{ fontSize: 12 }} tickFormatter={percentual ? (valor) => `${valor}%` : eixoReais} width={percentual ? 48 : 84} />
-        <Tooltip formatter={(valor) => (percentual ? (valor == null || valor === '' ? 'Sem dados' : `${valor}%`) : moedaTooltip(valor))} />
+        <YAxis allowDecimals={false} tick={{ fontSize: 12 }} tickFormatter={percentual ? textoPercentual : eixoReais} width={percentual ? 48 : 84} />
+        <Tooltip formatter={(valor) => (percentual ? textoPercentual(valor) : moedaTooltip(valor))} />
         <Line type="monotone" dataKey={chave} name={nome} stroke={cor} strokeWidth={2} dot={{ r: 3 }} connectNulls={false} />
       </LineChart>
     </ResponsiveContainer>

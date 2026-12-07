@@ -48,7 +48,7 @@ ETAPAS_ABERTAS = ("prospecting", "qualification", "proposal", "negotiation")
 ETAPA_ROTULO = {
     "prospecting": "Prospecção",
     "qualification": "Qualificação",
-    "proposal": "Proposta enviada",
+    "proposal": "Proposta em aberto",
     "negotiation": "Em negociação",
     "closed_won": "Contratado",
     "closed_lost": "Perdida",
@@ -751,10 +751,10 @@ def _funil(oportunidades, inicio, fim):
     etapas = [
         ("Prospecção", criadas.filter(etapa="prospecting").count()),
         ("Qualificação", criadas.filter(etapa="qualification").count()),
-        ("Proposta", criadas.filter(etapa="proposal").count()),
+        ("Propostas em aberto", criadas.filter(etapa="proposal").count()),
         ("Negociação", criadas.filter(etapa="negotiation").count()),
-        ("Ganhas desta coorte", criadas.filter(etapa="closed_won").count()),
-        ("Perdidas desta coorte", criadas.filter(etapa="closed_lost").count()),
+        ("Oportunidades ganhas", criadas.filter(etapa="closed_won").count()),
+        ("Oportunidades perdidas", criadas.filter(etapa="closed_lost").count()),
     ]
     funil = [{
         "nome": "Oportunidades criadas",

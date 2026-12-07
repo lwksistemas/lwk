@@ -10,12 +10,18 @@ from crm_vendas.periodo import calcular_intervalo_datas
 from crm_vendas.relatorios_painel import PainelRelatorioErro, resolver_acesso
 from crm_vendas.relatorios_painel_xlsx import planilha_da_aba
 from crm_vendas.relatorios_painel_calc import (
+    classificar_retorno,
     crescimento_percentual,
+    formatar_telefone,
     media_mensal,
     meses_considerados,
     periodo_anterior,
+    periodo_equivalente,
     periodo_incompleto,
+    repartir_comissoes,
     taxa_percentual,
+    texto_conversao,
+    texto_intervalos,
     ticket_medio,
 )
 
@@ -41,6 +47,49 @@ class RelatoriosPainelCalcTests(SimpleTestCase):
         self.assertEqual(crescimento_percentual(150, 100), 50)
         inicio, fim = periodo_anterior(date(2026, 3, 1), date(2026, 3, 31))
         self.assertEqual((fim - inicio).days, 30)
+
+    def test_periodo_incompleto_compara_o_mesmo_trecho(self):
+        inicio, fim, modo = periodo_equivalente(date(2026, 12, 1), date(2026, 12, 7))
+        self.assertEqual(modo, "calendario")
+        self.assertEqual(inicio, date(2026, 11, 1))
+        self.assertEqual(fim, date(2026, 11, 7))
+        texto = texto_intervalos(date(2026, 12, 1), date(2026, 12, 7), inicio, fim, modo)
+        self.assertIn("01/12/2026", texto)
+        self.assertIn("07/11/2026", texto)
+        meio_inicio, meio_fim, meio_modo = periodo_equivalente(date(2026, 12, 3), date(2026, 12, 7))
+        self.assertEqual(meio_modo, "duracao")
+        self.assertEqual((meio_fim - meio_inicio).days, 4)
+
+    def test_conversao_separa_vendas_de_leads(self):
+        self.assertEqual(texto_conversao(1, 3), "33,3% (1 de 3)")
+        self.assertIsNone(texto_conversao(0, 0))
+
+    def test_comissao_nao_entra_em_duas_etapas(self):
+        partes = repartir_comissoes(
+            {1: 100, 2: 40, 3: 60, 4: 25},
+            [
+                {"status": "pendente_aprovacao", "pago": False, "ids": [2, 3]},
+                {"status": "pago", "pago": True, "ids": [3]},
+                {"status": "nfse_emitida", "pago": False, "ids": [4]},
+                {"status": "reprovado", "pago": False, "ids": [1]},
+            ],
+        )
+        self.assertEqual(partes["geracao"], 100)
+        self.assertEqual(partes["aprovacao"], 40)
+        self.assertEqual(partes["pagamento"], 25)
+        self.assertEqual(partes["recebida"], 60)
+        self.assertEqual(sum(partes.values()), 225)
+
+    def test_sem_retorno_comeca_no_31_dia(self):
+        self.assertEqual(classificar_retorno(True, False, 30), "")
+        self.assertEqual(classificar_retorno(True, False, 31), "sem_retorno")
+        self.assertEqual(classificar_retorno(True, False, None), "sem_retorno")
+        self.assertEqual(classificar_retorno(True, True, 90), "")
+        self.assertEqual(classificar_retorno(False, False, 90), "")
+
+    def test_telefone_brasileiro(self):
+        self.assertEqual(formatar_telefone("11999998888"), "(11) 99999-8888")
+        self.assertEqual(formatar_telefone("1133334444"), "(11) 3333-4444")
 
     def test_ano_anterior_e_ultimos_12_meses(self):
         inicio, fim = calcular_intervalo_datas("ano_anterior")

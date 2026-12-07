@@ -49,7 +49,7 @@ const CARDS: Array<{
 ];
 
 function textoIndicador(item: IndicadorRelatorio | undefined): string {
-  if (!item || !item.disponivel || item.valor == null) return item?.rotulo || 'Não disponível';
+  if (!item || !item.disponivel || item.valor == null) return 'Não disponível';
   if (item.tipo === 'dinheiro') return formatCrmBrl(item.valor);
   if (item.tipo === 'percentual') return `${item.valor.toLocaleString('pt-BR')}%`;
   if (item.tipo === 'numero') return item.valor.toLocaleString('pt-BR', { maximumFractionDigits: 1 });
@@ -63,7 +63,7 @@ function eixoReais(valor: unknown): string {
 }
 
 function textoCrescimento(item: IndicadorRelatorio | undefined): string | null {
-  if (!item || !item.disponivel || item.valor == null) return item?.rotulo || null;
+  if (!item || !item.disponivel || item.valor == null) return null;
   const sinal = item.valor > 0 ? '+' : '';
   return `${sinal}${item.valor.toLocaleString('pt-BR')}% vs período anterior`;
 }
@@ -103,6 +103,11 @@ export function RelatoriosVisaoGeral({ dados, cor }: { dados: PainelRelatorio; c
           );
         })}
       </div>
+      {dados.periodo?.comparacao ? (
+        <p className="shrink-0 text-[11px] leading-4 text-gray-500 dark:text-gray-400" title={dados.periodo.comparacao}>
+          Crescimento: {dados.periodo.comparacao}
+        </p>
+      ) : null}
 
       <div className="grid min-h-0 flex-1 grid-cols-1 gap-2 md:grid-cols-2 xl:grid-cols-3">
         <Grafico titulo="Evolução de vendas" cor={cor}>

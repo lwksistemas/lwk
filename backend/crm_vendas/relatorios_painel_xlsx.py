@@ -48,6 +48,8 @@ def planilha_da_aba(payload: dict) -> bytes:
                 valor = item.get("rotulo") or "Não disponível"
             elif isinstance(item, dict):
                 valor = item.get("valor")
+                if item.get("rotulo"):
+                    valor = f"{valor} — {item.get('rotulo')}"
             else:
                 valor = item
             corpo.append([_ROTULOS.get(chave, chave), "" if valor is None else valor])

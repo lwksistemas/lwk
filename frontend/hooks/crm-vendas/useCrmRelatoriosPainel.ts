@@ -31,13 +31,24 @@ export interface TabelaRelatorio {
 
 export interface PainelRelatorio {
   aba: AbaRelatorio;
-  periodo: { chave: string; inicio: string; fim: string; meses: number; incompleto: boolean };
+  periodo: {
+    chave: string;
+    inicio: string;
+    fim: string;
+    meses: number;
+    incompleto: boolean;
+    anterior_inicio?: string;
+    anterior_fim?: string;
+    comparacao?: string;
+  };
+  agrupamento?: 'dia' | 'mes';
   indicadores: Record<string, IndicadorRelatorio>;
   serie?: Array<Record<string, string | number | null>>;
   serie_comissao?: Array<Record<string, string | number | null>>;
   por_vendedor?: Array<Record<string, string | number | null>>;
   por_prestadora?: Array<Record<string, string | number | null>>;
-  funil?: Array<{ nome: string; quantidade: number; percentual: number | null }>;
+  funil?: Array<{ nome: string; quantidade: number; percentual: number | null; criterio?: string }>;
+  movimentacao?: Array<{ nome: string; quantidade: number; criterio: string }>;
   serie_conversao?: Array<{ rotulo: string; conversao: number | null }>;
   tickets?: Array<Record<string, string | number | null>>;
   distribuicao?: Array<{ nome: string; valor: number }>;

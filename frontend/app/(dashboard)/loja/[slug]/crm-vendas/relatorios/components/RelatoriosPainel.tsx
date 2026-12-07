@@ -41,9 +41,13 @@ const ROTULOS: Record<string, string> = {
   crescimento: 'Crescimento',
   total: 'Total de comissões',
   media_mensal: 'Média mensal',
+  calculadas: 'Comissões calculadas',
+  aguardando_relatorio: 'Aguardando geração de relatório',
+  aguardando_aprovacao: 'Aguardando aprovação',
+  aguardando_pagamento: 'Aguardando pagamento',
+  recebidas: 'Comissões recebidas',
   previstas: 'Comissões previstas',
   aprovadas: 'Comissões aprovadas',
-  recebidas: 'Comissões recebidas',
   pendentes: 'Pendentes de recebimento',
   percentual: 'Percentual médio',
   quantidade: 'Quantidade',
@@ -51,6 +55,7 @@ const ROTULOS: Record<string, string> = {
   canceladas: 'Notas canceladas',
   pendencias: 'Pendências de emissão',
   carteira: 'Clientes na carteira',
+  oportunidades: 'Oportunidades',
   negociacao: 'Em negociação',
   propostas: 'Propostas enviadas',
   contratados: 'Serviços contratados',
@@ -64,7 +69,7 @@ const ROTULOS: Record<string, string> = {
 };
 
 function textoIndicador(item: IndicadorRelatorio | undefined): string {
-  if (!item || !item.disponivel || item.valor == null) return item?.rotulo || 'Não disponível';
+  if (!item || !item.disponivel || item.valor == null) return 'Não disponível';
   if (item.tipo === 'dinheiro') return formatCrmBrl(item.valor);
   if (item.tipo === 'percentual') return `${item.valor.toLocaleString('pt-BR')}%`;
   if (item.tipo === 'numero') return item.valor.toLocaleString('pt-BR');
@@ -120,6 +125,9 @@ export function RelatoriosPainel({
         </p>
       ) : null}
 
+      {dados.periodo?.comparacao && (dados.aba === 'vendas' || dados.aba === 'comissoes' || dados.aba === 'graficos') ? (
+        <p className="text-xs text-gray-500 dark:text-gray-400">Crescimento: {dados.periodo.comparacao}</p>
+      ) : null}
       {dados.periodo?.incompleto ? (
         <p className="text-xs text-gray-500 dark:text-gray-400">
           Período incompleto: a média reparte o total pelos meses do intervalo, inclusive os que não tiveram movimento.
@@ -131,13 +139,18 @@ export function RelatoriosPainel({
           {indicadores.map(([chave, item]) => {
             const clicavel = dados.aba === 'qualidade' && Boolean(onRecorte) && chave !== 'satisfacao' && chave !== 'tempo_resposta' && chave !== 'cumprimento_acoes';
             const ativo = recorte === chave;
+            const titulo = chave === 'melhor_mes'
+              ? (dados.agrupamento === 'dia' ? 'Melhor dia' : 'Melhor mês')
+              : (ROTULOS[chave] || chave);
+            const apoio = item.rotulo && item.rotulo.length <= 42 ? item.rotulo : '';
             const corpo = (
               <>
-                <p className="truncate text-xs text-gray-500 dark:text-gray-400">{ROTULOS[chave] || chave}</p>
+                <p className="truncate text-xs text-gray-500 dark:text-gray-400" title={titulo}>{titulo}</p>
                 <p className={`truncate text-lg font-bold leading-tight ${!item.disponivel ? 'text-gray-400' : 'text-gray-900 dark:text-white'}`}>{textoIndicador(item)}</p>
+                <p className="h-4 truncate text-[11px] leading-4 text-gray-500 dark:text-gray-400" title={item.rotulo || ''}>{apoio}</p>
               </>
             );
-            const classe = `flex h-16 flex-col justify-center rounded-xl border bg-white px-3 text-left dark:bg-[#16325c] ${ativo ? 'border-[#0176d3] ring-1 ring-[#0176d3]' : 'border-gray-200 dark:border-[#0d1f3c]'} ${chave === 'sem_retorno' ? 'bg-amber-50 dark:bg-amber-950/20' : ''}`;
+            const classe = `flex h-[4.75rem] flex-col justify-center rounded-xl border bg-white px-3 text-left dark:bg-[#16325c] ${ativo ? 'border-[#0176d3] ring-1 ring-[#0176d3]' : 'border-gray-200 dark:border-[#0d1f3c]'} ${chave === 'sem_retorno' ? 'bg-amber-50 dark:bg-amber-950/20' : ''}`;
             if (!clicavel) {
               return <article key={chave} className={classe}>{corpo}</article>;
             }
@@ -152,12 +165,19 @@ export function RelatoriosPainel({
 
       {dados.aba === 'comissoes' ? (
         <p className="text-xs text-gray-500 dark:text-gray-400">
-          Previstas são a comissão das vendas ganhas. Aprovadas, pendentes e recebidas vêm dos relatórios de aprovação. A emissão da NFS-e só conta como recebida quando o pagamento já foi registrado.
+          As quatro etapas somam as comissões calculadas e cada venda entra em uma só. Relatório reprovado ou cancelado não cobre a venda. A NFS-e sem pagamento registrado não conta como recebida. A tabela abaixo preserva os relatórios já gerados.
         </p>
       ) : null}
       {dados.aba === 'vendedores' ? (
         <p className="text-xs text-gray-500 dark:text-gray-400">
-          A soma de leads desta tabela considera só vendedores com venda ganha no período. Leads sem vendedor ou de quem não fechou venda ficam de fora. A meta aparece como Não disponível quando não há meta cadastrada.
+          Conversão = leads criados no período que já têm alguma venda ganha, dividido pelos leads criados no período. A coluna Vendas conta oportunidades fechadas no período e pode incluir leads mais antigos. Quem só teve leads também aparece. Sem meta cadastrada, a coluna fica Não disponível.
+        </p>
+      ) : null}
+      {dados.aba === 'qualidade' ? (
+        <p className="flex flex-wrap gap-3 text-xs text-gray-500 dark:text-gray-400">
+          <span className="inline-flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-sm bg-amber-200" /> Sem retorno: aberta, sem próxima atividade e último contato há mais de 30 dias</span>
+          <span className="inline-flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-sm bg-red-200" /> Ação atrasada: atividade pendente com data vencida</span>
+          <span>Clientes conta pessoas. Oportunidades e a tabela contam negociações. O clique no indicador filtra essas linhas.</span>
         </p>
       ) : null}
 
@@ -217,7 +237,7 @@ export function RelatoriosPainel({
           <>
             <Grafico titulo="Comissões por prestadora"><Barras itens={dados.por_prestadora || []} chave="comissao" nome="Comissões" cor="#7c3aed" /></Grafico>
             <Grafico titulo="Comissões por vendedor"><Barras itens={dados.por_vendedor || []} chave="comissao" nome="Comissões" cor="#7c3aed" /></Grafico>
-            <Grafico titulo="Distribuição por situação"><Barras itens={dados.distribuicao || []} chave="valor" nome="Valor" cor={cor} /></Grafico>
+            <Grafico titulo="Distribuição por situação"><Barras itens={dados.distribuicao || []} chave="valor" nome="Comissões" cor="#7c3aed" rotulo /></Grafico>
           </>
         ) : null}
 
@@ -240,20 +260,38 @@ export function RelatoriosPainel({
         ) : null}
 
         {(dados.aba === 'graficos' || dados.aba === 'qualidade') && dados.funil && dados.funil.length > 0 ? (
-          <Grafico titulo="Funil">
+          <Grafico titulo="Conversão da coorte">
             <p className="mb-2 text-[11px] text-gray-500">
-              Conta leads com oportunidade criada no período. Contratados usam a data de fechamento, então essa etapa pode passar da anterior.
+              Percentual sobre as oportunidades criadas no período. Cada uma está em uma etapa só; não é uma sequência de avanço.
             </p>
             <ul className="space-y-2">
               {dados.funil.map((faixa) => (
                 <li key={faixa.nome}>
                   <div className="mb-1 flex justify-between gap-2 text-xs text-gray-600 dark:text-gray-300">
-                    <span className="min-w-0">{faixa.nome}</span>
+                    <span className="min-w-0" title={faixa.criterio || faixa.nome}>{faixa.nome}</span>
                     <span className="shrink-0">{faixa.quantidade}{faixa.percentual != null ? ` (${faixa.percentual.toLocaleString('pt-BR')}%)` : ''}</span>
                   </div>
                   <div className="h-3 overflow-hidden rounded-full bg-gray-100 dark:bg-[#0d1f3c]">
                     <div className="h-full rounded-full" style={{ width: `${Math.min(faixa.percentual || 0, 100)}%`, backgroundColor: cor }} />
                   </div>
+                </li>
+              ))}
+            </ul>
+          </Grafico>
+        ) : null}
+        {(dados.aba === 'graficos' || dados.aba === 'qualidade') && dados.movimentacao && dados.movimentacao.length > 0 ? (
+          <Grafico titulo="Movimentação no período">
+            <p className="mb-2 text-[11px] text-gray-500">
+              Cada linha usa a própria data. Estes números não compõem o percentual da coorte.
+            </p>
+            <ul className="space-y-2">
+              {dados.movimentacao.map((faixa) => (
+                <li key={faixa.nome} className="flex items-start justify-between gap-3 text-xs text-gray-700 dark:text-gray-200">
+                  <span>
+                    <span className="block">{faixa.nome}</span>
+                    <span className="text-[11px] text-gray-500">{faixa.criterio}</span>
+                  </span>
+                  <span className="shrink-0 font-semibold">{faixa.quantidade}</span>
                 </li>
               ))}
             </ul>
@@ -368,29 +406,45 @@ function Rosca({ itens, cor }: { itens: Array<Record<string, string | number | n
   const fatias = itens.filter((item) => Number(item.valor || 0) > 0);
   if (fatias.length === 0) return <p className="py-8 text-center text-sm text-gray-500">{itens.length ? 'Nenhum valor no período' : 'Sem dados'}</p>;
   const total = fatias.reduce((soma, item) => soma + Number(item.valor || 0), 0);
+  const cores = [cor, ...CORES.filter((item) => item.toLowerCase() !== cor.toLowerCase())];
   return (
-    <div className="flex items-center gap-3">
-      <ResponsiveContainer width="58%" height={220}>
-        <PieChart>
-          <Pie data={fatias} dataKey="valor" nameKey="nome" innerRadius="58%" outerRadius="88%">
-            {fatias.map((item, indice) => (
-              <Cell key={String(item.nome)} fill={indice === 0 ? cor : CORES[indice % CORES.length]} />
-            ))}
-          </Pie>
-          <Tooltip formatter={(valor) => {
-            const numero = Number(valor);
-            const pct = total > 0 ? ` (${((numero / total) * 100).toLocaleString('pt-BR', { maximumFractionDigits: 1 })}%)` : '';
-            return `${moedaTooltip(valor)}${pct}`;
-          }} />
-        </PieChart>
-      </ResponsiveContainer>
-      <ul className="min-w-0 flex-1 space-y-1 text-xs text-gray-600 dark:text-gray-300">
-        {fatias.map((item) => (
-          <li key={String(item.nome)} className="flex justify-between gap-2">
-            <span className="min-w-0 break-words" title={String(item.nome)}>{item.nome}</span>
-            <span className="shrink-0">{moedaTooltip(item.valor)}</span>
-          </li>
-        ))}
+    <div className="flex h-[220px] items-center gap-3">
+      <div className="relative aspect-square h-full max-w-[58%]">
+        <ResponsiveContainer width="100%" height="100%">
+          <PieChart>
+            <Pie data={fatias} dataKey="valor" nameKey="nome" innerRadius="58%" outerRadius="88%" paddingAngle={2}>
+              {fatias.map((item, indice) => (
+                <Cell key={String(item.nome)} fill={cores[indice % cores.length]} />
+              ))}
+            </Pie>
+            <Tooltip formatter={(valor) => {
+              const numero = Number(valor);
+              const pct = total > 0 ? ` (${((numero / total) * 100).toLocaleString('pt-BR', { maximumFractionDigits: 1 })}%)` : '';
+              return `${moedaTooltip(valor)}${pct}`;
+            }} />
+          </PieChart>
+        </ResponsiveContainer>
+        <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center px-6 text-center">
+          <span className="text-xs font-bold leading-tight text-gray-900 dark:text-white">{moedaTooltip(total)}</span>
+          <span className="text-[11px] text-gray-500">Total</span>
+        </div>
+      </div>
+      <ul className="min-w-0 flex-1 space-y-1.5">
+        {fatias.map((item, indice) => {
+          const valor = Number(item.valor || 0);
+          const parte = total > 0 ? Math.round((valor / total) * 1000) / 10 : 0;
+          return (
+            <li key={String(item.nome)} className="min-w-0 text-xs leading-tight">
+              <span className="flex items-center gap-1.5 text-gray-700 dark:text-gray-200">
+                <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: cores[indice % cores.length] }} />
+                <span className="truncate" title={String(item.nome)}>{item.nome}</span>
+              </span>
+              <span className="block pl-4 font-medium text-gray-900 dark:text-white">
+                {moedaTooltip(valor)} ({parte.toLocaleString('pt-BR')}%)
+              </span>
+            </li>
+          );
+        })}
       </ul>
     </div>
   );
@@ -402,10 +456,10 @@ function TabelaRelatorio({ tabela, slug, onPagina, aviso = '' }: { tabela: Tabel
     <section className="overflow-hidden rounded-xl border border-gray-200 bg-white dark:border-[#0d1f3c] dark:bg-[#16325c]">
       <div className="overflow-x-auto">
         <table className="min-w-full text-left text-sm">
-          <thead className="bg-gray-50 text-xs uppercase text-gray-500 dark:bg-[#0d1f3c] dark:text-gray-400">
+          <thead className="bg-gray-50 text-xs text-gray-500 dark:bg-[#0d1f3c] dark:text-gray-400">
             <tr>
               {tabela.colunas.map((coluna) => (
-                <th key={coluna.chave} className="px-3 py-2 font-medium">{coluna.titulo}</th>
+                <th key={coluna.chave} className="whitespace-nowrap px-3 py-2 font-medium normal-case" title={coluna.titulo}>{coluna.titulo}</th>
               ))}
             </tr>
           </thead>
@@ -425,7 +479,7 @@ function TabelaRelatorio({ tabela, slug, onPagina, aviso = '' }: { tabela: Tabel
                     ? `/loja/${slug}/crm-vendas/pipeline`
                     : '';
                   return (
-                    <td key={coluna.chave} className="max-w-xs whitespace-normal break-words px-3 py-2 text-gray-800 dark:text-gray-100" title={texto}>
+                    <td key={coluna.chave} className="max-w-sm whitespace-normal break-words px-3 py-2 align-top text-gray-800 dark:text-gray-100" title={texto}>
                       {origem ? (
                         <Link href={origem} className="text-[#0176d3] hover:underline">{texto}</Link>
                       ) : texto}

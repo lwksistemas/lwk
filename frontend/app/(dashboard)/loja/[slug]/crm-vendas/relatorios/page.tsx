@@ -172,6 +172,7 @@ export default function RelatoriosPage() {
             empresa_prestadora_id: prestadoraId || undefined,
             produto_id: filtro.produtoId || undefined,
             situacao: filtro.situacao || undefined,
+            recorte: filtro.recorte || undefined,
             formato: 'xlsx',
           },
           responseType: 'blob',

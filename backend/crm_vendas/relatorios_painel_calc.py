@@ -24,6 +24,116 @@ def periodo_anterior(inicio: date, fim: date) -> tuple[date, date]:
     return anterior_fim - timedelta(days=dias - 1), anterior_fim
 
 
+def _desloca_meses(dia: date, meses: int) -> date:
+    mes = dia.month - meses
+    ano = dia.year
+    while mes <= 0:
+        mes += 12
+        ano -= 1
+    ultimo = calendar.monthrange(ano, mes)[1]
+    return date(ano, mes, min(dia.day, ultimo))
+
+
+def periodo_equivalente(inicio: date, fim: date) -> tuple[date, date, str]:
+    """Intervalo usado no crescimento.
+
+    Período incompleto que começa no dia 1 recua o mesmo número de meses,
+    preservando o dia. Nos demais casos, o anterior tem a mesma duração
+    e termina na véspera.
+    """
+    if periodo_incompleto(inicio, fim) and inicio.day == 1:
+        meses = meses_considerados(inicio, fim)
+        return _desloca_meses(inicio, meses), _desloca_meses(fim, meses), "calendario"
+    anterior = periodo_anterior(inicio, fim)
+    return anterior[0], anterior[1], "duracao"
+
+
+def texto_intervalos(inicio: date, fim: date, anterior_inicio: date, anterior_fim: date, modo: str) -> str:
+    atual = f"{inicio.strftime('%d/%m/%Y')} a {fim.strftime('%d/%m/%Y')}"
+    anterior = f"{anterior_inicio.strftime('%d/%m/%Y')} a {anterior_fim.strftime('%d/%m/%Y')}"
+    if periodo_incompleto(inicio, fim) and modo == "calendario":
+        return f"{atual} contra {anterior}. O período atual está incompleto; o anterior é o mesmo trecho do intervalo comparado."
+    if periodo_incompleto(inicio, fim):
+        return f"{atual} contra {anterior}. O período atual está incompleto; o anterior tem a mesma quantidade de dias e termina na véspera."
+    return f"{atual} contra {anterior}."
+
+
+def agrupamento_da_serie(inicio: date, fim: date, periodo: str) -> str:
+    if periodo in ("ano_atual", "ano_anterior", "ultimos_12_meses", "semestre_atual"):
+        return "mes"
+    return "mes" if (fim - inicio).days > 31 else "dia"
+
+
+def rotulo_do_ponto(chave: str, agrupamento: str) -> str:
+    if agrupamento == "dia" and len(chave) >= 10:
+        ano, mes, dia = chave[:10].split("-")
+        return f"{dia}/{mes}/{ano}"
+    if agrupamento == "mes" and len(chave) >= 7:
+        ano, mes = chave[:7].split("-")
+        return f"{mes}/{ano}"
+    return chave
+
+
+def texto_conversao(convertidos: int, leads: int) -> str | None:
+    """Leads do período que já têm venda ganha, sobre os leads criados no período."""
+    if leads <= 0:
+        return None
+    taxa = taxa_percentual(convertidos, leads)
+    numero = f"{taxa:.1f}".replace(".", ",")
+    return f"{numero}% ({convertidos} de {leads})"
+
+
+def classificar_retorno(aberta: bool, tem_atividade_futura: bool, dias_desde_ultimo: int | None) -> str:
+    """Sem retorno a partir do 31º dia sem contato e sem atividade futura."""
+    if not aberta or tem_atividade_futura:
+        return ""
+    if dias_desde_ultimo is None or dias_desde_ultimo > 30:
+        return "sem_retorno"
+    return ""
+
+
+def formatar_telefone(valor: str) -> str:
+    digitos = "".join(caractere for caractere in (valor or "") if caractere.isdigit())
+    if len(digitos) == 11:
+        return f"({digitos[:2]}) {digitos[2:7]}-{digitos[7:]}"
+    if len(digitos) == 10:
+        return f"({digitos[:2]}) {digitos[2:6]}-{digitos[6:]}"
+    return valor or ""
+
+
+def etapa_comissao(status: str, pago: bool) -> str | None:
+    if status in ("pago", "concluido") or (status == "nfse_emitida" and pago):
+        return "recebida"
+    if status in ("aguardando_pagamento", "aprovado") or (status == "nfse_emitida" and not pago):
+        return "pagamento"
+    if status == "pendente_aprovacao":
+        return "aprovacao"
+    return None
+
+
+def repartir_comissoes(por_id: dict, relatorios: list) -> dict:
+    """Reparte a comissão calculada sem somar a mesma venda em duas etapas.
+
+    Reprovado e cancelado não cobrem a venda: ela continua aguardando relatório.
+    """
+    prioridade = {"recebida": 3, "pagamento": 2, "aprovacao": 1}
+    cobertura: dict = {}
+    for relatorio in relatorios:
+        etapa = etapa_comissao(relatorio.get("status") or "", bool(relatorio.get("pago")))
+        if etapa is None:
+            continue
+        for oportunidade_id in relatorio.get("ids") or []:
+            if oportunidade_id not in por_id:
+                continue
+            atual = cobertura.get(oportunidade_id)
+            if atual is None or prioridade[etapa] > prioridade[atual]:
+                cobertura[oportunidade_id] = etapa
+    somas = {"geracao": 0.0, "aprovacao": 0.0, "pagamento": 0.0, "recebida": 0.0}
+    for oportunidade_id, valor in por_id.items():
+        somas[cobertura.get(oportunidade_id, "geracao")] += float(valor or 0)
+    return {chave: round(valor, 2) for chave, valor in somas.items()}
+
+
 def _num(valor) -> Decimal:
     if valor is None:
         return Decimal("0")

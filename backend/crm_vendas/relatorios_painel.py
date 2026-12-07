@@ -145,7 +145,9 @@ def montar_painel(request, params: dict, *, para_excel: bool = False) -> dict:
     }
     serie = _serie(oportunidades, leads, inicio, fim, periodo)
     if aba == "visao_geral":
-        contexto.update(_visao(atual, anterior, leads, serie, meses, comissao_visivel, vendedor_id))
+        contexto.update(_visao(
+            atual, anterior, leads, serie, meses, comissao_visivel, vendedor_id, ganhos, inicio, fim,
+        ))
     elif aba == "graficos":
         contexto.update(_graficos(oportunidades, ganhos, ganhos_anteriores, serie, inicio, fim, comissao_visivel))
     elif aba == "vendas":
@@ -240,7 +242,7 @@ def _convertidos_por_chave(leads, agrupamento: str) -> dict:
     return por
 
 
-def _visao(atual, anterior, leads, serie, meses, ve_comissao, vendedor_id):
+def _visao(atual, anterior, leads, serie, meses, ve_comissao, vendedor_id, ganhos, inicio, fim):
     leads_qtd = leads.count()
     convertidos = leads.filter(oportunidades__etapa="closed_won").distinct().count()
     ativos = Vendedor.objects.filter(is_active=True)
@@ -262,6 +264,8 @@ def _visao(atual, anterior, leads, serie, meses, ve_comissao, vendedor_id):
             "crescimento_vendas": indicador(crescimento_percentual(atual["valor"], anterior["valor"]), tipo="percentual"),
         },
         "serie": _serie_com_ticket(serie),
+        "serie_comissao": _serie_comissao(ganhos, inicio, fim) if ve_comissao else [],
+        "por_prestadora": _ranking(ganhos, "empresa_prestadora_id", "empresa_prestadora__nome", "Sem prestadora")[:8],
         "grafico": "vendas_leads",
     }
 

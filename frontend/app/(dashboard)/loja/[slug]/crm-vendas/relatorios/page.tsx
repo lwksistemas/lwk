@@ -2,7 +2,21 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { useParams } from 'next/navigation';
-import { ChevronDown, FileCheck, FileSpreadsheet, FileText, Mail } from 'lucide-react';
+import {
+  BarChart3,
+  Building2,
+  Calendar,
+  ChevronDown,
+  FileCheck,
+  FileSpreadsheet,
+  FileText,
+  Home,
+  Mail,
+  Receipt,
+  ShoppingCart,
+  Trophy,
+  User,
+} from 'lucide-react';
 import apiClient from '@/lib/api-client';
 import { useToast } from '@/components/ui/Toast';
 import { downloadBlobPdf, parseBlobErrorDetail } from '@/lib/crm-relatorios';
@@ -28,15 +42,15 @@ const PERIODOS = [
   { value: 'personalizado', label: 'Personalizado' },
 ];
 
-const ABAS: Array<{ id: AbaRelatorio; label: string; admin?: boolean }> = [
-  { id: 'visao_geral', label: 'Visão Geral' },
-  { id: 'graficos', label: 'Gráficos' },
-  { id: 'vendas', label: 'Vendas' },
-  { id: 'comissoes', label: 'Comissões' },
-  { id: 'vendedores', label: 'Vendedores' },
-  { id: 'prestadoras', label: 'Prestadoras' },
-  { id: 'notas_fiscais', label: 'Notas Fiscais', admin: true },
-  { id: 'qualidade', label: 'Controle de Qualidade' },
+const ABAS: Array<{ id: AbaRelatorio; label: string; icone: typeof Home; admin?: boolean }> = [
+  { id: 'visao_geral', label: 'Visão Geral', icone: Home },
+  { id: 'graficos', label: 'Gráficos', icone: BarChart3 },
+  { id: 'vendas', label: 'Vendas', icone: ShoppingCart },
+  { id: 'comissoes', label: 'Comissões', icone: Receipt },
+  { id: 'vendedores', label: 'Vendedores', icone: User },
+  { id: 'prestadoras', label: 'Prestadoras', icone: Building2 },
+  { id: 'notas_fiscais', label: 'Notas Fiscais', icone: FileText, admin: true },
+  { id: 'qualidade', label: 'Controle de Qualidade', icone: Trophy },
 ];
 
 const SITUACOES = [
@@ -197,22 +211,25 @@ export default function RelatoriosPage() {
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
-        <div>
-          <h1 className="flex items-center gap-2 text-2xl font-bold text-gray-900 dark:text-white">
-            <FileText size={26} style={{ color: cor }} /> Relatórios
-          </h1>
-          <p className="mt-1 text-sm text-gray-600 dark:text-gray-400">
-            Vendas, comissões e qualidade no período selecionado
-          </p>
+      <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+        <div className="flex items-center gap-3">
+          <span className="flex h-10 w-10 items-center justify-center rounded-lg text-white" style={{ backgroundColor: cor }}>
+            <BarChart3 size={20} />
+          </span>
+          <div>
+            <h1 className="text-2xl font-bold text-gray-900 dark:text-white">Relatórios</h1>
+            <p className="text-sm text-gray-500 dark:text-gray-400">
+              Análises de vendas, comissões e desempenho comercial
+            </p>
+          </div>
         </div>
         <div className="flex flex-wrap gap-2">
           {!isVendedor ? (
             <button
               type="button"
               onClick={() => setAprovacaoAberta(true)}
-              className="inline-flex items-center gap-2 rounded-lg border px-3 py-2 text-sm font-medium text-white"
-              style={{ backgroundColor: cor, borderColor: cor }}
+              className="inline-flex items-center gap-2 rounded-lg border bg-white px-3 py-2 text-sm font-medium dark:bg-[#16325c]"
+              style={{ borderColor: cor, color: cor }}
             >
               <FileCheck size={16} /> Gerar Aprovação/Prestador
             </button>
@@ -222,7 +239,8 @@ export default function RelatoriosPage() {
               type="button"
               onClick={() => setMenuExportar((aberto) => !aberto)}
               disabled={exportando}
-              className="inline-flex items-center gap-2 rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm font-medium text-gray-800 disabled:opacity-60 dark:border-[#0d1f3c] dark:bg-[#16325c] dark:text-gray-100"
+              className="inline-flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium text-white disabled:opacity-60"
+              style={{ backgroundColor: cor }}
             >
               Exportar <ChevronDown size={16} />
             </button>
@@ -243,79 +261,99 @@ export default function RelatoriosPage() {
         </div>
       </div>
 
-      <div className="flex gap-1 overflow-x-auto border-b border-gray-200 dark:border-[#0d1f3c]">
-        {abasVisiveis.map((item) => (
-          <button
-            key={item.id}
-            type="button"
-            onClick={() => trocarAba(item.id)}
-            className={`shrink-0 border-b-2 px-3 py-2 text-sm font-medium ${aba === item.id ? '' : 'text-gray-600 dark:text-gray-300'}`}
-            style={{
-              borderColor: aba === item.id ? cor : 'transparent',
-              color: aba === item.id ? cor : undefined,
-            }}
-          >
-            {item.label}
-          </button>
-        ))}
+      <div className="flex gap-2 overflow-x-auto pb-1">
+        {abasVisiveis.map((item) => {
+          const Icone = item.icone;
+          const ativa = aba === item.id;
+          return (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => trocarAba(item.id)}
+              className={`inline-flex shrink-0 items-center gap-2 rounded-lg border px-3 py-2 text-sm font-medium ${ativa ? 'text-white' : 'border-gray-200 bg-white text-gray-600 dark:border-[#0d1f3c] dark:bg-[#16325c] dark:text-gray-300'}`}
+              style={ativa ? { backgroundColor: cor, borderColor: cor } : undefined}
+            >
+              <Icone size={16} />
+              {item.label}
+            </button>
+          );
+        })}
       </div>
 
-      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-4">
-        <select
-          value={periodo}
-          onChange={(e) => { setPeriodo(e.target.value); setPagina(1); }}
-          className="rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm dark:border-gray-600 dark:bg-gray-700 dark:text-white"
-          aria-label="Período"
-        >
-          {PERIODOS.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
-        </select>
-        {periodo === 'personalizado' ? (
-          <>
-            <input type="date" value={dataInicio} onChange={(e) => { setDataInicio(e.target.value); setPagina(1); }} className="rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm dark:border-gray-600 dark:bg-gray-700 dark:text-white" aria-label="Data inicial" />
-            <input type="date" value={dataFim} onChange={(e) => { setDataFim(e.target.value); setPagina(1); }} className="rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm dark:border-gray-600 dark:bg-gray-700 dark:text-white" aria-label="Data final" />
-          </>
-        ) : null}
-        {!restrito ? (
-          <select
-            value={vendedorId}
-            onChange={(e) => { setVendedorId(e.target.value); setPagina(1); }}
-            className="rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm dark:border-gray-600 dark:bg-gray-700 dark:text-white"
-            aria-label="Vendedor"
-          >
-            <option value="">Todos os vendedores</option>
-            {vendedores.map((item) => <option key={item.id} value={String(item.id)}>{item.nome}</option>)}
-          </select>
-        ) : null}
-        <select
-          value={prestadoraId}
-          onChange={(e) => { setPrestadoraId(e.target.value); setPagina(1); }}
-          className="rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm dark:border-gray-600 dark:bg-gray-700 dark:text-white"
-          aria-label="Prestadora"
-        >
-          <option value="">Todas as prestadoras</option>
-          {empresasPrestadoras.map((item) => <option key={item.id} value={String(item.id)}>{item.nome}</option>)}
-        </select>
-        {aba === 'vendas' ? (
-          <>
+      <div className="rounded-xl border border-gray-200 bg-white p-4 dark:border-[#0d1f3c] dark:bg-[#16325c]">
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+          <label className="block text-xs font-medium text-gray-500 dark:text-gray-400">
+            <span className="mb-1 flex items-center gap-1"><Calendar size={14} /> Período</span>
             <select
-              value={situacao}
-              onChange={(e) => { setSituacao(e.target.value); setPagina(1); }}
-              className="rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm dark:border-gray-600 dark:bg-gray-700 dark:text-white"
-              aria-label="Situação"
+              value={periodo}
+              onChange={(e) => { setPeriodo(e.target.value); setPagina(1); }}
+              className="mt-1 w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 dark:border-gray-600 dark:bg-gray-700 dark:text-white"
             >
-              {SITUACOES.map((item) => <option key={item.value || 'ganhas'} value={item.value}>{item.label}</option>)}
+              {PERIODOS.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
             </select>
+          </label>
+          <label className="block text-xs font-medium text-gray-500 dark:text-gray-400">
+            Prestadora
             <select
-              value={produtoId}
-              onChange={(e) => { setProdutoId(e.target.value); setPagina(1); }}
-              className="rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm dark:border-gray-600 dark:bg-gray-700 dark:text-white"
-              aria-label="Produto ou serviço"
+              value={prestadoraId}
+              onChange={(e) => { setPrestadoraId(e.target.value); setPagina(1); }}
+              className="mt-1 w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 dark:border-gray-600 dark:bg-gray-700 dark:text-white"
             >
-              <option value="">Todos os produtos e serviços</option>
-              {produtos.map((item) => <option key={item.id} value={String(item.id)}>{item.nome}</option>)}
+              <option value="">Todas as prestadoras</option>
+              {empresasPrestadoras.map((item) => <option key={item.id} value={String(item.id)}>{item.nome}</option>)}
             </select>
-          </>
-        ) : null}
+          </label>
+          {!restrito ? (
+            <label className="block text-xs font-medium text-gray-500 dark:text-gray-400">
+              Vendedor
+              <select
+                value={vendedorId}
+                onChange={(e) => { setVendedorId(e.target.value); setPagina(1); }}
+                className="mt-1 w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 dark:border-gray-600 dark:bg-gray-700 dark:text-white"
+              >
+                <option value="">Todos os vendedores</option>
+                {vendedores.map((item) => <option key={item.id} value={String(item.id)}>{item.nome}</option>)}
+              </select>
+            </label>
+          ) : null}
+          {periodo === 'personalizado' ? (
+            <>
+              <label className="block text-xs font-medium text-gray-500 dark:text-gray-400">
+                Início
+                <input type="date" value={dataInicio} onChange={(e) => { setDataInicio(e.target.value); setPagina(1); }} className="mt-1 w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 dark:border-gray-600 dark:bg-gray-700 dark:text-white" />
+              </label>
+              <label className="block text-xs font-medium text-gray-500 dark:text-gray-400">
+                Fim
+                <input type="date" value={dataFim} onChange={(e) => { setDataFim(e.target.value); setPagina(1); }} className="mt-1 w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 dark:border-gray-600 dark:bg-gray-700 dark:text-white" />
+              </label>
+            </>
+          ) : null}
+          {aba === 'vendas' ? (
+            <>
+              <label className="block text-xs font-medium text-gray-500 dark:text-gray-400">
+                Situação
+                <select
+                  value={situacao}
+                  onChange={(e) => { setSituacao(e.target.value); setPagina(1); }}
+                  className="mt-1 w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 dark:border-gray-600 dark:bg-gray-700 dark:text-white"
+                >
+                  {SITUACOES.map((item) => <option key={item.value || 'ganhas'} value={item.value}>{item.label}</option>)}
+                </select>
+              </label>
+              <label className="block text-xs font-medium text-gray-500 dark:text-gray-400">
+                Produto ou serviço
+                <select
+                  value={produtoId}
+                  onChange={(e) => { setProdutoId(e.target.value); setPagina(1); }}
+                  className="mt-1 w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 dark:border-gray-600 dark:bg-gray-700 dark:text-white"
+                >
+                  <option value="">Todos os produtos e serviços</option>
+                  {produtos.map((item) => <option key={item.id} value={String(item.id)}>{item.nome}</option>)}
+                </select>
+              </label>
+            </>
+          ) : null}
+        </div>
       </div>
 
       {aba === 'vendas' && situacao ? (

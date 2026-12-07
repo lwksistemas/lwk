@@ -19,6 +19,7 @@ import {
 } from 'recharts';
 import { formatCrmBrl } from '@/lib/crm-utils';
 import type { IndicadorRelatorio, PainelRelatorio, TabelaRelatorio } from '@/hooks/crm-vendas/useCrmRelatoriosPainel';
+import { RelatoriosVisaoGeral } from './RelatoriosVisaoGeral';
 
 const CORES = ['#0176d3', '#16a34a', '#f59e0b', '#7c3aed', '#0891b2', '#dc2626'];
 
@@ -98,6 +99,10 @@ export function RelatoriosPainel({
   }
   if (!dados) {
     return <p className="py-10 text-center text-sm text-gray-500">Sem dados</p>;
+  }
+
+  if (dados.aba === 'visao_geral') {
+    return <RelatoriosVisaoGeral dados={dados} cor={cor} />;
   }
 
   const indicadores = Object.entries(dados.indicadores || {});

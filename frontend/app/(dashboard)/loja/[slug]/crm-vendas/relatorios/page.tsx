@@ -211,7 +211,7 @@ export default function RelatoriosPage() {
   }
 
   return (
-    <div className="space-y-2">
+    <div className="flex min-h-0 flex-1 flex-col gap-2">
       <div className="flex flex-col gap-2 lg:flex-row lg:items-center lg:justify-between">
         <div className="flex items-center gap-2.5">
           <span className="flex h-9 w-9 items-center justify-center rounded-lg text-white" style={{ backgroundColor: cor }}>
@@ -271,11 +271,11 @@ export default function RelatoriosPage() {
               key={item.id}
               type="button"
               onClick={() => trocarAba(item.id)}
-              className={`inline-flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border px-2.5 py-1.5 text-[13px] font-medium lg:min-w-0 lg:flex-1 ${ativa ? 'text-white' : 'border-gray-200 bg-white text-gray-600 dark:border-[#0d1f3c] dark:bg-[#16325c] dark:text-gray-300'}`}
+              className={`inline-flex min-w-0 shrink-0 items-center justify-center gap-1.5 rounded-lg border px-2 py-1.5 text-[13px] font-medium xl:shrink xl:flex-1 ${ativa ? 'text-white' : 'border-gray-200 bg-white text-gray-600 dark:border-[#0d1f3c] dark:bg-[#16325c] dark:text-gray-300'}`}
               style={ativa ? { backgroundColor: cor, borderColor: cor } : undefined}
             >
-              <Icone size={15} />
-              {item.label}
+              <Icone size={15} className="shrink-0" />
+              <span className="truncate">{item.label}</span>
             </button>
           );
         })}
@@ -386,7 +386,7 @@ export default function RelatoriosPage() {
       ) : esperaDatas ? (
         <p className="py-10 text-center text-sm text-gray-500">Informe o início e o fim do período.</p>
       ) : (
-        <div className={carregando ? 'opacity-60' : undefined}>
+        <div className={`${aba === 'visao_geral' ? 'flex min-h-0 flex-1 flex-col' : ''} ${carregando ? 'opacity-60' : ''}`}>
           <RelatoriosPainel
             dados={dados}
             carregando={carregando || loading}

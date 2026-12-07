@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { ChevronDown, ClipboardList, Download } from "lucide-react";
 import { PRONTUARIO_TABS, type ProntuarioTabId } from "./prontuario-types";
 
@@ -21,6 +21,8 @@ interface ProntuarioTabBarProps {
   onTabChange: (tabId: ProntuarioTabId) => void;
   /** Exibe a aba Financeiro (só quem pode ver financeiro). */
   showFinanceiroTab?: boolean;
+  /** Conteúdo no fim da linha, depois de Evolução. */
+  fim?: ReactNode;
 }
 
 interface ProntuarioCabecalhoAcoesProps {
@@ -128,6 +130,7 @@ export function ProntuarioTabBar({
   activeTab,
   onTabChange,
   showFinanceiroTab = false,
+  fim,
 }: ProntuarioTabBarProps) {
   const tabs = showFinanceiroTab
     ? PRONTUARIO_TABS
@@ -154,6 +157,7 @@ export function ProntuarioTabBar({
           </button>
         );
       })}
+      {fim ? <div className="ml-auto shrink-0 pl-2">{fim}</div> : null}
     </nav>
   );
 }

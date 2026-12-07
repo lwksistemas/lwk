@@ -25,6 +25,7 @@ import {
   ProntuarioFiltrosPainel,
   contarFiltrosAtivos,
 } from "./ProntuarioFiltrosPainel";
+import { useProntuarioFiltrosEl } from "./prontuario-filtros-slot";
 import { formatProntuarioDate, formatarDataCurtaBr } from "./prontuario-utils";
 import {
   descricaoProcedimentosAtendimento,
@@ -161,6 +162,7 @@ export function ProntuarioAtendimentoSection({
   const procedimentos = useMemo(() => procedimentosDoHistorico(base), [base]);
   const lista = useMemo(() => filtrarAtendimentos(base, filtros), [base, filtros]);
   const qtdFiltros = contarFiltrosAtivos(filtros);
+  const slotFiltros = useProntuarioFiltrosEl();
 
   useEffect(() => {
     if (base.length === 0) {
@@ -220,13 +222,9 @@ export function ProntuarioAtendimentoSection({
 
   return (
     <div className="space-y-4">
-      <p className="text-xs text-gray-500 dark:text-gray-400">
-        Histórico de atendimentos concluídos. Visualização somente leitura; edição no fluxo da
-        consulta.
-      </p>
-
       <ProntuarioFiltrosPainel
         ativos={qtdFiltros}
+        slotBotao={slotFiltros}
         onLimpar={() => setFiltros(FILTROS_VAZIOS)}
         resumo={
           <span className="font-medium text-gray-700 dark:text-gray-200">
@@ -289,7 +287,7 @@ export function ProntuarioAtendimentoSection({
           Nenhum atendimento com esses filtros.
         </ClinicaBelezaPanel>
       ) : (
-        <ul className="grid grid-cols-1 items-start gap-3 sm:grid-cols-[repeat(auto-fill,minmax(28rem,32rem))]">
+        <ul className="grid grid-cols-1 items-start gap-3 md:grid-cols-2 xl:grid-cols-3">
           {lista.map((c) => {
             const dataRef = c.data_inicio || c.appointment_date || c.data_fim;
             const statusLabel = CLINICA_CONSULTA_STATUS_LABEL[c.status] || c.status;

@@ -8,6 +8,7 @@ import { ClinicaBelezaStandardPageHeader } from "@/components/clinica-beleza/Cli
 import { ClinicaBelezaAPI } from "@/lib/clinica-beleza-api";
 import { isProntuarioLocalTab } from "./prontuario-utils";
 import { ProntuarioPacienteHeader } from "./ProntuarioPacienteHeader";
+import { ProntuarioFiltrosAncora, ProntuarioFiltrosSlotProvider } from "./prontuario-filtros-slot";
 import { ProntuarioCabecalhoAcoes, ProntuarioTabBar } from "./ProntuarioTabBar";
 import { ProntuarioTabContent } from "./ProntuarioTabContent";
 import { useProntuarioPage } from "./useProntuarioPage";
@@ -143,6 +144,7 @@ export function ProntuarioPageContent() {
     <>
       <ClinicaBelezaStandardPageHeader actionsOnly title="" />
 
+      <ProntuarioFiltrosSlotProvider>
       <div className="flex min-h-full flex-col bg-[var(--cb-page-bg,#f7f2f4)] dark:bg-gray-950">
         <div className="sticky top-0 z-40 px-4 pt-1 md:px-6">
           <div
@@ -168,6 +170,7 @@ export function ProntuarioPageContent() {
             activeTab={activeTab}
             onTabChange={handleTabChange}
             showFinanceiroTab={podeVerFinanceiro}
+            fim={activeTab === "atendimento" ? <ProntuarioFiltrosAncora /> : undefined}
           />
           </div>
         </div>
@@ -212,6 +215,7 @@ export function ProntuarioPageContent() {
           )}
         </div>
       </div>
+      </ProntuarioFiltrosSlotProvider>
 
       {receberConsulta && (
         <ModalReceberConsulta

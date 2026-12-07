@@ -160,14 +160,14 @@ export function ProntuarioPacienteHeader({
               {acaoCabecalho.label}
             </BotaoCabecalho>
           ) : null}
-        <Link
-          href={cadastroHref}
-          className="inline-flex min-h-9 shrink-0 items-center justify-center gap-1.5 rounded-xl border border-gray-200 bg-white px-3 text-sm font-semibold transition hover:bg-gray-50 dark:border-neutral-700 dark:bg-neutral-900 dark:hover:bg-neutral-800"
-          style={{ color: "var(--cb-primary, #8B3D52)" }}
-        >
-          <UserRound className="h-4 w-4" />
-          Cadastro
-        </Link>
+          <Link
+            href={cadastroHref}
+            className="inline-flex min-h-9 shrink-0 items-center justify-center gap-1.5 rounded-xl border border-gray-200 bg-white px-3 text-sm font-semibold transition hover:bg-gray-50 dark:border-neutral-700 dark:bg-neutral-900 dark:hover:bg-neutral-800"
+            style={{ color: "var(--cb-primary, #8B3D52)" }}
+          >
+            <UserRound className="h-4 w-4" />
+            Cadastro
+          </Link>
         </div>
       </div>
 

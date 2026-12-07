@@ -155,13 +155,15 @@ def montar_painel(request, params: dict, *, para_excel: bool = False) -> dict:
     elif aba == "comissoes":
         contexto.update(_comissoes(atual, ganhos, inicio, fim, vendedor_id, prestadora_id, meses, comissao_visivel, pagina, tamanho))
     elif aba == "vendedores":
-        contexto.update(_vendedores(ganhos, leads, inicio, fim, vendedor_id, comissao_visivel, pagina, tamanho))
+        contexto.update(_vendedores(ganhos, leads, inicio, fim, vendedor_id, comissao_visivel, pagina, tamanho, meses))
     elif aba == "prestadoras":
         contexto.update(_prestadoras(ganhos, inicio, fim, prestadora_id, comissao_visivel, pagina, tamanho))
     elif aba == "notas_fiscais":
         contexto.update(_notas(inicio, fim, prestadora_id, pagina, tamanho))
     elif aba == "qualidade":
-        contexto.update(_qualidade(oportunidades, inicio, fim, vendedor_id, pagina, tamanho, serie))
+        contexto.update(_qualidade(
+            oportunidades, inicio, fim, vendedor_id, pagina, tamanho, serie, (params.get("recorte") or "").strip(),
+        ))
     return contexto
 
 
@@ -326,6 +328,7 @@ def _vendas(atual, anterior, serie, ganhos, meses, pagina, tamanho, situacao, op
             "crescimento": indicador(crescimento_percentual(atual["valor"], anterior["valor"]), tipo="percentual"),
         },
         "serie": _serie_com_ticket(serie),
+        "por_prestadora": _ranking(ganhos, "empresa_prestadora_id", "empresa_prestadora__nome", "Sem prestadora")[:8],
         "tabela": _paginar_vendas(lista, pagina, tamanho),
     }
 
@@ -369,19 +372,25 @@ def _comissoes(atual, ganhos, inicio, fim, vendedor_id, prestadora_id, meses, ve
             "media_mensal": indicador(media_mensal(atual["comissao"], meses), tipo="dinheiro"),
             "previstas": indicador(atual["comissao"], tipo="dinheiro", rotulo="Calculadas nas vendas ganhas"),
             "aprovadas": indicador(aprovadas, tipo="dinheiro", rotulo="Relatórios aprovados, ainda sem recebimento"),
-            "recebidas": indicador(recebidas, tipo="dinheiro", rotulo="Relatórios pagos ou com NFS-e"),
+            "recebidas": indicador(recebidas, tipo="dinheiro", rotulo="Pagas. A NFS-e emitida só entra se o pagamento já foi registrado"),
             "pendentes": indicador(pendentes, tipo="dinheiro", rotulo="Aguardando pagamento"),
             "percentual": indicador(taxa_percentual_decimal(atual["comissao"], atual["valor"]), tipo="percentual"),
             "melhor_mes": indicador(melhor["comissao"] if melhor else None, tipo="dinheiro", rotulo=melhor["rotulo"] if melhor else None),
         },
         "serie_comissao": serie,
-        "por_vendedor": _ranking_comissao(ganhos, "vendedor_id", "vendedor__nome", "Sem vendedor"),
-        "por_prestadora": _ranking_comissao(ganhos, "empresa_prestadora_id", "empresa_prestadora__nome", "Sem prestadora"),
+        "por_vendedor": _por_comissao(_ranking_comissao(ganhos, "vendedor_id", "vendedor__nome", "Sem vendedor")),
+        "por_prestadora": _por_comissao(_ranking_comissao(ganhos, "empresa_prestadora_id", "empresa_prestadora__nome", "Sem prestadora")),
+        "distribuicao": [
+            {"nome": "Previstas", "valor": round(float(atual["comissao"] or 0), 2)},
+            {"nome": "Aprovadas", "valor": round(float(aprovadas or 0), 2)},
+            {"nome": "Pendentes", "valor": round(float(pendentes or 0), 2)},
+            {"nome": "Recebidas", "valor": round(float(recebidas or 0), 2)},
+        ],
         "tabela": _paginar_relatorios(relatorios, pagina, tamanho),
     }
 
 
-def _vendedores(ganhos, leads, inicio, fim, vendedor_id, ve_comissao, pagina, tamanho):
+def _vendedores(ganhos, leads, inicio, fim, vendedor_id, ve_comissao, pagina, tamanho, meses):
     ranking = _ranking(ganhos, "vendedor_id", "vendedor__nome", "Sem vendedor")
     leads_por = {
         row["vendedor_id"]: row["qtd"]
@@ -404,6 +413,8 @@ def _vendedores(ganhos, leads, inicio, fim, vendedor_id, ve_comissao, pagina, ta
             "valor": item["valor"],
             "comissoes": item["comissao"] if ve_comissao else None,
             "ticket": item["ticket"],
+            "media_vendas": media_mensal(item["valor"], meses),
+            "media_comissoes": media_mensal(item["comissao"], meses) if ve_comissao else None,
             "leads": qtd_leads,
             "conversao": taxa_percentual(int(convertidos_por.get(item["id"], 0)), qtd_leads),
             "meta": None,
@@ -421,7 +432,7 @@ def _vendedores(ganhos, leads, inicio, fim, vendedor_id, ve_comissao, pagina, ta
             "quantidade_vendas": indicador(total_qtd, tipo="quantidade"),
             "meta": indisponivel("dinheiro"),
         },
-        "ranking": ranking[:8],
+        "ranking": [{**item, "comissao": item["comissao"] if ve_comissao else None} for item in ranking[:8]],
         "tabela": _paginar_linhas(
             linhas,
             pagina,
@@ -432,6 +443,8 @@ def _vendedores(ganhos, leads, inicio, fim, vendedor_id, ve_comissao, pagina, ta
                 ("valor", "Valor (R$)"),
                 ("comissoes", "Comissões (R$)"),
                 ("ticket", "Ticket médio (R$)"),
+                ("media_vendas", "Média mensal de vendas (R$)"),
+                ("media_comissoes", "Média mensal de comissões (R$)"),
                 ("leads", "Leads"),
                 ("conversao", "Conversão (%)"),
                 ("meta", "Meta"),
@@ -449,7 +462,7 @@ def _prestadoras(ganhos, inicio, fim, prestadora_id, ve_comissao, pagina, tamanh
     relatorios = _relatorios(inicio, fim, None, prestadora_id)
     recebidas = {
         row["empresa_prestadora_id"]: row["valor"] or 0
-        for row in relatorios.filter(status__in=STATUS_RECEBIDA).values("empresa_prestadora_id").annotate(valor=Sum("valor_total_comissao"))
+        for row in _consulta_recebida(relatorios).values("empresa_prestadora_id").annotate(valor=Sum("valor_total_comissao"))
     }
     pendentes = {
         row["empresa_prestadora_id"]: row["valor"] or 0
@@ -471,8 +484,11 @@ def _prestadoras(ganhos, inicio, fim, prestadora_id, ve_comissao, pagina, tamanh
             "total_vendas": indicador(total, tipo="dinheiro"),
             "quantidade": indicador(sum(item["quantidade"] for item in ranking), tipo="quantidade"),
             "prestadoras": indicador(len(ranking), tipo="quantidade"),
+            "total_comissoes": indicador(sum(item["comissao"] for item in ranking), tipo="dinheiro") if ve_comissao else indisponivel("dinheiro"),
+            "recebidas": indicador(sum(recebidas.values()), tipo="dinheiro") if ve_comissao else indisponivel("dinheiro"),
+            "pendentes": indicador(sum(pendentes.values()), tipo="dinheiro") if ve_comissao else indisponivel("dinheiro"),
         },
-        "por_prestadora": ranking[:8],
+        "por_prestadora": [{**item, "comissao": item["comissao"] if ve_comissao else None} for item in ranking[:8]],
         "tabela": _paginar_linhas(
             linhas,
             pagina,
@@ -556,7 +572,7 @@ def _notas(inicio, fim, prestadora_id, pagina, tamanho):
     }
 
 
-def _qualidade(oportunidades, inicio, fim, vendedor_id, pagina, tamanho, serie):
+def _qualidade(oportunidades, inicio, fim, vendedor_id, pagina, tamanho, serie, recorte):
     criadas = oportunidades.filter(created_at__date__gte=inicio, created_at__date__lte=fim)
     abertas = criadas.filter(etapa__in=ETAPAS_ABERTAS)
     ganhas = oportunidades.filter(etapa="closed_won").filter(filtro_fechamento_no_periodo(inicio, fim))
@@ -571,7 +587,7 @@ def _qualidade(oportunidades, inicio, fim, vendedor_id, pagina, tamanho, serie):
     total_acoes = atividades.count()
     feitas = atividades.filter(concluido=True).count()
     funil = _funil(oportunidades, inicio, fim)
-    negociacoes = _negociacoes(criadas | ganhas, agora)
+    negociacoes = _filtrar_recorte(_negociacoes(criadas | ganhas, agora), recorte)
     return {
         "indicadores": {
             "carteira": indicador(criadas.values("lead_id").distinct().count(), tipo="quantidade"),
@@ -609,7 +625,7 @@ def _funil(oportunidades, inicio, fim):
     criadas = oportunidades.filter(created_at__date__gte=inicio, created_at__date__lte=fim)
     ganhas = oportunidades.filter(etapa="closed_won").filter(filtro_fechamento_no_periodo(inicio, fim)).count()
     blocos = [
-        ("Leads e contatos", criadas.values("lead_id").distinct().count()),
+        ("Leads com oportunidade no período", criadas.values("lead_id").distinct().count()),
         ("Em negociação", criadas.filter(etapa="negotiation").count()),
         ("Proposta enviada", criadas.filter(etapa="proposal").count()),
         ("Contratado", ganhas),
@@ -652,21 +668,53 @@ def _contar_sem_retorno(abertas, agora) -> int:
 def _negociacoes(qs, agora):
     linhas = []
     consulta = qs.select_related("lead", "vendedor").prefetch_related("atividades").order_by("-updated_at")
-    for opp in consulta[:200]:
+    for opp in consulta:
         atividades = list(opp.atividades.all())
         passadas = [item for item in atividades if item.data <= agora]
-        futuras = [item for item in atividades if (not item.concluido) and item.data >= agora]
+        pendentes = [item for item in atividades if not item.concluido]
+        futuras = [item for item in pendentes if item.data >= agora]
+        vencidas = [item for item in pendentes if item.data < agora]
         ultima = max(passadas, key=lambda item: item.data) if passadas else None
         proxima = min(futuras, key=lambda item: item.data) if futuras else None
+        if proxima is None and vencidas:
+            proxima = min(vencidas, key=lambda item: item.data)
+        sem_retorno = (
+            opp.etapa in ETAPAS_ABERTAS
+            and not futuras
+            and (ultima is None or (agora - ultima.data).days > 30)
+        )
+        alerta = "sem_retorno" if sem_retorno else ("atrasada" if vencidas else "")
+        grupo = "acompanhamento" if opp.etapa == "closed_won" and futuras else opp.etapa
         linhas.append({
             "id": opp.id,
             "cliente": getattr(opp.lead, "nome", "") or opp.titulo,
             "vendedor": getattr(opp.vendedor, "nome", "") or "",
             "etapa": ETAPA_ROTULO.get(opp.etapa, opp.etapa),
+            "etapa_codigo": opp.etapa,
+            "grupo": grupo,
+            "alerta": alerta,
             "ultimo_contato": ultima.data.date().isoformat() if ultima else "",
             "proxima_acao": proxima.titulo if proxima else "",
             "telefone": getattr(opp.lead, "telefone", "") or "",
         })
+    return linhas
+
+
+def _filtrar_recorte(linhas, recorte):
+    if recorte in ("", "carteira"):
+        return linhas
+    if recorte == "negociacao":
+        return [item for item in linhas if item.get("etapa_codigo") == "negotiation"]
+    if recorte == "propostas":
+        return [item for item in linhas if item.get("etapa_codigo") == "proposal"]
+    if recorte == "contratados":
+        return [item for item in linhas if item.get("etapa_codigo") == "closed_won"]
+    if recorte == "acompanhamento":
+        return [item for item in linhas if item.get("grupo") == "acompanhamento"]
+    if recorte == "sem_retorno":
+        return [item for item in linhas if item.get("alerta") == "sem_retorno"]
+    if recorte == "atrasadas":
+        return [item for item in linhas if item.get("alerta") == "atrasada"]
     return linhas
 
 
@@ -751,8 +799,19 @@ def _relatorios(inicio, fim, vendedor_id, prestadora_id):
     return qs
 
 
+def _consulta_recebida(qs):
+    return qs.filter(
+        Q(status__in=("pago", "concluido")) | Q(status="nfse_emitida", pago_em__isnull=False)
+    )
+
+
 def _soma_relatorio(qs, status):
-    return qs.filter(status__in=status).aggregate(valor=Sum("valor_total_comissao"))["valor"] or 0
+    consulta = _consulta_recebida(qs) if "nfse_emitida" in status else qs.filter(status__in=status)
+    return consulta.aggregate(valor=Sum("valor_total_comissao"))["valor"] or 0
+
+
+def _por_comissao(linhas):
+    return sorted(linhas, key=lambda item: item["comissao"], reverse=True)[:8]
 
 
 def taxa_percentual_decimal(parte, todo):

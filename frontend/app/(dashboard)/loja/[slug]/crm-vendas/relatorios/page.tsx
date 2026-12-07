@@ -101,6 +101,7 @@ export default function RelatoriosPage() {
   const [produtoId, setProdutoId] = useState('');
   const [situacao, setSituacao] = useState('');
   const [pagina, setPagina] = useState(1);
+  const [recorte, setRecorte] = useState('');
   const [aprovacaoAberta, setAprovacaoAberta] = useState(false);
   const [menuExportar, setMenuExportar] = useState(false);
   const [exportando, setExportando] = useState(false);
@@ -120,8 +121,9 @@ export default function RelatoriosPage() {
     prestadoraId,
     produtoId: aba === 'vendas' ? produtoId : '',
     situacao: aba === 'vendas' ? situacao : '',
+    recorte: aba === 'qualidade' ? recorte : '',
     pagina,
-  }), [aba, periodo, dataInicio, dataFim, restrito, vendedorId, prestadoraId, produtoId, situacao, pagina]);
+  }), [aba, periodo, dataInicio, dataFim, restrito, vendedorId, prestadoraId, produtoId, situacao, recorte, pagina]);
 
   const { dados, carregando, erro } = useCrmRelatoriosPainel(filtro);
 
@@ -146,6 +148,7 @@ export default function RelatoriosPage() {
   function trocarAba(proxima: AbaRelatorio) {
     setAba(proxima);
     setPagina(1);
+    setRecorte('');
     setAprovacaoAberta(false);
   }
 
@@ -271,11 +274,11 @@ export default function RelatoriosPage() {
               key={item.id}
               type="button"
               onClick={() => trocarAba(item.id)}
-              className={`inline-flex min-w-0 shrink-0 items-center justify-center gap-1.5 rounded-lg border px-2 py-1.5 text-[13px] font-medium xl:shrink xl:flex-1 ${ativa ? 'text-white' : 'border-gray-200 bg-white text-gray-600 dark:border-[#0d1f3c] dark:bg-[#16325c] dark:text-gray-300'}`}
+              className={`inline-flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border px-2.5 py-1.5 text-[13px] font-medium ${ativa ? 'text-white' : 'border-gray-200 bg-white text-gray-600 dark:border-[#0d1f3c] dark:bg-[#16325c] dark:text-gray-300'}`}
               style={ativa ? { backgroundColor: cor, borderColor: cor } : undefined}
             >
               <Icone size={15} className="shrink-0" />
-              <span className="truncate">{item.label}</span>
+              {item.label}
             </button>
           );
         })}
@@ -394,6 +397,8 @@ export default function RelatoriosPage() {
             cor={cor}
             slug={slug}
             onPagina={setPagina}
+            recorte={recorte}
+            onRecorte={(chave) => { setRecorte((atual) => atual === chave ? '' : chave); setPagina(1); }}
           />
         </div>
       )}

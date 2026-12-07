@@ -70,8 +70,10 @@ function textoCrescimento(item: IndicadorRelatorio | undefined): string | null {
 
 export function RelatoriosVisaoGeral({ dados, cor }: { dados: PainelRelatorio; cor: string }) {
   const indicadores = dados.indicadores || {};
-  const crescimento = textoCrescimento(indicadores.crescimento_vendas);
-  const crescimentoPositivo = (indicadores.crescimento_vendas?.valor ?? 0) >= 0;
+  const crescimentoItem = indicadores.crescimento_vendas;
+  const crescimentoDisponivel = Boolean(crescimentoItem?.disponivel && crescimentoItem.valor != null);
+  const crescimento = textoCrescimento(crescimentoItem);
+  const crescimentoPositivo = (crescimentoItem?.valor ?? 0) > 0;
   const prestadoras = (dados.por_prestadora || []).filter((item) => Number(item.valor) > 0);
   const totalPrestadoras = prestadoras.reduce((soma, item) => soma + Number(item.valor || 0), 0);
   const fatias = [cor, ...FATIAS.filter((item) => item.toLowerCase() !== cor.toLowerCase())];
@@ -91,10 +93,10 @@ export function RelatoriosVisaoGeral({ dados, cor }: { dados: PainelRelatorio; c
                 <p className="truncate text-xs leading-tight text-gray-500 dark:text-gray-400">{card.titulo}</p>
                 <p className="truncate text-lg font-bold leading-tight text-gray-900 dark:text-white">{textoIndicador(item)}</p>
                 <p
-                  className={`h-4 truncate text-[11px] font-medium leading-4 ${card.chave === 'total_vendas' && crescimento ? (crescimentoPositivo ? 'text-green-600' : 'text-red-600') : ''}`}
+                  className={`h-4 truncate text-[11px] font-medium leading-4 ${card.chave === 'total_vendas' && crescimentoDisponivel && (crescimentoItem?.valor ?? 0) !== 0 ? (crescimentoPositivo ? 'text-green-600' : 'text-red-600') : 'text-gray-400'}`}
                   aria-hidden={card.chave !== 'total_vendas'}
                 >
-                  {card.chave === 'total_vendas' && crescimento ? crescimento : ''}
+                  {card.chave === 'total_vendas' ? (crescimentoDisponivel ? crescimento : 'Não disponível') : ''}
                 </p>
               </div>
             </article>

@@ -7,6 +7,7 @@ import {
   BarChart,
   CartesianGrid,
   Cell,
+  LabelList,
   Legend,
   Line,
   LineChart,
@@ -83,6 +84,8 @@ export function RelatoriosPainel({
   cor,
   slug,
   onPagina,
+  recorte = '',
+  onRecorte,
 }: {
   dados: PainelRelatorio | null;
   carregando: boolean;
@@ -90,6 +93,8 @@ export function RelatoriosPainel({
   cor: string;
   slug: string;
   onPagina: (pagina: number) => void;
+  recorte?: string;
+  onRecorte?: (chave: string) => void;
 }) {
   if (carregando && !dados) {
     return <p className="py-16 text-center text-sm text-gray-500">Carregando relatório…</p>;
@@ -122,137 +127,129 @@ export function RelatoriosPainel({
       ) : null}
 
       {indicadores.length > 0 ? (
-        <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-4">
-          {indicadores.map(([chave, item]) => (
-            <article key={chave} className="rounded-xl border border-gray-200 bg-white p-3 dark:border-[#0d1f3c] dark:bg-[#16325c]">
-              <p className="text-xs text-gray-500 dark:text-gray-400">{ROTULOS[chave] || chave}</p>
-              <p className="mt-1 text-lg font-semibold text-gray-900 dark:text-white">{textoIndicador(item)}</p>
-              {item.disponivel && item.rotulo ? (
-                <p className="mt-1 text-[11px] text-gray-500 dark:text-gray-400">{item.rotulo}</p>
-              ) : null}
-            </article>
-          ))}
+        <div className={`grid grid-cols-2 gap-2 md:grid-cols-3 ${dados.aba === 'vendas' ? 'xl:grid-cols-6' : 'xl:grid-cols-4'}`}>
+          {indicadores.map(([chave, item]) => {
+            const clicavel = dados.aba === 'qualidade' && Boolean(onRecorte) && chave !== 'satisfacao' && chave !== 'tempo_resposta' && chave !== 'cumprimento_acoes';
+            const ativo = recorte === chave;
+            const corpo = (
+              <>
+                <p className="truncate text-xs text-gray-500 dark:text-gray-400">{ROTULOS[chave] || chave}</p>
+                <p className={`truncate text-lg font-bold leading-tight ${!item.disponivel ? 'text-gray-400' : 'text-gray-900 dark:text-white'}`}>{textoIndicador(item)}</p>
+              </>
+            );
+            const classe = `flex h-16 flex-col justify-center rounded-xl border bg-white px-3 text-left dark:bg-[#16325c] ${ativo ? 'border-[#0176d3] ring-1 ring-[#0176d3]' : 'border-gray-200 dark:border-[#0d1f3c]'} ${chave === 'sem_retorno' ? 'bg-amber-50 dark:bg-amber-950/20' : ''}`;
+            if (!clicavel) {
+              return <article key={chave} className={classe}>{corpo}</article>;
+            }
+            return (
+              <button key={chave} type="button" className={classe} onClick={() => onRecorte?.(chave)}>
+                {corpo}
+              </button>
+            );
+          })}
         </div>
       ) : null}
 
-      <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
-        {dados.serie && dados.serie.length > 0 ? (
-          <Grafico titulo="Evolução de vendas">
-            <ResponsiveContainer width="100%" height={240}>
-              <BarChart data={dados.serie}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#e5e7eb" />
-                <XAxis dataKey="rotulo" tick={{ fontSize: 11 }} />
-                <YAxis tick={{ fontSize: 11 }} />
-                <Tooltip formatter={(valor) => moedaTooltip(valor)} />
-                <Bar dataKey="vendas" name="Vendas" fill={cor} radius={[4, 4, 0, 0]} />
-              </BarChart>
-            </ResponsiveContainer>
+      {dados.aba === 'comissoes' ? (
+        <p className="text-xs text-gray-500 dark:text-gray-400">
+          Previstas são a comissão das vendas ganhas. Aprovadas, pendentes e recebidas vêm dos relatórios de aprovação. A emissão da NFS-e só conta como recebida quando o pagamento já foi registrado.
+        </p>
+      ) : null}
+      {dados.aba === 'vendedores' ? (
+        <p className="text-xs text-gray-500 dark:text-gray-400">
+          A soma de leads desta tabela considera só vendedores com venda ganha no período. Leads sem vendedor ou de quem não fechou venda ficam de fora. A meta aparece como Não disponível quando não há meta cadastrada.
+        </p>
+      ) : null}
+
+      <div className="grid grid-cols-1 gap-3 xl:grid-cols-2">
+        {dados.aba === 'notas_fiscais' && (dados.indicadores.quantidade?.valor === 0) ? (
+          <p className="text-sm text-gray-500 xl:col-span-2">Nenhuma nota fiscal emitida neste período.</p>
+        ) : null}
+
+        {mostrarSerieVendas(dados) ? (
+          <Grafico titulo={dados.aba === 'notas_fiscais' ? 'Evolução das notas fiscais emitidas' : 'Evolução de vendas'}>
+            <SerieBarras dados={dados.serie || []} cor={cor} chave="vendas" nome={dados.aba === 'notas_fiscais' ? 'Notas (R$)' : 'Vendas (R$)'} />
           </Grafico>
         ) : null}
 
-        {dados.serie_comissao && dados.serie_comissao.length > 0 ? (
+        {mostrarSerieComissao(dados) ? (
           <Grafico titulo="Evolução de comissões">
-            <ResponsiveContainer width="100%" height={240}>
-              <LineChart data={dados.serie_comissao}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#e5e7eb" />
-                <XAxis dataKey="rotulo" tick={{ fontSize: 11 }} />
-                <YAxis tick={{ fontSize: 11 }} />
-                <Tooltip formatter={(valor) => moedaTooltip(valor)} />
-                <Line type="monotone" dataKey="comissao" name="Comissões" stroke="#7c3aed" strokeWidth={2} dot={false} />
-              </LineChart>
-            </ResponsiveContainer>
+            <SerieLinha dados={dados.serie_comissao || []} chave="comissao" nome="Comissões (R$)" cor="#7c3aed" />
           </Grafico>
         ) : null}
 
-        {dados.comparacao ? (
-          <Grafico titulo="Comparação com o período anterior">
-            <ResponsiveContainer width="100%" height={240}>
-              <BarChart data={[
-                { nome: 'Vendas', atual: dados.comparacao.vendas_atual, anterior: dados.comparacao.vendas_anterior },
-                { nome: 'Comissões', atual: dados.comparacao.comissao_atual, anterior: dados.comparacao.comissao_anterior },
-              ]}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#e5e7eb" />
-                <XAxis dataKey="nome" tick={{ fontSize: 11 }} />
-                <YAxis tick={{ fontSize: 11 }} />
-                <Tooltip formatter={(valor) => moedaTooltip(valor)} />
-                <Legend />
-                <Bar dataKey="anterior" name="Período anterior" fill="#94a3b8" radius={[4, 4, 0, 0]} />
-                <Bar dataKey="atual" name="Período atual" fill={cor} radius={[4, 4, 0, 0]} />
-              </BarChart>
-            </ResponsiveContainer>
-          </Grafico>
-        ) : null}
-
-        {dados.por_prestadora && dados.por_prestadora.length > 0 ? (
+        {dados.aba === 'vendas' ? (
           <Grafico titulo="Vendas por prestadora">
-            <ResponsiveContainer width="100%" height={240}>
-              <PieChart>
-                <Pie data={dados.por_prestadora} dataKey="valor" nameKey="nome" innerRadius={48} outerRadius={80}>
-                  {dados.por_prestadora.map((item, indice) => (
-                    <Cell key={String(item.nome)} fill={CORES[indice % CORES.length]} />
-                  ))}
-                </Pie>
-                <Tooltip formatter={(valor) => moedaTooltip(valor)} />
-                <Legend />
-              </PieChart>
-            </ResponsiveContainer>
+            <Rosca itens={dados.por_prestadora || []} cor={cor} />
           </Grafico>
         ) : null}
 
-        {(dados.por_vendedor || dados.ranking) && (dados.por_vendedor || dados.ranking || []).length > 0 ? (
-          <Grafico titulo="Vendas por vendedor">
-            <ResponsiveContainer width="100%" height={240}>
-              <BarChart data={dados.por_vendedor || dados.ranking} layout="vertical" margin={{ left: 24 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#e5e7eb" />
-                <XAxis type="number" tick={{ fontSize: 11 }} />
-                <YAxis type="category" dataKey="nome" width={110} tick={{ fontSize: 11 }} />
-                <Tooltip formatter={(valor) => moedaTooltip(valor)} />
-                <Bar dataKey="valor" name="Vendas" fill={cor} radius={[0, 4, 4, 0]} />
-              </BarChart>
-            </ResponsiveContainer>
-          </Grafico>
+        {dados.aba === 'graficos' ? (
+          <>
+            <Grafico titulo="Vendas por prestadora"><Rosca itens={dados.por_prestadora || []} cor={cor} /></Grafico>
+            <Grafico titulo="Vendas por vendedor"><Barras itens={dados.por_vendedor || []} chave="valor" nome="Vendas" cor={cor} /></Grafico>
+            <Grafico titulo="Ticket médio"><SerieLinha dados={dados.tickets || []} chave="ticket" nome="Ticket médio" cor={cor} /></Grafico>
+            <Grafico titulo="Evolução da conversão">
+              <SerieLinha dados={dados.serie_conversao || []} chave="conversao" nome="Conversão" cor={cor} percentual />
+            </Grafico>
+            {dados.comparacao ? (
+              <Grafico titulo="Comparação com o período anterior">
+                <ResponsiveContainer width="100%" height={240}>
+                  <BarChart data={[
+                    { nome: 'Vendas', atual: dados.comparacao.vendas_atual, anterior: dados.comparacao.vendas_anterior },
+                    { nome: 'Comissões', atual: dados.comparacao.comissao_atual, anterior: dados.comparacao.comissao_anterior },
+                  ]}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#e5e7eb" />
+                    <XAxis dataKey="nome" tick={{ fontSize: 12 }} />
+                    <YAxis allowDecimals={false} tick={{ fontSize: 12 }} tickFormatter={eixoReais} width={84} />
+                    <Tooltip formatter={(valor) => moedaTooltip(valor)} />
+                    <Legend />
+                    <Bar dataKey="anterior" name="Período anterior" fill="#94a3b8" radius={[3, 3, 0, 0]} />
+                    <Bar dataKey="atual" name="Período atual" fill={cor} radius={[3, 3, 0, 0]} />
+                  </BarChart>
+                </ResponsiveContainer>
+              </Grafico>
+            ) : null}
+          </>
         ) : null}
 
-        {dados.tickets && dados.tickets.length > 0 ? (
-          <Grafico titulo="Ticket médio">
-            <ResponsiveContainer width="100%" height={240}>
-              <LineChart data={dados.tickets}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#e5e7eb" />
-                <XAxis dataKey="rotulo" tick={{ fontSize: 11 }} />
-                <YAxis tick={{ fontSize: 11 }} />
-                <Tooltip formatter={(valor) => moedaTooltip(valor)} />
-                <Line type="monotone" dataKey="ticket" name="Ticket médio" stroke={cor} strokeWidth={2} dot={false} />
-              </LineChart>
-            </ResponsiveContainer>
-          </Grafico>
+        {dados.aba === 'comissoes' ? (
+          <>
+            <Grafico titulo="Comissões por prestadora"><Barras itens={dados.por_prestadora || []} chave="comissao" nome="Comissões" cor="#7c3aed" /></Grafico>
+            <Grafico titulo="Comissões por vendedor"><Barras itens={dados.por_vendedor || []} chave="comissao" nome="Comissões" cor="#7c3aed" /></Grafico>
+            <Grafico titulo="Distribuição por situação"><Barras itens={dados.distribuicao || []} chave="valor" nome="Valor" cor={cor} /></Grafico>
+          </>
         ) : null}
 
-        {dados.serie_conversao ? (
-          <Grafico titulo="Evolução da conversão">
-            {dados.serie_conversao.some((ponto) => ponto.conversao != null) ? (
-              <ResponsiveContainer width="100%" height={240}>
-                <LineChart data={dados.serie_conversao}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#e5e7eb" />
-                  <XAxis dataKey="rotulo" tick={{ fontSize: 11 }} />
-                  <YAxis tick={{ fontSize: 11 }} unit="%" />
-                  <Tooltip formatter={(valor) => (valor == null || valor === '' ? 'Sem dados' : `${valor}%`)} />
-                  <Line type="monotone" dataKey="conversao" name="Conversão" stroke={cor} strokeWidth={2} dot={false} connectNulls={false} />
-                </LineChart>
-              </ResponsiveContainer>
-            ) : (
-              <p className="py-8 text-center text-sm text-gray-500">Sem dados</p>
-            )}
-          </Grafico>
+        {dados.aba === 'vendedores' ? (
+          <>
+            <Grafico titulo="Vendas por vendedor"><Barras itens={dados.ranking || []} chave="valor" nome="Vendas" cor={cor} rotulo /></Grafico>
+            <Grafico titulo="Comissões por vendedor"><Barras itens={dados.ranking || []} chave="comissao" nome="Comissões" cor="#7c3aed" rotulo /></Grafico>
+          </>
         ) : null}
 
-        {dados.funil && dados.funil.length > 0 ? (
+        {dados.aba === 'prestadoras' ? (
+          <>
+            <Grafico titulo="Vendas por prestadora"><Rosca itens={dados.por_prestadora || []} cor={cor} /></Grafico>
+            <Grafico titulo="Comissões por prestadora"><Barras itens={dados.por_prestadora || []} chave="comissao" nome="Comissões" cor="#7c3aed" rotulo /></Grafico>
+          </>
+        ) : null}
+
+        {dados.aba === 'notas_fiscais' && dados.indicadores.quantidade?.valor !== 0 && (dados.por_prestadora || []).length > 0 ? (
+          <Grafico titulo="Notas por prestadora"><Rosca itens={dados.por_prestadora || []} cor={cor} /></Grafico>
+        ) : null}
+
+        {(dados.aba === 'graficos' || dados.aba === 'qualidade') && dados.funil && dados.funil.length > 0 ? (
           <Grafico titulo="Funil">
+            <p className="mb-2 text-[11px] text-gray-500">
+              Conta leads com oportunidade criada no período. Contratados usam a data de fechamento, então essa etapa pode passar da anterior.
+            </p>
             <ul className="space-y-2">
               {dados.funil.map((faixa) => (
                 <li key={faixa.nome}>
-                  <div className="mb-1 flex justify-between text-xs text-gray-600 dark:text-gray-300">
-                    <span>{faixa.nome}</span>
-                    <span>{faixa.quantidade}{faixa.percentual != null ? ` (${faixa.percentual.toLocaleString('pt-BR')}%)` : ''}</span>
+                  <div className="mb-1 flex justify-between gap-2 text-xs text-gray-600 dark:text-gray-300">
+                    <span className="min-w-0">{faixa.nome}</span>
+                    <span className="shrink-0">{faixa.quantidade}{faixa.percentual != null ? ` (${faixa.percentual.toLocaleString('pt-BR')}%)` : ''}</span>
                   </div>
                   <div className="h-3 overflow-hidden rounded-full bg-gray-100 dark:bg-[#0d1f3c]">
                     <div className="h-full rounded-full" style={{ width: `${Math.min(faixa.percentual || 0, 100)}%`, backgroundColor: cor }} />
@@ -262,11 +259,43 @@ export function RelatoriosPainel({
             </ul>
           </Grafico>
         ) : null}
+
+        {dados.aba === 'qualidade' && dados.serie_conversao ? (
+          <Grafico titulo="Evolução da conversão">
+            <SerieLinha dados={dados.serie_conversao} chave="conversao" nome="Conversão" cor={cor} percentual />
+          </Grafico>
+        ) : null}
       </div>
 
-      {dados.tabela ? <TabelaRelatorio tabela={dados.tabela} slug={slug} onPagina={onPagina} /> : null}
+      {dados.tabela ? (
+        <TabelaRelatorio
+          tabela={dados.tabela}
+          slug={slug}
+          onPagina={onPagina}
+          aviso={dados.aba === 'comissoes' && dados.tabela.linhas.length === 0
+            ? 'Há comissão calculada nas vendas ganhas, mas nenhum relatório de aprovação cobre este período. A tabela só lista relatórios gerados.'
+            : ''}
+        />
+      ) : null}
     </div>
   );
+}
+
+function eixoReais(valor: unknown): string {
+  const numero = typeof valor === 'number' ? valor : Number(valor);
+  if (!Number.isFinite(numero)) return '';
+  return numero.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL', maximumFractionDigits: 0 });
+}
+
+function mostrarSerieVendas(dados: PainelRelatorio): boolean {
+  if (!dados.serie || dados.serie.length === 0) return false;
+  if (dados.aba === 'notas_fiscais' && dados.indicadores.quantidade?.valor === 0) return false;
+  return dados.aba === 'graficos' || dados.aba === 'vendas' || dados.aba === 'notas_fiscais';
+}
+
+function mostrarSerieComissao(dados: PainelRelatorio): boolean {
+  if (dados.aba !== 'graficos' && dados.aba !== 'comissoes') return false;
+  return Boolean(dados.serie_comissao && dados.serie_comissao.length > 0);
 }
 
 function Grafico({ titulo, children }: { titulo: string; children: ReactNode }) {
@@ -278,7 +307,96 @@ function Grafico({ titulo, children }: { titulo: string; children: ReactNode }) 
   );
 }
 
-function TabelaRelatorio({ tabela, slug, onPagina }: { tabela: TabelaRelatorio; slug: string; onPagina: (pagina: number) => void }) {
+function SerieBarras({ dados, cor, chave, nome }: { dados: Array<Record<string, string | number | null>>; cor: string; chave: string; nome: string }) {
+  if (dados.length === 0) return <p className="py-8 text-center text-sm text-gray-500">Sem dados</p>;
+  const tem = dados.some((ponto) => Number(ponto[chave] || 0) !== 0);
+  return (
+    <div>
+      {tem ? null : <p className="mb-2 text-center text-xs text-gray-500">Nenhum valor no período</p>}
+    <ResponsiveContainer width="100%" height={240}>
+      <BarChart data={dados}>
+        <CartesianGrid strokeDasharray="3 3" stroke="#e5e7eb" />
+        <XAxis dataKey="rotulo" tick={{ fontSize: 12 }} />
+        <YAxis allowDecimals={false} tick={{ fontSize: 12 }} tickFormatter={eixoReais} width={84} />
+        <Tooltip formatter={(valor) => moedaTooltip(valor)} />
+        <Bar dataKey={chave} name={nome} fill={cor} radius={[3, 3, 0, 0]} />
+      </BarChart>
+    </ResponsiveContainer>
+    </div>
+  );
+}
+
+function SerieLinha({ dados, chave, nome, cor, percentual = false }: { dados: Array<Record<string, string | number | null>>; chave: string; nome: string; cor: string; percentual?: boolean }) {
+  const tem = dados.some((ponto) => ponto[chave] != null && ponto[chave] !== '');
+  if (!tem) return <p className="py-8 text-center text-sm text-gray-500">Sem dados</p>;
+  return (
+    <ResponsiveContainer width="100%" height={240}>
+      <LineChart data={dados}>
+        <CartesianGrid strokeDasharray="3 3" stroke="#e5e7eb" />
+        <XAxis dataKey="rotulo" tick={{ fontSize: 12 }} />
+        <YAxis allowDecimals={false} tick={{ fontSize: 12 }} tickFormatter={percentual ? (valor) => `${valor}%` : eixoReais} width={percentual ? 48 : 84} />
+        <Tooltip formatter={(valor) => (percentual ? (valor == null || valor === '' ? 'Sem dados' : `${valor}%`) : moedaTooltip(valor))} />
+        <Line type="monotone" dataKey={chave} name={nome} stroke={cor} strokeWidth={2} dot={{ r: 3 }} connectNulls={false} />
+      </LineChart>
+    </ResponsiveContainer>
+  );
+}
+
+function Barras({ itens, chave, nome, cor, rotulo = false }: { itens: Array<Record<string, string | number | null>>; chave: string; nome: string; cor: string; rotulo?: boolean }) {
+  const visiveis = itens.filter((item) => item[chave] != null);
+  if (visiveis.length === 0) return <p className="py-8 text-center text-sm text-gray-500">Sem dados</p>;
+  const zerados = visiveis.every((item) => Number(item[chave] || 0) === 0);
+  return (
+    <div>
+      {zerados ? <p className="mb-2 text-center text-xs text-gray-500">Nenhum valor no período</p> : null}
+      <ResponsiveContainer width="100%" height={Math.max(180, visiveis.length * 36)}>
+        <BarChart data={visiveis} layout="vertical" margin={{ left: 8, right: rotulo ? 72 : 8 }}>
+          <CartesianGrid strokeDasharray="3 3" stroke="#e5e7eb" />
+          <XAxis type="number" allowDecimals={false} tick={{ fontSize: 12 }} tickFormatter={eixoReais} />
+          <YAxis type="category" dataKey="nome" width={120} tick={{ fontSize: 12 }} />
+          <Tooltip formatter={(valor) => moedaTooltip(valor)} />
+          <Bar dataKey={chave} name={nome} fill={cor} radius={[0, 3, 3, 0]}>
+            {rotulo ? <LabelList dataKey={chave} position="right" formatter={(valor: unknown) => moedaTooltip(valor)} style={{ fontSize: 11 }} /> : null}
+          </Bar>
+        </BarChart>
+      </ResponsiveContainer>
+    </div>
+  );
+}
+
+function Rosca({ itens, cor }: { itens: Array<Record<string, string | number | null>>; cor: string }) {
+  const fatias = itens.filter((item) => Number(item.valor || 0) > 0);
+  if (fatias.length === 0) return <p className="py-8 text-center text-sm text-gray-500">{itens.length ? 'Nenhum valor no período' : 'Sem dados'}</p>;
+  const total = fatias.reduce((soma, item) => soma + Number(item.valor || 0), 0);
+  return (
+    <div className="flex items-center gap-3">
+      <ResponsiveContainer width="58%" height={220}>
+        <PieChart>
+          <Pie data={fatias} dataKey="valor" nameKey="nome" innerRadius="58%" outerRadius="88%">
+            {fatias.map((item, indice) => (
+              <Cell key={String(item.nome)} fill={indice === 0 ? cor : CORES[indice % CORES.length]} />
+            ))}
+          </Pie>
+          <Tooltip formatter={(valor) => {
+            const numero = Number(valor);
+            const pct = total > 0 ? ` (${((numero / total) * 100).toLocaleString('pt-BR', { maximumFractionDigits: 1 })}%)` : '';
+            return `${moedaTooltip(valor)}${pct}`;
+          }} />
+        </PieChart>
+      </ResponsiveContainer>
+      <ul className="min-w-0 flex-1 space-y-1 text-xs text-gray-600 dark:text-gray-300">
+        {fatias.map((item) => (
+          <li key={String(item.nome)} className="flex justify-between gap-2">
+            <span className="min-w-0 break-words" title={String(item.nome)}>{item.nome}</span>
+            <span className="shrink-0">{moedaTooltip(item.valor)}</span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+function TabelaRelatorio({ tabela, slug, onPagina, aviso = '' }: { tabela: TabelaRelatorio; slug: string; onPagina: (pagina: number) => void; aviso?: string }) {
   if (!tabela.colunas.length) return null;
   return (
     <section className="overflow-hidden rounded-xl border border-gray-200 bg-white dark:border-[#0d1f3c] dark:bg-[#16325c]">
@@ -294,17 +412,20 @@ function TabelaRelatorio({ tabela, slug, onPagina }: { tabela: TabelaRelatorio; 
           <tbody>
             {tabela.linhas.length === 0 ? (
               <tr>
-                <td colSpan={tabela.colunas.length} className="px-3 py-8 text-center text-gray-500">Sem dados</td>
+                <td colSpan={tabela.colunas.length} className="px-3 py-8 text-center text-gray-500">{aviso || 'Sem dados'}</td>
               </tr>
             ) : tabela.linhas.map((linha, indice) => (
-              <tr key={String(linha.id ?? indice)} className="border-t border-gray-100 dark:border-[#0d1f3c]">
+              <tr
+                key={String(linha.id ?? indice)}
+                className={`border-t border-gray-100 dark:border-[#0d1f3c] ${linha.alerta === 'sem_retorno' ? 'bg-amber-50 dark:bg-amber-950/30' : ''} ${linha.alerta === 'atrasada' ? 'bg-red-50 dark:bg-red-950/30' : ''}`}
+              >
                 {tabela.colunas.map((coluna) => {
                   const texto = formatarCelula(coluna.titulo, linha[coluna.chave]);
                   const origem = coluna.chave === 'cliente' && linha.id
                     ? `/loja/${slug}/crm-vendas/pipeline`
                     : '';
                   return (
-                    <td key={coluna.chave} className="px-3 py-2 text-gray-800 dark:text-gray-100">
+                    <td key={coluna.chave} className="max-w-xs whitespace-normal break-words px-3 py-2 text-gray-800 dark:text-gray-100" title={texto}>
                       {origem ? (
                         <Link href={origem} className="text-[#0176d3] hover:underline">{texto}</Link>
                       ) : texto}
@@ -332,7 +453,13 @@ function TabelaRelatorio({ tabela, slug, onPagina }: { tabela: TabelaRelatorio; 
 
 function formatarCelula(titulo: string, valor: string | number | null | undefined): string {
   if (valor == null || valor === '') {
-    return titulo.toLowerCase().includes('comiss') ? 'Não disponível' : '—';
+    const nome = titulo.toLowerCase();
+    if (nome.includes('comiss') || nome === 'meta' || nome.includes('atingimento')) return 'Não disponível';
+    return '—';
+  }
+  if (typeof valor === 'string' && /^\d{4}-\d{2}-\d{2}/.test(valor)) {
+    const [ano, mes, dia] = valor.slice(0, 10).split('-');
+    return `${dia}/${mes}/${ano}`;
   }
   if (typeof valor === 'number' && titulo.includes('(R$)')) return formatCrmBrl(valor);
   if (typeof valor === 'number' && titulo.includes('(%)')) return `${valor.toLocaleString('pt-BR')}%`;

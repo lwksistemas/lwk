@@ -40,6 +40,7 @@ export interface PainelRelatorio {
   funil?: Array<{ nome: string; quantidade: number; percentual: number | null }>;
   serie_conversao?: Array<{ rotulo: string; conversao: number | null }>;
   tickets?: Array<Record<string, string | number | null>>;
+  distribuicao?: Array<{ nome: string; valor: number }>;
   comparacao?: {
     vendas_atual: number;
     vendas_anterior: number;
@@ -60,6 +61,7 @@ export interface FiltroPainel {
   produtoId: string;
   situacao: string;
   pagina: number;
+  recorte: string;
 }
 
 export function useCrmRelatoriosPainel(filtro: FiltroPainel) {
@@ -87,6 +89,7 @@ export function useCrmRelatoriosPainel(filtro: FiltroPainel) {
           empresa_prestadora_id: filtro.prestadoraId || undefined,
           produto_id: filtro.produtoId || undefined,
           situacao: filtro.situacao || undefined,
+          recorte: filtro.recorte || undefined,
           pagina: filtro.pagina,
         },
       });

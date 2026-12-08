@@ -112,7 +112,7 @@ interface Equipamento {
     observacoes?: string;
     prorrogacoes?: { motivo: string; quantidade_anterior: number; quantidade_nova: number; responsavel_nome?: string; em?: string }[];
   } | null;
-  locacoes?: { id: number; numero: number; fornecedor_nome: string; data_inicio: string | null; data_fim?: string | null; data_encerramento: string | null; previsao_devolucao?: string | null; quantidade?: number; periodo?: string; horario_inicio?: string; horario_encerramento?: string; modalidade: string; valor_fixo?: string; valor_disparo?: string; valor_disparo_abaixo?: string; valor_hora?: string; valor_utilizacao?: string; minimo_disparos?: number; observacoes?: string; situacao: string; situacao_rotulo?: string; situacao_conferencia: string; situacao_devolucao: string; devolucao_em?: string | null; devolucao_responsavel?: string; devolucao_representante?: string; devolucao_condicao_rotulo?: string; devolucao_observacao?: string; devolucao_foto?: string; prorrogacoes?: { motivo: string; quantidade_anterior: number; quantidade_nova: number; responsavel_nome?: string }[]; fechamento: { id: number; valor_total: string; total_disparos: number | null; quantidade: number; responsavel_nome: string; motivo_antecipacao?: string; confirmado_em?: string | null; conferencia_em?: string | null; conferencia_responsavel?: string; conferencia_representante?: string; conferencia_observacao?: string; conferencia_motivo?: string } | null; lancamento_id?: number | null; lancamentos?: Lancamento[] }[];
+  locacoes?: { id: number; numero: number; numero_serie?: string; fornecedor_nome: string; data_inicio: string | null; data_fim?: string | null; data_encerramento: string | null; previsao_devolucao?: string | null; quantidade?: number; periodo?: string; horario_inicio?: string; horario_encerramento?: string; modalidade: string; valor_fixo?: string; valor_disparo?: string; valor_disparo_abaixo?: string; valor_hora?: string; valor_utilizacao?: string; minimo_disparos?: number; observacoes?: string; situacao: string; situacao_rotulo?: string; situacao_conferencia: string; situacao_devolucao: string; devolucao_em?: string | null; devolucao_responsavel?: string; devolucao_representante?: string; devolucao_condicao_rotulo?: string; devolucao_observacao?: string; devolucao_foto?: string; prorrogacoes?: { motivo: string; quantidade_anterior: number; quantidade_nova: number; responsavel_nome?: string }[]; fechamento: { id: number; valor_total: string; total_disparos: number | null; quantidade: number; responsavel_nome: string; motivo_antecipacao?: string; confirmado_em?: string | null; conferencia_em?: string | null; conferencia_responsavel?: string; conferencia_representante?: string; conferencia_observacao?: string; conferencia_motivo?: string } | null; lancamento_id?: number | null; lancamentos?: Lancamento[] }[];
   categorias?: { id: number; nome: string }[];
   procedimentos_ids?: number[];
   anexos: Anexo[];
@@ -286,10 +286,14 @@ function motivoFinanceiro(item: Equipamento): string {
 }
 
 function devolucaoProxima(item: Equipamento): boolean {
-  if (!item.previsao_devolucao || item.situacao === "devolvido" || item.situacao === "baixado") return false;
+  if (item.situacao === "devolvido" || item.situacao === "baixado") return false;
+  const locacao = locacaoVisivel(item);
+  if (locacao?.situacao_devolucao === "devolvida") return false;
+  const prevista = locacao?.previsao_devolucao || (item.de_terceiro ? item.previsao_devolucao : "");
+  if (!prevista) return false;
   const limite = new Date();
   limite.setDate(limite.getDate() + 30);
-  const data = new Date(`${item.previsao_devolucao.slice(0, 10)}T00:00:00`);
+  const data = new Date(`${prevista.slice(0, 10)}T00:00:00`);
   return data.getTime() <= limite.getTime();
 }
 
@@ -734,10 +738,10 @@ export function EstoqueEquipamentosPageContent() {
       fornecedor_id: item.fornecedor_id || "",
       proprietario_nome: item.proprietario_nome,
       proprietario_documento: item.proprietario_documento,
-      data_entrada: dia(fechada?.data_inicio || item.data_entrada),
-      previsao_devolucao: dia(fechada?.previsao_devolucao || item.previsao_devolucao),
+      data_entrada: opcoes?.nova ? "" : dia(fechada?.data_inicio || item.data_entrada),
+      previsao_devolucao: opcoes?.nova ? "" : dia(fechada?.previsao_devolucao || item.previsao_devolucao),
       modalidade_locacao: item.modalidade_locacao,
-      situacao: item.situacao,
+      situacao: opcoes?.nova && item.situacao === "devolvido" ? "disponivel" : item.situacao,
       numero_nota: item.numero_nota,
       numero_remessa: item.numero_remessa || "",
       numero_contrato: item.numero_contrato || "",
@@ -750,9 +754,9 @@ export function EstoqueEquipamentosPageContent() {
       valor_utilizacao: moedaCampo(fechada?.valor_utilizacao || item.valor_utilizacao),
       observacoes_locacao: fechada?.observacoes || item.locacao_aberta?.observacoes || "",
       quantidade: String(fechada?.quantidade || item.quantidade || item.locacao_aberta?.quantidade || 1),
-      data_fim: dia(fechada?.data_fim || item.data_fim || item.locacao_aberta?.data_fim),
-      horario_inicio: fechada?.horario_inicio || item.horario_inicio || "",
-      horario_encerramento: fechada?.horario_encerramento || item.horario_encerramento || "",
+      data_fim: opcoes?.nova ? "" : dia(fechada?.data_fim || item.data_fim || item.locacao_aberta?.data_fim),
+      horario_inicio: opcoes?.nova ? "" : (fechada?.horario_inicio || item.horario_inicio || ""),
+      horario_encerramento: opcoes?.nova ? "" : (fechada?.horario_encerramento || item.horario_encerramento || ""),
       motivo_prorrogacao: "",
       valor: moedaCampo(item.valor),
       valor_fixo: moedaCampo(fechada?.valor_fixo || item.valor_fixo || (Number(item.valor) > 0 ? item.valor : "")),
@@ -799,24 +803,11 @@ export function EstoqueEquipamentosPageContent() {
     setAviso("Cadastro duplicado. Informe o número de série e a documentação desta máquina.");
   };
 
-  const novaLocacao = async (item: Equipamento) => {
+  const novaLocacao = (item: Equipamento) => {
     setErro("");
-    if (item.locacao_aberta && !item.locacao_aberta.data_inicio) {
-      preencher(item, { nova: true });
-      setModo("editar");
-      setAviso("Nova locação em aberto. Informe o período e salve. A locação finalizada permanece no histórico.");
-      return;
-    }
-    const res = await clinicaBelezaFetch(`/estoque/equipamentos/${item.id}/locacoes/`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
-    const data = await res.json();
-    if (!res.ok) {
-      setErro(data.error || "Não foi possível abrir uma nova locação.");
-      return;
-    }
-    await carregar();
-    preencher(data, { nova: true });
+    preencher(item, { nova: true });
     setModo("editar");
-    setAviso("Nova locação aberta com as condições da anterior. Confira antes de salvar.");
+    setAviso("Preencha a data de início e confirme. Cancelar não grava a locação.");
   };
 
   const abrirDocumento = async (anexo: { id: number; nome: string; arquivo?: string }) => {
@@ -839,6 +830,10 @@ export function EstoqueEquipamentosPageContent() {
   const salvar = async () => {
     setErro("");
     const quantidade = Math.max(Number(form.quantidade || 1), 1);
+    if (editandoNova && !form.data_entrada) {
+      setErro("Informe a data de início da locação.");
+      return;
+    }
     if (quantidadeOriginal > 0 && quantidade > quantidadeOriginal && form.motivo_prorrogacao.trim().length < 3) {
       setErro("Informe o motivo da prorrogação.");
       return;
@@ -1173,7 +1168,7 @@ export function EstoqueEquipamentosPageContent() {
               />
             </div>
             <div className="shrink-0 border-t border-gray-200 dark:border-neutral-700 px-4 md:px-6 py-3 flex justify-end gap-3 bg-white dark:bg-neutral-900">
-              <button type="button" className="px-4 py-2 text-sm rounded-lg border" onClick={() => setModo("lista")}>{leitura ? "Voltar" : "Cancelar"}</button>
+              <button type="button" className="px-4 py-2 text-sm rounded-lg border" onClick={() => { setEditandoNova(false); setModo("lista"); }}>{leitura ? "Voltar" : "Cancelar"}</button>
               {leitura && podeEditar ? (
                 <button type="button" className="px-5 py-2 text-sm font-medium text-white rounded-lg" style={{ backgroundColor: "var(--cb-primary, #8B3D52)" }} onClick={() => setModo("editar")}>Editar</button>
               ) : null}
@@ -1270,19 +1265,34 @@ function PainelHistorico({ item, podeVerFinanceiro, onMudou }: { item: Equipamen
   return (
     <ClinicaBelezaPanel className="p-4 sm:p-5 space-y-4 !bg-white dark:!bg-neutral-900">
       <p className={SECTION}>{item.nome}</p>
-      {item.locacoes?.length ? item.locacoes.map((locacao) => {
+      {item.locacoes?.length ? [...item.locacoes].filter((locacao) => locacao.data_inicio || locacao.situacao !== "em_andamento").sort((a, b) => b.numero - a.numero).map((locacao) => {
         const quantidade = Math.max(Number(locacao.quantidade || 1), 1);
         const unidade = unidadeContratada(locacao.periodo || "diario", quantidade);
+        const periodo = locacao.data_inicio ? `${dataBr(locacao.data_inicio)} a ${dataBr(locacao.data_fim || locacao.data_encerramento)}` : "—";
+        const financeiro = locacao.lancamentos?.[0];
+        const situacao = locacao.situacao_rotulo === "Locação finalizada" ? "Finalizado" : (locacao.situacao_rotulo || locacao.situacao);
         return (
-          <article key={locacao.id} className="rounded-xl border border-gray-200 dark:border-neutral-700 p-3 space-y-3 text-sm">
-            <p className="font-semibold text-[var(--cb-primary,#8B3D52)]">Locação {locacao.numero}</p>
+          <details key={locacao.id} className="rounded-xl border border-gray-200 dark:border-neutral-700 text-sm">
+            <summary className="cursor-pointer list-none p-3 space-y-2">
+              <p className="font-semibold text-[var(--cb-primary,#8B3D52)]">Locação {locacao.numero}</p>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-1">
+                <p>Locadora: {locacao.fornecedor_nome || "—"}</p>
+                <p>Período: {periodo}</p>
+                <p>Diárias: {quantidade} {unidade}</p>
+                <p>Situação: {situacao}</p>
+                <p>Disparos: {locacao.fechamento?.total_disparos ?? "—"}</p>
+                <p>Valor total: {locacao.fechamento ? textoMoeda(locacao.fechamento.valor_total) : "—"}</p>
+                <p>Devolução: {locacao.situacao_devolucao === "devolvida" ? (locacao.devolucao_em ? dataHoraBr(locacao.devolucao_em) : "Registrada") : "Não registrada"}</p>
+                <p>Conferência: {rotuloConferencia(locacao.situacao_conferencia)}</p>
+                <p>Financeiro: {financeiro ? rotuloPagamento(financeiro) : "Nenhum lançamento"}</p>
+              </div>
+            </summary>
+            <div className="border-t border-gray-100 dark:border-neutral-800 p-3 space-y-3">
             <section className="space-y-1">
               <p className="font-medium">Dados da locação</p>
-              <p>Locadora: {locacao.fornecedor_nome || "—"}</p>
-              <p>Período: {dataBr(locacao.data_inicio)} a {dataBr(locacao.data_fim || locacao.data_encerramento)} · {quantidade} {unidade}</p>
+              <p>Série nesta locação: {locacao.numero_serie || item.numero_serie || "—"}</p>
               {locacao.horario_encerramento ? <p>Encerramento às {locacao.horario_encerramento.slice(0, 5)}</p> : null}
               {locacao.previsao_devolucao ? <p>Retirada prevista em {dataBr(locacao.previsao_devolucao)}</p> : null}
-              <p>Situação: {locacao.situacao_rotulo || locacao.situacao}</p>
               {locacao.prorrogacoes?.length ? (
                 <ul className="text-xs text-gray-500">
                   {locacao.prorrogacoes.map((prorrogacao, indice) => (
@@ -1334,7 +1344,8 @@ function PainelHistorico({ item, podeVerFinanceiro, onMudou }: { item: Equipamen
                 </p>
               )) : <p className="text-gray-500">Nenhum lançamento desta locação.</p>}
             </section>
-          </article>
+            </div>
+          </details>
         );
       }) : <p className="text-sm text-gray-500">Nenhuma locação registrada.</p>}
       {outros.length ? (
@@ -1440,10 +1451,10 @@ function MenuEquipamento({
   if (item.locacoes?.some((locacao) => locacao.fechamento)) {
     opcoes.push({ id: "comprovante", label: "Consultar comprovantes", icon: Receipt, run: onComprovante });
   }
-  if (podeEditar && item.de_terceiro && item.situacao === "a_devolver") {
+  const locacaoMenu = locacaoVisivel(item);
+  if (podeEditar && item.de_terceiro && item.situacao !== "devolvido" && item.situacao !== "baixado" && !item.locacao_aberta?.data_inicio && locacaoMenu?.situacao === "finalizada" && locacaoMenu.situacao_devolucao !== "devolvida") {
     opcoes.push({ id: "devolver", label: "Registrar devolução", icon: RotateCcw, run: onDevolver });
   }
-  const locacaoMenu = locacaoVisivel(item);
   const lancamentoId = locacaoMenu && "lancamento_id" in locacaoMenu ? locacaoMenu.lancamento_id : null;
   if (lancamentoId && podeVerFinanceiro) {
     opcoes.push({ id: "consultar-financeiro", label: "Consultar lançamento financeiro", icon: Receipt, run: () => onConsultarFinanceiro(lancamentoId) });

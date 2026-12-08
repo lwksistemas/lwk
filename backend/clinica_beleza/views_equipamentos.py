@@ -295,6 +295,8 @@ class EquipamentoAnexoView(APIView):
             locacao = equipamento.locacoes.filter(pk=locacao_id).first()
             if locacao is None:
                 return Response({"error": "Locação não encontrada."}, status=status.HTTP_400_BAD_REQUEST)
+            if locacao.situacao == "finalizada":
+                return Response({"error": "A locação finalizada não recebe documento novo. Use a correção da locação."}, status=status.HTTP_400_BAD_REQUEST)
         anexo = EquipamentoAnexo.objects.create(
             loja_id=equipamento.loja_id,
             equipamento=equipamento,
@@ -324,6 +326,8 @@ class EquipamentoAnexoView(APIView):
         anexo = EquipamentoAnexo.objects.filter(pk=anexo_id, equipamento_id=pk).first()
         if anexo is None:
             return Response({"error": "Anexo não encontrado."}, status=status.HTTP_404_NOT_FOUND)
+        if anexo.locacao_id and anexo.locacao.situacao == "finalizada":
+            return Response({"error": "O documento da locação finalizada permanece no histórico."}, status=status.HTTP_400_BAD_REQUEST)
         anexo.arquivo.delete(save=False)
         anexo.delete()
         return Response(status=status.HTTP_204_NO_CONTENT)

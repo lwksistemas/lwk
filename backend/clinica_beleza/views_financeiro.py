@@ -519,13 +519,12 @@ class DespesaDetailView(GetObjectMixin, APIView):
         obj, err = self.object_or_404(pk)
         if err:
             return err
-        from .estoque_equipamento_service import despesa_vinculada_locacao
+        from .estoque_equipamento_service import validar_alteracao_despesa_locacao
 
-        if despesa_vinculada_locacao(obj.chave_nfe) and "chave_nfe" in request.data and request.data.get("chave_nfe") != obj.chave_nfe:
-            return Response(
-                {"error": "A chave que vincula esta despesa à locação não pode ser alterada."},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
+        try:
+            validar_alteracao_despesa_locacao(obj, request.data)
+        except ValueError as exc:
+            return Response({"error": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
         serializer = DespesaSerializer(obj, data=request.data, partial=True)
         if serializer.is_valid():
             serializer.save()

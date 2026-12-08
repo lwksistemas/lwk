@@ -69,6 +69,27 @@ def despesa_vinculada_locacao(chave: str) -> bool:
     return texto.startswith("LOC")
 
 
+def validar_alteracao_despesa_locacao(despesa, dados: dict) -> None:
+    """O valor e o vínculo da conta nascem da locação. O pagamento muda o status, não o contrato."""
+    if not despesa_vinculada_locacao(getattr(despesa, "chave_nfe", "")):
+        return
+    if "chave_nfe" in dados and (dados.get("chave_nfe") or "") != despesa.chave_nfe:
+        raise ValueError("A chave que vincula esta despesa à locação não pode ser alterada.")
+    if "valor" in dados and _decimal(dados.get("valor")) != despesa.valor:
+        raise ValueError("O valor desta conta acompanha a locação. Use a correção da locação para alterá-lo.")
+    if "categoria" in dados:
+        informado = dados.get("categoria")
+        if informado in (None, ""):
+            informado_id = None
+        else:
+            try:
+                informado_id = int(informado)
+            except (TypeError, ValueError):
+                informado_id = informado
+        if informado_id != despesa.categoria_id:
+            raise ValueError("A categoria desta conta acompanha a locação.")
+
+
 def rotulo_pagamento(status: str) -> str:
     return ROTULOS_PAGAMENTO.get(status or "", status or "—")
 
@@ -235,8 +256,12 @@ def disponibilidade_por_situacoes(situacoes) -> bool:
 
 
 def produto_equipamento_disponivel(produto_id: int) -> bool:
-    situacoes = EquipamentoClinica.objects.filter(produto_id=produto_id).values_list("situacao", flat=True)
-    return disponibilidade_por_situacoes(situacoes)
+    fichas = list(EquipamentoClinica.objects.filter(produto_id=produto_id))
+    if not fichas:
+        return True
+    from .locacao_equipamento_service import aceita_atendimento
+
+    return any(aceita_atendimento(item) for item in fichas)
 
 
 def _produto_para_procedimento(nome: str, marca: str, loja_id: int, numero_nota: str) -> ProdutoEstoque:
@@ -362,8 +387,8 @@ def _preservar_locacao_finalizada(equipamento: EquipamentoClinica, campos: dict,
     finalizada = equipamento.locacoes.filter(situacao="finalizada").order_by("-numero", "-id").first()
     if finalizada is None:
         return campos
-    if not (dados or {}).get("confirmar_nova_locacao"):
-        campos["situacao"] = equipamento.situacao
+    if equipamento.situacao == "devolvido" and not (dados or {}).get("confirmar_nova_locacao"):
+        campos["situacao"] = "devolvido"
     campos["fornecedor"] = equipamento.fornecedor
     campos["proprietario_nome"] = equipamento.proprietario_nome
     campos["proprietario_documento"] = equipamento.proprietario_documento
@@ -375,9 +400,14 @@ def _preservar_locacao_finalizada(equipamento: EquipamentoClinica, campos: dict,
 
 
 def _depois_de_salvar(equipamento: EquipamentoClinica, dados: dict) -> None:
-    from .locacao_equipamento_service import salvar_vinculos, sincronizar_locacao_da_ficha
+    from .locacao_equipamento_service import locacao_aberta, salvar_vinculos, sincronizar_locacao_da_ficha
 
     sincronizar_locacao_da_ficha(equipamento, dados)
+    aberta = locacao_aberta(equipamento)
+    serie = (equipamento.numero_serie or "")[:80]
+    if aberta is not None and aberta.numero_serie != serie:
+        aberta.numero_serie = serie
+        aberta.save(update_fields=["numero_serie", "updated_at"])
     salvar_vinculos(equipamento, dados)
 
 
@@ -517,6 +547,10 @@ def registrar_uso_da_consulta(produto, consulta):
     else:
         return None
     if equipamento is None:
+        return None
+    from .locacao_equipamento_service import aceita_atendimento
+
+    if not aceita_atendimento(equipamento):
         return None
     uso, _criado = UsoEquipamento.objects.get_or_create(
         equipamento=equipamento,

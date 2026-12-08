@@ -340,7 +340,7 @@ class OperacoesEquipamentoTests(TestCase):
         )
         locacao.refresh_from_db()
         salva.refresh_from_db()
-        self.assertEqual(salva.situacao, "a_devolver")
+        self.assertEqual(salva.situacao, "disponivel")
         self.assertEqual(salva.locacoes.count(), 1)
         self.assertEqual(locacao.situacao, "finalizada")
         self.assertEqual(locacao.data_inicio.isoformat(), "2026-12-08")
@@ -375,13 +375,58 @@ class OperacoesEquipamentoTests(TestCase):
         self.assertEqual(rascunho.valor_fixo, Decimal("0"))
         self.assertEqual(locacao.data_inicio.isoformat(), "2026-12-08")
         self.assertEqual(locacao.valor_fixo, Decimal("1700"))
-        self.assertEqual(tentativa.situacao, "disponivel")
-        corrigir_rascunho_de_locacao_finalizada(salva)
-        salva.refresh_from_db()
-        self.assertEqual(salva.situacao, "a_devolver")
-        self.assertEqual(salva.data_entrada.isoformat(), "2026-12-08")
-        self.assertEqual(salva.locacoes.filter(situacao="em_andamento").count(), 0)
-        self.assertEqual(salva.locacoes.get().data_inicio.isoformat(), "2026-12-08")
+        self.assertEqual(tentativa.situacao, "em_uso")
+        corrigir_rascunho_de_locacao_finalizada(tentativa)
+        tentativa.refresh_from_db()
+        self.assertEqual(tentativa.situacao, "em_uso")
+        self.assertEqual(tentativa.locacoes.filter(situacao="em_andamento").count(), 0)
+        self.assertEqual(tentativa.locacoes.get().data_inicio.isoformat(), "2026-12-08")
+
+    def test_rascunho_sem_data_sai_e_devolvido_permanece(self):
+        from clinica_beleza.locacao_equipamento_service import corrigir_rascunho_de_locacao_finalizada, nova_locacao
+        from clinica_beleza.models import LocacaoEquipamento
+
+        ficha = salvar_equipamento(
+            {
+                "nome": "Devolvida",
+                "propriedade": "alugado",
+                "numero_serie": "SERIE-DEV",
+                "valor": "100",
+                "modalidade": "valor_fixo",
+                "periodo": "diario",
+                "data_entrada": "2026-12-01",
+                "situacao": "em_uso",
+            },
+            loja_id=LOJA,
+        )
+        locacao = ficha.locacoes.get()
+        locacao.situacao = "finalizada"
+        locacao.situacao_devolucao = "devolvida"
+        locacao.save(update_fields=["situacao", "situacao_devolucao", "updated_at"])
+        LocacaoEquipamento.objects.create(loja_id=LOJA, equipamento=ficha, numero=2, situacao="em_andamento", quantidade=1)
+        ficha.situacao = "disponivel"
+        ficha.save(update_fields=["situacao", "updated_at"])
+        corrigir_rascunho_de_locacao_finalizada(ficha)
+        ficha.refresh_from_db()
+        self.assertEqual(ficha.situacao, "devolvido")
+        self.assertEqual(ficha.locacoes.filter(situacao="em_andamento").count(), 0)
+        self.assertEqual(ficha.locacoes.get().numero_serie, "SERIE-DEV")
+        produto = ficha.produto
+        ficha.situacao = "disponivel"
+        ficha.save(update_fields=["situacao", "updated_at"])
+        self.assertIsNone(registrar_uso_da_consulta(produto, None))
+        with self.assertRaisesMessage(ValueError, "data de início"):
+            nova_locacao(ficha.id, {})
+        self.assertEqual(ficha.locacoes.count(), 1)
+        criada = nova_locacao(ficha.id, {"data_inicio": "2026-12-20", "modalidade": "valor_fixo", "periodo": "diario", "valor_fixo": "80", "quantidade": 2})
+        ficha.refresh_from_db()
+        locacao.refresh_from_db()
+        self.assertEqual(ficha.situacao, "disponivel")
+        self.assertEqual(criada.data_inicio.isoformat(), "2026-12-20")
+        self.assertEqual(criada.numero_serie, "SERIE-DEV")
+        self.assertEqual(locacao.situacao, "finalizada")
+        self.assertEqual(locacao.valor_fixo, Decimal("100"))
+        self.assertIsNotNone(registrar_uso_da_consulta(produto, None))
 
     def test_uso_nao_baixa_quantidade_e_indisponivel_fica_de_fora(self):
         produto = ProdutoEstoque.objects.create(
@@ -463,6 +508,11 @@ class OperacoesEquipamentoTests(TestCase):
         self.assertEqual(locacao.situacao_conferencia, "aguardando")
         self.assertEqual(locacao.situacao_devolucao, "")
         self.assertEqual(fechamento.valor_total, Decimal("751.50"))
+        from clinica_beleza.estoque_equipamento_service import validar_alteracao_despesa_locacao
+
+        with self.assertRaisesMessage(ValueError, "correção da locação"):
+            validar_alteracao_despesa_locacao(despesa, {"valor": "10"})
+        validar_alteracao_despesa_locacao(despesa, {"status": "PAID", "valor": "751.50"})
 
     def test_nao_abre_segunda_locacao_com_a_primeira_em_andamento(self):
         from clinica_beleza.locacao_equipamento_service import nova_locacao

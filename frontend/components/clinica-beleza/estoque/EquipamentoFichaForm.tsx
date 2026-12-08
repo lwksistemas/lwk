@@ -350,7 +350,7 @@ export function EquipamentoFichaForm({
             </select>
           </label>
           <label className={LABEL}>Situação
-            <select disabled={edicaoLocacao} className={ESTOQUE_INPUT_CLASS} value={form.situacao} onChange={(e) => setForm({ ...form, situacao: e.target.value })}>
+            <select disabled={leitura || (locacaoTravada && form.situacao === "devolvido")} className={ESTOQUE_INPUT_CLASS} value={form.situacao} onChange={(e) => setForm({ ...form, situacao: e.target.value })}>
               {situacoes.map(([valor, rotulo]) => <option key={valor} value={valor}>{rotulo}</option>)}
             </select>
           </label>

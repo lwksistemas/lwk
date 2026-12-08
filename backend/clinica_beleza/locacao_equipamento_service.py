@@ -54,22 +54,32 @@ def locacao_aberta(equipamento: EquipamentoClinica) -> LocacaoEquipamento | None
 
 
 def corrigir_rascunho_de_locacao_finalizada(equipamento: EquipamentoClinica) -> EquipamentoClinica:
-    """Locação sem período, aberta depois do fechamento, não substitui a locação finalizada."""
+    """Locação sem data não existe. A devolução registrada mantém a máquina como devolvida."""
     aberta = equipamento.locacoes.filter(situacao="em_andamento").order_by("-numero", "-id").first()
-    anterior = equipamento.locacoes.filter(situacao="finalizada").order_by("-numero", "-id").first()
-    if anterior is None:
-        return equipamento
-    if aberta is not None and aberta.data_inicio is None and anterior.situacao_devolucao != "devolvida":
+    if aberta is not None and aberta.data_inicio is None:
         aberta.delete()
         cache = getattr(equipamento, "_prefetched_objects_cache", None)
         if cache is not None:
             cache.pop("locacoes", None)
         aberta = None
-        _espelhar_na_ficha(equipamento, anterior)
-    if aberta is None and anterior.situacao_devolucao != "devolvida" and equipamento.situacao in ("disponivel", "em_uso"):
-        equipamento.situacao = "a_devolver"
-        equipamento.save(update_fields=["situacao", "updated_at"])
+    if aberta is not None:
+        return equipamento
+    anterior = equipamento.locacoes.filter(situacao="finalizada").order_by("-numero", "-id").first()
+    if anterior is not None and anterior.situacao_devolucao == "devolvida" and equipamento.situacao != "devolvido":
+        equipamento.situacao = "devolvido"
+        if equipamento.data_devolucao is None and anterior.devolucao_em:
+            equipamento.data_devolucao = timezone.localtime(anterior.devolucao_em).date()
+        equipamento.save(update_fields=["situacao", "data_devolucao", "updated_at"])
     return equipamento
+
+
+def aceita_atendimento(equipamento: EquipamentoClinica) -> bool:
+    """Locação finalizada não entra em atendimento. A vigência é uma locação em andamento com início."""
+    if equipamento.situacao not in SITUACOES_ATENDIMENTO:
+        return False
+    if equipamento.propriedade not in TERCEIROS:
+        return True
+    return equipamento.locacoes.filter(situacao="em_andamento", data_inicio__isnull=False).exists()
 
 
 def sugerir_quantidade(locacao: LocacaoEquipamento, hoje: date | None = None) -> int:
@@ -180,6 +190,7 @@ def serializar_locacao(locacao: LocacaoEquipamento) -> dict:
     return {
         "id": locacao.id,
         "numero": locacao.numero,
+        "numero_serie": locacao.numero_serie or getattr(locacao.equipamento, "numero_serie", "") or "",
         "fornecedor_id": locacao.fornecedor_id,
         "fornecedor_nome": nome_locadora(locacao),
         "fornecedor_email": fornecedor.email if fornecedor else "",
@@ -364,16 +375,21 @@ def sincronizar_locacao_da_ficha(equipamento: EquipamentoClinica, dados: dict, *
     if equipamento.propriedade not in TERCEIROS:
         return None
     aberta = locacao_aberta(equipamento)
-    if aberta is None and not abrir_nova and equipamento.locacoes.exists():
+    confirmar = bool(dados.get("confirmar_nova_locacao")) or abrir_nova
+    if confirmar and _data(dados.get("data_entrada") or dados.get("data_inicio")) is None:
+        raise ValueError("Informe a data de início da locação.")
+    if aberta is None and not confirmar and equipamento.locacoes.exists():
         return None
     if (
         aberta is not None
         and aberta.data_inicio is None
-        and not abrir_nova
-        and not dados.get("confirmar_nova_locacao")
+        and not confirmar
         and equipamento.locacoes.filter(situacao="finalizada").exists()
     ):
         return aberta
+    if confirmar and equipamento.situacao == "devolvido":
+        equipamento.situacao = "disponivel"
+        equipamento.data_devolucao = None
     if aberta and aberta.situacao != "em_andamento":
         return aberta
     comerciais = _campos_comerciais(dados, (dados.get("modalidade_locacao") or equipamento.modalidade_locacao or ""))
@@ -420,6 +436,7 @@ def sincronizar_locacao_da_ficha(equipamento: EquipamentoClinica, dados: dict, *
             equipamento=equipamento,
             numero=numero,
             situacao="em_andamento",
+            numero_serie=(equipamento.numero_serie or "")[:80],
             **campos,
         )
     else:
@@ -471,10 +488,6 @@ def nova_locacao(equipamento_id: int, dados: dict) -> LocacaoEquipamento:
             "proprietario_documento": ultima.proprietario_documento,
         }
     sugestao.update(dados or {})
-    if equipamento.situacao == "devolvido":
-        equipamento.situacao = "disponivel"
-        equipamento.data_devolucao = None
-        equipamento.save(update_fields=["situacao", "data_devolucao", "updated_at"])
     return sincronizar_locacao_da_ficha(equipamento, sugestao, abrir_nova=True)
 
 
@@ -589,10 +602,11 @@ def procedimentos_vinculados(equipamento: EquipamentoClinica) -> list[dict]:
 
 
 def maquinas_compativeis(procedure: Procedure):
+    sem_vigencia = Q(propriedade__in=TERCEIROS) & ~Q(locacoes__situacao="em_andamento", locacoes__data_inicio__isnull=False)
     por_procedimento = EquipamentoClinica.objects.filter(
         procedimentos__procedure=procedure,
         situacao__in=SITUACOES_ATENDIMENTO,
-    )
+    ).exclude(sem_vigencia)
     texto = (procedure.categoria or "").strip()
     por_categoria = EquipamentoClinica.objects.none()
     if texto:
@@ -600,7 +614,7 @@ def maquinas_compativeis(procedure: Procedure):
             situacao__in=SITUACOES_ATENDIMENTO,
         ).filter(
             Q(categorias__categoria__slug__iexact=texto) | Q(categorias__categoria__nome__iexact=texto)
-        )
+        ).exclude(sem_vigencia)
     return (por_procedimento | por_categoria).distinct().order_by("nome", "numero_serie")
 
 
@@ -755,11 +769,9 @@ def finalizar_locacao(locacao_id: int, dados: dict, *, responsavel_id=None, resp
         locacao.situacao = "finalizada"
         locacao.situacao_conferencia = "aguardando"
         locacao.data_encerramento = timezone.localdate()
-        locacao.save(update_fields=["situacao", "situacao_conferencia", "data_encerramento", "updated_at"])
-        equipamento = locacao.equipamento
-        if equipamento.propriedade in TERCEIROS and equipamento.situacao not in ("devolvido", "baixado", "a_devolver"):
-            equipamento.situacao = "a_devolver"
-            equipamento.save(update_fields=["situacao", "updated_at"])
+        if not locacao.numero_serie:
+            locacao.numero_serie = (locacao.equipamento.numero_serie or "")[:80]
+        locacao.save(update_fields=["situacao", "situacao_conferencia", "data_encerramento", "numero_serie", "updated_at"])
     if foto:
         from superadmin.models import Loja
 

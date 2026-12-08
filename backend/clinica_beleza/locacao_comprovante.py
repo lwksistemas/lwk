@@ -33,7 +33,7 @@ def mensagem_comprovante(fechamento: FechamentoLocacao) -> str:
         "Segue o comprovante de fechamento da locação do equipamento.",
         "",
         f"Equipamento: {equipamento.nome}",
-        f"Número de série: {equipamento.numero_serie or '—'}",
+        f"Número de série: {locacao.numero_serie or equipamento.numero_serie or '—'}",
         f"Data da locação: {periodo}",
         f"Quantidade de {_plural(unidade)} contratadas: {fechamento.quantidade}",
     ]
@@ -112,7 +112,7 @@ def _montar_pdf(fechamento: FechamentoLocacao, loja: dict, *, com_timbrado: bool
     identificacao = [
         ["Equipamento", equipamento.nome],
         ["Marca e modelo", " ".join(parte for parte in (equipamento.marca, equipamento.modelo) if parte) or "—"],
-        ["Número de série", equipamento.numero_serie or "—"],
+        ["Número de série", locacao.numero_serie or equipamento.numero_serie or "—"],
         ["Empresa locadora", _nome_locadora(locacao)],
         ["CPF/CNPJ da locadora", (locacao.fornecedor.cnpj if locacao.fornecedor_id and locacao.fornecedor else locacao.proprietario_documento) or "—"],
         ["Data da locação", _periodo_texto(locacao)],

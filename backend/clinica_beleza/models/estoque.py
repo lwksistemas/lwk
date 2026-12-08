@@ -749,6 +749,7 @@ class LocacaoEquipamento(LojaIsolationMixin, models.Model):
 
     equipamento = models.ForeignKey(EquipamentoClinica, on_delete=models.CASCADE, related_name="locacoes")
     numero = models.PositiveIntegerField(default=1)
+    numero_serie = models.CharField(max_length=80, blank=True, default="")
     fornecedor = models.ForeignKey(
         "clinica_beleza.Fornecedor",
         on_delete=models.SET_NULL,

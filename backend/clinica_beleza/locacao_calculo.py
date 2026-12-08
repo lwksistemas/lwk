@@ -1,5 +1,7 @@
 """Cálculo da locação. Os valores vêm do contrato gravado, nunca de constante de equipamento."""
 
+import calendar
+from datetime import date, datetime, time, timedelta
 from decimal import Decimal, ROUND_HALF_UP
 
 CENTAVO = Decimal("0.01")
@@ -188,6 +190,38 @@ def _resultado(quantidade, total, *, valor_periodo=None, valor_disparos=None, di
         "valor_total": dinheiro(total),
         "periodos": periodos or [],
     }
+
+
+def calcular_data_fim(inicio: date | None, periodo: str, quantidade: int, horario_inicio: time | None = None) -> date | None:
+    """O primeiro dia conta. A previsão de retirada da máquina não entra neste cálculo."""
+    if inicio is None:
+        return None
+    quantidade = int(quantidade or 0)
+    if quantidade < 1:
+        return None
+    periodo = periodo or "diario"
+    if periodo == "diario":
+        return inicio + timedelta(days=quantidade - 1)
+    if periodo == "semanal":
+        return inicio + timedelta(days=quantidade * 7 - 1)
+    if periodo == "quinzenal":
+        return inicio + timedelta(days=quantidade * 15 - 1)
+    if periodo == "mensal":
+        return _somar_meses(inicio, quantidade) - timedelta(days=1)
+    if periodo == "por_hora" and horario_inicio is not None:
+        fim = datetime.combine(inicio, horario_inicio) + timedelta(hours=quantidade)
+        if fim.time() == time.min and fim.date() > inicio:
+            return fim.date() - timedelta(days=1)
+        return fim.date()
+    return None
+
+
+def _somar_meses(inicio: date, meses: int) -> date:
+    indice = inicio.month - 1 + meses
+    ano = inicio.year + indice // 12
+    mes = indice % 12 + 1
+    dia = min(inicio.day, calendar.monthrange(ano, mes)[1])
+    return date(ano, mes, dia)
 
 
 def texto_como_funciona(valor_fixo, minimo: int, valor_abaixo, valor_acima, periodo: str = "diario") -> list[str]:

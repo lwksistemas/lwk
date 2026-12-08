@@ -1,10 +1,12 @@
 """Cálculo da locação. Os números do exemplo são do contrato, não do equipamento."""
 
+from datetime import date, time
 from decimal import Decimal
 
 from django.test import SimpleTestCase
 
-from clinica_beleza.locacao_calculo import calcular_periodo_isencao, dinheiro
+from clinica_beleza.estoque_equipamento_service import _decimal
+from clinica_beleza.locacao_calculo import calcular_data_fim, calcular_periodo_isencao, dinheiro
 
 
 class CalculoIsencaoTests(SimpleTestCase):
@@ -75,3 +77,41 @@ class CalculoIsencaoTests(SimpleTestCase):
         resultado = calcular_locacao(locacao, quantidade=2, dias=[{"disparos": 100}, {"disparos": 600}])
         self.assertEqual(resultado["valor_total"], dinheiro(Decimal("2200") + Decimal("900")))
         self.assertEqual(len(resultado["periodos"]), 2)
+
+
+class PeriodoContratadoTests(SimpleTestCase):
+    def test_primeiro_dia_entra_no_periodo(self):
+        inicio = date(2026, 12, 9)
+        self.assertEqual(calcular_data_fim(inicio, "diario", 1), date(2026, 12, 9))
+        self.assertEqual(calcular_data_fim(inicio, "diario", 2), date(2026, 12, 10))
+        self.assertEqual(calcular_data_fim(inicio, "diario", 3), date(2026, 12, 11))
+        self.assertEqual(calcular_data_fim(inicio, "semanal", 1), date(2026, 12, 15))
+        self.assertEqual(calcular_data_fim(inicio, "quinzenal", 1), date(2026, 12, 23))
+        self.assertEqual(calcular_data_fim(inicio, "mensal", 1), date(2027, 1, 8))
+        self.assertEqual(calcular_data_fim(inicio, "mensal", 2), date(2027, 2, 8))
+
+    def test_hora_usa_o_horario_de_inicio(self):
+        inicio = date(2026, 12, 9)
+        self.assertEqual(calcular_data_fim(inicio, "por_hora", 4, time(8, 0)), date(2026, 12, 9))
+        self.assertEqual(calcular_data_fim(inicio, "por_hora", 8, time(20, 0)), date(2026, 12, 10))
+        self.assertIsNone(calcular_data_fim(inicio, "personalizado", 1))
+
+    def test_valor_brasileiro(self):
+        self.assertEqual(_decimal("2.000,00"), Decimal("2000.00"))
+        self.assertEqual(_decimal("1,50"), Decimal("1.50"))
+        self.assertEqual(_decimal("1.50"), Decimal("1.50"))
+
+    def test_retirada_nao_aumenta_a_quantidade_contratada(self):
+        from types import SimpleNamespace
+
+        from clinica_beleza.locacao_equipamento_service import sugerir_quantidade
+
+        locacao = SimpleNamespace(
+            quantidade=1,
+            data_inicio=date(2026, 12, 9),
+            previsao_devolucao=date(2026, 12, 10),
+            periodo="diario",
+            data_fim=date(2026, 12, 9),
+            horario_inicio=None,
+        )
+        self.assertEqual(sugerir_quantidade(locacao), 1)

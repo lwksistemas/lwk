@@ -1,6 +1,6 @@
 """Locações da máquina. O cadastro grava a primeira; as seguintes não reescrevem as anteriores."""
 
-from datetime import date
+from datetime import date, datetime, time
 from decimal import Decimal
 
 from django.db import transaction
@@ -12,6 +12,7 @@ from .locacao_calculo import (
     MODALIDADES,
     MODALIDADES_ANTIGAS,
     PERIODOS,
+    calcular_data_fim,
     calcular_locacao,
     dinheiro,
     inteiro_nao_negativo,
@@ -53,13 +54,62 @@ def locacao_aberta(equipamento: EquipamentoClinica) -> LocacaoEquipamento | None
 
 
 def sugerir_quantidade(locacao: LocacaoEquipamento, hoje: date | None = None) -> int:
-    inicio = locacao.data_inicio
-    fim = locacao.previsao_devolucao or hoje or date.today()
-    if inicio is None or fim < inicio:
-        return 1
-    if (locacao.periodo or "diario") == "diario":
-        return max((fim - inicio).days + 1, 1)
-    return 1
+    """A quantidade vem do período contratado. A data de retirada não acrescenta diária."""
+    del hoje
+    try:
+        quantidade = int(getattr(locacao, "quantidade", 1) or 1)
+    except (TypeError, ValueError):
+        quantidade = 1
+    return max(quantidade, 1)
+
+
+def _hora(valor):
+    if not valor:
+        return None
+    if isinstance(valor, time):
+        return valor
+    texto = str(valor).strip()[:5]
+    try:
+        return datetime.strptime(texto, "%H:%M").time()
+    except ValueError as exc:
+        raise ValueError("Informe o horário no formato HH:MM.") from exc
+
+
+def nome_locadora(locacao: LocacaoEquipamento) -> str:
+    fornecedor = locacao.fornecedor
+    if fornecedor is not None:
+        return (fornecedor.nome_fantasia or fornecedor.razao_social or locacao.proprietario_nome or "").strip()
+    return (locacao.proprietario_nome or "").strip()
+
+
+def _data_fim_locacao(locacao: LocacaoEquipamento) -> str | None:
+    fim = locacao.data_fim
+    if fim is None and locacao.periodo not in ("personalizado", "por_utilizacao"):
+        fim = calcular_data_fim(locacao.data_inicio, locacao.periodo, sugerir_quantidade(locacao), locacao.horario_inicio)
+    return fim.isoformat() if fim else None
+
+
+def _periodo_contratado(dados: dict, periodo: str) -> dict:
+    quantidade = inteiro_nao_negativo(dados.get("quantidade") or 1, "a quantidade de períodos")
+    if quantidade <= 0:
+        raise ValueError("Informe a quantidade de períodos contratados.")
+    inicio = _data(dados.get("data_entrada") or dados.get("data_inicio"))
+    horario_inicio = _hora(dados.get("horario_inicio"))
+    horario_encerramento = _hora(dados.get("horario_encerramento"))
+    if periodo == "por_hora" and inicio is not None and horario_inicio is None:
+        raise ValueError("Informe o horário de início da locação por hora.")
+    if periodo in ("personalizado", "por_utilizacao"):
+        fim = _data(dados.get("data_fim"))
+    else:
+        fim = calcular_data_fim(inicio, periodo, quantidade, horario_inicio)
+    return {
+        "quantidade": quantidade,
+        "data_inicio": inicio,
+        "data_fim": fim,
+        "horario_inicio": horario_inicio,
+        "horario_encerramento": horario_encerramento,
+        "previsao_devolucao": _data(dados.get("previsao_devolucao")),
+    }
 
 
 def serializar_locacao(locacao: LocacaoEquipamento) -> dict:
@@ -71,16 +121,19 @@ def serializar_locacao(locacao: LocacaoEquipamento) -> dict:
         "id": locacao.id,
         "numero": locacao.numero,
         "fornecedor_id": locacao.fornecedor_id,
-        "fornecedor_nome": (
-            (fornecedor.nome_fantasia or fornecedor.razao_social) if fornecedor else locacao.proprietario_nome
-        ),
+        "fornecedor_nome": nome_locadora(locacao),
         "fornecedor_email": fornecedor.email if fornecedor else "",
         "fornecedor_telefone": fornecedor.telefone if fornecedor else "",
         "fornecedor_documento": fornecedor.cnpj if fornecedor else locacao.proprietario_documento,
         "proprietario_nome": locacao.proprietario_nome,
         "proprietario_documento": locacao.proprietario_documento,
         "data_inicio": locacao.data_inicio.isoformat() if locacao.data_inicio else None,
+        "data_fim": _data_fim_locacao(locacao),
         "previsao_devolucao": locacao.previsao_devolucao.isoformat() if locacao.previsao_devolucao else None,
+        "quantidade": sugerir_quantidade(locacao),
+        "horario_inicio": locacao.horario_inicio.strftime("%H:%M") if locacao.horario_inicio else "",
+        "horario_encerramento": locacao.horario_encerramento.strftime("%H:%M") if locacao.horario_encerramento else "",
+        "prorrogacoes": locacao.prorrogacoes or [],
         "data_encerramento": locacao.data_encerramento.isoformat() if locacao.data_encerramento else None,
         "modalidade": locacao.modalidade,
         "periodo": locacao.periodo,
@@ -202,6 +255,39 @@ def _campos_comerciais(dados: dict, modalidade_antiga: str) -> dict:
     }
 
 
+def _registrar_prorrogacao(aberta: LocacaoEquipamento, campos: dict, dados: dict) -> None:
+    nova = int(campos.get("quantidade") or 1)
+    atual = int(aberta.quantidade or 1)
+    if nova <= atual:
+        return
+    motivo = (dados.get("motivo_prorrogacao") or "").strip()
+    if len(motivo) < 3:
+        raise ValueError("Informe o motivo da prorrogação.")
+    historico = list(aberta.prorrogacoes or [])
+    historico.append({
+        "quantidade_anterior": atual,
+        "quantidade_nova": nova,
+        "data_fim_anterior": aberta.data_fim.isoformat() if aberta.data_fim else None,
+        "data_fim_nova": campos["data_fim"].isoformat() if campos.get("data_fim") else None,
+        "modalidade_anterior": aberta.modalidade,
+        "periodo_anterior": aberta.periodo,
+        "valor_fixo_anterior": str(aberta.valor_fixo),
+        "valor_fixo_novo": str(campos.get("valor_fixo") or 0),
+        "valor_disparo_anterior": str(aberta.valor_disparo),
+        "valor_disparo_novo": str(campos.get("valor_disparo") or 0),
+        "valor_disparo_abaixo_anterior": str(aberta.valor_disparo_abaixo),
+        "valor_disparo_abaixo_novo": str(campos.get("valor_disparo_abaixo") or 0),
+        "minimo_disparos_anterior": aberta.minimo_disparos,
+        "minimo_disparos_novo": campos.get("minimo_disparos") or 0,
+        "modalidade_nova": campos.get("modalidade") or "",
+        "periodo_novo": campos.get("periodo") or "",
+        "motivo": motivo,
+        "responsavel_nome": (dados.get("responsavel_nome") or "")[:200],
+        "em": timezone.now().isoformat(),
+    })
+    aberta.prorrogacoes = historico
+
+
 def sincronizar_locacao_da_ficha(equipamento: EquipamentoClinica, dados: dict) -> LocacaoEquipamento | None:
     """Grava ou atualiza só a locação em andamento. Locação finalizada permanece como foi fechada."""
     if equipamento.propriedade not in TERCEIROS:
@@ -222,16 +308,29 @@ def sincronizar_locacao_da_ficha(equipamento: EquipamentoClinica, dados: dict) -
             raise ValueError("Fornecedor não encontrado.")
     elif aberta is not None:
         fornecedor = aberta.fornecedor
-    nome = (dados.get("proprietario_nome") or "")[:200]
-    if fornecedor is not None and not nome:
+    if fornecedor is not None:
         nome = (fornecedor.nome_fantasia or fornecedor.razao_social or "")[:200]
+        documento = (fornecedor.cnpj or "")[:20]
+    elif aberta is not None and not (dados.get("proprietario_nome") or ""):
+        nome = aberta.proprietario_nome
+        documento = aberta.proprietario_documento
+    else:
+        nome = (dados.get("proprietario_nome") or "")[:200]
+        documento = (dados.get("proprietario_documento") or "")[:20]
+    periodo = _periodo_contratado(dados, comerciais.get("periodo") or "diario") if equipamento.propriedade == "alugado" else {
+        "quantidade": 1,
+        "data_inicio": _data(dados.get("data_entrada") or dados.get("data_inicio")),
+        "data_fim": _data(dados.get("data_fim")),
+        "horario_inicio": None,
+        "horario_encerramento": None,
+        "previsao_devolucao": _data(dados.get("previsao_devolucao")),
+    }
     campos = {
         **comerciais,
         "fornecedor": fornecedor,
         "proprietario_nome": nome,
-        "proprietario_documento": (dados.get("proprietario_documento") or "")[:20],
-        "data_inicio": _data(dados.get("data_entrada") or dados.get("data_inicio")),
-        "previsao_devolucao": _data(dados.get("previsao_devolucao")),
+        "proprietario_documento": documento,
+        **periodo,
     }
     if aberta is None:
         numero = (equipamento.locacoes.aggregate(m=Max("numero"))["m"] or 0) + 1
@@ -243,6 +342,7 @@ def sincronizar_locacao_da_ficha(equipamento: EquipamentoClinica, dados: dict) -
             **campos,
         )
     else:
+        _registrar_prorrogacao(aberta, campos, dados)
         for campo, valor in campos.items():
             setattr(aberta, campo, valor)
         aberta.save()
@@ -257,10 +357,6 @@ def _espelhar_na_ficha(equipamento: EquipamentoClinica, locacao: LocacaoEquipame
     equipamento.previsao_devolucao = locacao.previsao_devolucao
     equipamento.valor = locacao.valor_fixo if equipamento.propriedade == "alugado" else equipamento.valor
     equipamento.modalidade_locacao = espelhar_modalidade_antiga(locacao.modalidade, locacao.periodo)
-    equipamento.numero_nota = locacao.numero_nota or equipamento.numero_nota
-    equipamento.chave_nfe = locacao.chave_nfe or equipamento.chave_nfe
-    equipamento.numero_remessa = locacao.numero_remessa
-    equipamento.numero_contrato = locacao.numero_contrato
     equipamento.fornecedor = locacao.fornecedor if equipamento.propriedade != "proprio" else equipamento.fornecedor
     equipamento.save()
 
@@ -483,7 +579,7 @@ def _disparos_informados(dados: dict):
 
 def previsualizar_fechamento(locacao: LocacaoEquipamento, dados: dict) -> dict:
     disparos, inicial, final = _disparos_informados(dados)
-    quantidade = inteiro_nao_negativo(dados.get("quantidade") or sugerir_quantidade(locacao), "a quantidade")
+    quantidade = sugerir_quantidade(locacao)
     calculo = calcular_locacao(locacao, quantidade=quantidade, disparos=disparos, dias=dados.get("dias"))
     calculo["leitura_inicial"] = inicial
     calculo["leitura_final"] = final
@@ -519,7 +615,7 @@ def finalizar_locacao(locacao_id: int, dados: dict, *, responsavel_id=None, resp
             raise ValueError("Esta locação não está em andamento.")
         calculo = calcular_locacao(
             locacao,
-            quantidade=inteiro_nao_negativo(dados.get("quantidade") or sugerir_quantidade(locacao), "a quantidade"),
+            quantidade=sugerir_quantidade(locacao),
             disparos=_disparos_informados(dados)[0],
             dias=dados.get("dias"),
         )

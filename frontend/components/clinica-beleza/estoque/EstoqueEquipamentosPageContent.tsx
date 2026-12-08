@@ -9,6 +9,8 @@ import { ClinicaBelezaStandardPageHeader } from "@/components/clinica-beleza/Cli
 import { clinicaBelezaFetch } from "@/lib/clinica-beleza-api";
 import { ESTOQUE_INPUT_CLASS } from "@/components/clinica-beleza/estoque/estoque-types";
 import { EquipamentoFichaForm, type FichaEquipamento, type OpcaoVinculo } from "@/components/clinica-beleza/estoque/EquipamentoFichaForm";
+import { arquivoDeDataUrl, arquivoParaDataUrl, guardarRascunho, lerRascunho, limparRascunho } from "@/components/clinica-beleza/estoque/equipamento-rascunho";
+import { dataFimContratada, moedaCampo } from "@/components/clinica-beleza/estoque/equipamento-locacao";
 import { EstoqueIndicadorChip } from "@/components/clinica-beleza/estoque/EstoqueIndicadorChip";
 import { calcularPosicaoMenuAcoes, MENU_ACOES_LARGURA } from "@/lib/estoque-menu-posicao";
 import { formatCurrency } from "@/lib/financeiro-helpers";
@@ -37,6 +39,8 @@ interface Anexo {
   nome: string;
   tipo: string;
   arquivo: string;
+  locacao_id?: number | null;
+  pendente?: boolean;
 }
 
 interface Equipamento {
@@ -74,8 +78,12 @@ interface Equipamento {
   valor_disparo_abaixo?: string;
   valor_hora?: string;
   valor_utilizacao?: string;
-  locacao_aberta?: { id: number; situacao: string; data_inicio: string | null; previsao_devolucao: string | null; fornecedor_nome: string; observacoes?: string } | null;
-  locacoes?: { id: number; numero: number; fornecedor_nome: string; data_inicio: string | null; data_encerramento: string | null; modalidade: string; situacao: string; situacao_conferencia: string; situacao_devolucao: string; fechamento: { id: number; valor_total: string; total_disparos: number | null; quantidade: number; responsavel_nome: string } | null }[];
+  quantidade?: number;
+  data_fim?: string | null;
+  horario_inicio?: string;
+  horario_encerramento?: string;
+  locacao_aberta?: { id: number; situacao: string; data_inicio: string | null; data_fim?: string | null; previsao_devolucao: string | null; fornecedor_nome: string; quantidade?: number; observacoes?: string; prorrogacoes?: { motivo: string; quantidade_anterior: number; quantidade_nova: number; responsavel_nome?: string; em?: string }[] } | null;
+  locacoes?: { id: number; numero: number; fornecedor_nome: string; data_inicio: string | null; data_fim?: string | null; data_encerramento: string | null; quantidade?: number; modalidade: string; situacao: string; situacao_conferencia: string; situacao_devolucao: string; prorrogacoes?: { motivo: string; quantidade_anterior: number; quantidade_nova: number; responsavel_nome?: string }[]; fechamento: { id: number; valor_total: string; total_disparos: number | null; quantidade: number; responsavel_nome: string } | null }[];
   categorias?: { id: number; nome: string }[];
   procedimentos_ids?: number[];
   anexos: Anexo[];
@@ -139,6 +147,11 @@ const VAZIO = {
   produto_id: "" as number | "",
   modalidade: "valor_fixo",
   periodo: "diario",
+  quantidade: "1",
+  data_fim: "",
+  horario_inicio: "",
+  horario_encerramento: "",
+  motivo_prorrogacao: "",
   valor_fixo: "",
   minimo_disparos: "",
   valor_disparo: "",
@@ -175,7 +188,10 @@ function textoMoeda(valor: string): string {
 export function EstoqueEquipamentosPageContent() {
   const slug = useParams().slug as string;
   const router = useRouter();
-  const produtoParam = useSearchParams().get("produto");
+  const searchParams = useSearchParams();
+  const produtoParam = searchParams.get("produto");
+  const rascunhoParam = searchParams.get("rascunho");
+  const fornecedorParam = searchParams.get("fornecedor");
   const basePath = useMemo(() => `/loja/${slug}/clinica-beleza/estoque`, [slug]);
   const [lista, setLista] = useState<Equipamento[]>([]);
   const [produtos, setProdutos] = useState<ProdutoEquipamento[]>([]);
@@ -200,7 +216,10 @@ export function EstoqueEquipamentosPageContent() {
   const [procedimentosIds, setProcedimentosIds] = useState<number[]>([]);
   const [modoVinculo, setModoVinculo] = useState<"categoria" | "individual">("categoria");
   const [gerenciando, setGerenciando] = useState(false);
+  const [anexosPendentes, setAnexosPendentes] = useState<{ id: number; arquivo: File; tipo: string; locacao: boolean }[]>([]);
+  const [quantidadeOriginal, setQuantidadeOriginal] = useState(0);
   const abriuProduto = useRef(false);
+  const restaurouRascunho = useRef(false);
   const terceiro = form.propriedade !== "proprio";
   const leitura = modo === "ver";
 
@@ -300,6 +319,72 @@ export function EstoqueEquipamentosPageContent() {
     setForm((atualForm) => ({ ...atualForm, nome: atualForm.nome || produto.nome }));
   }, [form.nome, modo, produtoParam, produtos]);
 
+  useEffect(() => {
+    const ficha = modo === "novo" || modo === "editar" || modo === "ver";
+    window.dispatchEvent(new CustomEvent("lwk-ficha-equipamento", { detail: ficha }));
+    return () => {
+      window.dispatchEvent(new CustomEvent("lwk-ficha-equipamento", { detail: false }));
+    };
+  }, [modo]);
+
+  useEffect(() => {
+    if (rascunhoParam !== "1" || restaurouRascunho.current) return;
+    const rascunho = lerRascunho();
+    if (!rascunho) return;
+    if (rascunho.atualId && lista.length === 0) return;
+    restaurouRascunho.current = true;
+    setForm((atualForm) => ({
+      ...atualForm,
+      ...(rascunho.form as typeof atualForm),
+      fornecedor_id: fornecedorParam ? Number(fornecedorParam) : (rascunho.form.fornecedor_id as number | "") || "",
+    }));
+    setExigeAnvisa(rascunho.exigeAnvisa);
+    setCategoriasIds(rascunho.categoriasIds);
+    setProcedimentosIds(rascunho.procedimentosIds);
+    setModoVinculo(rascunho.modoVinculo);
+    setModo(rascunho.modo);
+    if (rascunho.atualId) {
+      const existente = lista.find((item) => item.id === rascunho.atualId);
+      if (existente) setAtual(existente);
+    }
+    if (rascunho.fotoDataUrl) {
+      const arquivo = arquivoDeDataUrl(rascunho.fotoDataUrl, rascunho.fotoNome || "foto.jpg");
+      if (arquivo) {
+        setFotoPendente(arquivo);
+        setFotoPreview(rascunho.fotoDataUrl);
+      }
+    }
+    setAnexosPendentes(rascunho.anexos.map((anexo, indice) => {
+      const arquivo = arquivoDeDataUrl(anexo.dataUrl, anexo.nome);
+      return arquivo ? { id: -(indice + 1), arquivo, tipo: anexo.tipo, locacao: anexo.locacao } : null;
+    }).filter((item): item is { id: number; arquivo: File; tipo: string; locacao: boolean } => item !== null));
+    limparRascunho();
+    router.replace(`${basePath}/equipamentos`);
+  }, [basePath, fornecedorParam, lista, rascunhoParam, router]);
+
+  const irCadastrarFornecedor = async () => {
+    const fotoDataUrl = fotoPendente ? await arquivoParaDataUrl(fotoPendente) : fotoPreview.startsWith("data:") ? fotoPreview : "";
+    const anexos = await Promise.all(anexosPendentes.map(async (item) => ({
+      nome: item.arquivo.name,
+      tipo: item.tipo,
+      locacao: item.locacao,
+      dataUrl: await arquivoParaDataUrl(item.arquivo),
+    })));
+    await guardarRascunho({
+      modo: modo === "editar" ? "editar" : "novo",
+      atualId: atual?.id || null,
+      form,
+      exigeAnvisa,
+      categoriasIds,
+      procedimentosIds,
+      modoVinculo,
+      fotoDataUrl,
+      fotoNome: fotoPendente?.name || "foto.jpg",
+      anexos,
+    });
+    router.push(`${basePath}/fornecedores?origem=equipamento`);
+  };
+
   const resumo = useMemo(() => ({
     total: lista.length,
     proprios: lista.filter((item) => item.propriedade === "proprio").length,
@@ -335,7 +420,6 @@ export function EstoqueEquipamentosPageContent() {
       proprietario_documento: item.proprietario_documento,
       data_entrada: item.data_entrada || "",
       previsao_devolucao: item.previsao_devolucao || "",
-      valor: item.valor && Number(item.valor) > 0 ? item.valor : "",
       modalidade_locacao: item.modalidade_locacao,
       situacao: item.situacao,
       numero_nota: item.numero_nota,
@@ -346,14 +430,22 @@ export function EstoqueEquipamentosPageContent() {
       produto_id: item.produto_id || "",
       modalidade: item.modalidade || (item.modalidade_locacao === "por_uso" ? "por_utilizacao" : item.modalidade_locacao === "mensal" ? "valor_fixo" : item.propriedade === "alugado" ? "valor_fixo" : ""),
       periodo: item.periodo || (item.modalidade_locacao === "mensal" ? "mensal" : "diario"),
-      valor_fixo: item.valor_fixo || (Number(item.valor) > 0 ? item.valor : ""),
       minimo_disparos: item.minimo_disparos ? String(item.minimo_disparos) : "",
-      valor_disparo: item.valor_disparo || "",
-      valor_disparo_abaixo: item.valor_disparo_abaixo || "",
-      valor_hora: item.valor_hora || "",
-      valor_utilizacao: item.valor_utilizacao || "",
+      valor_utilizacao: moedaCampo(item.valor_utilizacao),
       observacoes_locacao: item.locacao_aberta?.observacoes || "",
+      quantidade: String(item.quantidade || item.locacao_aberta?.quantidade || 1),
+      data_fim: item.data_fim || item.locacao_aberta?.data_fim || "",
+      horario_inicio: item.horario_inicio || "",
+      horario_encerramento: item.horario_encerramento || "",
+      motivo_prorrogacao: "",
+      valor: moedaCampo(item.valor),
+      valor_fixo: moedaCampo(item.valor_fixo || (Number(item.valor) > 0 ? item.valor : "")),
+      valor_disparo: moedaCampo(item.valor_disparo),
+      valor_disparo_abaixo: moedaCampo(item.valor_disparo_abaixo),
+      valor_hora: moedaCampo(item.valor_hora),
     });
+    setQuantidadeOriginal(item.locacao_aberta ? Number(item.quantidade || item.locacao_aberta.quantidade || 1) : 0);
+    setAnexosPendentes([]);
     setExigeAnvisa(Boolean(item.exige_anvisa || item.registro_anvisa));
     setFotoPendente(null);
     setFotoPreview(item.foto || "");
@@ -368,6 +460,8 @@ export function EstoqueEquipamentosPageContent() {
     setExigeAnvisa(false);
     setFotoPendente(null);
     setFotoPreview("");
+    setAnexosPendentes([]);
+    setQuantidadeOriginal(0);
     setCategoriasIds([]);
     setProcedimentosIds([]);
     setErro("");
@@ -404,11 +498,19 @@ export function EstoqueEquipamentosPageContent() {
 
   const salvar = async () => {
     setErro("");
+    const quantidade = Math.max(Number(form.quantidade || 1), 1);
+    if (quantidadeOriginal > 0 && quantidade > quantidadeOriginal && form.motivo_prorrogacao.trim().length < 3) {
+      setErro("Informe o motivo da prorrogação.");
+      return;
+    }
+    const fimManual = form.periodo === "personalizado" || form.periodo === "por_utilizacao";
     const res = await clinicaBelezaFetch(atual && modo === "editar" ? `/estoque/equipamentos/${atual.id}/` : "/estoque/equipamentos/", {
       method: atual && modo === "editar" ? "PUT" : "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         ...form,
+        quantidade,
+        data_fim: fimManual ? form.data_fim : dataFimContratada(form.data_entrada, form.periodo, quantidade, form.horario_inicio),
         produto_id: form.produto_id || null,
         fornecedor_id: form.fornecedor_id || null,
         registro_anvisa: exigeAnvisa ? form.registro_anvisa : "",
@@ -416,6 +518,7 @@ export function EstoqueEquipamentosPageContent() {
         categorias: categoriasIds,
         procedimentos: procedimentosIds,
         valor: form.propriedade === "proprio" ? form.valor : form.valor_fixo,
+        motivo_prorrogacao: quantidade > quantidadeOriginal ? form.motivo_prorrogacao : "",
       }),
     });
     const data = await res.json();
@@ -427,6 +530,17 @@ export function EstoqueEquipamentosPageContent() {
       const corpo = new FormData();
       corpo.append("foto", fotoPendente);
       await clinicaBelezaFetch(`/estoque/equipamentos/${data.id}/foto/`, { method: "POST", body: corpo });
+    }
+    if (data.id && anexosPendentes.length) {
+      const locacaoId = data.locacao_aberta?.id;
+      for (const pendente of anexosPendentes) {
+        const corpo = new FormData();
+        corpo.append("arquivo", pendente.arquivo);
+        corpo.append("tipo", pendente.tipo);
+        if (pendente.locacao && locacaoId) corpo.append("locacao", String(locacaoId));
+        await clinicaBelezaFetch(`/estoque/equipamentos/${data.id}/anexos/`, { method: "POST", body: corpo });
+      }
+      setAnexosPendentes([]);
     }
     setAviso("Equipamento salvo. O estoque de consumo não foi alterado.");
     setModo("lista");
@@ -463,6 +577,10 @@ export function EstoqueEquipamentosPageContent() {
   };
 
   const removerAnexo = async (anexoId: number) => {
+    if (anexoId < 0) {
+      setAnexosPendentes((listaAtual) => listaAtual.filter((item) => item.id !== anexoId));
+      return;
+    }
     if (!atual) return;
     const res = await clinicaBelezaFetch(`/estoque/equipamentos/${atual.id}/anexos/?anexo=${anexoId}`, { method: "DELETE" });
     if (!res.ok) {
@@ -474,14 +592,15 @@ export function EstoqueEquipamentosPageContent() {
     if (renovado) setAtual(renovado);
   };
 
-  const anexar = async (arquivo: File, tipo: "fiscal" | "contrato") => {
+  const anexar = async (arquivo: File, tipo: string, locacao = false) => {
     if (!atual) {
-      setErro("Salve o equipamento para anexar a nota e o contrato.");
+      setAnexosPendentes((listaAtual) => [...listaAtual, { id: -Date.now(), arquivo, tipo, locacao }]);
       return;
     }
     const body = new FormData();
     body.append("arquivo", arquivo);
     body.append("tipo", tipo);
+    if (locacao && atual.locacao_aberta?.id) body.append("locacao", String(atual.locacao_aberta.id));
     const res = await clinicaBelezaFetch(`/estoque/equipamentos/${atual.id}/anexos/`, { method: "POST", body });
     const data = await res.json();
     if (!res.ok) {
@@ -645,7 +764,7 @@ export function EstoqueEquipamentosPageContent() {
                       <td className="px-3 py-2 whitespace-nowrap">{PROPRIEDADE[item.propriedade]}</td>
                       <td className="px-3 py-2 whitespace-nowrap">{SITUACAO[item.situacao] || item.situacao}</td>
                       <td className="px-3 py-2 whitespace-nowrap">{item.locacao_aberta?.fornecedor_nome || item.fornecedor_nome || item.proprietario_nome || "—"}</td>
-                      <td className="px-3 py-2 whitespace-nowrap">{item.locacao_aberta ? `${dataBr(item.locacao_aberta.data_inicio)} a ${dataBr(item.locacao_aberta.previsao_devolucao)}` : dataBr(item.previsao_devolucao)}</td>
+                      <td className="px-3 py-2 whitespace-nowrap">{item.locacao_aberta ? `${dataBr(item.locacao_aberta.data_inicio)} a ${dataBr(item.locacao_aberta.data_fim || item.data_fim)}` : dataBr(item.previsao_devolucao)}</td>
                       <td className="px-2 py-2 text-right">
                         <MenuEquipamento
                           item={item}
@@ -704,8 +823,7 @@ export function EstoqueEquipamentosPageContent() {
                   setFotoPreview("");
                   if (atual) void clinicaBelezaFetch(`/estoque/equipamentos/${atual.id}/foto/`, { method: "DELETE" });
                 }}
-                anexos={atual?.anexos || []}
-                onAnexar={(arquivo, tipo) => void anexar(arquivo, tipo === "fiscal" ? "fiscal" : "contrato")}
+                onAnexar={(arquivo, tipo, locacao) => void anexar(arquivo, tipo, locacao)}
                 onRemoverAnexo={(id) => void removerAnexo(id)}
                 categorias={categorias}
                 procedimentos={procedimentosOpcoes}
@@ -717,6 +835,9 @@ export function EstoqueEquipamentosPageContent() {
                 setModoVinculo={setModoVinculo}
                 gerenciando={gerenciando}
                 setGerenciando={setGerenciando}
+                onCadastrarFornecedor={leitura ? undefined : () => void irCadastrarFornecedor()}
+                quantidadeOriginal={quantidadeOriginal}
+                anexos={[...(atual?.anexos || []), ...anexosPendentes.map((item) => ({ id: item.id, nome: item.arquivo.name, tipo: item.tipo, arquivo: "", locacao_id: item.locacao ? atual?.locacao_aberta?.id || -1 : null, pendente: true }))]}
               />
             </div>
             <div className="shrink-0 border-t border-gray-200 dark:border-neutral-700 px-4 md:px-6 py-3 flex justify-end gap-3 bg-white dark:bg-neutral-900">
@@ -790,8 +911,15 @@ function PainelHistorico({ item, onMudou }: { item: Equipamento; onMudou: () => 
           <ul className="mt-1 text-sm text-gray-600 dark:text-gray-300 space-y-1">
             {item.locacoes.map((locacao) => (
               <li key={locacao.id}>
-                Locação {locacao.numero} · {locacao.fornecedor_nome || "—"} · {dataBr(locacao.data_inicio)} a {dataBr(locacao.data_encerramento)} · {locacao.situacao}
+                Locação {locacao.numero} · {locacao.fornecedor_nome || "—"} · {dataBr(locacao.data_inicio)} a {dataBr(locacao.data_fim || locacao.data_encerramento)} · {locacao.quantidade || 1} · {locacao.situacao}
                 {locacao.fechamento ? ` · ${textoMoeda(locacao.fechamento.valor_total)} · ${locacao.situacao_conferencia || "aguardando conferência"}` : ""}
+                {locacao.prorrogacoes?.length ? (
+                  <ul className="ml-4 text-xs text-gray-500">
+                    {locacao.prorrogacoes.map((item, indice) => (
+                      <li key={indice}>Prorrogação de {item.quantidade_anterior} para {item.quantidade_nova}. {item.motivo} {item.responsavel_nome ? `· ${item.responsavel_nome}` : ""}</li>
+                    ))}
+                  </ul>
+                ) : null}
                 {locacao.fechamento ? (
                   <span className="inline-flex flex-wrap gap-2 ml-2">
                     <button type="button" className="underline" onClick={() => void baixarComprovante(locacao.fechamento!.id)}>Comprovante</button>

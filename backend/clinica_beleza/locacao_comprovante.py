@@ -26,6 +26,7 @@ def mensagem_comprovante(fechamento: FechamentoLocacao) -> str:
     equipamento = locacao.equipamento
     clinica = _nome_clinica(locacao.loja_id)
     periodo = _periodo_texto(locacao)
+    unidade = ROTULO_PERIODO.get(locacao.periodo or "diario", "período")
     linhas = [
         "Olá!",
         "",
@@ -33,13 +34,11 @@ def mensagem_comprovante(fechamento: FechamentoLocacao) -> str:
         "",
         f"Equipamento: {equipamento.nome}",
         f"Número de série: {equipamento.numero_serie or '—'}",
-        f"Período da locação: {periodo}",
+        f"Data da locação: {periodo}",
+        f"Quantidade de {_plural(unidade)} contratadas: {fechamento.quantidade}",
     ]
     if fechamento.total_disparos is not None:
         linhas.append(f"Total de disparos realizados: {fechamento.total_disparos}")
-    else:
-        unidade = ROTULO_PERIODO.get(locacao.periodo or "diario", "período")
-        linhas.append(f"Quantidade de {unidade}s: {fechamento.quantidade}")
     linhas.extend([
         f"Valor total da locação: {_moeda(fechamento.valor_total)}",
         "",
@@ -114,9 +113,10 @@ def _montar_pdf(fechamento: FechamentoLocacao, loja: dict, *, com_timbrado: bool
         ["Equipamento", equipamento.nome],
         ["Marca e modelo", " ".join(parte for parte in (equipamento.marca, equipamento.modelo) if parte) or "—"],
         ["Número de série", equipamento.numero_serie or "—"],
-        ["Empresa locadora", locacao.proprietario_nome or (locacao.fornecedor.nome_fantasia if locacao.fornecedor_id else "") or "—"],
+        ["Empresa locadora", _nome_locadora(locacao)],
         ["CPF/CNPJ da locadora", (locacao.fornecedor.cnpj if locacao.fornecedor_id and locacao.fornecedor else locacao.proprietario_documento) or "—"],
-        ["Período da locação", _periodo_texto(locacao)],
+        ["Data da locação", _periodo_texto(locacao)],
+        ["Quantidade contratada", _quantidade_texto(locacao, fechamento.quantidade)],
         ["Modalidade de cobrança", MODALIDADE_ROTULO.get(locacao.modalidade, locacao.modalidade or "—")],
     ]
     demonstrativo = _linhas_demonstrativo(fechamento)
@@ -163,8 +163,7 @@ def _linhas_demonstrativo(fechamento: FechamentoLocacao) -> list[list[str]]:
     if locacao.modalidade in ("valor_fixo", "disparo_isencao", "fixo_disparo", "por_hora", "por_utilizacao"):
         linhas.append([f"Valor da {unidade} contratada", _moeda(locacao.valor_fixo or locacao.valor_hora or locacao.valor_utilizacao)])
     if locacao.modalidade == "disparo_isencao":
-        linhas.append(["Isenção da diária", "Sim" if fechamento.diaria_isenta else "Não"])
-        linhas.append([f"{unidade.capitalize()} a pagar", _moeda(fechamento.valor_periodo)])
+        linhas.append([unidade.capitalize(), "Isenta" if fechamento.diaria_isenta else _moeda(fechamento.valor_periodo)])
         linhas.append(["Custo dos disparos", _moeda(fechamento.valor_disparos)])
     elif fechamento.total_disparos is not None and locacao.modalidade != "valor_fixo":
         linhas.append(["Custo dos disparos", _moeda(fechamento.valor_disparos)])
@@ -192,12 +191,42 @@ def _tabela(linhas, cor):
 
 
 def _periodo_texto(locacao) -> str:
-    inicio = locacao.data_inicio.strftime("%d/%m/%Y") if locacao.data_inicio else ""
-    fim = (locacao.data_encerramento or locacao.previsao_devolucao)
+    inicio = locacao.data_inicio
+    fim = locacao.data_fim
+    if fim is None and inicio is not None and locacao.periodo not in ("personalizado", "por_utilizacao"):
+        from .locacao_calculo import calcular_data_fim
+        from .locacao_equipamento_service import sugerir_quantidade
+
+        fim = calcular_data_fim(inicio, locacao.periodo, sugerir_quantidade(locacao), locacao.horario_inicio)
+    inicio_txt = inicio.strftime("%d/%m/%Y") if inicio else ""
     fim_txt = fim.strftime("%d/%m/%Y") if fim else ""
-    if inicio and fim_txt:
-        return f"{inicio} a {fim_txt}"
-    return inicio or fim_txt or "—"
+    if inicio_txt and fim_txt and inicio_txt != fim_txt:
+        return f"{inicio_txt} a {fim_txt}"
+    return inicio_txt or fim_txt or "—"
+
+
+def _quantidade_texto(locacao, quantidade: int) -> str:
+    unidade = ROTULO_PERIODO.get(locacao.periodo or "diario", "período")
+    rotulo = unidade if quantidade == 1 else _plural(unidade)
+    return f"{quantidade} {rotulo}"
+
+
+def _plural(unidade: str) -> str:
+    return {
+        "diária": "diárias",
+        "semana": "semanas",
+        "quinzena": "quinzenas",
+        "mês": "meses",
+        "hora": "horas",
+        "utilização": "utilizações",
+        "período": "períodos",
+    }.get(unidade, f"{unidade}s")
+
+
+def _nome_locadora(locacao) -> str:
+    from .locacao_equipamento_service import nome_locadora
+
+    return nome_locadora(locacao) or "—"
 
 
 def _nome_clinica(loja_id: int) -> str:

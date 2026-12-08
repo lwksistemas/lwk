@@ -30,6 +30,25 @@ export function useClinicaBelezaShell(loja: LojaInfo) {
   }, [slug]);
 
   const menuAntesDaFinalizacao = useRef<boolean | null>(null);
+  const menuAntesDaFicha = useRef<boolean | null>(null);
+  useEffect(() => {
+    const aoMudar = (event: Event) => {
+      const aberta = Boolean((event as CustomEvent<boolean>).detail);
+      if (aberta) {
+        setSidebarCollapsed((atual) => {
+          if (menuAntesDaFicha.current === null) menuAntesDaFicha.current = atual;
+          return true;
+        });
+        return;
+      }
+      if (menuAntesDaFicha.current !== null) {
+        setSidebarCollapsed(menuAntesDaFicha.current);
+        menuAntesDaFicha.current = null;
+      }
+    };
+    window.addEventListener("lwk-ficha-equipamento", aoMudar);
+    return () => window.removeEventListener("lwk-ficha-equipamento", aoMudar);
+  }, []);
   useEffect(() => {
     setSidebarOpen(false);
     const finalizando = /\/estoque\/equipamentos\/\d+\/finalizar\/?$/.test(pathname);

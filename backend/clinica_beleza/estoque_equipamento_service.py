@@ -45,8 +45,13 @@ def _data(valor):
 
 
 def _decimal(valor) -> Decimal:
+    if isinstance(valor, Decimal):
+        return valor
+    texto = str(valor or "0").strip().replace("R$", "").replace(" ", "")
+    if "," in texto:
+        texto = texto.replace(".", "").replace(",", ".")
     try:
-        return Decimal(str(valor or "0"))
+        return Decimal(texto or "0")
     except Exception as exc:
         raise ValueError("Informe um valor válido.") from exc
 
@@ -159,10 +164,10 @@ def salvar_equipamento(dados: dict, *, loja_id: int, equipamento_id: int | None 
         "modalidade_locacao": modalidade,
         "situacao": situacao,
         "documento_tipo": (dados.get("documento_tipo") or "")[:20],
-        "chave_nfe": (dados.get("chave_nfe") or "")[:44],
-        "numero_nota": (dados.get("numero_nota") or "")[:20],
-        "numero_remessa": (dados.get("numero_remessa") or "")[:40] if propriedade in TERCEIROS else "",
-        "numero_contrato": (dados.get("numero_contrato") or "")[:40] if propriedade in TERCEIROS else "",
+        "chave_nfe": "" if propriedade in TERCEIROS else (dados.get("chave_nfe") or "")[:44],
+        "numero_nota": "" if propriedade in TERCEIROS else (dados.get("numero_nota") or "")[:20],
+        "numero_remessa": "",
+        "numero_contrato": "",
         "observacoes": dados.get("observacoes") or "",
         "exige_anvisa": bool(dados.get("exige_anvisa") or dados.get("registro_anvisa")),
     }
@@ -179,6 +184,11 @@ def salvar_equipamento(dados: dict, *, loja_id: int, equipamento_id: int | None 
         equipamento = EquipamentoClinica.objects.filter(pk=equipamento_id).first()
         if equipamento is None:
             raise LookupError("Equipamento não encontrado.")
+        if propriedade in TERCEIROS:
+            campos["chave_nfe"] = equipamento.chave_nfe
+            campos["numero_nota"] = equipamento.numero_nota
+            campos["numero_remessa"] = equipamento.numero_remessa
+            campos["numero_contrato"] = equipamento.numero_contrato
         for campo, valor in campos.items():
             if campo == "loja_id":
                 continue

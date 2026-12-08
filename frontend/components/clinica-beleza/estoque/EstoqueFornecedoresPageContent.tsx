@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useMemo, useState } from "react";
-import { useParams, useRouter } from "next/navigation";
+import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { Truck } from "lucide-react";
 import { ClinicaBelezaPageContent } from "@/components/clinica-beleza/ClinicaBelezaPageContent";
 import { ClinicaBelezaStandardPageHeader } from "@/components/clinica-beleza/ClinicaBelezaPageHeaderContext";
@@ -10,10 +10,14 @@ import { EstoqueFornecedoresModal } from "./EstoqueFornecedoresModal";
 export function EstoqueFornecedoresPageContent() {
   const slug = useParams().slug as string;
   const router = useRouter();
+  const origemEquipamento = useSearchParams().get("origem") === "equipamento";
   const [open] = useState(true);
-  const [showForm, setShowForm] = useState(false);
+  const [showForm, setShowForm] = useState(origemEquipamento);
   const [abrirNovo, setAbrirNovo] = useState<(() => void) | null>(null);
   const basePath = useMemo(() => `/loja/${slug}/clinica-beleza/estoque`, [slug]);
+  const voltarEquipamento = useCallback(() => {
+    router.push(`${basePath}/equipamentos?rascunho=1`);
+  }, [basePath, router]);
 
   const onNovoReady = useCallback((fn: () => void) => {
     setAbrirNovo(() => fn);
@@ -30,6 +34,10 @@ export function EstoqueFornecedoresPageContent() {
         }
         icon={Truck}
         onBack={() => {
+          if (origemEquipamento) {
+            voltarEquipamento();
+            return;
+          }
           if (showForm) {
             setShowForm(false);
             return;
@@ -46,7 +54,10 @@ export function EstoqueFornecedoresPageContent() {
           showForm={showForm}
           onShowFormChange={setShowForm}
           onNovoReady={onNovoReady}
-          onClose={() => router.push(basePath)}
+          retornoEquipamento={origemEquipamento}
+          onFornecedorCriado={(fornecedor) => router.push(`${basePath}/equipamentos?rascunho=1&fornecedor=${fornecedor.id}`)}
+          onCancelarRetorno={origemEquipamento ? voltarEquipamento : undefined}
+          onClose={() => (origemEquipamento ? voltarEquipamento() : router.push(basePath))}
         />
       </ClinicaBelezaPageContent>
     </>

@@ -16,9 +16,13 @@ interface Locacao {
   valor_disparo_abaixo: string;
   fornecedor_nome: string;
   data_inicio: string | null;
+  data_fim: string | null;
   previsao_devolucao: string | null;
   situacao: string;
+  quantidade: number;
   quantidade_sugerida: number;
+  valor_hora: string;
+  valor_utilizacao: string;
   fornecedor_email: string;
   fornecedor_telefone: string;
 }
@@ -67,6 +71,8 @@ export function FinalizarLocacaoPageContent() {
   const [equipamento, setEquipamento] = useState<Equipamento | null>(null);
   const [locacao, setLocacao] = useState<Locacao | null>(null);
   const [quantidade, setQuantidade] = useState(1);
+  const [leituraInicial, setLeituraInicial] = useState("");
+  const [leituraFinal, setLeituraFinal] = useState("");
   const [disparos, setDisparos] = useState("");
   const [dias, setDias] = useState<string[]>([]);
   const [foto, setFoto] = useState<File | null>(null);
@@ -90,7 +96,7 @@ export function FinalizarLocacaoPageContent() {
         }
         setEquipamento(data.equipamento);
         setLocacao(data.locacao);
-        const sugerida = data.locacao.quantidade_sugerida || 1;
+        const sugerida = data.locacao.quantidade || data.locacao.quantidade_sugerida || 1;
         setQuantidade(sugerida);
         setDias(Array.from({ length: sugerida }, () => ""));
       });
@@ -101,9 +107,16 @@ export function FinalizarLocacaoPageContent() {
   const corpo = useMemo(() => {
     const base: Record<string, unknown> = { quantidade, observacoes, preview: true };
     if (separarDias) base.dias = dias.map((valor) => ({ disparos: valor === "" ? 0 : Number(valor) }));
-    else if (locacao && usaDisparo(locacao.modalidade)) base.total_disparos = disparos === "" ? 0 : Number(disparos);
+    else if (locacao && usaDisparo(locacao.modalidade)) {
+      const pelasLeituras = leituraInicial !== "" && leituraFinal !== "";
+      base.total_disparos = pelasLeituras ? Number(leituraFinal) - Number(leituraInicial) : disparos === "" ? 0 : Number(disparos);
+      if (pelasLeituras) {
+        base.leitura_inicial = Number(leituraInicial);
+        base.leitura_final = Number(leituraFinal);
+      }
+    }
     return base;
-  }, [dias, disparos, locacao, observacoes, quantidade, separarDias]);
+  }, [dias, disparos, leituraFinal, leituraInicial, locacao, observacoes, quantidade, separarDias]);
 
   useEffect(() => {
     if (!locacao || fechamento) return;
@@ -128,7 +141,14 @@ export function FinalizarLocacaoPageContent() {
     dados.append("quantidade", String(quantidade));
     dados.append("observacoes", observacoes);
     if (separarDias) dados.append("dias", JSON.stringify(dias.map((valor) => ({ disparos: Number(valor || 0) }))));
-    else if (usaDisparo(locacao.modalidade)) dados.append("total_disparos", disparos || "0");
+    else if (usaDisparo(locacao.modalidade)) {
+      const pelasLeituras = leituraInicial !== "" && leituraFinal !== "";
+      dados.append("total_disparos", String(pelasLeituras ? Number(leituraFinal) - Number(leituraInicial) : disparos || "0"));
+      if (pelasLeituras) {
+        dados.append("leitura_inicial", leituraInicial);
+        dados.append("leitura_final", leituraFinal);
+      }
+    }
     if (foto) dados.append("foto_visor", foto);
     const res = await clinicaBelezaFetch(`/estoque/equipamentos/${equipamentoId}/finalizar/`, { method: "POST", body: dados });
     const data = await res.json();
@@ -198,7 +218,7 @@ export function FinalizarLocacaoPageContent() {
       <button type="button" className="text-sm text-gray-500" onClick={() => router.push(`/loja/${slug}/clinica-beleza/estoque/equipamentos`)}>Voltar</button>
       <div>
         <h1 className="text-xl font-semibold text-gray-900 dark:text-gray-100">Finalizar locação</h1>
-        <p className="text-sm text-gray-500">Informe o período de utilização e conclua a locação do equipamento.</p>
+        <p className="text-sm text-gray-500">Confira o período contratado e conclua a locação do equipamento.</p>
       </div>
       <section className="rounded-2xl border border-gray-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 p-4 flex gap-4">
         {equipamento.foto ? <img src={equipamento.foto} alt="" className="h-20 w-20 object-contain" /> : null}
@@ -206,7 +226,9 @@ export function FinalizarLocacaoPageContent() {
           <p className="font-semibold">{equipamento.nome}</p>
           <p className="text-sm text-gray-500">Número de série: {equipamento.numero_serie || "—"}</p>
           <p className="text-sm text-gray-500">Locadora: {locacao.fornecedor_nome || "—"}</p>
-          <p className="text-sm text-gray-500">Período: {formatar(locacao.data_inicio)} a {formatar(locacao.previsao_devolucao)}</p>
+          <p className="text-sm text-gray-500">Período contratado: {formatar(locacao.data_inicio)} a {formatar(locacao.data_fim)}</p>
+          <p className="text-sm text-gray-500">Quantidade contratada: {quantidade} {unidade}</p>
+          {locacao.previsao_devolucao ? <p className="text-sm text-gray-500">Previsão de retirada: {formatar(locacao.previsao_devolucao)}</p> : null}
           <p className="text-sm text-[var(--cb-primary,#8B3D52)]">Locação em andamento</p>
         </div>
       </section>
@@ -216,7 +238,8 @@ export function FinalizarLocacaoPageContent() {
           <h2 className="font-semibold text-[var(--cb-primary,#8B3D52)]">{disparo ? "Disparos realizados" : "Período da locação"}</h2>
           <Campo rotulo="Modalidade da locação" valor={MODALIDADE[locacao.modalidade] || locacao.modalidade} />
           <Campo rotulo="Período de cobrança" valor={unidade} />
-          <Campo rotulo={`Valor da ${unidade}`} valor={moedaTexto(locacao.valor_fixo)} />
+          <Campo rotulo={`Valor da ${unidade}`} valor={moedaTexto(locacao.modalidade === "por_hora" ? locacao.valor_hora : locacao.modalidade === "por_utilizacao" ? locacao.valor_utilizacao : locacao.valor_fixo)} />
+          <Campo rotulo={`Quantidade de ${unidade}s contratadas`} valor={String(quantidade)} />
           {disparo ? (
             separarDias ? (
               <div className="space-y-2">
@@ -228,14 +251,20 @@ export function FinalizarLocacaoPageContent() {
               </div>
             ) : (
               <label className="block text-sm font-medium">Total de disparos realizados *
-                <input required className={ESTOQUE_INPUT_CLASS} inputMode="numeric" value={disparos} onChange={(e) => setDisparos(e.target.value)} disabled={Boolean(fechamento)} />
+                <input required className={ESTOQUE_INPUT_CLASS} inputMode="numeric" value={disparos} onChange={(e) => setDisparos(e.target.value.replace(/\D/g, ""))} disabled={Boolean(fechamento)} />
               </label>
             )
-          ) : (
-            <label className="block text-sm font-medium">Quantidade de {unidade}s *
-              <input className={ESTOQUE_INPUT_CLASS} inputMode="numeric" value={quantidade} onChange={(e) => setQuantidade(Math.max(Number(e.target.value || 1), 1))} disabled={Boolean(fechamento)} />
-            </label>
-          )}
+          ) : null}
+          {disparo && !separarDias && !fechamento ? (
+            <div className="grid grid-cols-2 gap-3">
+              <label className="block text-sm">Leitura inicial
+                <input className={ESTOQUE_INPUT_CLASS} inputMode="numeric" value={leituraInicial} onChange={(e) => setLeituraInicial(e.target.value.replace(/\D/g, ""))} />
+              </label>
+              <label className="block text-sm">Leitura final
+                <input className={ESTOQUE_INPUT_CLASS} inputMode="numeric" value={leituraFinal} onChange={(e) => setLeituraFinal(e.target.value.replace(/\D/g, ""))} />
+              </label>
+            </div>
+          ) : null}
           {disparo ? (
             <div>
               <p className="text-sm">Foto do visor do equipamento (opcional)</p>
@@ -289,7 +318,7 @@ export function FinalizarLocacaoPageContent() {
       ) : null}
       <div className="flex flex-wrap items-center gap-2">
         <button type="button" className="px-4 py-2 rounded-lg border" onClick={() => router.push(`/loja/${slug}/clinica-beleza/estoque/equipamentos`)}>Cancelar</button>
-        <button type="button" className="px-4 py-2 rounded-lg text-white disabled:opacity-50" style={{ background: "var(--cb-primary, #8B3D52)" }} disabled={Boolean(fechamento) || salvando || (disparo && !separarDias && disparos === "") || (separarDias && dias.some((valor) => valor === ""))} onClick={() => setConfirma(true)}>Confirmar e finalizar locação</button>
+        <button type="button" className="px-4 py-2 rounded-lg text-white disabled:opacity-50" style={{ background: "var(--cb-primary, #8B3D52)" }} disabled={Boolean(fechamento) || salvando || (disparo && !separarDias && disparos === "" && (leituraInicial === "" || leituraFinal === "")) || (separarDias && dias.some((valor) => valor === ""))} onClick={() => setConfirma(true)}>Confirmar e finalizar locação</button>
         <button type="button" className="px-4 py-2 rounded-lg border disabled:opacity-40" disabled={!fechamento} onClick={() => void abrirPdf(false)}>Imprimir</button>
         <button type="button" className="px-4 py-2 rounded-lg border disabled:opacity-40" disabled={!fechamento} onClick={() => void abrirPdf(true)}>Baixar PDF</button>
         <button type="button" className="px-4 py-2 rounded-lg border disabled:opacity-40" disabled={!fechamento} onClick={() => void prepararEnvio("email")}>Enviar e-mail</button>

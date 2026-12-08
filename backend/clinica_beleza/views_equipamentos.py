@@ -78,7 +78,13 @@ def _ficha(equipamento: EquipamentoClinica) -> dict:
         "categorias": [{"id": item.categoria_id, "nome": item.categoria.nome} for item in equipamento.categorias.all()],
         "procedimentos": [],
         "anexos": [
-            {"id": anexo.id, "nome": anexo.nome, "tipo": anexo.tipo, "arquivo": anexo.arquivo.url if anexo.arquivo else ""}
+            {
+                "id": anexo.id,
+                "nome": anexo.nome,
+                "tipo": anexo.tipo,
+                "locacao_id": anexo.locacao_id,
+                "arquivo": anexo.arquivo.url if anexo.arquivo else "",
+            }
             for anexo in equipamento.anexos.all()
         ],
         "lancamentos": _lancamentos(equipamento),
@@ -107,6 +113,14 @@ def _ficha(equipamento: EquipamentoClinica) -> dict:
         ficha["valor_utilizacao"] = aberta["valor_utilizacao"]
         ficha["isencao_por_periodo"] = aberta["isencao_por_periodo"]
         ficha["como_funciona"] = aberta["como_funciona"]
+        ficha["quantidade"] = aberta["quantidade"]
+        ficha["data_fim"] = aberta["data_fim"]
+        ficha["horario_inicio"] = aberta["horario_inicio"]
+        ficha["horario_encerramento"] = aberta["horario_encerramento"]
+        ficha["numero_nota"] = aberta["numero_nota"]
+        ficha["chave_nfe"] = aberta["chave_nfe"]
+        ficha["numero_remessa"] = aberta["numero_remessa"]
+        ficha["numero_contrato"] = aberta["numero_contrato"]
         if not ficha["fornecedor_id"]:
             ficha["fornecedor_id"] = aberta["fornecedor_id"]
             ficha["fornecedor_nome"] = aberta["fornecedor_nome"]
@@ -134,7 +148,7 @@ class EquipamentoListView(APIView):
     def post(self, request):
         ensure_loja_context(request)
         try:
-            equipamento = salvar_equipamento(request.data, loja_id=resolve_loja_id_from_request(request))
+            equipamento = salvar_equipamento(_dados_equipamento(request), loja_id=resolve_loja_id_from_request(request))
         except ValueError as exc:
             return Response({"error": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
         return Response(_ficha(equipamento), status=status.HTTP_201_CREATED)
@@ -172,7 +186,7 @@ class EquipamentoDetailView(APIView):
         ensure_loja_context(request)
         try:
             equipamento = salvar_equipamento(
-                request.data,
+                _dados_equipamento(request),
                 loja_id=resolve_loja_id_from_request(request),
                 equipamento_id=pk,
             )
@@ -180,6 +194,10 @@ class EquipamentoDetailView(APIView):
             return Response({"error": "Equipamento não encontrado."}, status=status.HTTP_404_NOT_FOUND)
         except ValueError as exc:
             return Response({"error": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        if (request.data.get("motivo_prorrogacao") or "").strip():
+            from core.audit import registrar_audit_manual
+
+            registrar_audit_manual(request, "outro", f"Prorrogação da locação do equipamento {equipamento.nome}")
         return Response(_ficha(equipamento))
 
 
@@ -232,9 +250,16 @@ class EquipamentoAnexoView(APIView):
         arquivo = request.FILES.get("arquivo")
         if arquivo is None:
             return Response({"error": "Envie o contrato ou o documento."}, status=status.HTTP_400_BAD_REQUEST)
+        locacao = None
+        locacao_id = request.data.get("locacao")
+        if locacao_id:
+            locacao = equipamento.locacoes.filter(pk=locacao_id).first()
+            if locacao is None:
+                return Response({"error": "Locação não encontrada."}, status=status.HTTP_400_BAD_REQUEST)
         anexo = EquipamentoAnexo.objects.create(
             loja_id=equipamento.loja_id,
             equipamento=equipamento,
+            locacao=locacao,
             nome=(request.data.get("nome") or arquivo.name)[:200],
             tipo=(request.data.get("tipo") or "contrato")[:20],
             arquivo=arquivo,
@@ -250,6 +275,15 @@ class EquipamentoAnexoView(APIView):
         anexo.arquivo.delete(save=False)
         anexo.delete()
         return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+def _dados_equipamento(request) -> dict:
+    dados = request.data.copy() if hasattr(request.data, "copy") else dict(request.data)
+    if not isinstance(dados, dict):
+        dados = {chave: dados.get(chave) for chave in dados}
+    _, nome = _nome_usuario(request)
+    dados["responsavel_nome"] = nome
+    return dados
 
 
 def _erro(exc):

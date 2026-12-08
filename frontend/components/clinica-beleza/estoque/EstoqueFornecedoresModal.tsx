@@ -53,6 +53,9 @@ export function EstoqueFornecedoresModal({
   showForm: showFormControlled,
   onShowFormChange,
   onNovoReady,
+  retornoEquipamento = false,
+  onFornecedorCriado,
+  onCancelarRetorno,
 }: {
   open: boolean;
   onClose: () => void;
@@ -61,6 +64,9 @@ export function EstoqueFornecedoresModal({
   showForm?: boolean;
   onShowFormChange?: (open: boolean) => void;
   onNovoReady?: (abrirNovo: () => void) => void;
+  retornoEquipamento?: boolean;
+  onFornecedorCriado?: (fornecedor: FornecedorItem) => void;
+  onCancelarRetorno?: () => void;
 }) {
   const [lista, setLista] = useState<FornecedorItem[]>([]);
   const [loading, setLoading] = useState(false);
@@ -112,9 +118,10 @@ export function EstoqueFornecedoresModal({
     setSuccess("");
     setForm({ ...EMPTY });
     setEditingId(null);
-    setShowForm(false);
-    void carregar({ abrirFormSeVazio: !asPage });
-  }, [open, carregar, asPage]);
+    if (retornoEquipamento) setShowForm(true);
+    else setShowForm(false);
+    void carregar({ abrirFormSeVazio: !asPage && !retornoEquipamento });
+  }, [open, carregar, asPage, retornoEquipamento]);
 
   const set = (k: string, v: string | boolean) => setForm((f) => ({ ...f, [k]: v }));
 
@@ -153,6 +160,10 @@ export function EstoqueFornecedoresModal({
   };
 
   const cancelarForm = () => {
+    if (onCancelarRetorno) {
+      onCancelarRetorno();
+      return;
+    }
     setEditingId(null);
     setForm({ ...EMPTY });
     setShowForm(false);
@@ -165,10 +176,12 @@ export function EstoqueFornecedoresModal({
     setError("");
     setSuccess("");
     try {
-      if (editingId) {
-        await ClinicaBelezaAPI.estoque.fornecedores.update(editingId, form);
-      } else {
-        await ClinicaBelezaAPI.estoque.fornecedores.create(form);
+      const salvo = editingId
+        ? await ClinicaBelezaAPI.estoque.fornecedores.update(editingId, form)
+        : await ClinicaBelezaAPI.estoque.fornecedores.create(form);
+      if (!editingId && onFornecedorCriado) {
+        onFornecedorCriado(salvo);
+        return;
       }
       setForm({ ...EMPTY });
       setEditingId(null);

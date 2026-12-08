@@ -337,3 +337,49 @@ class OperacoesEquipamentoTests(TestCase):
         self.assertEqual(url, "https://media.lwksistemas.com.br/files/x/equipamentos/foto-teste.jpg")
         ficha.refresh_from_db()
         self.assertEqual(ficha.foto, url)
+
+    def test_locacao_futura_nao_fecha_sem_justificativa_nem_cria_diaria_pela_retirada(self):
+        from datetime import timedelta
+
+        from django.utils import timezone
+
+        from clinica_beleza.locacao_equipamento_service import finalizar_locacao, rotulo_situacao_locacao
+
+        inicio = timezone.localdate() + timedelta(days=1)
+        ficha = salvar_equipamento(
+            {
+                "nome": "Locacao futura",
+                "propriedade": "alugado",
+                "modalidade": "disparo_isencao",
+                "periodo": "diario",
+                "valor_fixo": "1700",
+                "valor": "1700",
+                "minimo_disparos": 500,
+                "valor_disparo": "1.50",
+                "valor_disparo_abaixo": "2",
+                "data_entrada": inicio.isoformat(),
+                "previsao_devolucao": (inicio + timedelta(days=6)).isoformat(),
+                "quantidade": 1,
+                "proprietario_nome": "Locadora",
+            },
+            loja_id=LOJA,
+        )
+        locacao = ficha.locacoes.get()
+        self.assertEqual(locacao.data_fim, inicio)
+        self.assertEqual(locacao.quantidade, 1)
+        self.assertEqual(rotulo_situacao_locacao(locacao), "Locação futura")
+        with self.assertRaisesMessage(ValueError, "ainda não começou"):
+            finalizar_locacao(locacao.id, {"total_disparos": 0}, responsavel_nome="Marina")
+        antes = Despesa.objects.count()
+        fechamento = finalizar_locacao(
+            locacao.id,
+            {"total_disparos": 0, "motivo_antecipacao": "A clínica não vai utilizar o equipamento."},
+            responsavel_nome="Marina",
+        )
+        self.assertEqual(fechamento.valor_total, Decimal("1700.00"))
+        self.assertEqual(fechamento.condicoes["motivo_antecipacao"], "A clínica não vai utilizar o equipamento.")
+        self.assertEqual(fechamento.condicoes["antecipada_por"], "Marina")
+        locacao.refresh_from_db()
+        self.assertEqual(locacao.situacao, "finalizada")
+        self.assertEqual(locacao.situacao_devolucao, "")
+        self.assertEqual(Despesa.objects.count(), antes)

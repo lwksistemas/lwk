@@ -825,7 +825,7 @@ class FechamentoLocacao(LojaIsolationMixin, models.Model):
     valor_disparos = models.DecimalField(max_digits=12, decimal_places=2, default=0)
     valor_total = models.DecimalField(max_digits=12, decimal_places=2, default=0)
     valor_unitario_disparo = models.DecimalField(max_digits=12, decimal_places=2, default=0)
-    foto_visor = models.FileField(upload_to="clinica/equipamentos/visores/%Y/%m/", null=True, blank=True)
+    foto_visor = models.CharField(max_length=500, blank=True, default="", null=True)
     observacoes = models.TextField(blank=True, default="")
     responsavel_id = models.PositiveIntegerField(null=True, blank=True)
     responsavel_nome = models.CharField(max_length=200, blank=True, default="")

@@ -112,6 +112,18 @@ def _periodo_contratado(dados: dict, periodo: str) -> dict:
     }
 
 
+def rotulo_situacao_locacao(locacao: LocacaoEquipamento, hoje=None) -> str:
+    """A situação gravada continua em andamento. A tela distingue o período futuro."""
+    hoje = hoje or timezone.localdate()
+    if locacao.situacao == "finalizada":
+        return "Finalizada"
+    if locacao.situacao == "cancelada":
+        return "Cancelada"
+    if locacao.data_inicio and locacao.data_inicio > hoje:
+        return "Locação futura"
+    return "Locação em andamento"
+
+
 def serializar_locacao(locacao: LocacaoEquipamento) -> dict:
     fechamento = getattr(locacao, "fechamento", None)
     if fechamento is None:
@@ -150,6 +162,7 @@ def serializar_locacao(locacao: LocacaoEquipamento) -> dict:
         "numero_contrato": locacao.numero_contrato,
         "observacoes": locacao.observacoes,
         "situacao": locacao.situacao,
+        "situacao_rotulo": rotulo_situacao_locacao(locacao),
         "situacao_conferencia": locacao.situacao_conferencia,
         "situacao_devolucao": locacao.situacao_devolucao,
         "quantidade_sugerida": sugerir_quantidade(locacao),
@@ -186,7 +199,8 @@ def serializar_fechamento(fechamento: FechamentoLocacao) -> dict:
         "observacoes": fechamento.observacoes,
         "responsavel_nome": fechamento.responsavel_nome,
         "confirmado_em": fechamento.confirmado_em.isoformat() if fechamento.confirmado_em else None,
-        "foto_visor": fechamento.foto_visor.url if fechamento.foto_visor else "",
+        "foto_visor": _url_foto_visor(fechamento),
+        "motivo_antecipacao": (fechamento.condicoes or {}).get("motivo_antecipacao") or "",
         "conferencia_representante": fechamento.conferencia_representante,
         "conferencia_em": fechamento.conferencia_em.isoformat() if fechamento.conferencia_em else None,
         "conferencia_responsavel": fechamento.conferencia_responsavel,
@@ -603,6 +617,16 @@ def _periodo_json(parte: dict) -> dict:
     }
 
 
+def _url_foto_visor(fechamento: FechamentoLocacao) -> str:
+    from core.media_storage import url_publica_midia
+
+    valor = getattr(fechamento, "foto_visor", "") or ""
+    if hasattr(valor, "url"):
+        valor = valor.url or ""
+    valor = str(valor).strip()
+    return url_publica_midia(valor) if valor else ""
+
+
 def finalizar_locacao(locacao_id: int, dados: dict, *, responsavel_id=None, responsavel_nome="", foto=None) -> FechamentoLocacao:
     with transaction.atomic():
         locacao = LocacaoEquipamento.objects.select_for_update().filter(pk=locacao_id).first()
@@ -613,6 +637,10 @@ def finalizar_locacao(locacao_id: int, dados: dict, *, responsavel_id=None, resp
             return existente
         if locacao.situacao != "em_andamento":
             raise ValueError("Esta locação não está em andamento.")
+        motivo_antecipacao = (dados.get("motivo_antecipacao") or "").strip()
+        if locacao.data_inicio and locacao.data_inicio > timezone.localdate():
+            if len(motivo_antecipacao) < 3:
+                raise ValueError("A locação ainda não começou. Informe a justificativa para finalizar antes do período contratado.")
         calculo = calcular_locacao(
             locacao,
             quantidade=sugerir_quantidade(locacao),
@@ -620,6 +648,10 @@ def finalizar_locacao(locacao_id: int, dados: dict, *, responsavel_id=None, resp
             dias=dados.get("dias"),
         )
         _, inicial, final = _disparos_informados(dados)
+        condicoes = _condicoes_snapshot(locacao)
+        if motivo_antecipacao:
+            condicoes["motivo_antecipacao"] = motivo_antecipacao
+            condicoes["antecipada_por"] = (responsavel_nome or "")[:200]
         fechamento = FechamentoLocacao.objects.create(
             loja_id=locacao.loja_id,
             locacao=locacao,
@@ -628,7 +660,7 @@ def finalizar_locacao(locacao_id: int, dados: dict, *, responsavel_id=None, resp
             leitura_inicial=inicial,
             leitura_final=final,
             dias=[_periodo_json(item) for item in calculo["periodos"]],
-            condicoes=_condicoes_snapshot(locacao),
+            condicoes=condicoes,
             diaria_isenta=calculo["isenta"],
             valor_periodo=calculo["valor_periodo"],
             valor_disparos=calculo["valor_disparos"],
@@ -637,8 +669,13 @@ def finalizar_locacao(locacao_id: int, dados: dict, *, responsavel_id=None, resp
             observacoes=dados.get("observacoes") or "",
             responsavel_id=responsavel_id,
             responsavel_nome=(responsavel_nome or "")[:200],
-            foto_visor=foto,
         )
+        if foto:
+            from superadmin.models import Loja
+
+            from .estoque_equipamento_service import gravar_foto_visor
+
+            gravar_foto_visor(fechamento, foto, Loja.objects.filter(pk=locacao.loja_id).first())
         fechamento.numero_comprovante = f"CL-{timezone.localdate().year}-{fechamento.id:05d}"
         fechamento.save(update_fields=["numero_comprovante"])
         locacao.situacao = "finalizada"

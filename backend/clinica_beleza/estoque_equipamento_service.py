@@ -89,9 +89,10 @@ def url_foto_equipamento(equipamento: EquipamentoClinica, loja) -> str:
         return ""
     if not str(caminho).startswith(str(raiz)) or not caminho.is_file():
         return ""
-    from core.media_storage import media_upload
+    from core.media_storage import media_upload, url_midia_sem_assinatura
 
     url = media_upload(loja, caminho.read_bytes(), filename=caminho.name, folder=PASTA_FOTO_EQUIPAMENTO)
+    url = url_midia_sem_assinatura(url) if url else ""
     if not url:
         return ""
     equipamento.foto = url
@@ -100,7 +101,7 @@ def url_foto_equipamento(equipamento: EquipamentoClinica, loja) -> str:
 
 
 def gravar_foto_equipamento(equipamento: EquipamentoClinica, arquivo, loja) -> str:
-    from core.media_storage import media_delete_by_url, media_upload
+    from core.media_storage import media_delete_by_url, media_upload, url_midia_sem_assinatura
 
     if loja is None:
         raise ValueError("Não foi possível identificar a clínica para enviar a foto.")
@@ -109,6 +110,7 @@ def gravar_foto_equipamento(equipamento: EquipamentoClinica, arquivo, loja) -> s
         raise ValueError("Envie a foto do equipamento.")
     nome = (getattr(arquivo, "name", "") or "foto.jpg").rsplit("/", 1)[-1].rsplit("\\", 1)[-1]
     url = media_upload(loja, conteudo, filename=nome or "foto.jpg", folder=PASTA_FOTO_EQUIPAMENTO)
+    url = url_midia_sem_assinatura(url) if url else ""
     if not url:
         raise ValueError("Não foi possível enviar a foto para o servidor de mídia.")
     anterior = _texto_foto(equipamento)
@@ -117,6 +119,42 @@ def gravar_foto_equipamento(equipamento: EquipamentoClinica, arquivo, loja) -> s
     if anterior.startswith("http"):
         media_delete_by_url(anterior)
     return url
+
+
+def gravar_foto_visor(fechamento, arquivo, loja) -> str:
+    """A foto do visor fica só no fechamento. Não troca a foto do cadastro."""
+    from core.media_storage import media_delete_by_url, media_upload, url_midia_sem_assinatura
+
+    if loja is None:
+        raise ValueError("Não foi possível identificar a clínica para enviar a foto.")
+    conteudo = arquivo.read()
+    if not conteudo:
+        raise ValueError("Envie a foto do visor.")
+    nome = (getattr(arquivo, "name", "") or "visor.jpg").rsplit("/", 1)[-1].rsplit("\\", 1)[-1]
+    url = media_upload(loja, conteudo, filename=nome or "visor.jpg", folder="equipamentos/visores")
+    url = url_midia_sem_assinatura(url) if url else ""
+    if not url:
+        raise ValueError("Não foi possível enviar a foto do visor para o servidor de mídia.")
+    anterior = (fechamento.foto_visor or "").strip()
+    fechamento.foto_visor = url
+    fechamento.save(update_fields=["foto_visor"])
+    if anterior.startswith("http") and anterior != url:
+        media_delete_by_url(anterior)
+    return url
+
+
+def remover_foto_visor(fechamento) -> None:
+    from core.media_storage import media_delete_by_url
+
+    anterior = (getattr(fechamento, "foto_visor", "") or "").strip()
+    if hasattr(anterior, "name"):
+        anterior = anterior.name or ""
+    if not anterior:
+        return
+    fechamento.foto_visor = ""
+    fechamento.save(update_fields=["foto_visor"])
+    if str(anterior).startswith("http"):
+        media_delete_by_url(str(anterior))
 
 
 def remover_foto_equipamento(equipamento: EquipamentoClinica) -> None:

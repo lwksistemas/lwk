@@ -35,6 +35,17 @@ class CalculoIsencaoTests(SimpleTestCase):
         self.assertEqual(self._calcular(1000)["total"], Decimal("1500.00"))
         self.assertEqual(self._calcular(2000)["total"], Decimal("3000.00"))
 
+    def test_contrato_de_1700_nao_esta_fixo_no_calculo(self):
+        def calcular(disparos):
+            return calcular_periodo_isencao(disparos, "1700", 500, "2", "1.50")["total"]
+
+        self.assertEqual(calcular(0), Decimal("1700.00"))
+        self.assertEqual(calcular(300), Decimal("2300.00"))
+        self.assertEqual(calcular(499), Decimal("2698.00"))
+        self.assertEqual(calcular(500), Decimal("750.00"))
+        self.assertEqual(calcular(501), Decimal("751.50"))
+        self.assertEqual(calcular(3500), Decimal("5250.00"))
+
     def test_rejeita_disparo_negativo(self):
         with self.assertRaisesMessage(ValueError, "não pode ser negativo"):
             self._calcular(-1)

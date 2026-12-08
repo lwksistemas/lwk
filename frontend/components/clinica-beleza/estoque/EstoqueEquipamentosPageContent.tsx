@@ -96,7 +96,7 @@ interface Equipamento {
     observacoes?: string;
     prorrogacoes?: { motivo: string; quantidade_anterior: number; quantidade_nova: number; responsavel_nome?: string; em?: string }[];
   } | null;
-  locacoes?: { id: number; numero: number; fornecedor_nome: string; data_inicio: string | null; data_fim?: string | null; data_encerramento: string | null; quantidade?: number; modalidade: string; situacao: string; situacao_conferencia: string; situacao_devolucao: string; prorrogacoes?: { motivo: string; quantidade_anterior: number; quantidade_nova: number; responsavel_nome?: string }[]; fechamento: { id: number; valor_total: string; total_disparos: number | null; quantidade: number; responsavel_nome: string } | null }[];
+  locacoes?: { id: number; numero: number; fornecedor_nome: string; data_inicio: string | null; data_fim?: string | null; data_encerramento: string | null; quantidade?: number; modalidade: string; situacao: string; situacao_rotulo?: string; situacao_conferencia: string; situacao_devolucao: string; prorrogacoes?: { motivo: string; quantidade_anterior: number; quantidade_nova: number; responsavel_nome?: string }[]; fechamento: { id: number; valor_total: string; total_disparos: number | null; quantidade: number; responsavel_nome: string; motivo_antecipacao?: string; confirmado_em?: string | null } | null }[];
   categorias?: { id: number; nome: string }[];
   procedimentos_ids?: number[];
   anexos: Anexo[];
@@ -782,18 +782,18 @@ export function EstoqueEquipamentosPageContent() {
                 <button type="button" className="px-3 py-1 rounded-lg border text-sm" onClick={() => setConfirma(null)}>Cancelar</button>
               </div>
             ) : null}
-            <div className="rounded-xl border border-gray-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 overflow-x-auto">
-              <table className="w-full text-sm">
+            <div className="rounded-xl border border-gray-200 dark:border-neutral-700 bg-white dark:bg-neutral-900">
+              <table className="w-full table-fixed text-sm">
                 <thead className="text-left text-[11px] uppercase tracking-wide text-gray-500 bg-gray-50 dark:bg-neutral-800/80">
                   <tr>
-                    <th className="px-3 py-2 font-medium">Equipamento</th>
-                    <th className="px-3 py-2 font-medium">Marca / modelo</th>
-                    <th className="px-3 py-2 font-medium">Série</th>
-                    <th className="px-3 py-2 font-medium">Propriedade</th>
-                    <th className="px-3 py-2 font-medium">Situação</th>
-                    <th className="px-3 py-2 font-medium">Locadora</th>
-                    <th className="px-3 py-2 font-medium">Período</th>
-                    <th className="px-2 py-2 w-12" />
+                    <th className="px-3 py-2 font-medium w-[24%]">Equipamento</th>
+                    <th className="px-3 py-2 font-medium w-[12%]">Marca / modelo</th>
+                    <th className="px-3 py-2 font-medium w-[9%]">Série</th>
+                    <th className="px-3 py-2 font-medium w-[10%]">Propriedade</th>
+                    <th className="px-3 py-2 font-medium w-[10%]">Situação</th>
+                    <th className="px-3 py-2 font-medium w-[13%]">Locadora</th>
+                    <th className="px-3 py-2 font-medium w-[18%]">Período</th>
+                    <th className="px-2 py-2 w-[4%]" />
                   </tr>
                 </thead>
                 <tbody>
@@ -801,19 +801,19 @@ export function EstoqueEquipamentosPageContent() {
                     <tr><td colSpan={8} className="px-3 py-8 text-center text-gray-500">{vazio}</td></tr>
                   ) : visiveis.map((item) => (
                     <tr key={item.id} className="border-t border-gray-100 dark:border-neutral-800">
-                      <td className="px-3 py-2 align-top min-w-48">
+                      <td className="px-3 py-2 align-top">
                         <span className="flex items-start gap-2">
                           <FotoEquipamento src={item.foto} />
-                          <span className="font-medium text-gray-900 dark:text-gray-100 whitespace-normal break-words" title={item.nome}>{item.nome}</span>
+                          <span className="min-w-0 font-medium text-gray-900 dark:text-gray-100 whitespace-normal break-words" title={item.nome}>{item.nome}</span>
                         </span>
                       </td>
                       <td className="px-3 py-2 align-top whitespace-normal break-words">{[item.marca, item.modelo].filter(Boolean).join(" ") || "—"}</td>
                       <td className="px-3 py-2 align-top whitespace-normal break-words">{item.numero_serie || "—"}</td>
-                      <td className="px-3 py-2 align-top whitespace-nowrap">{PROPRIEDADE[item.propriedade]}</td>
-                      <td className="px-3 py-2 align-top whitespace-nowrap">{SITUACAO[item.situacao] || item.situacao}</td>
-                      <td className="px-3 py-2 align-top min-w-40 whitespace-normal break-words" title={item.locacao_aberta?.fornecedor_nome || item.fornecedor_nome || item.proprietario_nome || ""}>{item.locacao_aberta?.fornecedor_nome || item.fornecedor_nome || item.proprietario_nome || "—"}</td>
-                      <td className="px-3 py-2 align-top min-w-44 whitespace-normal" title={linhasPeriodo(item).join(" ")}>
-                        {linhasPeriodo(item).map((linha) => <span key={linha} className="block">{linha}</span>)}
+                      <td className="px-3 py-2 align-top whitespace-normal break-words">{PROPRIEDADE[item.propriedade]}</td>
+                      <td className="px-3 py-2 align-top whitespace-normal break-words">{SITUACAO[item.situacao] || item.situacao}</td>
+                      <td className="px-3 py-2 align-top whitespace-normal break-words" title={item.locacao_aberta?.fornecedor_nome || item.fornecedor_nome || item.proprietario_nome || ""}>{item.locacao_aberta?.fornecedor_nome || item.fornecedor_nome || item.proprietario_nome || "—"}</td>
+                      <td className="px-3 py-2 align-top whitespace-normal break-words">
+                        {linhasPeriodo(item).map((linha, indice) => <span key={`${item.id}-${indice}`} className="block">{linha}</span>)}
                       </td>
                       <td className="px-2 py-2 text-right">
                         <MenuEquipamento
@@ -974,7 +974,8 @@ function PainelHistorico({ item, onMudou }: { item: Equipamento; onMudou: () => 
           <ul className="mt-1 text-sm text-gray-600 dark:text-gray-300 space-y-1">
             {item.locacoes.map((locacao) => (
               <li key={locacao.id}>
-                Locação {locacao.numero} · {locacao.fornecedor_nome || "—"} · {dataBr(locacao.data_inicio)} a {dataBr(locacao.data_fim || locacao.data_encerramento)} · {locacao.quantidade || 1} · {locacao.situacao}
+                Locação {locacao.numero} · {locacao.fornecedor_nome || "—"} · {dataBr(locacao.data_inicio)} a {dataBr(locacao.data_fim || locacao.data_encerramento)} · {locacao.quantidade || 1} · {locacao.situacao_rotulo || locacao.situacao}
+                {locacao.fechamento?.motivo_antecipacao ? <span className="block text-xs">Finalização antecipada: {locacao.fechamento.motivo_antecipacao}{locacao.fechamento.responsavel_nome ? ` · ${locacao.fechamento.responsavel_nome}` : ""}</span> : null}
                 {locacao.fechamento ? ` · ${textoMoeda(locacao.fechamento.valor_total)} · ${locacao.situacao_conferencia || "aguardando conferência"}` : ""}
                 {locacao.prorrogacoes?.length ? (
                   <ul className="ml-4 text-xs text-gray-500">

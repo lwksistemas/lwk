@@ -42,12 +42,14 @@ def _lancamentos(equipamento: EquipamentoClinica) -> list[dict]:
 
 
 def _foto_publica(equipamento: EquipamentoClinica) -> str:
-    valor = equipamento.foto or ""
-    if isinstance(valor, str) and (valor.startswith("https://") or valor.startswith("http://")):
-        return valor
+    from core.media_storage import url_publica_midia
+
+    valor = (equipamento.foto or "").strip()
     if not valor:
         return ""
-    return url_foto_equipamento(equipamento, _loja_do_equipamento(equipamento))
+    if not (valor.startswith("https://") or valor.startswith("http://")):
+        valor = url_foto_equipamento(equipamento, _loja_do_equipamento(equipamento))
+    return url_publica_midia(valor) if valor else ""
 
 
 def _loja_do_equipamento(equipamento: EquipamentoClinica):
@@ -405,9 +407,19 @@ class EquipamentoFinalizarView(APIView):
         if equipamento is None:
             return Response({"error": "Equipamento não encontrado."}, status=status.HTTP_404_NOT_FOUND)
         aberta = locacao_aberta(equipamento)
-        if aberta is None:
+        if aberta is not None:
+            return Response({"equipamento": _ficha(equipamento), "locacao": serializar_locacao(aberta), "fechamento": None})
+        ultima = equipamento.locacoes.order_by("-numero", "-id").first()
+        fechamento = getattr(ultima, "fechamento", None) if ultima and ultima.situacao == "finalizada" else None
+        if ultima is None or fechamento is None:
             return Response({"error": "Não há locação em andamento."}, status=status.HTTP_400_BAD_REQUEST)
-        return Response({"equipamento": _ficha(equipamento), "locacao": serializar_locacao(aberta)})
+        from .locacao_equipamento_service import serializar_fechamento
+
+        return Response({
+            "equipamento": _ficha(equipamento),
+            "locacao": serializar_locacao(ultima),
+            "fechamento": serializar_fechamento(fechamento),
+        })
 
     def post(self, request, pk):
         ensure_loja_context(request)
@@ -420,12 +432,21 @@ class EquipamentoFinalizarView(APIView):
             return Response({"error": "Equipamento não encontrado."}, status=status.HTTP_404_NOT_FOUND)
         aberta = locacao_aberta(equipamento)
         if aberta is None:
+            from .estoque_equipamento_service import gravar_foto_visor, remover_foto_visor
             from .models import FechamentoLocacao
 
             ultimo = FechamentoLocacao.objects.filter(locacao__equipamento=equipamento).order_by("-id").first()
-            if ultimo is not None:
-                return Response(serializar_fechamento(ultimo))
-            return Response({"error": "Não há locação em andamento."}, status=status.HTTP_400_BAD_REQUEST)
+            if ultimo is None:
+                return Response({"error": "Não há locação em andamento."}, status=status.HTTP_400_BAD_REQUEST)
+            arquivo = request.FILES.get("foto_visor")
+            if arquivo:
+                try:
+                    gravar_foto_visor(ultimo, arquivo, _loja_do_equipamento(equipamento))
+                except ValueError as exc:
+                    return _erro(exc)
+            elif str(request.data.get("remover_foto_visor") or "") in ("1", "true"):
+                remover_foto_visor(ultimo)
+            return Response(serializar_fechamento(ultimo))
         dados = _payload_finalizacao(request)
         if dados.get("preview"):
             try:

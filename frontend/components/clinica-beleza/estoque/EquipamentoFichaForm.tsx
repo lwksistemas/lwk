@@ -13,13 +13,24 @@ function fotoCarregavel(src?: string): boolean {
 export function FotoEquipamento({ src, tamanho = "lista" }: { src?: string; tamanho?: "lista" | "ficha" }) {
   const [falhou, setFalhou] = useState(false);
   useEffect(() => setFalhou(false), [src]);
-  const classe = tamanho === "ficha" ? "h-full w-full" : "h-8 w-8 shrink-0";
+  const ficha = tamanho === "ficha";
+  const caixa = ficha
+    ? "h-full w-full"
+    : "h-10 w-10 min-h-10 min-w-10 shrink-0";
   if (fotoCarregavel(src) && !falhou) {
-    return <img src={src} alt="" className={`${classe} rounded object-contain`} onError={() => setFalhou(true)} />;
+    return (
+      <img
+        src={src}
+        alt=""
+        style={ficha ? undefined : { width: 40, height: 40 }}
+        className={`${caixa} rounded bg-gray-50 ${ficha ? "object-contain" : "object-cover"}`}
+        onError={() => setFalhou(true)}
+      />
+    );
   }
   return (
-    <span className={`${classe} rounded bg-gray-100 dark:bg-neutral-800 inline-flex items-center justify-center text-gray-400`} aria-hidden>
-      <Cpu size={tamanho === "ficha" ? 28 : 16} />
+    <span style={ficha ? undefined : { width: 40, height: 40 }} className={`${caixa} rounded bg-gray-100 dark:bg-neutral-800 inline-flex items-center justify-center text-gray-400`} aria-hidden>
+      <Cpu size={ficha ? 28 : 18} />
     </span>
   );
 }

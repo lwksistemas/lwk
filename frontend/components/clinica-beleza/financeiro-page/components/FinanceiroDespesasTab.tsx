@@ -115,14 +115,16 @@ export function FinanceiroDespesasTab({
                         >
                           <Pencil size={15} />
                         </button>
-                        <button
-                          type="button"
-                          onClick={() => onRemove(d)}
-                          className="p-1.5 text-red-600 hover:bg-red-50 dark:hover:bg-red-900/20 rounded"
-                          title="Excluir"
-                        >
-                          <Trash2 size={15} />
-                        </button>
+                        {(d.chave_nfe || "").startsWith("LOC") ? null : (
+                          <button
+                            type="button"
+                            onClick={() => onRemove(d)}
+                            className="p-1.5 text-red-600 hover:bg-red-50 dark:hover:bg-red-900/20 rounded"
+                            title="Excluir"
+                          >
+                            <Trash2 size={15} />
+                          </button>
+                        )}
                       </div>
                     </td>
                   </tr>

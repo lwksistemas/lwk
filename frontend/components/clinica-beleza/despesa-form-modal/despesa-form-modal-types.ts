@@ -16,6 +16,7 @@ export interface DespesaItem {
   observacoes?: string;
   numero_nota?: string;
   fornecedor_nome?: string;
+  chave_nfe?: string;
 }
 
 export interface DespesaFormState {

@@ -108,6 +108,12 @@ class OperacoesEquipamentoTests(TestCase):
         )
         self.assertEqual(emprestado.proprietario_nome, "Terceiro")
         self.assertEqual(emprestado.valor, 0)
+        antes = Despesa.objects.count()
+        with self.assertRaisesMessage(ValueError, "Só a locação gera esta despesa."):
+            lancar_despesa_locacao(comodato.id, competencia="2026-12", vencimento="2026-12-10")
+        with self.assertRaisesMessage(ValueError, "Só a locação gera esta despesa."):
+            lancar_despesa_locacao(emprestado.id, competencia="2026-12", vencimento="2026-12-10")
+        self.assertEqual(Despesa.objects.count(), antes)
 
         alugado = salvar_equipamento(
             {

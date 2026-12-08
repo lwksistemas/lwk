@@ -147,6 +147,26 @@ export function EquipamentoFichaForm({
   const terceiro = form.propriedade !== "proprio";
   const alugado = form.propriedade === "alugado";
   const edicaoLocacao = leitura || locacaoTravada;
+  const rotuloFornecedor = form.propriedade === "proprio"
+    ? "Fornecedor"
+    : form.propriedade === "comodato"
+      ? "Proprietário / comodante"
+      : form.propriedade === "emprestado"
+        ? "Proprietário"
+        : "Fornecedor / proprietário";
+  const rotuloInicio = form.propriedade === "comodato"
+    ? "Data de início do comodato"
+    : form.propriedade === "emprestado"
+      ? "Data de início do empréstimo"
+      : "Data de início da locação";
+  const rotuloAnexo = form.propriedade === "comodato"
+    ? "Anexar neste comodato"
+    : form.propriedade === "emprestado"
+      ? "Anexar neste empréstimo"
+      : "Anexar nesta locação";
+  const classeLocacao = locacaoTravada
+    ? `${ESTOQUE_INPUT_CLASS} disabled:cursor-not-allowed disabled:!bg-gray-100 disabled:!text-gray-500 dark:disabled:!bg-neutral-800 dark:disabled:!text-gray-400`
+    : ESTOQUE_INPUT_CLASS;
   const situacoes = situacoesDa(form.propriedade);
   const unidade = rotuloUnidade(form.periodo || "diario");
   const vinculados = procedimentos.filter((item) => procedimentosIds.includes(item.id) || categorias.some((categoria) => categoriasIds.includes(categoria.id) && mesmaCategoria(item.categoria, categoria)));
@@ -164,18 +184,18 @@ export function EquipamentoFichaForm({
         <p className={SECTION}>Documentação</p>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <label className={LABEL}>Número da nota fiscal
-            <input disabled={edicaoLocacao} className={ESTOQUE_INPUT_CLASS} value={form.numero_nota} onChange={(e) => setForm({ ...form, numero_nota: e.target.value })} />
+            <input disabled={edicaoLocacao} className={classeLocacao} value={form.numero_nota} onChange={(e) => setForm({ ...form, numero_nota: e.target.value })} />
           </label>
           <label className={LABEL}>Chave da NF-e
-            <input disabled={edicaoLocacao} className={ESTOQUE_INPUT_CLASS} value={form.chave_nfe} onChange={(e) => setForm({ ...form, chave_nfe: e.target.value })} />
+            <input disabled={edicaoLocacao} className={classeLocacao} value={form.chave_nfe} onChange={(e) => setForm({ ...form, chave_nfe: e.target.value })} />
           </label>
           {terceiro ? (
             <>
               <label className={LABEL}>Documento de remessa
-                <input disabled={edicaoLocacao} className={ESTOQUE_INPUT_CLASS} value={form.numero_remessa} onChange={(e) => setForm({ ...form, numero_remessa: e.target.value })} />
+                <input disabled={edicaoLocacao} className={classeLocacao} value={form.numero_remessa} onChange={(e) => setForm({ ...form, numero_remessa: e.target.value })} />
               </label>
               <label className={LABEL}>Número do contrato
-                <input disabled={edicaoLocacao} className={ESTOQUE_INPUT_CLASS} value={form.numero_contrato} onChange={(e) => setForm({ ...form, numero_contrato: e.target.value })} />
+                <input disabled={edicaoLocacao} className={classeLocacao} value={form.numero_contrato} onChange={(e) => setForm({ ...form, numero_contrato: e.target.value })} />
               </label>
             </>
           ) : null}
@@ -186,7 +206,7 @@ export function EquipamentoFichaForm({
           <div className="flex flex-wrap gap-3 text-sm">
             {terceiro && !edicaoLocacao ? (
               <label className="inline-flex text-[var(--cb-primary,#8B3D52)] cursor-pointer">
-                Anexar nesta locação
+                {rotuloAnexo}
                 <input type="file" className="hidden" onChange={(e) => e.target.files?.[0] && onAnexar(e.target.files[0], "outro", true)} />
               </label>
             ) : null}
@@ -253,7 +273,7 @@ export function EquipamentoFichaForm({
           <p className={SECTION}>Condições da locação</p>
           {locacaoTravada ? <p className="text-sm text-gray-500">Locação finalizada. O período, os valores e a situação permanecem no histórico.</p> : null}
           <label className={LABEL}>Modalidade da locação
-            <select disabled={edicaoLocacao} className={ESTOQUE_INPUT_CLASS} value={form.modalidade} onChange={(e) => {
+            <select disabled={edicaoLocacao} className={classeLocacao} value={form.modalidade} onChange={(e) => {
               const modalidade = e.target.value;
               const periodos = periodosDa(modalidade);
               setForm({ ...form, modalidade, periodo: periodos.some(([valor]) => valor === form.periodo) ? form.periodo : periodos[0][0] });
@@ -265,62 +285,62 @@ export function EquipamentoFichaForm({
           {form.modalidade ? (
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <label className={LABEL}>Período de cobrança
-                <select disabled={edicaoLocacao} className={ESTOQUE_INPUT_CLASS} value={form.periodo} onChange={(e) => setForm({ ...form, periodo: e.target.value })}>
+                <select disabled={edicaoLocacao} className={classeLocacao} value={form.periodo} onChange={(e) => setForm({ ...form, periodo: e.target.value })}>
                   {periodosDa(form.modalidade).map(([valor, rotulo]) => <option key={valor} value={valor}>{rotulo}</option>)}
                 </select>
               </label>
               <label className={LABEL}>{rotuloQuantidade(form.periodo || "diario")}
-                <input inputMode="numeric" disabled={edicaoLocacao} className={ESTOQUE_INPUT_CLASS} value={form.quantidade} onChange={(e) => setForm({ ...form, quantidade: e.target.value.replace(/\D/g, "") || "1" })} />
+                <input inputMode="numeric" disabled={edicaoLocacao} className={classeLocacao} value={form.quantidade} onChange={(e) => setForm({ ...form, quantidade: e.target.value.replace(/\D/g, "") || "1" })} />
               </label>
               <label className={LABEL}>Data final do período contratado
-                <input type="date" readOnly={!fimManual} disabled={edicaoLocacao || !fimManual} className={ESTOQUE_INPUT_CLASS} value={fimManual ? form.data_fim : fimCalculado} onChange={(e) => setForm({ ...form, data_fim: e.target.value })} />
+                <input type="date" readOnly={!fimManual} disabled={edicaoLocacao || !fimManual} className={classeLocacao} value={fimManual ? form.data_fim : fimCalculado} onChange={(e) => setForm({ ...form, data_fim: e.target.value })} />
               </label>
               {form.periodo === "por_hora" || form.modalidade === "por_hora" ? (
                 <label className={LABEL}>Horário de início
-                  <input type="time" disabled={edicaoLocacao} className={ESTOQUE_INPUT_CLASS} value={form.horario_inicio} onChange={(e) => setForm({ ...form, horario_inicio: e.target.value })} />
+                  <input type="time" disabled={edicaoLocacao} className={classeLocacao} value={form.horario_inicio} onChange={(e) => setForm({ ...form, horario_inicio: e.target.value })} />
                 </label>
               ) : null}
               <label className={LABEL}>Horário previsto de encerramento
-                <input type="time" disabled={edicaoLocacao} className={ESTOQUE_INPUT_CLASS} value={form.horario_encerramento} onChange={(e) => setForm({ ...form, horario_encerramento: e.target.value })} />
+                <input type="time" disabled={edicaoLocacao} className={classeLocacao} value={form.horario_encerramento} onChange={(e) => setForm({ ...form, horario_encerramento: e.target.value })} />
               </label>
             </div>
           ) : null}
           {prorrogar ? (
             <label className={LABEL}>Motivo da prorrogação
-              <input disabled={edicaoLocacao} className={ESTOQUE_INPUT_CLASS} value={form.motivo_prorrogacao} onChange={(e) => setForm({ ...form, motivo_prorrogacao: e.target.value })} placeholder="Informe por que o período contratado aumentou" />
+              <input disabled={edicaoLocacao} className={classeLocacao} value={form.motivo_prorrogacao} onChange={(e) => setForm({ ...form, motivo_prorrogacao: e.target.value })} placeholder="Informe por que o período contratado aumentou" />
             </label>
           ) : null}
           {usaValorFixo(form.modalidade) ? (
             <label className={LABEL}>Valor da {unidade}
-              <input inputMode="decimal" disabled={edicaoLocacao} placeholder="R$ 0,00" className={ESTOQUE_INPUT_CLASS} value={form.valor_fixo} onChange={(e) => setForm({ ...form, valor_fixo: mascaraMoeda(e.target.value) })} />
+              <input inputMode="decimal" disabled={edicaoLocacao} placeholder="R$ 0,00" className={classeLocacao} value={form.valor_fixo} onChange={(e) => setForm({ ...form, valor_fixo: mascaraMoeda(e.target.value) })} />
             </label>
           ) : null}
           {form.modalidade === "por_hora" ? (
             <label className={LABEL}>Valor da hora
-              <input inputMode="decimal" disabled={edicaoLocacao} placeholder="R$ 0,00" className={ESTOQUE_INPUT_CLASS} value={form.valor_hora} onChange={(e) => setForm({ ...form, valor_hora: mascaraMoeda(e.target.value) })} />
+              <input inputMode="decimal" disabled={edicaoLocacao} placeholder="R$ 0,00" className={classeLocacao} value={form.valor_hora} onChange={(e) => setForm({ ...form, valor_hora: mascaraMoeda(e.target.value) })} />
             </label>
           ) : null}
           {form.modalidade === "por_utilizacao" ? (
             <label className={LABEL}>Valor por utilização
-              <input inputMode="decimal" disabled={edicaoLocacao} placeholder="R$ 0,00" className={ESTOQUE_INPUT_CLASS} value={form.valor_utilizacao} onChange={(e) => setForm({ ...form, valor_utilizacao: mascaraMoeda(e.target.value) })} />
+              <input inputMode="decimal" disabled={edicaoLocacao} placeholder="R$ 0,00" className={classeLocacao} value={form.valor_utilizacao} onChange={(e) => setForm({ ...form, valor_utilizacao: mascaraMoeda(e.target.value) })} />
             </label>
           ) : null}
           {form.modalidade === "disparo_isencao" ? (
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <label className={LABEL}>Mínimo para isenção
-                <input inputMode="numeric" disabled={edicaoLocacao} className={ESTOQUE_INPUT_CLASS} value={form.minimo_disparos} onChange={(e) => setForm({ ...form, minimo_disparos: e.target.value })} />
+                <input inputMode="numeric" disabled={edicaoLocacao} className={classeLocacao} value={form.minimo_disparos} onChange={(e) => setForm({ ...form, minimo_disparos: e.target.value })} />
               </label>
               <label className={LABEL}>Valor por disparo abaixo do mínimo
-                <input inputMode="decimal" disabled={edicaoLocacao} placeholder="R$ 0,00" className={ESTOQUE_INPUT_CLASS} value={form.valor_disparo_abaixo} onChange={(e) => setForm({ ...form, valor_disparo_abaixo: mascaraMoeda(e.target.value) })} />
+                <input inputMode="decimal" disabled={edicaoLocacao} placeholder="R$ 0,00" className={classeLocacao} value={form.valor_disparo_abaixo} onChange={(e) => setForm({ ...form, valor_disparo_abaixo: mascaraMoeda(e.target.value) })} />
               </label>
               <label className={LABEL}>Valor por disparo a partir do mínimo
-                <input inputMode="decimal" disabled={edicaoLocacao} placeholder="R$ 0,00" className={ESTOQUE_INPUT_CLASS} value={form.valor_disparo} onChange={(e) => setForm({ ...form, valor_disparo: mascaraMoeda(e.target.value) })} />
+                <input inputMode="decimal" disabled={edicaoLocacao} placeholder="R$ 0,00" className={classeLocacao} value={form.valor_disparo} onChange={(e) => setForm({ ...form, valor_disparo: mascaraMoeda(e.target.value) })} />
               </label>
             </div>
           ) : null}
           {usaDisparo(form.modalidade) && form.modalidade !== "disparo_isencao" ? (
             <label className={LABEL}>Valor por disparo
-              <input inputMode="decimal" disabled={edicaoLocacao} placeholder="R$ 0,00" className={ESTOQUE_INPUT_CLASS} value={form.valor_disparo} onChange={(e) => setForm({ ...form, valor_disparo: mascaraMoeda(e.target.value) })} />
+              <input inputMode="decimal" disabled={edicaoLocacao} placeholder="R$ 0,00" className={classeLocacao} value={form.valor_disparo} onChange={(e) => setForm({ ...form, valor_disparo: mascaraMoeda(e.target.value) })} />
             </label>
           ) : null}
           {form.modalidade ? (
@@ -330,7 +350,7 @@ export function EquipamentoFichaForm({
             </div>
           ) : null}
           <label className={LABEL}>Observações desta locação
-            <textarea disabled={edicaoLocacao} rows={2} className={ESTOQUE_INPUT_CLASS} value={form.observacoes_locacao} onChange={(e) => setForm({ ...form, observacoes_locacao: e.target.value })} />
+            <textarea disabled={edicaoLocacao} rows={2} className={classeLocacao} value={form.observacoes_locacao} onChange={(e) => setForm({ ...form, observacoes_locacao: e.target.value })} />
           </label>
         </ClinicaBelezaPanel>
       ) : null}
@@ -342,7 +362,7 @@ export function EquipamentoFichaForm({
         <p className={SECTION}>Propriedade e situação</p>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <label className={LABEL}>Propriedade
-            <select disabled={edicaoLocacao} className={ESTOQUE_INPUT_CLASS} value={form.propriedade} onChange={(e) => setForm({ ...form, propriedade: e.target.value as FichaEquipamento["propriedade"], situacao: "disponivel" })}>
+            <select disabled={edicaoLocacao} className={classeLocacao} value={form.propriedade} onChange={(e) => setForm({ ...form, propriedade: e.target.value as FichaEquipamento["propriedade"], situacao: "disponivel" })}>
               <option value="proprio">Próprio da clínica</option>
               <option value="alugado">Alugado</option>
               <option value="comodato">Comodato</option>
@@ -350,13 +370,13 @@ export function EquipamentoFichaForm({
             </select>
           </label>
           <label className={LABEL}>Situação
-            <select disabled={leitura || (locacaoTravada && form.situacao === "devolvido")} className={ESTOQUE_INPUT_CLASS} value={form.situacao} onChange={(e) => setForm({ ...form, situacao: e.target.value })}>
+            <select disabled={leitura || (locacaoTravada && form.situacao === "devolvido")} className={locacaoTravada && form.situacao === "devolvido" ? classeLocacao : ESTOQUE_INPUT_CLASS} value={form.situacao} onChange={(e) => setForm({ ...form, situacao: e.target.value })}>
               {situacoes.map(([valor, rotulo]) => <option key={valor} value={valor}>{rotulo}</option>)}
             </select>
           </label>
         </div>
-        <label className={LABEL}>{form.propriedade === "proprio" ? "Fornecedor" : "Fornecedor / proprietário"}
-          <select disabled={edicaoLocacao} className={ESTOQUE_INPUT_CLASS} value={form.fornecedor_id} onChange={(e) => {
+        <label className={LABEL}>{rotuloFornecedor}
+          <select disabled={edicaoLocacao} className={classeLocacao} value={form.fornecedor_id} onChange={(e) => {
             if (e.target.value === "novo") {
               onCadastrarFornecedor?.();
               return;
@@ -382,11 +402,11 @@ export function EquipamentoFichaForm({
           </div>
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <label className={LABEL}>Data de início da locação
-              <input type="date" disabled={edicaoLocacao} className={ESTOQUE_INPUT_CLASS} value={form.data_entrada} onChange={(e) => setForm({ ...form, data_entrada: e.target.value })} />
+            <label className={LABEL}>{rotuloInicio}
+              <input type="date" disabled={edicaoLocacao} className={classeLocacao} value={form.data_entrada} onChange={(e) => setForm({ ...form, data_entrada: e.target.value })} />
             </label>
             <label className={LABEL}>{alugado ? "Previsão de retirada pela locadora" : "Previsão de devolução"}
-              <input type="date" disabled={edicaoLocacao} className={ESTOQUE_INPUT_CLASS} value={form.previsao_devolucao} onChange={(e) => setForm({ ...form, previsao_devolucao: e.target.value })} />
+              <input type="date" disabled={edicaoLocacao} className={classeLocacao} value={form.previsao_devolucao} onChange={(e) => setForm({ ...form, previsao_devolucao: e.target.value })} />
             </label>
           </div>
         )}

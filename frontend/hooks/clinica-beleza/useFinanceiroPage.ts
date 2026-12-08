@@ -165,6 +165,7 @@ export function useFinanceiroPage() {
   };
 
   const removerDespesa = async (d: DespesaItem) => {
+    if ((d.chave_nfe || "").startsWith("LOC")) return;
     if (!confirm(`Excluir despesa "${d.descricao}"?`)) return;
     try {
       await ClinicaBelezaAPI.financeiro.despesas.delete(d.id);

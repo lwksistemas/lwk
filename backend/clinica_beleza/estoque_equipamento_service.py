@@ -47,7 +47,7 @@ def _data(valor):
 def _decimal(valor) -> Decimal:
     if isinstance(valor, Decimal):
         return valor
-    texto = str(valor or "0").strip().replace("R$", "").replace(" ", "")
+    texto = "".join(str(valor or "0").replace("R$", "").split())
     if "," in texto:
         texto = texto.replace(".", "").replace(",", ".")
     try:

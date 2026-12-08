@@ -4,7 +4,7 @@ import { ClinicaBelezaPanel } from "@/components/clinica-beleza/ClinicaBelezaPag
 import { ESTOQUE_INPUT_CLASS } from "@/components/clinica-beleza/estoque/estoque-types";
 import { MODALIDADES, dataFimContratada, explicacaoModalidade, mascaraMoeda, periodosDa, rotuloQuantidade, rotuloUnidade, usaDisparo, usaValorFixo } from "./equipamento-locacao";
 
-const SECTION = "text-base font-semibold text-[var(--cb-primary,#8B3D52)] mb-3";
+const SECTION = "text-lg font-bold text-[var(--cb-primary,#8B3D52)] mb-3";
 const LABEL = "block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1";
 
 export interface FichaEquipamento {
@@ -121,8 +121,12 @@ export function EquipamentoFichaForm({
   const anexosMaquina = anexos.filter((anexo) => !anexo.locacao_id);
   const anexosLocacao = anexos.filter((anexo) => anexo.locacao_id);
 
+  const inicioFuturo = terceiro && form.situacao === "em_uso" && form.data_entrada > new Date().toISOString().slice(0, 10);
+
   return (
+    <div className="space-y-4">
     <div className="grid grid-cols-1 xl:grid-cols-2 gap-4 items-start">
+    <div className="space-y-4">
       <ClinicaBelezaPanel className="p-4 sm:p-5 space-y-3 !bg-white dark:!bg-neutral-900">
         <p className={SECTION}>Identificação</p>
         <div className="flex gap-4">
@@ -168,60 +172,6 @@ export function EquipamentoFichaForm({
         ) : null}
       </ClinicaBelezaPanel>
 
-      <ClinicaBelezaPanel className="p-4 sm:p-5 space-y-3 !bg-white dark:!bg-neutral-900">
-        <p className={SECTION}>Propriedade e situação</p>
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <label className={LABEL}>Propriedade
-            <select disabled={leitura} className={ESTOQUE_INPUT_CLASS} value={form.propriedade} onChange={(e) => setForm({ ...form, propriedade: e.target.value as FichaEquipamento["propriedade"], situacao: "disponivel" })}>
-              <option value="proprio">Próprio da clínica</option>
-              <option value="alugado">Alugado</option>
-              <option value="comodato">Comodato</option>
-              <option value="emprestado">Emprestado</option>
-            </select>
-          </label>
-          <label className={LABEL}>Situação
-            <select disabled={leitura} className={ESTOQUE_INPUT_CLASS} value={form.situacao} onChange={(e) => setForm({ ...form, situacao: e.target.value })}>
-              {situacoes.map(([valor, rotulo]) => <option key={valor} value={valor}>{rotulo}</option>)}
-            </select>
-          </label>
-        </div>
-        <label className={LABEL}>{form.propriedade === "proprio" ? "Fornecedor" : "Fornecedor / proprietário"}
-          <select disabled={leitura} className={ESTOQUE_INPUT_CLASS} value={form.fornecedor_id} onChange={(e) => {
-            if (e.target.value === "novo") {
-              onCadastrarFornecedor?.();
-              return;
-            }
-            setForm({ ...form, fornecedor_id: e.target.value ? Number(e.target.value) : "" });
-          }}>
-            <option value="">Escolha o fornecedor</option>
-            {fornecedores.map((fornecedor) => <option key={fornecedor.id} value={fornecedor.id}>{fornecedor.nome}</option>)}
-            {!leitura && onCadastrarFornecedor ? <option value="novo">+ Cadastrar novo fornecedor</option> : null}
-          </select>
-        </label>
-        {!form.fornecedor_id && form.proprietario_nome ? (
-          <p className="text-sm text-gray-500">Proprietário informado no cadastro anterior: {form.proprietario_nome}</p>
-        ) : null}
-        {form.propriedade === "proprio" ? (
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <label className={LABEL}>Data de aquisição
-              <input type="date" disabled={leitura} className={ESTOQUE_INPUT_CLASS} value={form.data_entrada} onChange={(e) => setForm({ ...form, data_entrada: e.target.value })} />
-            </label>
-            <label className={LABEL}>Valor de aquisição
-              <input inputMode="decimal" disabled={leitura} className={ESTOQUE_INPUT_CLASS} value={form.valor} onChange={(e) => setForm({ ...form, valor: mascaraMoeda(e.target.value) })} />
-            </label>
-          </div>
-        ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <label className={LABEL}>Data de início da locação
-              <input type="date" disabled={leitura} className={ESTOQUE_INPUT_CLASS} value={form.data_entrada} onChange={(e) => setForm({ ...form, data_entrada: e.target.value })} />
-            </label>
-            <label className={LABEL}>{alugado ? "Previsão de retirada pela locadora" : "Previsão de devolução"}
-              <input type="date" disabled={leitura} className={ESTOQUE_INPUT_CLASS} value={form.previsao_devolucao} onChange={(e) => setForm({ ...form, previsao_devolucao: e.target.value })} />
-            </label>
-          </div>
-        )}
-      </ClinicaBelezaPanel>
-
       {alugado ? (
         <ClinicaBelezaPanel className="p-4 sm:p-5 space-y-3 !bg-white dark:!bg-neutral-900">
           <p className={SECTION}>Condições da locação</p>
@@ -265,17 +215,17 @@ export function EquipamentoFichaForm({
           ) : null}
           {usaValorFixo(form.modalidade) ? (
             <label className={LABEL}>Valor da {unidade}
-              <input inputMode="decimal" disabled={leitura} className={ESTOQUE_INPUT_CLASS} value={form.valor_fixo} onChange={(e) => setForm({ ...form, valor_fixo: mascaraMoeda(e.target.value) })} />
+              <input inputMode="decimal" disabled={leitura} placeholder="R$ 0,00" className={ESTOQUE_INPUT_CLASS} value={form.valor_fixo} onChange={(e) => setForm({ ...form, valor_fixo: mascaraMoeda(e.target.value) })} />
             </label>
           ) : null}
           {form.modalidade === "por_hora" ? (
             <label className={LABEL}>Valor da hora
-              <input inputMode="decimal" disabled={leitura} className={ESTOQUE_INPUT_CLASS} value={form.valor_hora} onChange={(e) => setForm({ ...form, valor_hora: mascaraMoeda(e.target.value) })} />
+              <input inputMode="decimal" disabled={leitura} placeholder="R$ 0,00" className={ESTOQUE_INPUT_CLASS} value={form.valor_hora} onChange={(e) => setForm({ ...form, valor_hora: mascaraMoeda(e.target.value) })} />
             </label>
           ) : null}
           {form.modalidade === "por_utilizacao" ? (
             <label className={LABEL}>Valor por utilização
-              <input inputMode="decimal" disabled={leitura} className={ESTOQUE_INPUT_CLASS} value={form.valor_utilizacao} onChange={(e) => setForm({ ...form, valor_utilizacao: mascaraMoeda(e.target.value) })} />
+              <input inputMode="decimal" disabled={leitura} placeholder="R$ 0,00" className={ESTOQUE_INPUT_CLASS} value={form.valor_utilizacao} onChange={(e) => setForm({ ...form, valor_utilizacao: mascaraMoeda(e.target.value) })} />
             </label>
           ) : null}
           {form.modalidade === "disparo_isencao" ? (
@@ -284,16 +234,16 @@ export function EquipamentoFichaForm({
                 <input inputMode="numeric" disabled={leitura} className={ESTOQUE_INPUT_CLASS} value={form.minimo_disparos} onChange={(e) => setForm({ ...form, minimo_disparos: e.target.value })} />
               </label>
               <label className={LABEL}>Valor por disparo abaixo do mínimo
-                <input inputMode="decimal" disabled={leitura} className={ESTOQUE_INPUT_CLASS} value={form.valor_disparo_abaixo} onChange={(e) => setForm({ ...form, valor_disparo_abaixo: mascaraMoeda(e.target.value) })} />
+                <input inputMode="decimal" disabled={leitura} placeholder="R$ 0,00" className={ESTOQUE_INPUT_CLASS} value={form.valor_disparo_abaixo} onChange={(e) => setForm({ ...form, valor_disparo_abaixo: mascaraMoeda(e.target.value) })} />
               </label>
               <label className={LABEL}>Valor por disparo a partir do mínimo
-                <input inputMode="decimal" disabled={leitura} className={ESTOQUE_INPUT_CLASS} value={form.valor_disparo} onChange={(e) => setForm({ ...form, valor_disparo: mascaraMoeda(e.target.value) })} />
+                <input inputMode="decimal" disabled={leitura} placeholder="R$ 0,00" className={ESTOQUE_INPUT_CLASS} value={form.valor_disparo} onChange={(e) => setForm({ ...form, valor_disparo: mascaraMoeda(e.target.value) })} />
               </label>
             </div>
           ) : null}
           {usaDisparo(form.modalidade) && form.modalidade !== "disparo_isencao" ? (
             <label className={LABEL}>Valor por disparo
-              <input inputMode="decimal" disabled={leitura} className={ESTOQUE_INPUT_CLASS} value={form.valor_disparo} onChange={(e) => setForm({ ...form, valor_disparo: mascaraMoeda(e.target.value) })} />
+              <input inputMode="decimal" disabled={leitura} placeholder="R$ 0,00" className={ESTOQUE_INPUT_CLASS} value={form.valor_disparo} onChange={(e) => setForm({ ...form, valor_disparo: mascaraMoeda(e.target.value) })} />
             </label>
           ) : null}
           {form.modalidade ? (
@@ -306,7 +256,104 @@ export function EquipamentoFichaForm({
             <textarea disabled={leitura} rows={2} className={ESTOQUE_INPUT_CLASS} value={form.observacoes_locacao} onChange={(e) => setForm({ ...form, observacoes_locacao: e.target.value })} />
           </label>
         </ClinicaBelezaPanel>
-      ) : <div />}
+      ) : null}
+
+      <ClinicaBelezaPanel className="p-4 sm:p-5 space-y-3 !bg-white dark:!bg-neutral-900">
+        <p className={SECTION}>Documentação</p>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <label className={LABEL}>Número da nota fiscal
+            <input disabled={leitura} className={ESTOQUE_INPUT_CLASS} value={form.numero_nota} onChange={(e) => setForm({ ...form, numero_nota: e.target.value })} />
+          </label>
+          <label className={LABEL}>Chave da NF-e
+            <input disabled={leitura} className={ESTOQUE_INPUT_CLASS} value={form.chave_nfe} onChange={(e) => setForm({ ...form, chave_nfe: e.target.value })} />
+          </label>
+          {terceiro ? (
+            <>
+              <label className={LABEL}>Documento de remessa
+                <input disabled={leitura} className={ESTOQUE_INPUT_CLASS} value={form.numero_remessa} onChange={(e) => setForm({ ...form, numero_remessa: e.target.value })} />
+              </label>
+              <label className={LABEL}>Número do contrato
+                <input disabled={leitura} className={ESTOQUE_INPUT_CLASS} value={form.numero_contrato} onChange={(e) => setForm({ ...form, numero_contrato: e.target.value })} />
+              </label>
+            </>
+          ) : null}
+        </div>
+        <ListaAnexos titulo={terceiro ? "Documentos desta locação" : "Documentos da máquina"} itens={terceiro ? anexosLocacao : anexosMaquina} leitura={leitura} onRemover={onRemoverAnexo} />
+        {terceiro ? <ListaAnexos titulo="Documentos permanentes da máquina" itens={anexosMaquina} leitura={leitura} onRemover={onRemoverAnexo} /> : null}
+        {!leitura ? (
+          <div className="flex flex-wrap gap-3 text-sm">
+            <label className="inline-flex text-[var(--cb-primary,#8B3D52)] cursor-pointer">
+              {terceiro ? "Anexar nesta locação" : "Adicionar anexo"}
+              <input type="file" className="hidden" onChange={(e) => e.target.files?.[0] && onAnexar(e.target.files[0], "outro", terceiro)} />
+            </label>
+            {terceiro ? (
+              <label className="inline-flex text-gray-500 cursor-pointer">
+                Anexar na máquina
+                <input type="file" className="hidden" onChange={(e) => e.target.files?.[0] && onAnexar(e.target.files[0], "outro", false)} />
+              </label>
+            ) : null}
+          </div>
+        ) : null}
+      </ClinicaBelezaPanel>
+      </div>
+      <div className="space-y-4">
+      <ClinicaBelezaPanel className="p-4 sm:p-5 space-y-3 !bg-white dark:!bg-neutral-900">
+        <p className={SECTION}>Propriedade e situação</p>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <label className={LABEL}>Propriedade
+            <select disabled={leitura} className={ESTOQUE_INPUT_CLASS} value={form.propriedade} onChange={(e) => setForm({ ...form, propriedade: e.target.value as FichaEquipamento["propriedade"], situacao: "disponivel" })}>
+              <option value="proprio">Próprio da clínica</option>
+              <option value="alugado">Alugado</option>
+              <option value="comodato">Comodato</option>
+              <option value="emprestado">Emprestado</option>
+            </select>
+          </label>
+          <label className={LABEL}>Situação
+            <select disabled={leitura} className={ESTOQUE_INPUT_CLASS} value={form.situacao} onChange={(e) => setForm({ ...form, situacao: e.target.value })}>
+              {situacoes.map(([valor, rotulo]) => <option key={valor} value={valor}>{rotulo}</option>)}
+            </select>
+          </label>
+        </div>
+        <label className={LABEL}>{form.propriedade === "proprio" ? "Fornecedor" : "Fornecedor / proprietário"}
+          <select disabled={leitura} className={ESTOQUE_INPUT_CLASS} value={form.fornecedor_id} onChange={(e) => {
+            if (e.target.value === "novo") {
+              onCadastrarFornecedor?.();
+              return;
+            }
+            setForm({ ...form, fornecedor_id: e.target.value ? Number(e.target.value) : "" });
+          }}>
+            <option value="">Escolha o fornecedor</option>
+            {fornecedores.map((fornecedor) => <option key={fornecedor.id} value={fornecedor.id}>{fornecedor.nome}</option>)}
+            {!leitura && onCadastrarFornecedor ? <option value="novo">+ Cadastrar novo fornecedor</option> : null}
+          </select>
+        </label>
+        {!form.fornecedor_id && form.proprietario_nome ? (
+          <p className="text-sm text-gray-500">Proprietário informado no cadastro anterior: {form.proprietario_nome}</p>
+        ) : null}
+        {form.propriedade === "proprio" ? (
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <label className={LABEL}>Data de aquisição
+              <input type="date" disabled={leitura} className={ESTOQUE_INPUT_CLASS} value={form.data_entrada} onChange={(e) => setForm({ ...form, data_entrada: e.target.value })} />
+            </label>
+            <label className={LABEL}>Valor de aquisição
+              <input inputMode="decimal" disabled={leitura} placeholder="R$ 0,00" className={ESTOQUE_INPUT_CLASS} value={form.valor} onChange={(e) => setForm({ ...form, valor: mascaraMoeda(e.target.value) })} />
+            </label>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <label className={LABEL}>Data de início da locação
+              <input type="date" disabled={leitura} className={ESTOQUE_INPUT_CLASS} value={form.data_entrada} onChange={(e) => setForm({ ...form, data_entrada: e.target.value })} />
+            </label>
+            <label className={LABEL}>{alugado ? "Previsão de retirada pela locadora" : "Previsão de devolução"}
+              <input type="date" disabled={leitura} className={ESTOQUE_INPUT_CLASS} value={form.previsao_devolucao} onChange={(e) => setForm({ ...form, previsao_devolucao: e.target.value })} />
+            </label>
+          </div>
+        )}
+
+        {inicioFuturo ? (
+          <p className="rounded-lg bg-amber-50 dark:bg-amber-950/40 px-3 py-2 text-sm text-amber-800 dark:text-amber-200">A data de início ainda é futura. Em uso indica que a máquina já está na clínica. Até a entrega da locadora, mantenha a situação Disponível.</p>
+        ) : null}
+      </ClinicaBelezaPanel>
 
       <ClinicaBelezaPanel className="p-4 sm:p-5 space-y-3 !bg-white dark:!bg-neutral-900">
         <p className={SECTION}>Vincular aos procedimentos</p>
@@ -378,44 +425,8 @@ export function EquipamentoFichaForm({
           </ul>
         ) : null}
       </ClinicaBelezaPanel>
-
-      <ClinicaBelezaPanel className="p-4 sm:p-5 space-y-3 !bg-white dark:!bg-neutral-900">
-        <p className={SECTION}>Documentação</p>
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <label className={LABEL}>Número da nota fiscal
-            <input disabled={leitura} className={ESTOQUE_INPUT_CLASS} value={form.numero_nota} onChange={(e) => setForm({ ...form, numero_nota: e.target.value })} />
-          </label>
-          <label className={LABEL}>Chave da NF-e
-            <input disabled={leitura} className={ESTOQUE_INPUT_CLASS} value={form.chave_nfe} onChange={(e) => setForm({ ...form, chave_nfe: e.target.value })} />
-          </label>
-          {terceiro ? (
-            <>
-              <label className={LABEL}>Documento de remessa
-                <input disabled={leitura} className={ESTOQUE_INPUT_CLASS} value={form.numero_remessa} onChange={(e) => setForm({ ...form, numero_remessa: e.target.value })} />
-              </label>
-              <label className={LABEL}>Número do contrato
-                <input disabled={leitura} className={ESTOQUE_INPUT_CLASS} value={form.numero_contrato} onChange={(e) => setForm({ ...form, numero_contrato: e.target.value })} />
-              </label>
-            </>
-          ) : null}
-        </div>
-        <ListaAnexos titulo={terceiro ? "Documentos desta locação" : "Documentos da máquina"} itens={terceiro ? anexosLocacao : anexosMaquina} leitura={leitura} onRemover={onRemoverAnexo} />
-        {terceiro ? <ListaAnexos titulo="Documentos permanentes da máquina" itens={anexosMaquina} leitura={leitura} onRemover={onRemoverAnexo} /> : null}
-        {!leitura ? (
-          <div className="flex flex-wrap gap-3 text-sm">
-            <label className="inline-flex text-[var(--cb-primary,#8B3D52)] cursor-pointer">
-              {terceiro ? "Anexar nesta locação" : "Adicionar anexo"}
-              <input type="file" className="hidden" onChange={(e) => e.target.files?.[0] && onAnexar(e.target.files[0], "outro", terceiro)} />
-            </label>
-            {terceiro ? (
-              <label className="inline-flex text-gray-500 cursor-pointer">
-                Anexar na máquina
-                <input type="file" className="hidden" onChange={(e) => e.target.files?.[0] && onAnexar(e.target.files[0], "outro", false)} />
-              </label>
-            ) : null}
-          </div>
-        ) : null}
-      </ClinicaBelezaPanel>
+      </div>
+    </div>
 
       <ClinicaBelezaPanel className="p-4 sm:p-5 space-y-3 !bg-white dark:!bg-neutral-900">
         <p className={SECTION}>Observações do equipamento</p>

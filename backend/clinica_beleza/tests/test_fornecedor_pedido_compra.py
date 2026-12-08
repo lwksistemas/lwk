@@ -195,6 +195,12 @@ class SalvarFornecedorTests(SimpleTestCase):
         with self.assertRaises(FornecedorError):
             salvar_fornecedor(1, {"cnpj": "123", "razao_social": "ACME"})
 
+    @patch("clinica_beleza.fornecedor.service.Fornecedor.objects.create")
+    @patch("clinica_beleza.fornecedor.service.existe_documento_duplicado", return_value=False)
+    def test_aceita_cpf_de_pessoa_fisica(self, _dup, criar):
+        salvar_fornecedor(1, {"cnpj": "12345678901", "razao_social": "Maria"})
+        self.assertEqual(criar.call_args.kwargs["cnpj"], "123.456.789-01")
+
 
 class ExcluirFornecedorTests(SimpleTestCase):
     def test_sem_pedido_apaga(self):

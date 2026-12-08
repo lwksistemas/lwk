@@ -49,20 +49,25 @@ export function rotuloQuantidade(periodo: string): string {
   return mapa[periodo] || "Quantidade de períodos";
 }
 
-export function moedaCampo(valor: string | number | null | undefined): string {
-  if (valor === null || valor === undefined || valor === "") return "";
-  const texto = String(valor).trim();
+function numeroMoeda(valor: string | number | null | undefined): number {
+  const texto = String(valor ?? "").replace(/R\$/g, "").replace(/\s/g, "");
   const normalizado = texto.includes(",") ? texto.replace(/\./g, "").replace(",", ".") : texto;
   const numero = Number(normalizado);
-  if (!Number.isFinite(numero) || numero === 0) return "";
-  return numero.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  return Number.isFinite(numero) ? numero : 0;
+}
+
+export function moedaCampo(valor: string | number | null | undefined): string {
+  if (valor === null || valor === undefined || valor === "") return "";
+  const numero = numeroMoeda(valor);
+  if (numero === 0) return "";
+  return `R$ ${numero.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
 
 export function mascaraMoeda(valor: string): string {
   const digitos = valor.replace(/\D/g, "").replace(/^0+/, "");
   if (!digitos) return "";
   const numero = Number(digitos) / 100;
-  return numero.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  return `R$ ${numero.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
 
 export function dataFimContratada(inicio: string, periodo: string, quantidade: number, horarioInicio = ""): string {
@@ -119,10 +124,7 @@ export function explicacaoModalidade(form: {
 }
 
 export function moedaTexto(valor: string | number): string {
-  const texto = String(valor ?? "").trim();
-  const normalizado = texto.includes(",") ? texto.replace(/\./g, "").replace(",", ".") : texto;
-  const numero = Number(normalizado) || 0;
-  return numero.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+  return numeroMoeda(valor).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 }
 
 export function comoFunciona(valorFixo: string, minimo: string, abaixo: string, acima: string, periodo: string): string[] {

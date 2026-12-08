@@ -127,8 +127,12 @@ export function EstoqueFornecedoresModal({
 
   const buscarCnpj = async () => {
     const digits = form.cnpj.replace(/\D/g, "");
+    if (digits.length === 11) {
+      setError("A consulta automática vale para CNPJ. O CPF da pessoa física é preenchido manualmente.");
+      return;
+    }
     if (digits.length !== 14) {
-      setError("Informe um CNPJ com 14 dígitos.");
+      setError("Informe um CNPJ com 14 dígitos para consultar, ou um CPF com 11 dígitos.");
       return;
     }
     setBuscandoCnpj(true);
@@ -299,7 +303,7 @@ export function EstoqueFornecedoresModal({
     },
     {
       key: "cnpj",
-      header: "CNPJ",
+      header: "CPF/CNPJ",
       className: "whitespace-nowrap",
       render: (f) => f.cnpj || "—",
     },
@@ -330,11 +334,12 @@ export function EstoqueFornecedoresModal({
           <h3 className={SECTION_TITLE}>Dados da empresa</h3>
           <div className="grid grid-cols-1 md:grid-cols-12 gap-2.5">
             <div className="md:col-span-4">
-              <label className={LABEL}>CNPJ *</label>
+              <label className={LABEL}>CPF ou CNPJ *</label>
               <input
                 className={ESTOQUE_INPUT_CLASS}
                 value={form.cnpj}
                 onChange={(e) => set("cnpj", formatCpfCnpj(e.target.value))}
+                placeholder="CPF da pessoa física ou CNPJ da empresa"
                 required
               />
             </div>

@@ -100,6 +100,7 @@ class PeriodoContratadoTests(SimpleTestCase):
         self.assertEqual(_decimal("2.000,00"), Decimal("2000.00"))
         self.assertEqual(_decimal("1,50"), Decimal("1.50"))
         self.assertEqual(_decimal("1.50"), Decimal("1.50"))
+        self.assertEqual(_decimal("R$ 1.500,00"), Decimal("1500.00"))
 
     def test_retirada_nao_aumenta_a_quantidade_contratada(self):
         from types import SimpleNamespace

@@ -6,20 +6,23 @@ from clinica_beleza.fornecedor.errors import FornecedorError
 from clinica_beleza.models.fornecedores import Fornecedor, FornecedorProduto
 from core.cpf_utils import (
     existe_documento_duplicado,
+    formatar_cpf,
     mensagem_documento_duplicado,
     somente_digitos_documento,
 )
 
 
-def _formatar_cnpj(digits: str) -> str:
-    d = somente_digitos_documento(digits)
-    if len(d) != 14:
-        raise FornecedorError("Informe um CNPJ válido com 14 dígitos.")
-    return f"{d[:2]}.{d[2:5]}.{d[5:8]}/{d[8:12]}-{d[12:]}"
+def _formatar_documento(valor: str) -> str:
+    digitos = somente_digitos_documento(valor)
+    if len(digitos) == 11:
+        return formatar_cpf(digitos)
+    if len(digitos) == 14:
+        return f"{digitos[:2]}.{digitos[2:5]}.{digitos[5:8]}/{digitos[8:12]}-{digitos[12:]}"
+    raise FornecedorError("Informe um CPF com 11 dígitos ou um CNPJ com 14 dígitos.")
 
 
 def salvar_fornecedor(loja_id: int, data: dict, fornecedor: Fornecedor | None = None) -> Fornecedor:
-    cnpj = _formatar_cnpj(str(data.get("cnpj") or ""))
+    cnpj = _formatar_documento(str(data.get("cnpj") or ""))
     if existe_documento_duplicado(
         model=Fornecedor,
         field_name="cnpj",

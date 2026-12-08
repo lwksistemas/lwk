@@ -8,8 +8,11 @@ from tenants.middleware import ensure_loja_context
 
 from .estoque_equipamento_service import (
     devolver_equipamento,
+    gravar_foto_equipamento,
     lancar_despesa_locacao,
+    remover_foto_equipamento,
     salvar_equipamento,
+    url_foto_equipamento,
 )
 from .models import Despesa, EquipamentoAnexo, EquipamentoClinica
 from .permissions import CLINICA_ESTOQUE, CLINICA_PDV_SERVICO
@@ -36,6 +39,23 @@ def _lancamentos(equipamento: EquipamentoClinica) -> list[dict]:
         }
         for despesa in Despesa.objects.filter(filtro).exclude(chave_nfe="").order_by("-id")[:20]
     ]
+
+
+def _foto_publica(equipamento: EquipamentoClinica) -> str:
+    valor = equipamento.foto or ""
+    if isinstance(valor, str) and (valor.startswith("https://") or valor.startswith("http://")):
+        return valor
+    if not valor:
+        return ""
+    return url_foto_equipamento(equipamento, _loja_do_equipamento(equipamento))
+
+
+def _loja_do_equipamento(equipamento: EquipamentoClinica):
+    from superadmin.models import Loja
+
+    if not equipamento.loja_id:
+        return None
+    return Loja.objects.filter(pk=equipamento.loja_id).only("id", "cpf_cnpj", "slug").first()
 
 
 def _ficha(equipamento: EquipamentoClinica) -> dict:
@@ -71,7 +91,7 @@ def _ficha(equipamento: EquipamentoClinica) -> dict:
         "numero_contrato": equipamento.numero_contrato,
         "observacoes": equipamento.observacoes,
         "exige_anvisa": equipamento.exige_anvisa,
-        "foto": equipamento.foto.url if equipamento.foto else "",
+        "foto": _foto_publica(equipamento),
         "de_terceiro": equipamento.de_terceiro,
         "locacao_aberta": None,
         "locacoes": [],
@@ -344,10 +364,10 @@ class EquipamentoFotoView(APIView):
         arquivo = request.FILES.get("foto") or request.FILES.get("arquivo")
         if arquivo is None:
             return Response({"error": "Envie a foto do equipamento."}, status=status.HTTP_400_BAD_REQUEST)
-        if equipamento.foto:
-            equipamento.foto.delete(save=False)
-        equipamento.foto = arquivo
-        equipamento.save(update_fields=["foto", "updated_at"])
+        try:
+            gravar_foto_equipamento(equipamento, arquivo, _loja_do_equipamento(equipamento))
+        except ValueError as exc:
+            return Response({"error": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
         return Response(_ficha(equipamento))
 
     def delete(self, request, pk):
@@ -355,10 +375,7 @@ class EquipamentoFotoView(APIView):
         equipamento = EquipamentoClinica.objects.filter(pk=pk).first()
         if equipamento is None:
             return Response({"error": "Equipamento não encontrado."}, status=status.HTTP_404_NOT_FOUND)
-        if equipamento.foto:
-            equipamento.foto.delete(save=False)
-            equipamento.foto = None
-            equipamento.save(update_fields=["foto", "updated_at"])
+        remover_foto_equipamento(equipamento)
         return Response(_ficha(equipamento))
 
 

@@ -246,3 +246,94 @@ class OperacoesEquipamentoTests(TestCase):
             total=Sum(F("quantidade_atual") * F("preco_custo")),
         )["total"]
         self.assertEqual(total, Decimal("20"))
+
+    def test_disparo_so_lanca_o_valor_calculado_e_nao_quita(self):
+        from clinica_beleza.models import FechamentoLocacao
+
+        ficha = salvar_equipamento(
+            {
+                "nome": "Por disparo",
+                "propriedade": "alugado",
+                "modalidade": "disparo_isencao",
+                "periodo": "diario",
+                "valor_fixo": "2000",
+                "valor": "2000",
+                "minimo_disparos": 500,
+                "valor_disparo": "1.50",
+                "valor_disparo_abaixo": "2",
+                "data_entrada": "2026-12-09",
+                "quantidade": 1,
+                "proprietario_nome": "Locadora",
+            },
+            loja_id=LOJA,
+        )
+        with self.assertRaisesMessage(ValueError, "Finalize a locação"):
+            lancar_despesa_locacao(ficha.id, competencia="2026-12", vencimento="2026-12-10")
+        locacao = ficha.locacoes.get()
+        self.assertEqual(locacao.situacao, "em_andamento")
+        locacao.situacao = "finalizada"
+        locacao.situacao_conferencia = "aguardando"
+        locacao.save(update_fields=["situacao", "situacao_conferencia", "updated_at"])
+        fechamento = FechamentoLocacao.objects.create(
+            loja_id=LOJA,
+            locacao=locacao,
+            valor_total=Decimal("751.50"),
+            total_disparos=501,
+            numero_comprovante="CL-1",
+        )
+        resultado = lancar_despesa_locacao(ficha.id, competencia="2026-12", vencimento="2026-12-10")
+        despesa = Despesa.objects.get(pk=resultado["despesa_id"])
+        self.assertEqual(despesa.valor, Decimal("751.50"))
+        self.assertEqual(despesa.status, "PENDING")
+        repetido = lancar_despesa_locacao(ficha.id, competencia="2027-01", vencimento="2027-01-10")
+        self.assertTrue(repetido["ja_existia"])
+        self.assertEqual(repetido["despesa_id"], despesa.id)
+        locacao.refresh_from_db()
+        self.assertEqual(locacao.situacao_conferencia, "aguardando")
+        self.assertEqual(locacao.situacao_devolucao, "")
+        self.assertEqual(fechamento.valor_total, Decimal("751.50"))
+
+    def test_nao_abre_segunda_locacao_com_a_primeira_em_andamento(self):
+        from clinica_beleza.locacao_equipamento_service import nova_locacao
+
+        ficha = salvar_equipamento(
+            {
+                "nome": "Uma locacao",
+                "propriedade": "alugado",
+                "modalidade": "valor_fixo",
+                "periodo": "diario",
+                "valor_fixo": "100",
+                "valor": "100",
+                "data_entrada": "2026-12-09",
+                "proprietario_nome": "Locadora",
+            },
+            loja_id=LOJA,
+        )
+        with self.assertRaisesMessage(ValueError, "locação em andamento"):
+            nova_locacao(ficha.id, {})
+
+    def test_foto_gravada_no_disco_passa_a_url_da_midia(self):
+        import tempfile
+        from pathlib import Path
+        from unittest.mock import patch
+
+        from django.test import override_settings
+
+        from clinica_beleza.estoque_equipamento_service import url_foto_equipamento
+
+        ficha = salvar_equipamento({"nome": "Com foto", "propriedade": "proprio"}, loja_id=LOJA)
+        with tempfile.TemporaryDirectory() as tmp:
+            with override_settings(MEDIA_ROOT=tmp):
+                pasta = Path(tmp) / "clinica" / "equipamentos"
+                pasta.mkdir(parents=True)
+                (pasta / "foto-teste.jpg").write_bytes(b"jpg")
+                ficha.foto = "clinica/equipamentos/foto-teste.jpg"
+                ficha.save(update_fields=["foto", "updated_at"])
+                with patch(
+                    "core.media_storage.media_upload",
+                    return_value="https://media.lwksistemas.com.br/files/x/equipamentos/foto-teste.jpg",
+                ):
+                    url = url_foto_equipamento(ficha, Loja.objects.get(pk=self.loja_id))
+        self.assertEqual(url, "https://media.lwksistemas.com.br/files/x/equipamentos/foto-teste.jpg")
+        ficha.refresh_from_db()
+        self.assertEqual(ficha.foto, url)

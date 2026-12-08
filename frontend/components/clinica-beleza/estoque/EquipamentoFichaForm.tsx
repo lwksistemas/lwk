@@ -1,8 +1,28 @@
 "use client";
 
+import { useEffect, useState } from "react";
+import { Cpu } from "lucide-react";
 import { ClinicaBelezaPanel } from "@/components/clinica-beleza/ClinicaBelezaPageContent";
 import { ESTOQUE_INPUT_CLASS } from "@/components/clinica-beleza/estoque/estoque-types";
 import { MODALIDADES, dataFimContratada, explicacaoModalidade, mascaraMoeda, periodosDa, rotuloQuantidade, rotuloUnidade, usaDisparo, usaValorFixo } from "./equipamento-locacao";
+
+function fotoCarregavel(src?: string): boolean {
+  return Boolean(src && (src.startsWith("https://") || src.startsWith("http://") || src.startsWith("blob:") || src.startsWith("data:")));
+}
+
+export function FotoEquipamento({ src, tamanho = "lista" }: { src?: string; tamanho?: "lista" | "ficha" }) {
+  const [falhou, setFalhou] = useState(false);
+  useEffect(() => setFalhou(false), [src]);
+  const classe = tamanho === "ficha" ? "h-full w-full" : "h-8 w-8 shrink-0";
+  if (fotoCarregavel(src) && !falhou) {
+    return <img src={src} alt="" className={`${classe} rounded object-contain`} onError={() => setFalhou(true)} />;
+  }
+  return (
+    <span className={`${classe} rounded bg-gray-100 dark:bg-neutral-800 inline-flex items-center justify-center text-gray-400`} aria-hidden>
+      <Cpu size={tamanho === "ficha" ? 28 : 16} />
+    </span>
+  );
+}
 
 const SECTION = "text-lg font-bold text-[var(--cb-primary,#8B3D52)] mb-3";
 const LABEL = "block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1";
@@ -188,7 +208,7 @@ export function EquipamentoFichaForm({
           </div>
           <div className="w-28 shrink-0 space-y-2">
             <div className="h-28 rounded-xl border border-dashed border-gray-300 dark:border-neutral-600 bg-gray-50 dark:bg-neutral-800 overflow-hidden flex items-center justify-center">
-              {foto ? <img src={foto} alt="" className="h-full w-full object-contain" /> : <span className="text-[11px] text-gray-400 text-center px-2">Foto opcional</span>}
+              <FotoEquipamento src={foto} tamanho="ficha" />
             </div>
             {!leitura ? (
               <div className="space-y-1">

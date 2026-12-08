@@ -634,7 +634,7 @@ class EquipamentoClinica(LojaIsolationMixin, models.Model):
     numero_contrato = models.CharField(max_length=40, blank=True, default="")
     observacoes = models.TextField(blank=True, default="")
     exige_anvisa = models.BooleanField(default=False)
-    foto = models.FileField(upload_to="clinica/equipamentos/fotos/%Y/%m/", null=True, blank=True)
+    foto = models.CharField(max_length=500, blank=True, default="", null=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 

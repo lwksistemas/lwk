@@ -8,9 +8,9 @@ import { ClinicaBelezaPageContent, ClinicaBelezaPanel } from "@/components/clini
 import { ClinicaBelezaStandardPageHeader } from "@/components/clinica-beleza/ClinicaBelezaPageHeaderContext";
 import { clinicaBelezaFetch } from "@/lib/clinica-beleza-api";
 import { ESTOQUE_INPUT_CLASS } from "@/components/clinica-beleza/estoque/estoque-types";
-import { EquipamentoFichaForm, type FichaEquipamento, type OpcaoVinculo } from "@/components/clinica-beleza/estoque/EquipamentoFichaForm";
+import { EquipamentoFichaForm, FotoEquipamento, type FichaEquipamento, type OpcaoVinculo } from "@/components/clinica-beleza/estoque/EquipamentoFichaForm";
 import { arquivoDeDataUrl, arquivoParaDataUrl, guardarRascunho, lerRascunho, limparRascunho } from "@/components/clinica-beleza/estoque/equipamento-rascunho";
-import { dataFimContratada, moedaCampo } from "@/components/clinica-beleza/estoque/equipamento-locacao";
+import { dataFimContratada, moedaCampo, unidadeContratada, usaDisparo } from "@/components/clinica-beleza/estoque/equipamento-locacao";
 import { EstoqueIndicadorChip } from "@/components/clinica-beleza/estoque/EstoqueIndicadorChip";
 import { calcularPosicaoMenuAcoes, MENU_ACOES_LARGURA } from "@/lib/estoque-menu-posicao";
 import { formatCurrency } from "@/lib/financeiro-helpers";
@@ -82,7 +82,20 @@ interface Equipamento {
   data_fim?: string | null;
   horario_inicio?: string;
   horario_encerramento?: string;
-  locacao_aberta?: { id: number; situacao: string; data_inicio: string | null; data_fim?: string | null; previsao_devolucao: string | null; fornecedor_nome: string; quantidade?: number; observacoes?: string; prorrogacoes?: { motivo: string; quantidade_anterior: number; quantidade_nova: number; responsavel_nome?: string; em?: string }[] } | null;
+  locacao_aberta?: {
+    id: number;
+    situacao: string;
+    modalidade?: string;
+    periodo?: string;
+    data_inicio: string | null;
+    data_fim?: string | null;
+    previsao_devolucao: string | null;
+    fornecedor_nome: string;
+    quantidade?: number;
+    horario_encerramento?: string;
+    observacoes?: string;
+    prorrogacoes?: { motivo: string; quantidade_anterior: number; quantidade_nova: number; responsavel_nome?: string; em?: string }[];
+  } | null;
   locacoes?: { id: number; numero: number; fornecedor_nome: string; data_inicio: string | null; data_fim?: string | null; data_encerramento: string | null; quantidade?: number; modalidade: string; situacao: string; situacao_conferencia: string; situacao_devolucao: string; prorrogacoes?: { motivo: string; quantidade_anterior: number; quantidade_nova: number; responsavel_nome?: string }[]; fechamento: { id: number; valor_total: string; total_disparos: number | null; quantidade: number; responsavel_nome: string } | null }[];
   categorias?: { id: number; nome: string }[];
   procedimentos_ids?: number[];
@@ -171,6 +184,34 @@ function dataBr(valor: string | null | undefined): string {
   return `${dia}/${mes}/${ano}`;
 }
 
+function linhasPeriodo(item: Equipamento): string[] {
+  const locacao = item.locacao_aberta;
+  const linhas: string[] = [];
+  if (locacao?.data_inicio) {
+    const quantidade = Math.max(Number(locacao.quantidade || 1), 1);
+    const unidade = unidadeContratada(locacao.periodo || "diario", quantidade);
+    const inicio = locacao.data_inicio.slice(0, 10);
+    const fim = (locacao.data_fim || "").slice(0, 10);
+    const data = !fim || inicio === fim ? dataBr(inicio) : `${dataBr(inicio)} a ${dataBr(fim)}`;
+    linhas.push(`${data} — ${quantidade} ${unidade}`);
+    if (locacao.horario_encerramento) linhas.push(`Encerramento às ${locacao.horario_encerramento.slice(0, 5)}.`);
+  } else {
+    linhas.push("—");
+  }
+  const retirada = locacao?.previsao_devolucao || (item.de_terceiro ? item.previsao_devolucao : "");
+  if (retirada) linhas.push(`Retirada prevista em ${dataBr(retirada)}`);
+  return linhas;
+}
+
+function motivoFinanceiro(item: Equipamento): string {
+  const aberta = item.locacao_aberta;
+  const modalidade = aberta?.modalidade || item.modalidade || "";
+  if (!usaDisparo(modalidade)) return "";
+  const fechada = (item.locacoes || []).some((locacao) => usaDisparo(locacao.modalidade) && locacao.situacao === "finalizada" && locacao.fechamento);
+  if (aberta || !fechada) return "Finalize a locação e calcule os disparos antes de lançar o valor no financeiro.";
+  return "";
+}
+
 function devolucaoProxima(item: Equipamento): boolean {
   if (!item.previsao_devolucao || item.situacao === "devolvido" || item.situacao === "baixado") return false;
   const limite = new Date();
@@ -218,6 +259,7 @@ export function EstoqueEquipamentosPageContent() {
   const [gerenciando, setGerenciando] = useState(false);
   const [anexosPendentes, setAnexosPendentes] = useState<{ id: number; arquivo: File; tipo: string; locacao: boolean }[]>([]);
   const [quantidadeOriginal, setQuantidadeOriginal] = useState(0);
+  const [podeEditar, setPodeEditar] = useState(true);
   const abriuProduto = useRef(false);
   const restaurouRascunho = useRef(false);
   const terceiro = form.propriedade !== "proprio";
@@ -252,6 +294,12 @@ export function EstoqueEquipamentosPageContent() {
         if (Array.isArray(linhas)) setProdutos(linhas.map((item) => ({ id: item.id, nome: item.nome })));
       })
       .catch(() => setProdutos([]));
+    void clinicaBelezaFetch("/me/")
+      .then((res) => res.json())
+      .then((data) => {
+        if (typeof data?.pode_editar_estoque === "boolean") setPodeEditar(data.pode_editar_estoque);
+      })
+      .catch(() => setPodeEditar(true));
     void clinicaBelezaFetch("/estoque/equipamentos/opcoes/")
       .then((res) => res.json())
       .then((data) => {
@@ -623,13 +671,13 @@ export function EstoqueEquipamentosPageContent() {
           ? "Nenhum equipamento encontrado com essa pesquisa."
           : "Nenhum equipamento cadastrado.";
 
-  const titulo = modo === "novo" ? "Novo equipamento" : modo === "editar" ? "Editar equipamento" : modo === "ver" ? "Equipamento" : modo === "historico" ? "Histórico do equipamento" : "Equipamentos";
+  const titulo = modo === "novo" ? "Novo equipamento" : modo === "editar" ? "Editar equipamento" : modo === "ver" ? "Visualizar equipamento" : modo === "historico" ? "Histórico do equipamento" : "Equipamentos";
 
   return (
     <>
       <ClinicaBelezaStandardPageHeader
         title={titulo}
-        subtitle={modo === "lista" ? "Próprios e de terceiros" : "Ficha do equipamento"}
+        subtitle={modo === "lista" ? "Próprios e de terceiros" : modo === "ver" ? "Consulta sem alterações" : "Ficha do equipamento"}
         icon={Package}
         onBack={() => {
           if (modo !== "lista") {
@@ -728,13 +776,13 @@ export function EstoqueEquipamentosPageContent() {
                 <span>
                   {confirma.tipo === "devolver"
                     ? `Registrar a devolução de ${confirma.item.nome}? O estoque não será baixado.`
-                    : `Lançar a locação de ${confirma.item.nome} em contas a pagar? Se já existir, não duplica.`}
+                    : `Lançar a locação de ${confirma.item.nome} em contas a pagar? Se já existir, não duplica e o pagamento continua pendente.`}
                 </span>
                 <button type="button" className="px-3 py-1 rounded-lg text-white text-sm" style={{ backgroundColor: "var(--cb-primary, #8B3D52)" }} onClick={() => void executarConfirma()}>Confirmar</button>
                 <button type="button" className="px-3 py-1 rounded-lg border text-sm" onClick={() => setConfirma(null)}>Cancelar</button>
               </div>
             ) : null}
-            <div className="rounded-xl border border-gray-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 overflow-hidden">
+            <div className="rounded-xl border border-gray-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 overflow-x-auto">
               <table className="w-full text-sm">
                 <thead className="text-left text-[11px] uppercase tracking-wide text-gray-500 bg-gray-50 dark:bg-neutral-800/80">
                   <tr>
@@ -753,26 +801,38 @@ export function EstoqueEquipamentosPageContent() {
                     <tr><td colSpan={8} className="px-3 py-8 text-center text-gray-500">{vazio}</td></tr>
                   ) : visiveis.map((item) => (
                     <tr key={item.id} className="border-t border-gray-100 dark:border-neutral-800">
-                      <td className="px-3 py-2 min-w-0">
-                        <span className="flex items-center gap-2">
-                          {item.foto ? <img src={item.foto} alt="" className="h-8 w-8 rounded object-cover" /> : null}
-                          <span className="block font-medium text-gray-900 dark:text-gray-100 truncate" title={item.nome}>{item.nome}</span>
+                      <td className="px-3 py-2 align-top min-w-48">
+                        <span className="flex items-start gap-2">
+                          <FotoEquipamento src={item.foto} />
+                          <span className="font-medium text-gray-900 dark:text-gray-100 whitespace-normal break-words" title={item.nome}>{item.nome}</span>
                         </span>
                       </td>
-                      <td className="px-3 py-2 whitespace-nowrap">{[item.marca, item.modelo].filter(Boolean).join(" ") || "—"}</td>
-                      <td className="px-3 py-2 whitespace-nowrap">{item.numero_serie || "—"}</td>
-                      <td className="px-3 py-2 whitespace-nowrap">{PROPRIEDADE[item.propriedade]}</td>
-                      <td className="px-3 py-2 whitespace-nowrap">{SITUACAO[item.situacao] || item.situacao}</td>
-                      <td className="px-3 py-2 whitespace-nowrap">{item.locacao_aberta?.fornecedor_nome || item.fornecedor_nome || item.proprietario_nome || "—"}</td>
-                      <td className="px-3 py-2 whitespace-nowrap">{item.locacao_aberta ? `${dataBr(item.locacao_aberta.data_inicio)} a ${dataBr(item.locacao_aberta.data_fim || item.data_fim)}` : dataBr(item.previsao_devolucao)}</td>
+                      <td className="px-3 py-2 align-top whitespace-normal break-words">{[item.marca, item.modelo].filter(Boolean).join(" ") || "—"}</td>
+                      <td className="px-3 py-2 align-top whitespace-normal break-words">{item.numero_serie || "—"}</td>
+                      <td className="px-3 py-2 align-top whitespace-nowrap">{PROPRIEDADE[item.propriedade]}</td>
+                      <td className="px-3 py-2 align-top whitespace-nowrap">{SITUACAO[item.situacao] || item.situacao}</td>
+                      <td className="px-3 py-2 align-top min-w-40 whitespace-normal break-words" title={item.locacao_aberta?.fornecedor_nome || item.fornecedor_nome || item.proprietario_nome || ""}>{item.locacao_aberta?.fornecedor_nome || item.fornecedor_nome || item.proprietario_nome || "—"}</td>
+                      <td className="px-3 py-2 align-top min-w-44 whitespace-normal" title={linhasPeriodo(item).join(" ")}>
+                        {linhasPeriodo(item).map((linha) => <span key={linha} className="block">{linha}</span>)}
+                      </td>
                       <td className="px-2 py-2 text-right">
                         <MenuEquipamento
                           item={item}
-                          onVisualizar={() => { preencher(item); setModo("ver"); }}
-                          onEditar={() => { preencher(item); setModo("editar"); setErro(""); }}
+                          podeEditar={podeEditar}
+                          onVisualizar={() => { preencher(item); setErro(""); setModo("ver"); }}
+                          onEditar={() => { if (!podeEditar) return; preencher(item); setModo("editar"); setErro(""); }}
                           onHistorico={() => { setAtual(item); setModo("historico"); }}
                           onDevolver={() => setConfirma({ tipo: "devolver", item })}
-                          onLocacao={() => setConfirma({ tipo: "locacao", item })}
+                          onLocacao={() => {
+                            const motivo = motivoFinanceiro(item);
+                            if (motivo) {
+                              setErro(motivo);
+                              setConfirma(null);
+                              return;
+                            }
+                            setErro("");
+                            setConfirma({ tipo: "locacao", item });
+                          }}
                           onDuplicar={() => void duplicar(item)}
                           onNovaLocacao={() => void novaLocacao(item)}
                           onFinalizar={() => router.push(`${basePath}/equipamentos/${item.id}/finalizar`)}
@@ -841,7 +901,10 @@ export function EstoqueEquipamentosPageContent() {
               />
             </div>
             <div className="shrink-0 border-t border-gray-200 dark:border-neutral-700 px-4 md:px-6 py-3 flex justify-end gap-3 bg-white dark:bg-neutral-900">
-              <button type="button" className="px-4 py-2 text-sm rounded-lg border" onClick={() => setModo("lista")}>Cancelar</button>
+              <button type="button" className="px-4 py-2 text-sm rounded-lg border" onClick={() => setModo("lista")}>{leitura ? "Voltar" : "Cancelar"}</button>
+              {leitura && podeEditar ? (
+                <button type="button" className="px-5 py-2 text-sm font-medium text-white rounded-lg" style={{ backgroundColor: "var(--cb-primary, #8B3D52)" }} onClick={() => setModo("editar")}>Editar</button>
+              ) : null}
               {!leitura ? (
                 <button type="submit" className="px-5 py-2 text-sm font-medium text-white rounded-lg" style={{ backgroundColor: "var(--cb-primary, #8B3D52)" }}>
                   {modo === "editar" ? "Salvar alterações" : "Cadastrar equipamento"}
@@ -959,6 +1022,7 @@ function PainelHistorico({ item, onMudou }: { item: Equipamento; onMudou: () => 
 
 function MenuEquipamento({
   item,
+  podeEditar,
   onVisualizar,
   onEditar,
   onHistorico,
@@ -970,6 +1034,7 @@ function MenuEquipamento({
   onComprovante,
 }: {
   item: Equipamento;
+  podeEditar: boolean;
   onVisualizar: () => void;
   onEditar: () => void;
   onHistorico: () => void;
@@ -1014,23 +1079,23 @@ function MenuEquipamento({
 
   const opcoes = [
     { id: "ver", label: "Visualizar", icon: Eye, run: onVisualizar },
-    { id: "editar", label: "Editar", icon: Pencil, run: onEditar },
-    { id: "duplicar", label: "Duplicar cadastro", icon: Copy, run: onDuplicar },
-    { id: "historico", label: "Histórico de locações", icon: History, run: onHistorico },
   ];
-  if (item.locacao_aberta) {
+  if (podeEditar) opcoes.push({ id: "editar", label: "Editar", icon: Pencil, run: onEditar });
+  if (podeEditar) opcoes.push({ id: "duplicar", label: "Duplicar cadastro", icon: Copy, run: onDuplicar });
+  opcoes.push({ id: "historico", label: "Histórico de locações", icon: History, run: onHistorico });
+  if (podeEditar && item.locacao_aberta) {
     opcoes.push({ id: "finalizar", label: "Finalizar locação", icon: FileCheck, run: onFinalizar });
   }
-  if (item.de_terceiro && !item.locacao_aberta && (item.situacao === "disponivel" || item.situacao === "devolvido")) {
+  if (podeEditar && item.de_terceiro && !item.locacao_aberta && (item.situacao === "disponivel" || item.situacao === "devolvido")) {
     opcoes.push({ id: "nova", label: "Nova locação", icon: Copy, run: onNovaLocacao });
   }
   if (item.locacoes?.some((locacao) => locacao.fechamento)) {
     opcoes.push({ id: "comprovante", label: "Consultar comprovantes", icon: Receipt, run: onComprovante });
   }
-  if (item.de_terceiro && item.situacao !== "devolvido" && item.situacao !== "baixado") {
+  if (podeEditar && item.de_terceiro && item.situacao !== "devolvido" && item.situacao !== "baixado") {
     opcoes.push({ id: "devolver", label: "Registrar devolução", icon: RotateCcw, run: onDevolver });
   }
-  if (item.propriedade === "alugado" && item.situacao !== "devolvido") {
+  if (podeEditar && item.propriedade === "alugado" && item.situacao !== "devolvido") {
     opcoes.push({ id: "locacao", label: "Lançar no financeiro", icon: Receipt, run: onLocacao });
   }
 

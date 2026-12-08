@@ -38,6 +38,7 @@ class BuildMePayloadTests(SimpleTestCase):
         self.assertFalse(payload["pode_importar_backup"])
         self.assertIsNone(payload["perfil"])
         self.assertFalse(payload["pode_ver_consulta"])
+        self.assertFalse(payload["pode_editar_estoque"])
         self.assertFalse(payload["pode_abrir_consultas"])
 
     def test_usa_nome_do_profissional_vinculado(self):

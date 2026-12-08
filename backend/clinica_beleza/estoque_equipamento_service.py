@@ -60,6 +60,77 @@ def chave_locacao(equipamento_id: int, competencia: str) -> str:
     return f"LOC{int(equipamento_id):010d}{str(competencia or '').replace('-', '')}"[:44]
 
 
+MODALIDADES_DISPARO = ("por_disparo", "disparo_isencao", "fixo_disparo")
+PASTA_FOTO_EQUIPAMENTO = "equipamentos"
+
+
+def _texto_foto(equipamento: EquipamentoClinica) -> str:
+    valor = getattr(equipamento, "foto", "") or ""
+    if hasattr(valor, "name"):
+        return (valor.name or "").strip()
+    return str(valor).strip()
+
+
+def url_foto_equipamento(equipamento: EquipamentoClinica, loja) -> str:
+    """Devolve a URL pública. Foto antiga no disco da API sobe uma vez para a mídia."""
+    from pathlib import Path
+
+    from django.conf import settings
+
+    valor = _texto_foto(equipamento)
+    if valor.startswith("https://") or valor.startswith("http://"):
+        return valor
+    if not valor or loja is None:
+        return ""
+    raiz = Path(settings.MEDIA_ROOT).resolve()
+    try:
+        caminho = (raiz / valor.lstrip("/")).resolve()
+    except OSError:
+        return ""
+    if not str(caminho).startswith(str(raiz)) or not caminho.is_file():
+        return ""
+    from core.media_storage import media_upload
+
+    url = media_upload(loja, caminho.read_bytes(), filename=caminho.name, folder=PASTA_FOTO_EQUIPAMENTO)
+    if not url:
+        return ""
+    equipamento.foto = url
+    equipamento.save(update_fields=["foto", "updated_at"])
+    return url
+
+
+def gravar_foto_equipamento(equipamento: EquipamentoClinica, arquivo, loja) -> str:
+    from core.media_storage import media_delete_by_url, media_upload
+
+    if loja is None:
+        raise ValueError("Não foi possível identificar a clínica para enviar a foto.")
+    conteudo = arquivo.read()
+    if not conteudo:
+        raise ValueError("Envie a foto do equipamento.")
+    nome = (getattr(arquivo, "name", "") or "foto.jpg").rsplit("/", 1)[-1].rsplit("\\", 1)[-1]
+    url = media_upload(loja, conteudo, filename=nome or "foto.jpg", folder=PASTA_FOTO_EQUIPAMENTO)
+    if not url:
+        raise ValueError("Não foi possível enviar a foto para o servidor de mídia.")
+    anterior = _texto_foto(equipamento)
+    equipamento.foto = url
+    equipamento.save(update_fields=["foto", "updated_at"])
+    if anterior.startswith("http"):
+        media_delete_by_url(anterior)
+    return url
+
+
+def remover_foto_equipamento(equipamento: EquipamentoClinica) -> None:
+    from core.media_storage import media_delete_by_url
+
+    anterior = _texto_foto(equipamento)
+    if not anterior:
+        return
+    equipamento.foto = ""
+    equipamento.save(update_fields=["foto", "updated_at"])
+    if anterior.startswith("http"):
+        media_delete_by_url(anterior)
+
+
 def situacoes_da_propriedade(propriedade: str) -> tuple[str, ...]:
     if propriedade == "proprio":
         return SITUACOES_PROPRIO
@@ -282,9 +353,30 @@ def lancar_despesa_locacao(equipamento_id: int, *, competencia: str, vencimento:
         raise LookupError("Equipamento não encontrado.")
     if equipamento.propriedade != "alugado":
         raise ValueError("Só a locação gera esta despesa.")
-    if equipamento.valor <= 0 or not equipamento.modalidade_locacao:
-        raise ValueError("Informe o valor e a modalidade da locação antes de lançar.")
-    chave = chave_locacao(equipamento.id, competencia)
+    locacao = equipamento.locacoes.order_by("-numero", "-id").first()
+    por_disparo = locacao is not None and locacao.modalidade in MODALIDADES_DISPARO
+    fechamento = None
+    if por_disparo:
+        from .models import FechamentoLocacao
+
+        fechamento = FechamentoLocacao.objects.filter(locacao=locacao).first()
+        if locacao.situacao != "finalizada" or fechamento is None:
+            raise ValueError("Finalize a locação e calcule os disparos antes de lançar o valor no financeiro.")
+        valor = fechamento.valor_total
+        if valor <= 0:
+            raise ValueError("O fechamento ainda não tem valor para lançar.")
+        chave = f"LOCF{int(fechamento.id):010d}"[:44]
+        descricao = f"Locação {equipamento.nome} {fechamento.numero_comprovante or locacao.numero}"[:200]
+        nota = locacao.numero_nota
+        fornecedor = locacao.proprietario_nome or equipamento.proprietario_nome
+    else:
+        if equipamento.valor <= 0 or not equipamento.modalidade_locacao:
+            raise ValueError("Informe o valor e a modalidade da locação antes de lançar.")
+        valor = equipamento.valor
+        chave = chave_locacao(equipamento.id, competencia)
+        descricao = f"Locação {equipamento.nome} {competencia}"[:200]
+        nota = equipamento.numero_nota
+        fornecedor = equipamento.proprietario_nome
     existente = Despesa.objects.filter(chave_nfe=chave).first()
     if existente is not None:
         return {"lancado": False, "ja_existia": True, "despesa_id": existente.id}
@@ -292,15 +384,15 @@ def lancar_despesa_locacao(equipamento_id: int, *, competencia: str, vencimento:
         return {"lancado": False, "ja_existia": True, "despesa_id": Despesa.objects.filter(chave_nfe=equipamento.chave_nfe).first().id}
     despesa = Despesa.objects.create(
         loja_id=equipamento.loja_id,
-        descricao=f"Locação {equipamento.nome} {competencia}"[:200],
-        valor=equipamento.valor,
+        descricao=descricao,
+        valor=valor,
         status="PENDING",
         data_vencimento=_data(vencimento),
-        fornecedor_nome=equipamento.proprietario_nome,
-        numero_nota=equipamento.numero_nota,
+        fornecedor_nome=fornecedor,
+        numero_nota=nota,
         chave_nfe=chave,
         parcela=1,
-        observacoes="Locação confirmada na ficha do equipamento. A nota de remessa não gera esta despesa.",
+        observacoes="Conta a pagar da locação. Não confirma pagamento, conferência nem devolução.",
     )
     return {"lancado": True, "ja_existia": False, "despesa_id": despesa.id}
 

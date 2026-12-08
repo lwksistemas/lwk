@@ -140,6 +140,11 @@ export function usaDisparo(modalidade: string): boolean {
   return modalidade === "por_disparo" || modalidade === "disparo_isencao" || modalidade === "fixo_disparo";
 }
 
+export function unidadeContratada(periodo: string, quantidade: number): string {
+  const base = rotuloUnidade(periodo || "diario");
+  return quantidade === 1 ? base : pluralUnidade(base);
+}
+
 function pluralUnidade(unidade: string): string {
   const mapa: Record<string, string> = {
     diária: "diárias",

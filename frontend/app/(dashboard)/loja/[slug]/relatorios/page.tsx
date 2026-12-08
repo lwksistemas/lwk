@@ -26,6 +26,12 @@ const RELATORIOS: { titulo: string; descricao: string; href: string; grupo: stri
     grupo: 'Faturamento',
   },
   {
+    titulo: 'Resultado de Equipamentos',
+    descricao: 'Faturamento dos procedimentos, custos de locação e resultado financeiro por equipamento.',
+    href: 'resultado-equipamentos',
+    grupo: 'Faturamento',
+  },
+  {
     titulo: 'Lançamentos por profissional',
     descricao: 'Total por profissional com o nome de cada paciente lançado no financeiro.',
     href: 'lancamentos',

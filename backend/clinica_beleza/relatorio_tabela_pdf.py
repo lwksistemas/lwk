@@ -779,3 +779,64 @@ def gerar_pdf_folgas_bloqueios(
     doc.build(elements)
     buffer.seek(0)
     return finalize_pdf_com_timbrado(buffer, tipo_cab, dados_cab)
+
+
+def gerar_pdf_resultado_equipamentos(*, resultado: dict, loja, data_inicio: date | None, data_fim: date | None) -> BytesIO:
+    """Resumo interno. Não inclui paciente, faturamento da clínica nem resultado no comprovante da locadora."""
+    buffer, doc, styles, titulo_style, subtitulo_style, _secao, tipo_cab, dados_cab, largura = _iniciar_pdf(
+        loja, usar_paisagem=True,
+    )
+    elements = []
+    elements.extend(_cabecalho_elements(tipo_cab, dados_cab, titulo_style))
+    elements.extend(_periodo_elements(
+        "Relatório de Resultado de Equipamentos",
+        titulo_style,
+        subtitulo_style,
+        data_inicio,
+        data_fim,
+        "Faturamento dos procedimentos, custo da locação e resultado após locação.",
+    ))
+    indicadores = resultado.get("indicadores") or {}
+    margem = indicadores.get("margem")
+    elements.append(Paragraph(
+        "Faturamento {fat} · Custo da locação {custo} · Resultado após locação {resultado} · Margem {margem}".format(
+            fat=_fmt_brl(indicadores.get("faturamento")),
+            custo=_fmt_brl(indicadores.get("custo")),
+            resultado=_fmt_brl(indicadores.get("resultado")),
+            margem="não aplicável" if margem is None else f"{margem}%",
+        ),
+        subtitulo_style,
+    ))
+    elements.append(Spacer(1, 2 * mm))
+    linhas = []
+    for grupo in resultado.get("grupos") or []:
+        for locacao in grupo.get("locacoes") or []:
+            if locacao.get("provisoria"):
+                continue
+            linhas.append([
+                (locacao.get("nome") or "—")[:40],
+                (locacao.get("modelo") or "—")[:24],
+                (locacao.get("locadora") or "—")[:28],
+                locacao.get("periodo") or "—",
+                str(locacao.get("diarias") or 0),
+                _fmt_brl(locacao.get("faturamento")),
+                _fmt_brl(locacao.get("custo")),
+                _fmt_brl(locacao.get("resultado")),
+                "—" if locacao.get("margem") is None else f"{locacao.get('margem')}%",
+            ])
+    if not linhas:
+        elements.append(Paragraph("Nenhuma locação finalizada no período selecionado.", styles["Normal"]))
+    else:
+        headers = ["Equipamento", "Modelo", "Locadora", "Período", "Diárias", "Faturamento", "Custo", "Resultado", "Margem"]
+        footer = [
+            "Total", "", "", "", "",
+            _fmt_brl(indicadores.get("faturamento")),
+            _fmt_brl(indicadores.get("custo")),
+            _fmt_brl(indicadores.get("resultado")),
+            "—" if margem is None else f"{margem}%",
+        ]
+        pesos = [0.16, 0.12, 0.14, 0.16, 0.07, 0.10, 0.09, 0.09, 0.07]
+        elements.append(_make_data_table(headers, linhas, footer, col_widths=[largura * peso for peso in pesos], font_size=7))
+    doc.build(elements)
+    buffer.seek(0)
+    return finalize_pdf_com_timbrado(buffer, tipo_cab, dados_cab)

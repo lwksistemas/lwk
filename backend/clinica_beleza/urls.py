@@ -283,6 +283,9 @@ from .views_relatorios import (
     RelatorioLancamentosView,
     RelatorioRepasseConsultaPdfView,
     RelatorioRepasseConsultaView,
+    RelatorioResultadoEquipamentosPdfView,
+    RelatorioResultadoEquipamentosView,
+    RelatorioResultadoEquipamentosXlsxView,
     RelatorioVendaPrazoPdfView,
     RelatorioVendaPrazoView,
 )
@@ -711,6 +714,9 @@ urlpatterns = [
     # Relatórios
     path("relatorios/comissoes/", RelatorioComissoesView.as_view(), name="relatorio-comissoes"),
     path("relatorios/comissoes/pdf/", RelatorioComissoesPdfView.as_view(), name="relatorio-comissoes-pdf"),
+    path("relatorios/resultado-equipamentos/", RelatorioResultadoEquipamentosView.as_view(), name="relatorio-resultado-equipamentos"),
+    path("relatorios/resultado-equipamentos/pdf/", RelatorioResultadoEquipamentosPdfView.as_view(), name="relatorio-resultado-equipamentos-pdf"),
+    path("relatorios/resultado-equipamentos/xlsx/", RelatorioResultadoEquipamentosXlsxView.as_view(), name="relatorio-resultado-equipamentos-xlsx"),
     path("relatorios/faturamento/", RelatorioFaturamentoView.as_view(), name="relatorio-faturamento"),
     path("relatorios/faturamento/pdf/", RelatorioFaturamentoPdfView.as_view(), name="relatorio-faturamento-pdf"),
     path("relatorios/lancamentos/", RelatorioLancamentosView.as_view(), name="relatorio-lancamentos"),

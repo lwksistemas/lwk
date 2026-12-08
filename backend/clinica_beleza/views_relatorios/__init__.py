@@ -14,6 +14,11 @@ from .financeiro import (
     RelatorioVendaPrazoView,
 )
 from .repasse import RelatorioRepasseConsultaPdfView, RelatorioRepasseConsultaView
+from .resultado import (
+    RelatorioResultadoEquipamentosPdfView,
+    RelatorioResultadoEquipamentosView,
+    RelatorioResultadoEquipamentosXlsxView,
+)
 
 __all__ = [
     "RelatorioComissoesPdfView",
@@ -32,4 +37,7 @@ __all__ = [
     "RelatorioVendaPrazoView",
     "RelatorioRepasseConsultaPdfView",
     "RelatorioRepasseConsultaView",
+    "RelatorioResultadoEquipamentosPdfView",
+    "RelatorioResultadoEquipamentosView",
+    "RelatorioResultadoEquipamentosXlsxView",
 ]

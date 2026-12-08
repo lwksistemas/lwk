@@ -1,0 +1,552 @@
+"use client";
+
+import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
+import { useParams, useRouter } from "next/navigation";
+import { ArrowLeft, ChevronDown, Download, Filter, Printer, Trash2 } from "lucide-react";
+import { Cell, LabelList, Pie, PieChart, Bar, BarChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { clinicaBelezaFetch } from "@/lib/clinica-beleza-api";
+import { formatCurrency } from "@/lib/financeiro-helpers";
+import { ClinicaBelezaPageContent } from "@/components/clinica-beleza/ClinicaBelezaPageContent";
+import { ClinicaBelezaStandardPageHeader } from "@/components/clinica-beleza/ClinicaBelezaPageHeaderContext";
+import { FotoEquipamento } from "@/components/clinica-beleza/estoque/EquipamentoFichaForm";
+import { abrirRelatorioPdf } from "@/components/clinica-beleza/relatorios-shared/abrir-relatorio-pdf";
+import { abrirJanelaPdf, fecharJanelaPdf } from "@/lib/consulta-print";
+
+type Preset = "mes" | "passado" | "trimestre" | "semestre" | "anual" | "personalizado";
+
+interface Atendimento {
+  data: string;
+  cliente: string;
+  profissional: string;
+  procedimento: string;
+  valor: string;
+  desconto: string;
+  recebido: string;
+  a_receber: string;
+}
+
+interface LocacaoLinha {
+  id: number;
+  numero: number;
+  nome: string;
+  modelo: string;
+  foto: string;
+  locadora: string;
+  periodo: string;
+  diarias: number;
+  provisoria: boolean;
+  faturamento: string;
+  custo: string | null;
+  resultado: string | null;
+  margem: string | null;
+  disparos: number | null;
+  fechamento_id: number | null;
+  lancamentos: { id: number; status: string; valor: string }[];
+  atendimentos: Atendimento[];
+}
+
+interface Grupo {
+  id: number;
+  nome: string;
+  modelo: string;
+  foto: string;
+  locadora: string;
+  diarias: number;
+  provisoria: boolean;
+  faturamento: string;
+  custo: string | null;
+  resultado: string | null;
+  margem: string | null;
+  locacoes: LocacaoLinha[];
+}
+
+interface Relatorio {
+  indicadores: { faturamento: string; custo: string; resultado: string; margem: string | null };
+  grafico: { id: number; nome: string; faturamento: number; custo: number; resultado: number }[];
+  composicao: {
+    modo: "percentual" | "absoluto";
+    faturamento: number;
+    custo: number;
+    resultado: number;
+    percentual_custo?: number;
+    percentual_resultado?: number;
+  };
+  grupos: Grupo[];
+  inconsistencias: { data: string; cliente: string; profissional: string; procedimento: string; equipamento: string; valor: string; motivo: string }[];
+  opcoes: {
+    equipamentos: { id: number; nome: string }[];
+    locacoes: { id: number; equipamento_id: number; rotulo: string }[];
+    locadoras: { id: number; nome: string }[];
+    profissionais: { id: number; nome: string }[];
+    categorias: { id: number; nome: string }[];
+    procedimentos: { id: number; nome: string }[];
+    situacoes: { id: string; nome: string }[];
+  };
+}
+
+const PERIODOS: { id: Preset; label: string }[] = [
+  { id: "mes", label: "Mês atual" },
+  { id: "passado", label: "Mês passado" },
+  { id: "trimestre", label: "Trimestre" },
+  { id: "semestre", label: "Semestre" },
+  { id: "anual", label: "Anual" },
+  { id: "personalizado", label: "Personalizado" },
+];
+
+const VERDE = "#34d399";
+const ROSA = "#f9a8d4";
+const ROXO = "#c084fc";
+
+function iso(data: Date) {
+  const mes = String(data.getMonth() + 1).padStart(2, "0");
+  const dia = String(data.getDate()).padStart(2, "0");
+  return `${data.getFullYear()}-${mes}-${dia}`;
+}
+
+function periodoDe(preset: Preset, hoje = new Date()) {
+  const ano = hoje.getFullYear();
+  const mes = hoje.getMonth();
+  if (preset === "passado") {
+    const inicio = new Date(ano, mes - 1, 1);
+    return { inicio: iso(inicio), fim: iso(new Date(ano, mes, 0)) };
+  }
+  if (preset === "trimestre") {
+    const primeiro = Math.floor(mes / 3) * 3;
+    return { inicio: iso(new Date(ano, primeiro, 1)), fim: iso(new Date(ano, primeiro + 3, 0)) };
+  }
+  if (preset === "semestre") {
+    const primeiro = mes < 6 ? 0 : 6;
+    return { inicio: iso(new Date(ano, primeiro, 1)), fim: iso(new Date(ano, primeiro + 6, 0)) };
+  }
+  if (preset === "anual") return { inicio: iso(new Date(ano, 0, 1)), fim: iso(new Date(ano, 11, 31)) };
+  return { inicio: iso(new Date(ano, mes, 1)), fim: iso(new Date(ano, mes + 1, 0)) };
+}
+
+function dataBr(valor: string) {
+  if (!valor || valor.length < 10) return "—";
+  const [ano, mes, dia] = valor.slice(0, 10).split("-");
+  return `${dia}/${mes}/${ano}`;
+}
+
+function margemTexto(valor: string | null) {
+  if (valor === null || valor === undefined || valor === "") return "—";
+  return `${Number(valor).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}%`;
+}
+
+function resultadoClasse(valor: string | null) {
+  if (valor === null) return "text-amber-700";
+  return Number(valor) < 0 ? "text-red-600" : "text-emerald-600";
+}
+
+export default function ResultadoEquipamentosPage() {
+  const slug = (useParams()?.slug as string) ?? "";
+  const router = useRouter();
+  const inicial = periodoDe("mes");
+  const [preset, setPreset] = useState<Preset>("mes");
+  const [inicio, setInicio] = useState(inicial.inicio);
+  const [fim, setFim] = useState(inicial.fim);
+  const [equipamento, setEquipamento] = useState("");
+  const [locacao, setLocacao] = useState("");
+  const [fornecedor, setFornecedor] = useState("");
+  const [profissional, setProfissional] = useState("");
+  const [categoria, setCategoria] = useState("");
+  const [procedimento, setProcedimento] = useState("");
+  const [situacao, setSituacao] = useState("");
+  const [filtrosAbertos, setFiltrosAbertos] = useState(false);
+  const [relatorio, setRelatorio] = useState<Relatorio | null>(null);
+  const [erro, setErro] = useState("");
+  const [carregando, setCarregando] = useState(false);
+  const [abertos, setAbertos] = useState<number[]>([]);
+
+  const consultar = useCallback(async () => {
+    setCarregando(true);
+    setErro("");
+    const qp = new URLSearchParams({ data_inicio: inicio, data_fim: fim });
+    if (equipamento) qp.set("equipamento", equipamento);
+    if (locacao) qp.set("locacao", locacao);
+    if (fornecedor) qp.set("fornecedor", fornecedor);
+    if (profissional) qp.set("professional_id", profissional);
+    if (categoria) qp.set("categoria", categoria);
+    if (procedimento) qp.set("procedimento", procedimento);
+    if (situacao) qp.set("situacao", situacao);
+    try {
+      const res = await clinicaBelezaFetch(`/relatorios/resultado-equipamentos/?${qp.toString()}`);
+      if (!res.ok) {
+        setErro("Não foi possível carregar o relatório.");
+        setRelatorio(null);
+        return;
+      }
+      setRelatorio(await res.json());
+    } catch {
+      setErro("Não foi possível carregar o relatório.");
+      setRelatorio(null);
+    } finally {
+      setCarregando(false);
+    }
+  }, [inicio, fim, equipamento, locacao, fornecedor, profissional, categoria, procedimento, situacao]);
+
+  useEffect(() => {
+    void consultar();
+  }, [consultar]);
+
+  const escolherPeriodo = (proximo: Preset) => {
+    setPreset(proximo);
+    if (proximo !== "personalizado") {
+      const datas = periodoDe(proximo);
+      setInicio(datas.inicio);
+      setFim(datas.fim);
+    }
+  };
+
+  const limpar = () => {
+    const datas = periodoDe("mes");
+    setPreset("mes");
+    setInicio(datas.inicio);
+    setFim(datas.fim);
+    setEquipamento("");
+    setLocacao("");
+    setFornecedor("");
+    setProfissional("");
+    setCategoria("");
+    setProcedimento("");
+    setSituacao("");
+    setFiltrosAbertos(false);
+  };
+
+  const locacoes = useMemo(() => {
+    const todas = relatorio?.opcoes.locacoes || [];
+    return equipamento ? todas.filter((item) => String(item.equipamento_id) === equipamento) : todas;
+  }, [relatorio, equipamento]);
+
+  const query = useMemo(() => {
+    const qp = new URLSearchParams({ data_inicio: inicio, data_fim: fim });
+    if (equipamento) qp.set("equipamento", equipamento);
+    if (locacao) qp.set("locacao", locacao);
+    if (fornecedor) qp.set("fornecedor", fornecedor);
+    if (profissional) qp.set("professional_id", profissional);
+    if (categoria) qp.set("categoria", categoria);
+    if (procedimento) qp.set("procedimento", procedimento);
+    if (situacao) qp.set("situacao", situacao);
+    return qp.toString();
+  }, [inicio, fim, equipamento, locacao, fornecedor, profissional, categoria, procedimento, situacao]);
+
+  const exportar = async () => {
+    const res = await clinicaBelezaFetch(`/relatorios/resultado-equipamentos/xlsx/?${query}`);
+    if (!res.ok) {
+      setErro("Não foi possível exportar a planilha.");
+      return;
+    }
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `resultado_equipamentos_${inicio}_${fim}.xlsx`;
+    link.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const indicadores = relatorio?.indicadores;
+  const composicao = relatorio?.composicao;
+
+  return (
+    <>
+      <ClinicaBelezaStandardPageHeader title="Resultado de Equipamentos" showOffline={false} actionsOnly beforeLogout={(
+        <button type="button" aria-label="Voltar aos relatórios" className="p-1.5 rounded-lg hover:bg-gray-100 dark:hover:bg-neutral-800" onClick={() => router.push(`/loja/${slug}/relatorios`)}>
+          <ArrowLeft size={18} />
+        </button>
+      )} />
+      <ClinicaBelezaPageContent>
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h1 className="text-2xl font-semibold text-gray-900 dark:text-gray-100">Relatório de Resultado de Equipamentos</h1>
+            <p className="text-sm text-gray-500">Faturamento, custo da locação e rentabilidade por equipamento.</p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {PERIODOS.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => escolherPeriodo(item.id)}
+                className={`px-3 py-1.5 rounded-full text-sm border ${preset === item.id ? "text-white border-transparent" : "bg-white dark:bg-neutral-900 text-gray-700 dark:text-gray-200"}`}
+                style={preset === item.id ? { backgroundColor: "var(--cb-primary, #8B3D52)" } : undefined}
+              >
+                {item.label}
+              </button>
+            ))}
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <button type="button" onClick={limpar} className="inline-flex items-center gap-1.5 px-3 py-1.5 text-sm rounded-full border bg-white dark:bg-neutral-900">
+              <Trash2 size={14} /> Limpar filtros
+            </button>
+            <button type="button" onClick={() => void imprimir(query, setErro)} className="inline-flex items-center gap-1.5 px-3 py-1.5 text-sm rounded-full border bg-white dark:bg-neutral-900">
+              <Printer size={14} /> Imprimir
+            </button>
+            <button type="button" onClick={() => void exportar()} className="inline-flex items-center gap-1.5 px-3 py-1.5 text-sm rounded-full border bg-white dark:bg-neutral-900">
+              <Download size={14} /> Exportar
+            </button>
+          </div>
+        </div>
+
+        {preset === "personalizado" ? (
+          <div className="mt-3 flex flex-wrap gap-3">
+            <label className="text-sm">Data inicial
+              <input type="date" className="mt-1 block rounded-lg border px-3 py-2 bg-white dark:bg-neutral-900" value={inicio} onChange={(e) => setInicio(e.target.value)} />
+            </label>
+            <label className="text-sm">Data final
+              <input type="date" className="mt-1 block rounded-lg border px-3 py-2 bg-white dark:bg-neutral-900" value={fim} onChange={(e) => setFim(e.target.value)} />
+            </label>
+          </div>
+        ) : null}
+
+        <div className="mt-4 flex flex-wrap items-end gap-3">
+          <label className="text-sm flex-1 min-w-[14rem]">Equipamento
+            <select className="mt-1 w-full rounded-lg border px-3 py-2 bg-white dark:bg-neutral-900" value={equipamento} onChange={(e) => { setEquipamento(e.target.value); setLocacao(""); }}>
+              <option value="">Todos os equipamentos</option>
+              {(relatorio?.opcoes.equipamentos || []).map((item) => <option key={item.id} value={item.id}>{item.nome}</option>)}
+            </select>
+          </label>
+          <label className="text-sm flex-1 min-w-[14rem]">Locação
+            <select className="mt-1 w-full rounded-lg border px-3 py-2 bg-white dark:bg-neutral-900" value={locacao} onChange={(e) => setLocacao(e.target.value)}>
+              <option value="">Todas as locações</option>
+              {locacoes.map((item) => <option key={item.id} value={item.id}>{item.rotulo}</option>)}
+            </select>
+          </label>
+          <button type="button" onClick={() => setFiltrosAbertos((aberto) => !aberto)} className="inline-flex items-center gap-1.5 px-3 py-2 text-sm rounded-full border text-white" style={{ backgroundColor: "var(--cb-primary, #8B3D52)" }}>
+            <Filter size={14} /> Filtros
+          </button>
+        </div>
+        {filtrosAbertos ? (
+          <div className="mt-3 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+            <SelectFiltro label="Locadora" value={fornecedor} onChange={setFornecedor} opcoes={relatorio?.opcoes.locadoras || []} vazio="Todas" />
+            <SelectFiltro label="Profissional" value={profissional} onChange={setProfissional} opcoes={relatorio?.opcoes.profissionais || []} vazio="Todos" />
+            <SelectFiltro label="Categoria de procedimentos" value={categoria} onChange={setCategoria} opcoes={relatorio?.opcoes.categorias || []} vazio="Todas" />
+            <SelectFiltro label="Procedimento" value={procedimento} onChange={setProcedimento} opcoes={relatorio?.opcoes.procedimentos || []} vazio="Todos" />
+            <SelectFiltro label="Situação da locação" value={situacao} onChange={setSituacao} opcoes={relatorio?.opcoes.situacoes || []} vazio="Todas" />
+          </div>
+        ) : null}
+
+        {erro ? <p className="mt-3 text-sm text-red-600">{erro}</p> : null}
+
+        <div className="mt-4 grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
+          <Indicador titulo="Faturamento dos procedimentos" valor={indicadores?.faturamento} classe="bg-emerald-50 text-emerald-700" />
+          <Indicador titulo="Custo da locação" valor={indicadores?.custo} classe="bg-pink-50 text-pink-700" />
+          <Indicador titulo="Resultado após locação" valor={indicadores?.resultado} classe={Number(indicadores?.resultado || 0) < 0 ? "bg-red-50 text-red-700" : "bg-emerald-50 text-emerald-700"} />
+          <Indicador titulo="Margem de resultado" texto={margemTexto(indicadores?.margem ?? null)} classe={Number(indicadores?.resultado || 0) < 0 ? "bg-red-50 text-red-700" : "bg-emerald-50 text-emerald-700"} />
+        </div>
+
+        <div className="mt-4 grid grid-cols-1 xl:grid-cols-2 gap-3">
+          <section className="rounded-2xl border bg-white dark:bg-neutral-900 p-4">
+            <h2 className="font-semibold mb-3" style={{ color: "var(--cb-primary, #8B3D52)" }}>Resultado por equipamento</h2>
+            {relatorio?.grafico.length ? (
+              <div className="h-72">
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart data={relatorio.grafico} margin={{ top: 24, right: 8, left: 0, bottom: 8 }}>
+                    <XAxis dataKey="nome" tick={{ fontSize: 11 }} interval={0} />
+                    <YAxis tick={{ fontSize: 11 }} />
+                    <Tooltip formatter={(valor) => formatCurrency(Number(valor || 0))} />
+                    <Bar dataKey="faturamento" name="Faturamento" fill={VERDE} radius={[4, 4, 0, 0]}>
+                      <LabelList dataKey="faturamento" position="top" formatter={(valor) => formatCurrency(Number(valor || 0))} style={{ fontSize: 10 }} />
+                    </Bar>
+                    <Bar dataKey="custo" name="Custo da locação" fill={ROSA} radius={[4, 4, 0, 0]} />
+                    <Bar dataKey="resultado" name="Resultado" radius={[4, 4, 0, 0]}>
+                      {relatorio.grafico.map((item) => <Cell key={item.id} fill={item.resultado < 0 ? "#ef4444" : ROXO} />)}
+                    </Bar>
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+            ) : <p className="text-sm text-gray-500">{carregando ? "Carregando…" : "Nenhuma locação finalizada no período."}</p>}
+            <div className="mt-2 flex flex-wrap gap-4 text-xs text-gray-600">
+              <span><i className="inline-block w-3 h-3 rounded-sm mr-1" style={{ background: VERDE }} />Faturamento</span>
+              <span><i className="inline-block w-3 h-3 rounded-sm mr-1" style={{ background: ROSA }} />Custo da locação</span>
+              <span><i className="inline-block w-3 h-3 rounded-sm mr-1" style={{ background: ROXO }} />Resultado</span>
+            </div>
+          </section>
+          <section className="rounded-2xl border bg-white dark:bg-neutral-900 p-4">
+            <h2 className="font-semibold mb-3" style={{ color: "var(--cb-primary, #8B3D52)" }}>Composição do resultado</h2>
+            {composicao?.modo === "percentual" ? (
+              <div className="flex flex-wrap items-center gap-6">
+                <div className="relative h-56 w-56">
+                  <ResponsiveContainer>
+                    <PieChart>
+                      <Pie data={[{ nome: "Resultado", valor: composicao.resultado }, { nome: "Custo", valor: composicao.custo }]} dataKey="valor" nameKey="nome" innerRadius={68} outerRadius={92} stroke="none">
+                        <Cell fill={VERDE} />
+                        <Cell fill={ROSA} />
+                      </Pie>
+                    </PieChart>
+                  </ResponsiveContainer>
+                  <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none text-center">
+                    <span className="text-sm font-semibold">{formatCurrency(composicao.faturamento)}</span>
+                    <span className="text-xs text-gray-500">Faturamento</span>
+                  </div>
+                </div>
+                <div className="text-sm space-y-2">
+                  <p><i className="inline-block w-3 h-3 rounded-sm mr-1" style={{ background: VERDE }} />Resultado ({Number(composicao.percentual_resultado || 0).toLocaleString("pt-BR", { maximumFractionDigits: 2 })}%)</p>
+                  <p className="font-medium text-emerald-700">{formatCurrency(composicao.resultado)}</p>
+                  <p><i className="inline-block w-3 h-3 rounded-sm mr-1" style={{ background: ROSA }} />Custo da locação ({Number(composicao.percentual_custo || 0).toLocaleString("pt-BR", { maximumFractionDigits: 2 })}%)</p>
+                  <p className="font-medium text-pink-700">{formatCurrency(composicao.custo)}</p>
+                </div>
+              </div>
+            ) : (
+              <div className="text-sm space-y-2">
+                <p>Faturamento: {formatCurrency(composicao?.faturamento || 0)}</p>
+                <p>Custo da locação: {formatCurrency(composicao?.custo || 0)}</p>
+                <p className={Number(composicao?.resultado || 0) < 0 ? "text-red-600 font-medium" : ""}>Resultado após locação: {formatCurrency(composicao?.resultado || 0)}</p>
+                <p className="text-gray-500">A composição percentual não se aplica quando não há faturamento ou o resultado é negativo.</p>
+              </div>
+            )}
+          </section>
+        </div>
+
+        <section className="mt-4 rounded-2xl border bg-white dark:bg-neutral-900 overflow-x-auto">
+          <h2 className="px-4 pt-4 font-semibold" style={{ color: "var(--cb-primary, #8B3D52)" }}>Resultado por equipamento</h2>
+          <table className="w-full min-w-[980px] text-sm">
+            <thead className="text-left text-[11px] uppercase tracking-wide text-gray-500">
+              <tr>
+                <th className="px-3 py-2 font-medium">Equipamento</th>
+                <th className="px-3 py-2 font-medium">Modelo</th>
+                <th className="px-3 py-2 font-medium">Locadora</th>
+                <th className="px-3 py-2 font-medium">Período da locação</th>
+                <th className="px-3 py-2 font-medium">Diárias</th>
+                <th className="px-3 py-2 font-medium text-right">Faturamento</th>
+                <th className="px-3 py-2 font-medium text-right">Custo da locação</th>
+                <th className="px-3 py-2 font-medium text-right">Resultado</th>
+                <th className="px-3 py-2 font-medium text-right">Margem</th>
+              </tr>
+            </thead>
+            <tbody>
+              {(relatorio?.grupos || []).length === 0 ? (
+                <tr><td colSpan={9} className="px-3 py-8 text-center text-gray-500">{carregando ? "Carregando…" : "Nenhum equipamento no período."}</td></tr>
+              ) : (relatorio?.grupos || []).map((grupo) => {
+                const unica = grupo.locacoes.length === 1 ? grupo.locacoes[0] : null;
+                const aberto = abertos.includes(grupo.id);
+                const linha = unica || grupo;
+                return (
+                  <Fragment key={grupo.id}>
+                    <tr className="border-t cursor-pointer" onClick={() => setAbertos((atual) => atual.includes(grupo.id) ? atual.filter((id) => id !== grupo.id) : [...atual, grupo.id])}>
+                      <td className="px-3 py-2">
+                        <span className="flex items-center gap-2">
+                          <ChevronDown size={14} className={aberto ? "rotate-180" : ""} />
+                          <FotoEquipamento src={grupo.foto} />
+                          <span className="font-medium">{grupo.nome}</span>
+                        </span>
+                      </td>
+                      <td className="px-3 py-2">{grupo.modelo || "—"}</td>
+                      <td className="px-3 py-2">{linha.locadora || "—"}</td>
+                      <td className="px-3 py-2">{unica ? unica.periodo : "Várias locações"}</td>
+                      <td className="px-3 py-2">{linha.diarias}</td>
+                      <td className="px-3 py-2 text-right">{formatCurrency(linha.faturamento)}</td>
+                      <td className="px-3 py-2 text-right">{linha.custo === null ? "Provisória" : formatCurrency(linha.custo)}</td>
+                      <td className={`px-3 py-2 text-right font-medium ${resultadoClasse(linha.resultado)}`}>{linha.resultado === null ? "Provisória" : formatCurrency(linha.resultado)}</td>
+                      <td className={`px-3 py-2 text-right ${resultadoClasse(linha.resultado)}`}>{linha.provisoria ? "—" : margemTexto(linha.margem)}</td>
+                    </tr>
+                    {aberto ? (
+                      <tr className="border-t bg-gray-50 dark:bg-neutral-950">
+                        <td colSpan={9} className="px-4 py-3 space-y-3">
+                          {grupo.locacoes.map((item) => (
+                            <div key={item.id} className="rounded-xl border bg-white dark:bg-neutral-900 p-3 space-y-2">
+                              <div className="flex flex-wrap justify-between gap-2 text-sm">
+                                <p className="font-medium">Locação {item.numero} · {item.periodo} · {item.locadora}{item.provisoria ? " · Provisória" : ""}</p>
+                                <p>Disparos: {item.disparos ?? "—"} · Custo: {item.custo === null ? "Provisória" : formatCurrency(item.custo)} · Resultado: {item.resultado === null ? "Provisória" : formatCurrency(item.resultado)}</p>
+                              </div>
+                              <div className="flex flex-wrap gap-3 text-sm">
+                                {item.fechamento_id ? <button type="button" className="underline" onClick={(e) => { e.stopPropagation(); void abrirRelatorioPdf(`/estoque/equipamentos/fechamentos/${item.fechamento_id}/pdf/`, "visualizar", null); }}>Comprovante da locação</button> : null}
+                                {item.lancamentos[0] ? <a className="underline" href={`/loja/${slug}/clinica-beleza/financeiro?aba=despesas&despesa=${item.lancamentos[0].id}`}>Lançamento financeiro</a> : null}
+                              </div>
+                              {item.atendimentos.length ? (
+                                <table className="w-full text-xs">
+                                  <thead className="text-left text-gray-500">
+                                    <tr>
+                                      <th className="py-1">Data</th>
+                                      <th>Cliente</th>
+                                      <th>Profissional</th>
+                                      <th>Procedimento</th>
+                                      <th className="text-right">Valor</th>
+                                      <th className="text-right">Desconto</th>
+                                      <th className="text-right">Recebido</th>
+                                      <th className="text-right">A receber</th>
+                                    </tr>
+                                  </thead>
+                                  <tbody>
+                                    {item.atendimentos.map((atendimento, indice) => (
+                                      <tr key={`${item.id}-${indice}`}>
+                                        <td className="py-1">{dataBr(atendimento.data)}</td>
+                                        <td>{atendimento.cliente || "—"}</td>
+                                        <td>{atendimento.profissional || "—"}</td>
+                                        <td>{atendimento.procedimento || "—"}</td>
+                                        <td className="text-right">{formatCurrency(atendimento.valor)}</td>
+                                        <td className="text-right">{formatCurrency(atendimento.desconto)}</td>
+                                        <td className="text-right">{formatCurrency(atendimento.recebido)}</td>
+                                        <td className="text-right">{formatCurrency(atendimento.a_receber)}</td>
+                                      </tr>
+                                    ))}
+                                  </tbody>
+                                </table>
+                              ) : <p className="text-xs text-gray-500">Nenhum procedimento realizado nesta locação no período.</p>}
+                            </div>
+                          ))}
+                        </td>
+                      </tr>
+                    ) : null}
+                  </Fragment>
+                );
+              })}
+            </tbody>
+            {indicadores ? (
+              <tfoot>
+                <tr className="border-t font-semibold">
+                  <td className="px-3 py-2" colSpan={5}>Total</td>
+                  <td className="px-3 py-2 text-right">{formatCurrency(indicadores.faturamento)}</td>
+                  <td className="px-3 py-2 text-right">{formatCurrency(indicadores.custo)}</td>
+                  <td className={`px-3 py-2 text-right ${resultadoClasse(indicadores.resultado)}`}>{formatCurrency(indicadores.resultado)}</td>
+                  <td className={`px-3 py-2 text-right ${resultadoClasse(indicadores.resultado)}`}>{margemTexto(indicadores.margem)}</td>
+                </tr>
+              </tfoot>
+            ) : null}
+          </table>
+        </section>
+
+        {relatorio?.inconsistencias.length ? (
+          <section className="mt-4 rounded-2xl border bg-white dark:bg-neutral-900 p-4">
+            <h2 className="font-semibold mb-2" style={{ color: "var(--cb-primary, #8B3D52)" }}>Conferência</h2>
+            <p className="text-sm text-gray-500 mb-2">Atendimentos sem máquina ou sem locação identificada. Não entram no resultado.</p>
+            <ul className="text-sm space-y-1">
+              {relatorio.inconsistencias.map((item, indice) => (
+                <li key={indice}>{dataBr(item.data)} · {item.cliente || "—"} · {item.procedimento || "—"} · {item.equipamento || "sem máquina"} · {formatCurrency(item.valor)} · {item.motivo}</li>
+              ))}
+            </ul>
+          </section>
+        ) : null}
+      </ClinicaBelezaPageContent>
+    </>
+  );
+}
+
+async function imprimir(query: string, setErro: (valor: string) => void) {
+  const janela = abrirJanelaPdf();
+  try {
+    await abrirRelatorioPdf(`/relatorios/resultado-equipamentos/pdf/?${query}`, "imprimir", janela);
+  } catch {
+    fecharJanelaPdf(janela);
+    setErro("Não foi possível gerar o PDF.");
+  }
+}
+
+function Indicador({ titulo, valor, texto, classe }: { titulo: string; valor?: string; texto?: string; classe: string }) {
+  return (
+    <div className={`rounded-2xl border px-4 py-3 ${classe}`}>
+      <p className="text-sm">{titulo}</p>
+      <p className="text-2xl font-semibold mt-1">{texto || formatCurrency(valor || 0)}</p>
+    </div>
+  );
+}
+
+function SelectFiltro({ label, value, onChange, opcoes, vazio }: { label: string; value: string; onChange: (valor: string) => void; opcoes: { id: number | string; nome: string }[]; vazio: string }) {
+  return (
+    <label className="text-sm">{label}
+      <select className="mt-1 w-full rounded-lg border px-3 py-2 bg-white dark:bg-neutral-900" value={value} onChange={(e) => onChange(e.target.value)}>
+        <option value="">{vazio}</option>
+        {opcoes.map((item) => <option key={item.id} value={item.id}>{item.nome}</option>)}
+      </select>
+    </label>
+  );
+}

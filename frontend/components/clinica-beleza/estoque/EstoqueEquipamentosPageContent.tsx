@@ -257,7 +257,15 @@ function linhasPeriodo(item: Equipamento): string[] {
 
 function rotuloLocacao(item: Equipamento): string {
   if (item.propriedade === "proprio") return "—";
-  return locacaoVisivel(item)?.situacao_rotulo || "—";
+  const rotulo = locacaoVisivel(item)?.situacao_rotulo || "—";
+  if (rotulo === "Locação finalizada") return "Finalizado";
+  return rotulo;
+}
+
+function dataDaLocacao(item: Equipamento, campo: "data_inicio" | "data_fim"): string {
+  if (item.propriedade === "proprio") return "—";
+  const locacao = locacaoVisivel(item);
+  return dataBr(campo === "data_inicio" ? locacao?.data_inicio : locacao?.data_fim);
 }
 
 function motivoFinanceiro(item: Equipamento): string {
@@ -1024,23 +1032,22 @@ export function EstoqueEquipamentosPageContent() {
             {erro ? <p className="text-sm text-red-600">{erro}</p> : null}
             {aviso ? <p className="text-sm text-gray-600 dark:text-gray-300">{aviso}</p> : null}
             <div className="rounded-xl border border-gray-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 overflow-x-auto">
-              <table className="w-full min-w-[960px] table-fixed text-sm">
+              <table className="w-full min-w-[820px] table-fixed text-sm">
                 <thead className="text-left text-[11px] uppercase tracking-wide text-gray-500 bg-gray-50 dark:bg-neutral-800/80">
                   <tr>
-                    <th className="px-3 py-2 font-medium w-[15%]">Equipamento</th>
-                    <th className="px-3 py-2 font-medium w-[10%]">Marca / modelo</th>
-                    <th className="px-3 py-2 font-medium w-[8%]">Série</th>
-                    <th className="px-3 py-2 font-medium w-[9%]">Propriedade</th>
-                    <th className="px-3 py-2 font-medium w-[10%]">Situação</th>
+                    <th className="px-3 py-2 font-medium w-[22%]">Equipamento</th>
+                    <th className="px-3 py-2 font-medium w-[16%]">Marca / modelo</th>
+                    <th className="px-3 py-2 font-medium w-[12%]">Situação</th>
                     <th className="px-3 py-2 font-medium w-[12%]">Locação</th>
-                    <th className="px-3 py-2 font-medium w-[10%]">Locadora</th>
-                    <th className="px-3 py-2 font-medium w-[22%]">Período</th>
+                    <th className="px-3 py-2 font-medium w-[18%]">Locadora</th>
+                    <th className="px-3 py-2 font-medium w-[10%]">Início</th>
+                    <th className="px-3 py-2 font-medium w-[10%]">Fim</th>
                     <th className="px-2 py-2 w-[4%]" />
                   </tr>
                 </thead>
                 <tbody>
                   {visiveis.length === 0 ? (
-                    <tr><td colSpan={9} className="px-3 py-8 text-center text-gray-500">{vazio}</td></tr>
+                    <tr><td colSpan={8} className="px-3 py-8 text-center text-gray-500">{vazio}</td></tr>
                   ) : visiveis.map((item) => (
                     <tr key={item.id} className="border-t border-gray-100 dark:border-neutral-800">
                       <td className="px-3 py-2 align-top">
@@ -1050,14 +1057,11 @@ export function EstoqueEquipamentosPageContent() {
                         </span>
                       </td>
                       <td className="px-3 py-2 align-top whitespace-normal break-words">{[item.marca, item.modelo].filter(Boolean).join(" ") || "—"}</td>
-                      <td className="px-3 py-2 align-top whitespace-normal break-words">{item.numero_serie || "—"}</td>
-                      <td className="px-3 py-2 align-top whitespace-normal break-words">{PROPRIEDADE[item.propriedade]}</td>
                       <td className="px-3 py-2 align-top whitespace-normal break-words">{SITUACAO[item.situacao] || item.situacao}</td>
                       <td className="px-3 py-2 align-top whitespace-normal break-words">{rotuloLocacao(item)}</td>
                       <td className="px-3 py-2 align-top whitespace-normal break-words" title={locacaoVisivel(item)?.fornecedor_nome || item.fornecedor_nome || item.proprietario_nome || ""}>{locacaoVisivel(item)?.fornecedor_nome || item.fornecedor_nome || item.proprietario_nome || "—"}</td>
-                      <td className="px-3 py-2 align-top whitespace-normal break-words min-w-[9.5rem]">
-                        {linhasPeriodo(item).map((linha, indice) => <span key={`${item.id}-${indice}`} className="block">{linha}</span>)}
-                      </td>
+                      <td className="px-3 py-2 align-top whitespace-nowrap">{dataDaLocacao(item, "data_inicio")}</td>
+                      <td className="px-3 py-2 align-top whitespace-nowrap">{dataDaLocacao(item, "data_fim")}</td>
                       <td className="px-2 py-2 text-right">
                         <MenuEquipamento
                           item={item}

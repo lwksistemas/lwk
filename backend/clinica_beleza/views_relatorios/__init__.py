@@ -17,6 +17,7 @@ from .repasse import RelatorioRepasseConsultaPdfView, RelatorioRepasseConsultaVi
 from .resultado import (
     RelatorioResultadoEquipamentosPdfView,
     RelatorioResultadoEquipamentosView,
+    RelatorioResultadoEquipamentosVincularView,
     RelatorioResultadoEquipamentosXlsxView,
 )
 
@@ -39,5 +40,6 @@ __all__ = [
     "RelatorioRepasseConsultaView",
     "RelatorioResultadoEquipamentosPdfView",
     "RelatorioResultadoEquipamentosView",
+    "RelatorioResultadoEquipamentosVincularView",
     "RelatorioResultadoEquipamentosXlsxView",
 ]

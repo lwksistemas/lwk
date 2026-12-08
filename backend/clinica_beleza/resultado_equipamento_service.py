@@ -164,12 +164,15 @@ def calcular_resultado_equipamentos(
             elif destino["motivo"]:
                 inconsistencias.append({
                     "data": item["data"],
+                    "consulta_id": consulta.id,
+                    "procedimento_id": linha.id,
                     "cliente": item["cliente"],
                     "profissional": item["profissional"],
                     "procedimento": item["procedimento"],
                     "equipamento": destino["equipamento_nome"],
                     "valor": _texto(liquido),
                     "motivo": destino["motivo"],
+                    "opcoes": _opcoes_na_data(destino.get("equipamento_ids") or [], dia, locacoes),
                 })
 
     grupos = {}
@@ -288,7 +291,67 @@ def calcular_resultado_equipamentos(
         "composicao": _composicao(total_fat, total_custo, total_resultado),
         "grupos": saida_grupos,
         "inconsistencias": inconsistencias,
+        "pendencias": {
+            "quantidade": len(inconsistencias),
+            "faturamento": _texto(sum((_valor(item["valor"]) for item in inconsistencias), Decimal(0))),
+        },
         "opcoes": _opcoes(EquipamentoClinica, LocacaoEquipamento, Professional, CategoriaProcedimento, Procedure),
+    }
+
+
+def vincular_atendimento_locacao(*, procedimento_id: int, equipamento_id: int, locacao_id: int) -> dict:
+    """Liga um atendimento antigo à máquina e à locação do período. Não cria despesa nem altera o fechamento."""
+    from .models import AppointmentProcedure, Consulta, EquipamentoClinica, LocacaoEquipamento, UsoEquipamento
+
+    linha = AppointmentProcedure.objects.select_related("appointment", "procedure").filter(pk=procedimento_id).first()
+    if linha is None or linha.appointment_id is None or linha.appointment.date is None:
+        raise ValueError("Atendimento não encontrado.")
+    dia = timezone.localtime(linha.appointment.date).date()
+    equipamento = EquipamentoClinica.objects.filter(pk=equipamento_id).first()
+    locacao = (
+        LocacaoEquipamento.objects.select_related("equipamento")
+        .filter(pk=locacao_id, equipamento_id=equipamento_id)
+        .exclude(situacao="cancelada")
+        .first()
+    )
+    if equipamento is None or locacao is None:
+        raise ValueError("Selecione o equipamento e a locação do período do atendimento.")
+    intervalo = _intervalo(locacao)
+    if intervalo is None or not (intervalo[0] <= dia <= intervalo[1]):
+        raise ValueError("A locação escolhida não cobre a data do atendimento.")
+    if linha.equipamento_id and linha.equipamento_id != equipamento.id:
+        raise ValueError("O atendimento já registra outra máquina.")
+    vinculos = _vinculos()
+    if linha.equipamento_id != equipamento.id and not _procedimento_do_equipamento(equipamento.id, linha.procedure, vinculos):
+        raise ValueError("Este equipamento não está vinculado ao procedimento.")
+    consulta = Consulta.objects.filter(appointment_id=linha.appointment_id).first()
+    if consulta is None:
+        raise ValueError("Atendimento não encontrado.")
+    uso = UsoEquipamento.objects.filter(equipamento=equipamento, consulta=consulta).first()
+    anterior = uso.locacao_id if uso is not None else None
+    if uso is None:
+        UsoEquipamento.objects.create(
+            loja_id=equipamento.loja_id,
+            equipamento=equipamento,
+            consulta=consulta,
+            appointment_id=linha.appointment_id,
+            profissional_id=consulta.professional_id,
+            locacao=locacao,
+            observacao="Vínculo informado no relatório",
+        )
+    elif uso.locacao_id != locacao.id:
+        uso.locacao = locacao
+        uso.save(update_fields=["locacao"])
+    if linha.equipamento_id is None:
+        linha.equipamento = equipamento
+        linha.save(update_fields=["equipamento"])
+    return {
+        "consulta_id": consulta.id,
+        "procedimento_id": linha.id,
+        "equipamento_id": equipamento.id,
+        "locacao_id": locacao.id,
+        "locacao_anterior_id": anterior,
+        "data_atendimento": dia.isoformat(),
     }
 
 
@@ -321,15 +384,19 @@ def planilha_resultado(resultado: dict) -> bytes:
         "" if totais.get("margem") is None else totais.get("margem"),
         "",
     ])
-    if resultado.get("inconsistencias"):
+    pendencias = resultado.get("inconsistencias") or []
+    if pendencias:
+        resumo = resultado.get("pendencias") or {}
         linhas.append([])
-        linhas.append(["Conferência", "Data", "Cliente", "Profissional", "Procedimento", "Valor", "Motivo"])
-        for item in resultado["inconsistencias"]:
+        linhas.append(["Atendimentos sem vínculo com equipamento ou locação"])
+        linhas.append(["Estes valores não fazem parte do resultado calculado."])
+        linhas.append(["Quantidade", resumo.get("quantidade", len(pendencias))])
+        linhas.append(["Faturamento fora do resultado", resumo.get("faturamento") or "0.00"])
+        linhas.append(["Data", "Cliente", "Procedimento", "Valor", "Motivo"])
+        for item in pendencias:
             linhas.append([
-                item.get("equipamento") or "",
                 item.get("data") or "",
                 item.get("cliente") or "",
-                item.get("profissional") or "",
                 item.get("procedimento") or "",
                 item.get("valor") or "",
                 item.get("motivo") or "",
@@ -407,16 +474,43 @@ def _destino(linha, usos, vinculos) -> dict:
                     candidatos.append(uso.equipamento_id)
     if not candidatos:
         if _procedimento_ligado_a_algum(linha.procedure, vinculos):
-            return {"locacao_id": None, "equipamento_nome": "", "motivo": "Sem máquina identificada no atendimento"}
-        return {"locacao_id": None, "equipamento_nome": "", "motivo": ""}
+            ids = [
+                equipamento_id for equipamento_id in vinculos
+                if _procedimento_do_equipamento(equipamento_id, linha.procedure, vinculos)
+            ]
+            return {"locacao_id": None, "equipamento_nome": "", "equipamento_ids": ids, "motivo": "Sem máquina identificada no atendimento"}
+        return {"locacao_id": None, "equipamento_nome": "", "equipamento_ids": [], "motivo": ""}
     if len(candidatos) > 1:
-        return {"locacao_id": None, "equipamento_nome": "", "motivo": "Mais de uma máquina possível para o mesmo procedimento"}
+        return {"locacao_id": None, "equipamento_nome": "", "equipamento_ids": candidatos, "motivo": "Mais de uma máquina possível para o mesmo procedimento"}
     equipamento_id = candidatos[0]
     uso = next((item for item in usos if item.equipamento_id == equipamento_id), None)
     nome = uso.equipamento.nome if uso is not None else (linha.equipamento.nome if linha.equipamento_id else "")
     if uso is None or uso.locacao_id is None or (uso.locacao and uso.locacao.situacao == "cancelada"):
-        return {"locacao_id": None, "equipamento_nome": nome, "motivo": "Sem locação identificada para a máquina usada"}
-    return {"locacao_id": uso.locacao_id, "equipamento_nome": nome, "motivo": ""}
+        return {"locacao_id": None, "equipamento_nome": nome, "equipamento_ids": [equipamento_id], "motivo": "Sem locação identificada para a máquina usada"}
+    return {"locacao_id": uso.locacao_id, "equipamento_nome": nome, "equipamento_ids": [equipamento_id], "motivo": ""}
+
+
+def _opcoes_na_data(equipamento_ids, dia, locacoes) -> list:
+    """Locações cujo período contém o dia do atendimento. Não sugere a locação vigente de outro período."""
+    if not equipamento_ids:
+        return []
+    grupos = {}
+    for locacao in locacoes:
+        if locacao.equipamento_id not in equipamento_ids or locacao.situacao == "cancelada":
+            continue
+        intervalo = _intervalo(locacao)
+        if intervalo is None or not (intervalo[0] <= dia <= intervalo[1]):
+            continue
+        grupo = grupos.setdefault(locacao.equipamento_id, {
+            "id": locacao.equipamento_id,
+            "nome": locacao.equipamento.nome,
+            "locacoes": [],
+        })
+        grupo["locacoes"].append({
+            "id": locacao.id,
+            "rotulo": f"Locação {locacao.numero} · {_periodo_texto(intervalo)}",
+        })
+    return list(grupos.values())
 
 
 def _procedimento_do_equipamento(equipamento_id, procedure, vinculos) -> bool:

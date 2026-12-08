@@ -31,7 +31,11 @@ from clinica_beleza.models import (
     UsoEquipamento,
 )
 from clinica_beleza.relatorio_tabela_pdf import gerar_pdf_resultado_equipamentos
-from clinica_beleza.resultado_equipamento_service import calcular_resultado_equipamentos, planilha_resultado
+from clinica_beleza.resultado_equipamento_service import (
+    calcular_resultado_equipamentos,
+    planilha_resultado,
+    vincular_atendimento_locacao,
+)
 from superadmin.models import Loja, PlanoAssinatura, TipoLoja
 from tenants.middleware import set_current_loja_id
 
@@ -303,6 +307,14 @@ class ResultadoEquipamentoTests(TestCase):
         )
         self.assertEqual(Decimal(prejuizo["indicadores"]["resultado"]), Decimal("-400.00"))
         self.assertEqual(prejuizo["composicao"]["modo"], "absoluto")
+        texto = _texto_pdf(gerar_pdf_resultado_equipamentos(
+            resultado=prejuizo,
+            loja=self.loja,
+            data_inicio=date(2026, 12, 1),
+            data_fim=date(2026, 12, 31),
+        ).getvalue())
+        self.assertIn("-R$ 400,00", texto)
+        self.assertNotIn("R$ -", texto)
 
     def test_locacao_aberta_nao_entra_no_resultado_e_uso_sem_locacao_fica_de_fora(self):
         from datetime import date
@@ -350,3 +362,81 @@ class ResultadoEquipamentoTests(TestCase):
         atendimento = dezembro["grupos"][0]["locacoes"][0]["atendimentos"][0]
         self.assertEqual(Decimal(atendimento["desconto"]), Decimal("100.00"))
         self.assertEqual(Decimal(atendimento["recebido"]), Decimal("900.00"))
+
+    def test_disparo_e_valor_fixo_nao_duplicam_e_vinculo_respeita_a_data(self):
+        from datetime import date
+
+        ultra = self._maquina("Ultraformer", "LPT")
+        eteria = self._maquina("Eteria", "ET")
+        proc_ultra = self._procedimento("Protocolo Ultra", Decimal("14000"))
+        proc_eteria = self._procedimento("Protocolo Eteria", Decimal("10800"))
+        EquipamentoProcedimento.objects.create(loja_id=self.loja.id, equipamento=ultra, procedure=proc_ultra)
+        EquipamentoProcedimento.objects.create(loja_id=self.loja.id, equipamento=eteria, procedure=proc_eteria)
+        loc_ultra = self._locacao(ultra, date(2026, 12, 1), date(2026, 12, 15), Decimal("5000"), disparos=3000)
+        loc_eteria = self._locacao(eteria, date(2026, 12, 1), date(2026, 12, 12), Decimal("4000"))
+        self.assertEqual(loc_ultra.modalidade, "disparo_isencao")
+        self.assertEqual(loc_eteria.modalidade, "valor_fixo")
+        self._uso(ultra, loc_ultra, proc_ultra, Decimal("14000"), date(2026, 12, 8))
+        self._uso(eteria, loc_eteria, proc_eteria, Decimal("10800"), date(2026, 12, 9))
+        Despesa.objects.create(
+            loja_id=self.loja.id,
+            descricao="Locação já lançada",
+            valor=Decimal("5000.00"),
+            data_vencimento=date(2026, 12, 20),
+            status="PENDING",
+            chave_nfe=f"LOCF-{loc_ultra.id}",
+        )
+        despesas_antes = Despesa.objects.count()
+        fechamento_antes = loc_ultra.fechamento.valor_total
+        resultado = calcular_resultado_equipamentos(data_inicio=date(2026, 12, 1), data_fim=date(2026, 12, 31))
+        self.assertEqual(Decimal(resultado["indicadores"]["faturamento"]), Decimal("24800.00"))
+        self.assertEqual(Decimal(resultado["indicadores"]["custo"]), Decimal("9000.00"))
+        self.assertEqual(Decimal(resultado["indicadores"]["resultado"]), Decimal("15800.00"))
+        self.assertEqual(Despesa.objects.count(), despesas_antes)
+        self.assertEqual(loc_ultra.fechamento.valor_total, fechamento_antes)
+        por_nome = {grupo["nome"]: Decimal(grupo["faturamento"]) for grupo in resultado["grupos"]}
+        self.assertEqual(por_nome["Ultraformer"], Decimal("14000.00"))
+        self.assertEqual(por_nome["Eteria"], Decimal("10800.00"))
+
+        posterior = self._locacao(ultra, date(2027, 1, 1), date(2027, 1, 10), Decimal("100"), numero=2)
+        self._uso(ultra, None, proc_ultra, Decimal("250"), date(2026, 12, 9), na_linha=False)
+        pendente = calcular_resultado_equipamentos(data_inicio=date(2026, 12, 1), data_fim=date(2026, 12, 31))
+        self.assertEqual(Decimal(pendente["indicadores"]["faturamento"]), Decimal("24800.00"))
+        self.assertEqual(pendente["pendencias"]["quantidade"], 1)
+        self.assertEqual(Decimal(pendente["pendencias"]["faturamento"]), Decimal("250.00"))
+        item = pendente["inconsistencias"][0]
+        opcoes = [locacao["id"] for grupo in item["opcoes"] for locacao in grupo["locacoes"]]
+        self.assertIn(loc_ultra.id, opcoes)
+        self.assertNotIn(posterior.id, opcoes)
+        planilha = _planilha_xml(planilha_resultado(pendente))
+        self.assertIn("Estes valores não fazem parte do resultado calculado.", planilha)
+        self.assertIn("24800.00", planilha)
+        linha = AppointmentProcedure.objects.get(valor=Decimal("250.00"))
+        with self.assertRaises(ValueError):
+            vincular_atendimento_locacao(
+                procedimento_id=linha.id,
+                equipamento_id=ultra.id,
+                locacao_id=posterior.id,
+            )
+        self.assertEqual(Despesa.objects.count(), despesas_antes)
+        vinculo = vincular_atendimento_locacao(
+            procedimento_id=linha.id,
+            equipamento_id=ultra.id,
+            locacao_id=loc_ultra.id,
+        )
+        self.assertEqual(vinculo["locacao_id"], loc_ultra.id)
+        self.assertEqual(vinculo["data_atendimento"], "2026-12-09")
+        uso = UsoEquipamento.objects.get(equipamento=ultra, consulta_id=vinculo["consulta_id"])
+        self.assertEqual(uso.locacao_id, loc_ultra.id)
+        linha.refresh_from_db()
+        self.assertEqual(linha.equipamento_id, ultra.id)
+        self.assertEqual(Despesa.objects.count(), despesas_antes)
+        loc_ultra.fechamento.refresh_from_db()
+        self.assertEqual(loc_ultra.fechamento.valor_total, fechamento_antes)
+        regularizado = calcular_resultado_equipamentos(data_inicio=date(2026, 12, 1), data_fim=date(2026, 12, 31))
+        self.assertEqual(regularizado["pendencias"]["quantidade"], 0)
+        self.assertEqual(Decimal(regularizado["indicadores"]["faturamento"]), Decimal("25050.00"))
+        self.assertEqual(Decimal(regularizado["indicadores"]["custo"]), Decimal("9000.00"))
+        por_nome = {grupo["nome"]: Decimal(grupo["faturamento"]) for grupo in regularizado["grupos"]}
+        self.assertEqual(por_nome["Ultraformer"], Decimal("14250.00"))
+        self.assertEqual(por_nome["Eteria"], Decimal("10800.00"))

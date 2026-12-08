@@ -9,6 +9,7 @@ import { formatCurrency } from "@/lib/financeiro-helpers";
 import { ClinicaBelezaPageContent } from "@/components/clinica-beleza/ClinicaBelezaPageContent";
 import { ClinicaBelezaStandardPageHeader } from "@/components/clinica-beleza/ClinicaBelezaPageHeaderContext";
 import { FotoEquipamento } from "@/components/clinica-beleza/estoque/EquipamentoFichaForm";
+import { buildConsultaDetailHref } from "@/components/clinica-beleza/consultas-page/consultas-page-utils";
 import { abrirRelatorioPdf } from "@/components/clinica-beleza/relatorios-shared/abrir-relatorio-pdf";
 import { abrirJanelaPdf, fecharJanelaPdf } from "@/lib/consulta-print";
 
@@ -60,6 +61,30 @@ interface Grupo {
   locacoes: LocacaoLinha[];
 }
 
+interface OpcaoLocacao {
+  id: number;
+  rotulo: string;
+}
+
+interface OpcaoEquipamento {
+  id: number;
+  nome: string;
+  locacoes: OpcaoLocacao[];
+}
+
+interface Pendencia {
+  data: string;
+  consulta_id?: number;
+  procedimento_id?: number;
+  cliente: string;
+  profissional: string;
+  procedimento: string;
+  equipamento: string;
+  valor: string;
+  motivo: string;
+  opcoes?: OpcaoEquipamento[];
+}
+
 interface Relatorio {
   indicadores: { faturamento: string; custo: string; resultado: string; margem: string | null };
   grafico: { id: number; nome: string; faturamento: number; custo: number; resultado: number }[];
@@ -72,7 +97,8 @@ interface Relatorio {
     percentual_resultado?: number;
   };
   grupos: Grupo[];
-  inconsistencias: { data: string; cliente: string; profissional: string; procedimento: string; equipamento: string; valor: string; motivo: string }[];
+  inconsistencias: Pendencia[];
+  pendencias?: { quantidade: number; faturamento: string };
   opcoes: {
     equipamentos: { id: number; nome: string }[];
     locacoes: { id: number; equipamento_id: number; rotulo: string }[];
@@ -121,6 +147,19 @@ function periodoDe(preset: Preset, hoje = new Date()) {
   }
   if (preset === "anual") return { inicio: iso(new Date(ano, 0, 1)), fim: iso(new Date(ano, 11, 31)) };
   return { inicio: iso(new Date(ano, mes, 1)), fim: iso(new Date(ano, mes + 1, 0)) };
+}
+
+function PeriodoTexto({ texto }: { texto: string }) {
+  const partes = String(texto || "—").split(" a ");
+  if (partes.length === 2 && partes[0] && partes[1]) {
+    return (
+      <span className="inline-block align-top leading-snug">
+        <span className="block whitespace-nowrap">{partes[0]}</span>
+        <span className="block whitespace-nowrap">a {partes[1]}</span>
+      </span>
+    );
+  }
+  return <span className="block whitespace-normal break-words">{texto || "—"}</span>;
 }
 
 function dataBr(valor: string) {
@@ -218,6 +257,8 @@ export default function ResultadoEquipamentosPage() {
   const [carregando, setCarregando] = useState(false);
   const [abertos, setAbertos] = useState<number[]>([]);
   const [detalhes, setDetalhes] = useState<number[]>([]);
+  const [conferenciaAberta, setConferenciaAberta] = useState(false);
+  const [avisoVinculo, setAvisoVinculo] = useState("");
 
   const consultar = useCallback(async () => {
     setCarregando(true);
@@ -506,7 +547,9 @@ export default function ResultadoEquipamentosPage() {
                       </td>
                       <td className="px-3 py-2 align-top whitespace-normal break-words min-w-[7rem]" title={grupo.modelo || undefined}>{grupo.modelo || "—"}</td>
                       <td className="px-3 py-2 align-top whitespace-normal break-words min-w-[9rem]" title={locadora}>{locadora}</td>
-                      <td className="px-3 py-2 align-top whitespace-normal min-w-[12rem]" title={unica ? unica.periodo : "Várias locações"}>{unica ? unica.periodo : "Várias locações"}</td>
+                      <td className="px-3 py-2 align-top whitespace-normal min-w-[8.5rem]">
+                        <PeriodoTexto texto={unica ? unica.periodo : "Várias locações"} />
+                      </td>
                       <td className="px-3 py-2 align-top whitespace-nowrap">{linha.diarias}</td>
                       <td className="px-3 py-2 align-top text-right whitespace-nowrap">{formatCurrency(linha.faturamento)}</td>
                       <td className="px-3 py-2 align-top text-right whitespace-nowrap">{linha.custo === null ? "Provisória" : formatCurrency(linha.custo)}</td>
@@ -547,16 +590,21 @@ export default function ResultadoEquipamentosPage() {
           </table>
         </section>
 
+        {avisoVinculo ? <p className="mt-4 text-sm text-emerald-700">{avisoVinculo}</p> : null}
         {relatorio?.inconsistencias.length ? (
-          <section className="mt-4 rounded-2xl border bg-white dark:bg-neutral-900 p-4">
-            <h2 className="font-semibold mb-2" style={{ color: "var(--cb-primary, #8B3D52)" }}>Conferência</h2>
-            <p className="text-sm text-gray-500 mb-2">Atendimentos sem máquina ou sem locação identificada. Não entram no resultado.</p>
-            <ul className="text-sm space-y-1">
-              {relatorio.inconsistencias.map((item, indice) => (
-                <li key={indice}>{dataBr(item.data)} · {item.cliente || "—"} · {item.procedimento || "—"} · {item.equipamento || "sem máquina"} · {formatCurrency(item.valor)} · {item.motivo}</li>
-              ))}
-            </ul>
-          </section>
+          <ConferenciaPendencias
+            slug={slug}
+            itens={relatorio.inconsistencias}
+            quantidade={relatorio.pendencias?.quantidade ?? relatorio.inconsistencias.length}
+            faturamento={relatorio.pendencias?.faturamento ?? relatorio.inconsistencias.reduce((soma, item) => soma + Number(item.valor || 0), 0).toFixed(2)}
+            aberta={conferenciaAberta}
+            onAlternar={() => setConferenciaAberta((aberta) => !aberta)}
+            onVinculou={async (mensagem) => {
+              setAvisoVinculo(mensagem);
+              await consultar();
+            }}
+            onErro={setErro}
+          />
         ) : null}
       </ClinicaBelezaPageContent>
     </>
@@ -655,6 +703,122 @@ function PainelLocacao({ item, slug, aberto, mostrarControle, onAlternar }: { it
           ) : <p className="text-xs text-gray-500">Nenhum procedimento realizado nesta locação no período.</p>}
         </>
       ) : null}
+    </div>
+  );
+}
+
+function ConferenciaPendencias({ slug, itens, quantidade, faturamento, aberta, onAlternar, onVinculou, onErro }: {
+  slug: string;
+  itens: Pendencia[];
+  quantidade: number;
+  faturamento: string;
+  aberta: boolean;
+  onAlternar: () => void;
+  onVinculou: (mensagem: string) => Promise<void>;
+  onErro: (mensagem: string) => void;
+}) {
+  return (
+    <section className="mt-4 rounded-2xl border bg-white dark:bg-neutral-900 p-4">
+      <button type="button" className="flex w-full items-start justify-between gap-3 text-left" aria-expanded={aberta} onClick={onAlternar}>
+        <span>
+          <span className="block font-semibold" style={{ color: "var(--cb-primary, #8B3D52)" }}>Atendimentos sem vínculo com equipamento ou locação</span>
+          <span className="mt-1 block text-sm text-gray-500">{quantidade} pendente{quantidade === 1 ? "" : "s"} · Faturamento fora do resultado {formatCurrency(faturamento)}. Estes valores não entram no resultado.</span>
+        </span>
+        <ChevronDown size={16} className={`mt-1 shrink-0 transition-transform ${aberta ? "rotate-180" : ""}`} />
+      </button>
+      {aberta ? (
+        <div className="mt-3 overflow-x-auto">
+          <table className="w-full min-w-[760px] text-sm">
+            <thead className="text-left text-[11px] uppercase tracking-wide text-gray-500">
+              <tr>
+                <th className="py-2 pr-2 font-medium">Data</th>
+                <th className="py-2 pr-2 font-medium">Cliente</th>
+                <th className="py-2 pr-2 font-medium">Procedimento</th>
+                <th className="py-2 pr-2 font-medium text-right">Valor</th>
+                <th className="py-2 pr-2 font-medium">Motivo da pendência</th>
+                <th className="py-2 font-medium">Ações</th>
+              </tr>
+            </thead>
+            <tbody>
+              {itens.map((item, indice) => (
+                <tr key={`${item.procedimento_id || indice}-${item.data}`} className="border-t align-top">
+                  <td className="py-2 pr-2 whitespace-nowrap">{dataBr(item.data)}</td>
+                  <td className="py-2 pr-2 break-words">{item.cliente || "—"}</td>
+                  <td className="py-2 pr-2 break-words">{item.procedimento || "—"}</td>
+                  <td className="py-2 pr-2 text-right whitespace-nowrap">{formatCurrency(item.valor)}</td>
+                  <td className="py-2 pr-2 break-words">{item.motivo}</td>
+                  <td className="py-2">
+                    <div className="flex flex-col items-start gap-2">
+                      {item.consulta_id ? <a className="underline" href={buildConsultaDetailHref(slug, item.consulta_id)}>Abrir atendimento</a> : null}
+                      <VinculoPendencia item={item} onVinculou={onVinculou} onErro={onErro} />
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : null}
+    </section>
+  );
+}
+
+function VinculoPendencia({ item, onVinculou, onErro }: { item: Pendencia; onVinculou: (mensagem: string) => Promise<void>; onErro: (mensagem: string) => void }) {
+  const opcoes = item.opcoes || [];
+  const [equipamento, setEquipamento] = useState(opcoes.length === 1 ? String(opcoes[0].id) : "");
+  const [locacao, setLocacao] = useState("");
+  const [enviando, setEnviando] = useState(false);
+  const locacoes = opcoes.find((opcao) => String(opcao.id) === equipamento)?.locacoes || [];
+  if (!item.procedimento_id || opcoes.length === 0) {
+    return <span className="text-xs text-gray-500">Nenhuma locação cobre a data deste atendimento.</span>;
+  }
+  const vincular = async () => {
+    if (!equipamento || !locacao) {
+      onErro("Selecione o equipamento e a locação do período do atendimento.");
+      return;
+    }
+    setEnviando(true);
+    onErro("");
+    try {
+      const res = await clinicaBelezaFetch("/relatorios/resultado-equipamentos/vincular/", {
+        method: "POST",
+        body: JSON.stringify({
+          procedimento_id: item.procedimento_id,
+          equipamento_id: Number(equipamento),
+          locacao_id: Number(locacao),
+        }),
+      });
+      const corpo = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        onErro(corpo.error || "Não foi possível vincular o atendimento.");
+        return;
+      }
+      const responsavel = corpo.responsavel ? ` por ${corpo.responsavel}` : "";
+      const quando = corpo.registrado_em ? ` em ${corpo.registrado_em}` : "";
+      await onVinculou(`Vínculo registrado${responsavel}${quando}. O atendimento passa a compor o resultado do período da locação escolhida.`);
+    } catch {
+      onErro("Não foi possível vincular o atendimento.");
+    } finally {
+      setEnviando(false);
+    }
+  };
+  return (
+    <div className="flex flex-wrap items-end gap-2">
+      <label className="text-xs">Equipamento
+        <select className="mt-1 block rounded-lg border bg-white px-2 py-1 dark:bg-neutral-900" value={equipamento} onChange={(evento) => { setEquipamento(evento.target.value); setLocacao(""); }}>
+          <option value="">Selecione</option>
+          {opcoes.map((opcao) => <option key={opcao.id} value={opcao.id}>{opcao.nome}</option>)}
+        </select>
+      </label>
+      <label className="text-xs">Locação
+        <select className="mt-1 block max-w-[16rem] rounded-lg border bg-white px-2 py-1 dark:bg-neutral-900" value={locacao} onChange={(evento) => setLocacao(evento.target.value)}>
+          <option value="">Selecione</option>
+          {locacoes.map((opcao) => <option key={opcao.id} value={opcao.id}>{opcao.rotulo}</option>)}
+        </select>
+      </label>
+      <button type="button" className="rounded-full px-3 py-1.5 text-xs text-white disabled:opacity-60" style={{ backgroundColor: "var(--cb-primary, #8B3D52)" }} disabled={enviando} onClick={() => void vincular()}>
+        {enviando ? "Vinculando…" : "Vincular equipamento e locação"}
+      </button>
     </div>
   );
 }

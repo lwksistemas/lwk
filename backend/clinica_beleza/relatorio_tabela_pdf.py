@@ -804,6 +804,15 @@ def _numero(valor):
         return None
 
 
+def _fmt_moeda(valor) -> str:
+    """R$ 1.500,00 ou -R$ 4.500,00. Não altera o formatador dos outros relatórios."""
+    numero = _numero(valor)
+    if numero is None:
+        return "—"
+    texto = _fmt_brl(abs(numero))
+    return f"-{texto}" if numero < 0 else texto
+
+
 def _cor_numero(valor):
     numero = _numero(valor)
     if numero is None:
@@ -868,7 +877,7 @@ def _desenho_barras(itens: list, largura: float, altura: float) -> Drawing:
     piso = min(valores + [0])
     if topo == piso:
         topo = piso + 1
-    margem_esq, margem_inf, margem_sup, margem_dir = 68, 44, 8, 4
+    margem_esq, margem_inf, margem_sup, margem_dir = 78, 52, 10, 6
     plot_w = largura - margem_esq - margem_dir
     plot_h = altura - margem_inf - margem_sup
 
@@ -879,7 +888,7 @@ def _desenho_barras(itens: list, largura: float, altura: float) -> Drawing:
         valor = piso + (topo - piso) * passo / 4
         y = y_de(valor)
         desenho.add(Line(margem_esq, y, largura - margem_dir, y, strokeColor=colors.HexColor("#e5e7eb"), strokeWidth=0.4))
-        desenho.add(String(margem_esq - 3, y - 2, _fmt_brl(valor), fontSize=5, fillColor=colors.HexColor("#6b7280"), textAnchor="end"))
+        desenho.add(String(margem_esq - 3, y - 3, _fmt_moeda(valor), fontSize=7, fillColor=colors.HexColor("#374151"), textAnchor="end"))
     grupo = plot_w / len(itens)
     largura_barra = min(14, max(4, (grupo - 12) / 3.4))
     series = ("faturamento", "custo", "resultado")
@@ -899,9 +908,9 @@ def _desenho_barras(itens: list, largura: float, altura: float) -> Drawing:
         for linha_i, linha in enumerate(_quebrar_nome(item["nome"], 16)[:3]):
             desenho.add(String(
                 margem_esq + indice * grupo + grupo / 2,
-                margem_inf - 12 - linha_i * 8,
+                margem_inf - 14 - linha_i * 10,
                 linha,
-                fontSize=6,
+                fontSize=8,
                 textAnchor="middle",
                 fillColor=colors.HexColor("#374151"),
             ))
@@ -930,15 +939,15 @@ def _desenho_composicao(composicao: dict, largura: float, altura: float) -> Draw
                 desenho.add(Wedge(cx, cy, raio, angulo - fatia, angulo, fillColor=cor, strokeColor=colors.white, strokeWidth=0.6))
                 angulo -= fatia
         desenho.add(Circle(cx, cy, 26, fillColor=colors.white, strokeColor=colors.white))
-        desenho.add(String(cx, cy + 2, _fmt_brl(faturamento), fontSize=6, fontName="Helvetica-Bold", textAnchor="middle", fillColor=colors.HexColor("#111827")))
-        desenho.add(String(cx, cy - 8, "Faturamento", fontSize=5.5, textAnchor="middle", fillColor=colors.HexColor("#6b7280")))
+        desenho.add(String(cx, cy + 3, _fmt_moeda(faturamento), fontSize=7, fontName="Helvetica-Bold", textAnchor="middle", fillColor=colors.HexColor("#111827")))
+        desenho.add(String(cx, cy - 8, "Faturamento", fontSize=7, textAnchor="middle", fillColor=colors.HexColor("#4b5563")))
         texto_x = 112
-        desenho.add(Rect(texto_x, cy + 16, 8, 8, fillColor=_VERDE_BARRA, strokeColor=_VERDE_BARRA, strokeWidth=0))
-        desenho.add(String(texto_x + 12, cy + 17, f"Resultado ({_fmt_pct(composicao.get('percentual_resultado'))})", fontSize=7, fillColor=colors.HexColor("#374151")))
-        desenho.add(String(texto_x + 12, cy + 6, _fmt_brl(resultado), fontSize=8, fontName="Helvetica-Bold", fillColor=_VERDE_PDF))
-        desenho.add(Rect(texto_x, cy - 18, 8, 8, fillColor=_ROSA_BARRA, strokeColor=_ROSA_BARRA, strokeWidth=0))
-        desenho.add(String(texto_x + 12, cy - 17, f"Custo da locação ({_fmt_pct(composicao.get('percentual_custo'))})", fontSize=7, fillColor=colors.HexColor("#374151")))
-        desenho.add(String(texto_x + 12, cy - 28, _fmt_brl(custo), fontSize=8, fontName="Helvetica-Bold", fillColor=colors.HexColor("#9d174d")))
+        desenho.add(Rect(texto_x, cy + 18, 9, 9, fillColor=_VERDE_BARRA, strokeColor=_VERDE_BARRA, strokeWidth=0))
+        desenho.add(String(texto_x + 14, cy + 19, f"Resultado ({_fmt_pct(composicao.get('percentual_resultado'))})", fontSize=8, fillColor=colors.HexColor("#374151")))
+        desenho.add(String(texto_x + 14, cy + 7, _fmt_moeda(resultado), fontSize=9, fontName="Helvetica-Bold", fillColor=_VERDE_PDF))
+        desenho.add(Rect(texto_x, cy - 16, 9, 9, fillColor=_ROSA_BARRA, strokeColor=_ROSA_BARRA, strokeWidth=0))
+        desenho.add(String(texto_x + 14, cy - 15, f"Custo da locação ({_fmt_pct(composicao.get('percentual_custo'))})", fontSize=8, fillColor=colors.HexColor("#374151")))
+        desenho.add(String(texto_x + 14, cy - 27, _fmt_moeda(custo), fontSize=9, fontName="Helvetica-Bold", fillColor=colors.HexColor("#9d174d")))
         return desenho
     linhas = [
         ("Faturamento dos procedimentos", faturamento, _VERDE_BARRA, _VERDE_PDF),
@@ -950,13 +959,13 @@ def _desenho_composicao(composicao: dict, largura: float, altura: float) -> Draw
     for rotulo, valor, cor, cor_texto in linhas:
         if rotulo.startswith("Resultado"):
             desenho.add(Rect(4, y - 4, largura - 8, 24, fillColor=_fundo_numero(resultado), strokeColor=colors.HexColor("#fecaca") if resultado < 0 else colors.HexColor("#a7f3d0"), strokeWidth=0.4))
-        desenho.add(String(8, y + 8, rotulo, fontSize=7, fillColor=colors.HexColor("#374151")))
-        desenho.add(String(largura - 8, y + 8, _fmt_brl(valor), fontSize=8, fontName="Helvetica-Bold", fillColor=cor_texto, textAnchor="end"))
+        desenho.add(String(8, y + 8, rotulo, fontSize=8, fillColor=colors.HexColor("#374151")))
+        desenho.add(String(largura - 8, y + 8, _fmt_moeda(valor), fontSize=9, fontName="Helvetica-Bold", fillColor=cor_texto, textAnchor="end"))
         desenho.add(Rect(8, y - 2, largura - 16, 5, fillColor=colors.HexColor("#f3f4f6"), strokeColor=colors.HexColor("#f3f4f6"), strokeWidth=0))
         largura_barra = 0 if valor == 0 else max(abs(valor) / maior * (largura - 16), 3)
         desenho.add(Rect(8, y - 2, largura_barra, 5, fillColor=cor, strokeColor=cor, strokeWidth=0))
         y -= 34
-    desenho.add(String(8, 6, "A composição percentual não se aplica quando não há faturamento ou o resultado é negativo.", fontSize=6, fillColor=colors.HexColor("#6b7280")))
+    desenho.add(String(8, 6, "A composição percentual não se aplica quando não há faturamento ou o resultado é negativo.", fontSize=7, fillColor=colors.HexColor("#4b5563")))
     return desenho
 
 
@@ -967,7 +976,7 @@ def _tabela_resultado_pdf(resultado: dict, largura: float) -> Table:
     for grupo in resultado.get("grupos") or []:
         for locacao in grupo.get("locacoes") or []:
             provisoria = bool(locacao.get("provisoria"))
-            custo = "Provisória" if provisoria else _fmt_brl(locacao.get("custo"))
+            custo = "Provisória" if provisoria else _fmt_moeda(locacao.get("custo"))
             valor_resultado = None if provisoria else locacao.get("resultado")
             margem = None if provisoria else locacao.get("margem")
             dados.append([
@@ -976,9 +985,9 @@ def _tabela_resultado_pdf(resultado: dict, largura: float) -> Table:
                 _paragrafo(locacao.get("locadora") or "—"),
                 _paragrafo(locacao.get("periodo") or "—"),
                 _paragrafo(locacao.get("diarias") or 0, direita=True),
-                _paragrafo(_fmt_brl(locacao.get("faturamento")), direita=True, cor=_VERDE_PDF),
+                _paragrafo(_fmt_moeda(locacao.get("faturamento")), direita=True, cor=_VERDE_PDF),
                 _paragrafo(custo, direita=True),
-                _paragrafo("Provisória" if provisoria else _fmt_brl(valor_resultado), direita=True, negrito=True, cor=_cor_numero(valor_resultado)),
+                _paragrafo("Provisória" if provisoria else _fmt_moeda(valor_resultado), direita=True, negrito=True, cor=_cor_numero(valor_resultado)),
                 _paragrafo("—" if provisoria else _fmt_pct(margem), direita=True, cor=_cor_numero(margem) if not provisoria else colors.HexColor("#6b7280")),
             ])
     dados.append([
@@ -987,9 +996,9 @@ def _tabela_resultado_pdf(resultado: dict, largura: float) -> Table:
         _paragrafo(""),
         _paragrafo(""),
         _paragrafo(""),
-        _paragrafo(_fmt_brl(indicadores.get("faturamento")), direita=True, negrito=True, cor=_VERDE_PDF),
-        _paragrafo(_fmt_brl(indicadores.get("custo")), direita=True, negrito=True),
-        _paragrafo(_fmt_brl(indicadores.get("resultado")), direita=True, negrito=True, cor=_cor_numero(indicadores.get("resultado"))),
+        _paragrafo(_fmt_moeda(indicadores.get("faturamento")), direita=True, negrito=True, cor=_VERDE_PDF),
+        _paragrafo(_fmt_moeda(indicadores.get("custo")), direita=True, negrito=True),
+        _paragrafo(_fmt_moeda(indicadores.get("resultado")), direita=True, negrito=True, cor=_cor_numero(indicadores.get("resultado"))),
         _paragrafo(_fmt_pct(indicadores.get("margem")), direita=True, negrito=True, cor=_cor_numero(indicadores.get("margem"))),
     ])
     pesos = [0.15, 0.11, 0.13, 0.16, 0.07, 0.11, 0.10, 0.10, 0.07]
@@ -1012,9 +1021,9 @@ def _tabela_resultado_pdf(resultado: dict, largura: float) -> Table:
 def _caixas_indicadores(indicadores: dict, largura: float) -> Table:
     margem = indicadores.get("margem")
     itens = [
-        ("Faturamento dos procedimentos", _fmt_brl(indicadores.get("faturamento")), _cor_numero(indicadores.get("faturamento")), colors.HexColor("#ecfdf5")),
-        ("Custo da locação", _fmt_brl(indicadores.get("custo")), colors.HexColor("#9d174d"), colors.HexColor("#fdf2f8")),
-        ("Resultado após locação", _fmt_brl(indicadores.get("resultado")), _cor_numero(indicadores.get("resultado")), _fundo_numero(indicadores.get("resultado"))),
+        ("Faturamento dos procedimentos", _fmt_moeda(indicadores.get("faturamento")), _cor_numero(indicadores.get("faturamento")), colors.HexColor("#ecfdf5")),
+        ("Custo da locação", _fmt_moeda(indicadores.get("custo")), colors.HexColor("#9d174d"), colors.HexColor("#fdf2f8")),
+        ("Resultado após locação", _fmt_moeda(indicadores.get("resultado")), _cor_numero(indicadores.get("resultado")), _fundo_numero(indicadores.get("resultado"))),
         ("Margem de resultado", _fmt_pct(margem), _cor_numero(margem), _fundo_numero(margem)),
     ]
     celulas = []
@@ -1040,10 +1049,67 @@ def _caixas_indicadores(indicadores: dict, largura: float) -> Table:
     return tabela
 
 
+def _legenda_resultado(itens: list) -> Paragraph:
+    tem_negativo = any(float(item.get("resultado") or 0) < 0 for item in itens)
+    tem_positivo = any(float(item.get("resultado") or 0) >= 0 for item in itens) or not tem_negativo
+    blocos = [("#34d399", "Faturamento"), ("#f9a8d4", "Custo da locação")]
+    if tem_positivo:
+        blocos.append(("#c084fc", "Resultado positivo" if tem_negativo else "Resultado"))
+    if tem_negativo:
+        blocos.append(("#ef4444", "Resultado negativo" if tem_positivo else "Resultado"))
+    pedacos = [
+        f'<font color="{cor}">■</font> {xml_escape(texto)}'
+        for cor, texto in blocos
+    ]
+    return Paragraph(
+        "&nbsp;&nbsp;&nbsp;".join(pedacos),
+        ParagraphStyle("ResEqLegenda", fontName="Helvetica", fontSize=8, leading=11, textColor=colors.HexColor("#374151")),
+    )
+
+
+def _resumo_pendencias(resultado: dict, largura: float, secao_style, styles) -> list:
+    pendencias = resultado.get("inconsistencias") or []
+    if not pendencias:
+        return []
+    resumo = resultado.get("pendencias") or {}
+    elementos = [
+        Paragraph("Atendimentos sem vínculo com equipamento ou locação", secao_style),
+        Paragraph(
+            "Estes valores não fazem parte do resultado calculado.",
+            ParagraphStyle("ResEqAviso", fontName="Helvetica-Oblique", fontSize=8, leading=11, textColor=colors.HexColor("#6b7280")),
+        ),
+        Paragraph(
+            f'{resumo.get("quantidade", len(pendencias))} registro(s) · Faturamento fora do resultado {_fmt_moeda(resumo.get("faturamento"))}',
+            styles["Normal"],
+        ),
+        Spacer(1, 1.5 * mm),
+    ]
+    cabecalho = ["Data", "Cliente", "Procedimento", "Valor", "Motivo"]
+    dados = [[_paragrafo(titulo, tamanho=7, negrito=True) for titulo in cabecalho]]
+    for item in pendencias:
+        dados.append([
+            _paragrafo(_fmt_iso_br(item.get("data"))),
+            _paragrafo(item.get("cliente") or "—"),
+            _paragrafo(item.get("procedimento") or "—"),
+            _paragrafo(_fmt_moeda(item.get("valor")), direita=True),
+            _paragrafo(item.get("motivo") or "—"),
+        ])
+    tabela = Table(dados, colWidths=[largura * peso for peso in (0.14, 0.22, 0.24, 0.14, 0.26)], repeatRows=1)
+    tabela.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#f3f4f6")),
+        ("VALIGN", (0, 0), (-1, -1), "TOP"),
+        ("GRID", (0, 0), (-1, -1), 0.25, colors.HexColor("#e5e7eb")),
+        ("TOPPADDING", (0, 0), (-1, -1), 2),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 2),
+        ("LEFTPADDING", (0, 0), (-1, -1), 2),
+        ("RIGHTPADDING", (0, 0), (-1, -1), 2),
+    ]))
+    elementos.append(tabela)
+    return elementos
+
+
 def gerar_pdf_resultado_equipamentos(*, resultado: dict, loja, data_inicio: date | None, data_fim: date | None) -> BytesIO:
     """Resumo interno no papel timbrado da loja. Não leva paciente nem o resultado da clínica para o comprovante da locadora."""
-    from django.utils import timezone
-
     tipo_cab, dados_cab = _resolver_cabecalho(loja.id)
     com_timbrado = tipo_cab == "timbrado"
     topo = get_top_margin(loja.id)
@@ -1069,8 +1135,6 @@ def gerar_pdf_resultado_equipamentos(*, resultado: dict, loja, data_inicio: date
         data_fim,
         "Faturamento, custo da locação e rentabilidade por equipamento.",
     ))
-    emitido = timezone.localtime().strftime("%d/%m/%Y %H:%M")
-    elements.append(Paragraph(f"Emitido em {emitido}", subtitulo_style))
     elements.append(Spacer(1, 2 * mm))
     indicadores = resultado.get("indicadores") or {}
     elements.append(_caixas_indicadores(indicadores, largura))
@@ -1082,12 +1146,12 @@ def gerar_pdf_resultado_equipamentos(*, resultado: dict, loja, data_inicio: date
         [[
             [
                 Paragraph("Resultado por equipamento", secao_style),
-                _desenho_barras(grafico, metade, 168),
-                Paragraph("Faturamento · Custo da locação · Resultado. O resultado negativo aparece em vermelho.", subtitulo_style),
+                _desenho_barras(grafico, metade, 188),
+                _legenda_resultado(grafico),
             ],
             [
                 Paragraph("Composição do resultado", secao_style),
-                _desenho_composicao(composicao, metade, 168),
+                _desenho_composicao(composicao, metade, 188),
             ],
         ]],
         colWidths=[metade + 4, metade + 4],
@@ -1109,6 +1173,7 @@ def gerar_pdf_resultado_equipamentos(*, resultado: dict, loja, data_inicio: date
         elements.append(Paragraph("Nenhuma locação no período selecionado.", styles["Normal"]))
     else:
         elements.append(_tabela_resultado_pdf(resultado, largura))
+    elements.extend(_resumo_pendencias(resultado, largura, secao_style, styles))
     doc.build(
         elements,
         canvasmaker=make_numbered_canvas(

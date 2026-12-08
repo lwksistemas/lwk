@@ -7,6 +7,7 @@ from clinica_beleza.permissions import CLINICA_FINANCEIRO
 from clinica_beleza.resultado_equipamento_service import (
     calcular_resultado_equipamentos,
     planilha_resultado,
+    vincular_atendimento_locacao,
 )
 
 from .helpers import filename_periodo, loja_atual, parse_date, pdf_response
@@ -87,3 +88,50 @@ class RelatorioResultadoEquipamentosXlsxView(APIView):
         )
         resposta["Content-Disposition"] = f'attachment; filename="{nome}.xlsx"'
         return resposta
+
+
+class RelatorioResultadoEquipamentosVincularView(APIView):
+    """POST /clinica-beleza/relatorios/resultado-equipamentos/vincular/"""
+
+    permission_classes = CLINICA_FINANCEIRO
+
+    def post(self, request):
+        from django.utils import timezone
+
+        from core.audit import registrar_audit_manual
+
+        dados = request.data if isinstance(request.data, dict) else {}
+        try:
+            procedimento_id = int(dados.get("procedimento_id"))
+            equipamento_id = int(dados.get("equipamento_id"))
+            locacao_id = int(dados.get("locacao_id"))
+        except (TypeError, ValueError):
+            return Response({"error": "Informe o atendimento, o equipamento e a locação."}, status=400)
+        try:
+            vinculo = vincular_atendimento_locacao(
+                procedimento_id=procedimento_id,
+                equipamento_id=equipamento_id,
+                locacao_id=locacao_id,
+            )
+        except ValueError as exc:
+            return Response({"error": str(exc)}, status=400)
+        usuario = request.user
+        nome = ""
+        if usuario is not None and getattr(usuario, "is_authenticated", False):
+            nome = (usuario.get_full_name() or usuario.username or "").strip()
+        agora = timezone.localtime()
+        registrar_audit_manual(
+            request,
+            "outro",
+            "Vínculo de equipamento e locação no atendimento",
+            detalhes={
+                **vinculo,
+                "responsavel": nome,
+                "registrado_em": agora.isoformat(),
+            },
+        )
+        return Response({
+            "ok": True,
+            "responsavel": nome,
+            "registrado_em": agora.strftime("%d/%m/%Y %H:%M"),
+        })

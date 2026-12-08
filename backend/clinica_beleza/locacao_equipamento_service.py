@@ -3,11 +3,11 @@
 from datetime import date, datetime, time
 from decimal import Decimal
 
-from django.db import transaction
 from django.db.models import Max, Q
 from django.utils import timezone
 
 from .estoque_equipamento_service import TERCEIROS, _data, _decimal
+from .estoque_service import tenant_atomic
 from .locacao_calculo import (
     MODALIDADES,
     MODALIDADES_ANTIGAS,
@@ -113,14 +113,16 @@ def _periodo_contratado(dados: dict, periodo: str) -> dict:
 
 
 def rotulo_situacao_locacao(locacao: LocacaoEquipamento, hoje=None) -> str:
-    """A situação gravada continua em andamento. A tela distingue o período futuro."""
+    """Rótulo da locação. Não substitui a situação física do equipamento."""
     hoje = hoje or timezone.localdate()
     if locacao.situacao == "finalizada":
-        return "Finalizada"
+        return "Locação finalizada"
     if locacao.situacao == "cancelada":
         return "Cancelada"
     if locacao.data_inicio and locacao.data_inicio > hoje:
         return "Locação futura"
+    if locacao.data_fim and locacao.data_fim < hoje:
+        return "Aguardando finalização"
     return "Locação em andamento"
 
 
@@ -628,7 +630,7 @@ def _url_foto_visor(fechamento: FechamentoLocacao) -> str:
 
 
 def finalizar_locacao(locacao_id: int, dados: dict, *, responsavel_id=None, responsavel_nome="", foto=None) -> FechamentoLocacao:
-    with transaction.atomic():
+    with tenant_atomic():
         locacao = LocacaoEquipamento.objects.select_for_update().filter(pk=locacao_id).first()
         if locacao is None:
             raise LookupError("Locação não encontrada.")
@@ -670,12 +672,6 @@ def finalizar_locacao(locacao_id: int, dados: dict, *, responsavel_id=None, resp
             responsavel_id=responsavel_id,
             responsavel_nome=(responsavel_nome or "")[:200],
         )
-        if foto:
-            from superadmin.models import Loja
-
-            from .estoque_equipamento_service import gravar_foto_visor
-
-            gravar_foto_visor(fechamento, foto, Loja.objects.filter(pk=locacao.loja_id).first())
         fechamento.numero_comprovante = f"CL-{timezone.localdate().year}-{fechamento.id:05d}"
         fechamento.save(update_fields=["numero_comprovante"])
         locacao.situacao = "finalizada"
@@ -686,14 +682,23 @@ def finalizar_locacao(locacao_id: int, dados: dict, *, responsavel_id=None, resp
         if equipamento.propriedade in TERCEIROS and equipamento.situacao in SITUACOES_ATENDIMENTO:
             equipamento.situacao = "a_devolver"
             equipamento.save(update_fields=["situacao", "updated_at"])
-        return fechamento
+    if foto:
+        from superadmin.models import Loja
+
+        from .estoque_equipamento_service import gravar_foto_visor
+
+        try:
+            gravar_foto_visor(fechamento, foto, Loja.objects.filter(pk=fechamento.loja_id).first())
+        except ValueError as exc:
+            fechamento.aviso_foto = str(exc)
+    return fechamento
 
 
 def corrigir_fechamento(fechamento_id: int, dados: dict, *, responsavel_id=None, responsavel_nome="") -> FechamentoLocacao:
     motivo = (dados.get("motivo") or "").strip()
     if len(motivo) < 3:
         raise ValueError("Informe o motivo da correção.")
-    with transaction.atomic():
+    with tenant_atomic():
         fechamento = FechamentoLocacao.objects.select_for_update().filter(pk=fechamento_id).select_related("locacao").first()
         if fechamento is None:
             raise LookupError("Fechamento não encontrado.")

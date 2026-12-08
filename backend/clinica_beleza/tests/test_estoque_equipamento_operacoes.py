@@ -381,5 +381,6 @@ class OperacoesEquipamentoTests(TestCase):
         self.assertEqual(fechamento.condicoes["antecipada_por"], "Marina")
         locacao.refresh_from_db()
         self.assertEqual(locacao.situacao, "finalizada")
+        self.assertEqual(rotulo_situacao_locacao(locacao), "Locação finalizada")
         self.assertEqual(locacao.situacao_devolucao, "")
         self.assertEqual(Despesa.objects.count(), antes)

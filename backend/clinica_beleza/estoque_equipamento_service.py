@@ -61,7 +61,10 @@ def chave_locacao(equipamento_id: int, competencia: str) -> str:
 
 
 MODALIDADES_DISPARO = ("por_disparo", "disparo_isencao", "fixo_disparo")
-PASTA_FOTO_EQUIPAMENTO = "equipamentos"
+# A raiz "equipamentos" é recusada pelo servidor de mídia. A foto fica dentro de fotos/.
+PASTA_FOTO_EQUIPAMENTO = "fotos/equipamentos"
+PASTA_FOTO_VISOR = "fotos/visores"
+_EXTENSOES_FOTO = {".jpg", ".jpeg", ".png", ".webp", ".gif"}
 
 
 def _texto_foto(equipamento: EquipamentoClinica) -> str:
@@ -100,6 +103,16 @@ def url_foto_equipamento(equipamento: EquipamentoClinica, loja) -> str:
     return url
 
 
+def _nome_foto(arquivo, padrao: str) -> str:
+    from pathlib import Path
+
+    nome = (getattr(arquivo, "name", "") or padrao).rsplit("/", 1)[-1].rsplit("\\", 1)[-1]
+    extensao = Path(nome).suffix.lower()
+    if extensao and extensao not in _EXTENSOES_FOTO:
+        raise ValueError("Envie a foto em JPG, PNG ou WEBP.")
+    return nome or padrao
+
+
 def gravar_foto_equipamento(equipamento: EquipamentoClinica, arquivo, loja) -> str:
     from core.media_storage import media_delete_by_url, media_upload, url_midia_sem_assinatura
 
@@ -108,8 +121,8 @@ def gravar_foto_equipamento(equipamento: EquipamentoClinica, arquivo, loja) -> s
     conteudo = arquivo.read()
     if not conteudo:
         raise ValueError("Envie a foto do equipamento.")
-    nome = (getattr(arquivo, "name", "") or "foto.jpg").rsplit("/", 1)[-1].rsplit("\\", 1)[-1]
-    url = media_upload(loja, conteudo, filename=nome or "foto.jpg", folder=PASTA_FOTO_EQUIPAMENTO)
+    nome = _nome_foto(arquivo, "foto.jpg")
+    url = media_upload(loja, conteudo, filename=nome, folder=PASTA_FOTO_EQUIPAMENTO)
     url = url_midia_sem_assinatura(url) if url else ""
     if not url:
         raise ValueError("Não foi possível enviar a foto para o servidor de mídia.")
@@ -130,8 +143,8 @@ def gravar_foto_visor(fechamento, arquivo, loja) -> str:
     conteudo = arquivo.read()
     if not conteudo:
         raise ValueError("Envie a foto do visor.")
-    nome = (getattr(arquivo, "name", "") or "visor.jpg").rsplit("/", 1)[-1].rsplit("\\", 1)[-1]
-    url = media_upload(loja, conteudo, filename=nome or "visor.jpg", folder="equipamentos/visores")
+    nome = _nome_foto(arquivo, "visor.jpg")
+    url = media_upload(loja, conteudo, filename=nome, folder=PASTA_FOTO_VISOR)
     url = url_midia_sem_assinatura(url) if url else ""
     if not url:
         raise ValueError("Não foi possível enviar a foto do visor para o servidor de mídia.")

@@ -288,6 +288,19 @@ class EquipamentoAnexoView(APIView):
         )
         return Response({"id": anexo.id, "nome": anexo.nome}, status=status.HTTP_201_CREATED)
 
+    def get(self, request, pk):
+        from django.http import FileResponse
+
+        ensure_loja_context(request)
+        anexo = EquipamentoAnexo.objects.filter(
+            pk=request.query_params.get("anexo"),
+            equipamento_id=pk,
+        ).first()
+        if anexo is None or not anexo.arquivo:
+            return Response({"error": "Documento não encontrado."}, status=status.HTTP_404_NOT_FOUND)
+        nome = anexo.nome or anexo.arquivo.name.rsplit("/", 1)[-1]
+        return FileResponse(anexo.arquivo.open("rb"), as_attachment=False, filename=nome)
+
     def delete(self, request, pk):
         ensure_loja_context(request)
         anexo_id = request.data.get("anexo_id") or request.query_params.get("anexo")
@@ -470,7 +483,11 @@ class EquipamentoFinalizarView(APIView):
             f"Fechamento da locação {fechamento.numero_comprovante}",
             detalhes={"fechamento_id": fechamento.id, "valor_total": str(fechamento.valor_total)},
         )
-        return Response(serializar_fechamento(fechamento), status=status.HTTP_201_CREATED)
+        payload = serializar_fechamento(fechamento)
+        aviso_foto = getattr(fechamento, "aviso_foto", "")
+        if aviso_foto:
+            payload["aviso_foto"] = aviso_foto
+        return Response(payload, status=status.HTTP_201_CREATED)
 
 
 class FechamentoPdfView(APIView):

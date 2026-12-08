@@ -35,6 +35,14 @@ export default function LojaLayout({
     registrarSincronizacaoAoVoltarOnline();
   }, []);
 
+  useEffect(() => {
+    const valor = avisoVisivel ? "2.5rem" : "0px";
+    document.documentElement.style.setProperty("--lwk-aviso-assinatura", valor);
+    return () => {
+      document.documentElement.style.removeProperty("--lwk-aviso-assinatura");
+    };
+  }, [avisoVisivel]);
+
   // Persistir slug para PWA: ao abrir o app instalado, redirecionar para login da loja
   useEffect(() => {
     if (slug?.trim()) {

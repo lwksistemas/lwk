@@ -93,6 +93,7 @@ interface Equipamento {
     fornecedor_nome: string;
     quantidade?: number;
     horario_encerramento?: string;
+    situacao_rotulo?: string;
     observacoes?: string;
     prorrogacoes?: { motivo: string; quantidade_anterior: number; quantidade_nova: number; responsavel_nome?: string; em?: string }[];
   } | null;
@@ -199,8 +200,16 @@ function linhasPeriodo(item: Equipamento): string[] {
     linhas.push("—");
   }
   const retirada = locacao?.previsao_devolucao || (item.de_terceiro ? item.previsao_devolucao : "");
-  if (retirada) linhas.push(`Retirada prevista em ${dataBr(retirada)}`);
+  if (retirada) {
+    linhas.push("Retirada prevista");
+    linhas.push(dataBr(retirada));
+  }
   return linhas;
+}
+
+function rotuloLocacao(item: Equipamento): string {
+  if (item.propriedade === "proprio") return "—";
+  return item.locacao_aberta?.situacao_rotulo || item.locacoes?.[0]?.situacao_rotulo || "—";
 }
 
 function motivoFinanceiro(item: Equipamento): string {
@@ -544,6 +553,23 @@ export function EstoqueEquipamentosPageContent() {
     setAviso("Nova locação aberta com as condições da anterior. Confira antes de salvar.");
   };
 
+  const abrirDocumento = async (anexo: { id: number; nome: string; arquivo?: string }) => {
+    if (anexo.arquivo?.startsWith("http://") || anexo.arquivo?.startsWith("https://")) {
+      window.open(anexo.arquivo, "_blank", "noopener");
+      return;
+    }
+    if (!atual?.id || anexo.id < 0) return;
+    const res = await clinicaBelezaFetch(`/estoque/equipamentos/${atual.id}/anexos/?anexo=${anexo.id}`);
+    if (!res.ok) {
+      setErro("Não foi possível abrir o documento.");
+      return;
+    }
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    window.open(url, "_blank", "noopener");
+    setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  };
+
   const salvar = async () => {
     setErro("");
     const quantidade = Math.max(Number(form.quantidade || 1), 1);
@@ -577,7 +603,16 @@ export function EstoqueEquipamentosPageContent() {
     if (fotoPendente && data.id) {
       const corpo = new FormData();
       corpo.append("foto", fotoPendente);
-      await clinicaBelezaFetch(`/estoque/equipamentos/${data.id}/foto/`, { method: "POST", body: corpo });
+      const fotoRes = await clinicaBelezaFetch(`/estoque/equipamentos/${data.id}/foto/`, { method: "POST", body: corpo });
+      if (!fotoRes.ok) {
+        const fotoData = await fotoRes.json().catch(() => ({}));
+        setAtual(data);
+        setErro(fotoData.error || "O equipamento foi salvo, mas a foto não foi enviada.");
+        setModo("editar");
+        await carregar();
+        return;
+      }
+      setFotoPendente(null);
     }
     if (data.id && anexosPendentes.length) {
       const locacaoId = data.locacao_aberta?.id;
@@ -786,19 +821,20 @@ export function EstoqueEquipamentosPageContent() {
               <table className="w-full table-fixed text-sm">
                 <thead className="text-left text-[11px] uppercase tracking-wide text-gray-500 bg-gray-50 dark:bg-neutral-800/80">
                   <tr>
-                    <th className="px-3 py-2 font-medium w-[24%]">Equipamento</th>
-                    <th className="px-3 py-2 font-medium w-[12%]">Marca / modelo</th>
-                    <th className="px-3 py-2 font-medium w-[9%]">Série</th>
-                    <th className="px-3 py-2 font-medium w-[10%]">Propriedade</th>
+                    <th className="px-3 py-2 font-medium w-[20%]">Equipamento</th>
+                    <th className="px-3 py-2 font-medium w-[10%]">Marca / modelo</th>
+                    <th className="px-3 py-2 font-medium w-[8%]">Série</th>
+                    <th className="px-3 py-2 font-medium w-[9%]">Propriedade</th>
                     <th className="px-3 py-2 font-medium w-[10%]">Situação</th>
-                    <th className="px-3 py-2 font-medium w-[13%]">Locadora</th>
-                    <th className="px-3 py-2 font-medium w-[18%]">Período</th>
+                    <th className="px-3 py-2 font-medium w-[12%]">Locação</th>
+                    <th className="px-3 py-2 font-medium w-[10%]">Locadora</th>
+                    <th className="px-3 py-2 font-medium w-[17%]">Período</th>
                     <th className="px-2 py-2 w-[4%]" />
                   </tr>
                 </thead>
                 <tbody>
                   {visiveis.length === 0 ? (
-                    <tr><td colSpan={8} className="px-3 py-8 text-center text-gray-500">{vazio}</td></tr>
+                    <tr><td colSpan={9} className="px-3 py-8 text-center text-gray-500">{vazio}</td></tr>
                   ) : visiveis.map((item) => (
                     <tr key={item.id} className="border-t border-gray-100 dark:border-neutral-800">
                       <td className="px-3 py-2 align-top">
@@ -811,6 +847,7 @@ export function EstoqueEquipamentosPageContent() {
                       <td className="px-3 py-2 align-top whitespace-normal break-words">{item.numero_serie || "—"}</td>
                       <td className="px-3 py-2 align-top whitespace-normal break-words">{PROPRIEDADE[item.propriedade]}</td>
                       <td className="px-3 py-2 align-top whitespace-normal break-words">{SITUACAO[item.situacao] || item.situacao}</td>
+                      <td className="px-3 py-2 align-top whitespace-normal break-words">{rotuloLocacao(item)}</td>
                       <td className="px-3 py-2 align-top whitespace-normal break-words" title={item.locacao_aberta?.fornecedor_nome || item.fornecedor_nome || item.proprietario_nome || ""}>{item.locacao_aberta?.fornecedor_nome || item.fornecedor_nome || item.proprietario_nome || "—"}</td>
                       <td className="px-3 py-2 align-top whitespace-normal break-words">
                         {linhasPeriodo(item).map((linha, indice) => <span key={`${item.id}-${indice}`} className="block">{linha}</span>)}
@@ -819,8 +856,8 @@ export function EstoqueEquipamentosPageContent() {
                         <MenuEquipamento
                           item={item}
                           podeEditar={podeEditar}
-                          onVisualizar={() => { preencher(item); setErro(""); setModo("ver"); }}
-                          onEditar={() => { if (!podeEditar) return; preencher(item); setModo("editar"); setErro(""); }}
+                          onVisualizar={() => { preencher(item); setErro(""); setGerenciando(true); setModo("ver"); }}
+                          onEditar={() => { if (!podeEditar) return; preencher(item); setGerenciando(false); setModo("editar"); setErro(""); }}
                           onHistorico={() => { setAtual(item); setModo("historico"); }}
                           onDevolver={() => setConfirma({ tipo: "devolver", item })}
                           onLocacao={() => {
@@ -885,6 +922,7 @@ export function EstoqueEquipamentosPageContent() {
                 }}
                 onAnexar={(arquivo, tipo, locacao) => void anexar(arquivo, tipo, locacao)}
                 onRemoverAnexo={(id) => void removerAnexo(id)}
+                onAbrirDocumento={(anexo) => void abrirDocumento(anexo)}
                 categorias={categorias}
                 procedimentos={procedimentosOpcoes}
                 categoriasIds={categoriasIds}

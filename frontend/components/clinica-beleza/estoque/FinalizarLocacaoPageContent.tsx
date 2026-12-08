@@ -211,16 +211,22 @@ export function FinalizarLocacaoPageContent() {
       }
     }
     if (foto) dados.append("foto_visor", foto);
-    const res = await clinicaBelezaFetch(`/estoque/equipamentos/${equipamentoId}/finalizar/`, { method: "POST", body: dados });
-    const data = await res.json();
-    setSalvando(false);
-    setConfirma(false);
-    if (!res.ok) {
-      setErro(data.error || "Não foi possível finalizar a locação.");
-      return;
+    try {
+      const res = await clinicaBelezaFetch(`/estoque/equipamentos/${equipamentoId}/finalizar/`, { method: "POST", body: dados });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setErro(data.error || "Não foi possível finalizar a locação.");
+        return;
+      }
+      setFoto(null);
+      setConfirma(false);
+      aplicarFechamento(data);
+      if (data.aviso_foto) setErro(data.aviso_foto);
+    } catch {
+      setErro("Não foi possível finalizar a locação.");
+    } finally {
+      setSalvando(false);
     }
-    setFoto(null);
-    aplicarFechamento(data);
   };
 
   const atualizarVisor = async (arquivo?: File, remover = false) => {
@@ -307,6 +313,7 @@ export function FinalizarLocacaoPageContent() {
   const total = fechamento?.valor_total || (disparosInformados ? calculo?.valor_total : "");
   const isenta = Boolean(fechamento?.diaria_isenta ?? calculo?.isenta);
   const bloqueado = Boolean(fechamento);
+  const precisaJustificativa = futura && !bloqueado && motivoAntecipacao.trim().length < 3;
 
   return (
     <>
@@ -316,7 +323,7 @@ export function FinalizarLocacaoPageContent() {
         icon={FileCheck}
         onBack={voltar}
       />
-      <ClinicaBelezaPageContent className="flex flex-col flex-1 min-h-0 !p-0">
+      <ClinicaBelezaPageContent className="!flex !h-full !max-h-full !min-h-0 flex-1 flex-col !p-0">
         <div className="flex-1 min-h-0 overflow-y-auto p-4 md:p-6 space-y-4">
           {erro ? <p className="text-sm text-red-600">{erro}</p> : null}
           <ClinicaBelezaPanel className="p-4 sm:p-5 !bg-white dark:!bg-neutral-900">
@@ -418,6 +425,15 @@ export function FinalizarLocacaoPageContent() {
             <p className={SECTION}>Observações</p>
             <textarea className={ESTOQUE_INPUT_CLASS} rows={3} maxLength={500} value={observacoes} disabled={bloqueado} onChange={(e) => setObservacoes(e.target.value)} placeholder="Informações sobre a conferência da locação. A devolução e o pagamento continuam separados." />
           </ClinicaBelezaPanel>
+          {futura && !bloqueado ? (
+            <ClinicaBelezaPanel className="p-4 sm:p-5 space-y-2 text-sm !bg-white dark:!bg-neutral-900">
+              <p className={SECTION}>Finalização antes do período</p>
+              <p>Esta locação ainda não começou. Ela só pode ser finalizada com autorização e justificativa, que ficam no histórico.</p>
+              <label className="block">Justificativa
+                <input className={ESTOQUE_INPUT_CLASS} value={motivoAntecipacao} onChange={(e) => setMotivoAntecipacao(e.target.value)} placeholder="Por que a locação será encerrada antes do período" />
+              </label>
+            </ClinicaBelezaPanel>
+          ) : null}
           {confirma && calculo && disparosInformados ? (
             <ClinicaBelezaPanel className="p-4 sm:p-5 space-y-2 text-sm !bg-white dark:!bg-neutral-900">
               <p className={SECTION}>Confirmar finalização</p>
@@ -445,15 +461,16 @@ export function FinalizarLocacaoPageContent() {
             <p className="text-sm text-gray-500">Finalizada por {fechamento.responsavel_nome}{fechamento.confirmado_em ? ` em ${formatarDataHora(fechamento.confirmado_em)}` : ""}.</p>
           ) : null}
         </div>
-        <div className="shrink-0 border-t border-gray-200 dark:border-neutral-700 px-4 md:px-6 py-3 flex flex-wrap justify-end gap-2 bg-white dark:bg-neutral-900">
+        <div className="sticky bottom-0 z-10 shrink-0 border-t border-gray-200 dark:border-neutral-700 px-4 md:px-6 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] flex flex-wrap items-center justify-end gap-2 bg-white dark:bg-neutral-900">
+          {erro ? <p className="mr-auto text-sm text-red-600">{erro}</p> : precisaJustificativa ? <p className="mr-auto text-sm text-amber-800 dark:text-amber-200">Informe a justificativa para finalizar uma locação que ainda não começou.</p> : null}
           <button type="button" className={BOTAO} onClick={voltar}>{bloqueado ? "Voltar" : "Cancelar"}</button>
           {confirma ? (
             <>
               <button type="button" className={BOTAO} onClick={() => setConfirma(false)}>Voltar à conferência</button>
-              <button type="button" className="px-4 py-2 text-sm font-medium text-white rounded-lg disabled:opacity-50" style={{ background: "var(--cb-primary, #8B3D52)" }} disabled={salvando || (futura && motivoAntecipacao.trim().length < 3)} onClick={() => void confirmar()}>Confirmar finalização</button>
+              <button type="button" className="px-4 py-2 text-sm font-medium text-white rounded-lg disabled:opacity-50" style={{ background: "var(--cb-primary, #8B3D52)" }} disabled={salvando || precisaJustificativa} onClick={() => void confirmar()}>Confirmar finalização</button>
             </>
           ) : (
-            <button type="button" className="px-4 py-2 text-sm font-medium text-white rounded-lg disabled:opacity-50" style={{ background: "var(--cb-primary, #8B3D52)" }} disabled={bloqueado || salvando || !disparosInformados || leituraInvalida || !calculo} onClick={() => setConfirma(true)}>Confirmar e finalizar locação</button>
+            <button type="button" className="px-4 py-2 text-sm font-medium text-white rounded-lg disabled:opacity-50" style={{ background: "var(--cb-primary, #8B3D52)" }} disabled={bloqueado || salvando || !disparosInformados || leituraInvalida || !calculo || precisaJustificativa} onClick={() => setConfirma(true)}>Confirmar e finalizar locação</button>
           )}
           <button type="button" className={BOTAO} disabled={!fechamento} onClick={() => void abrirPdf(false)}>Imprimir</button>
           <button type="button" className={BOTAO} disabled={!fechamento} onClick={() => void abrirPdf(true)}>Baixar PDF</button>

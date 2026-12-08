@@ -38,7 +38,7 @@ export function ClinicaBelezaShell({
   };
 
   return (
-    <div className="flex h-dvh max-h-dvh overflow-hidden bg-[var(--cb-page-bg,#f7f2f4)] dark:bg-gray-950">
+    <div className="flex h-[calc(100dvh-var(--lwk-aviso-assinatura,0px))] max-h-[calc(100dvh-var(--lwk-aviso-assinatura,0px))] overflow-hidden bg-[var(--cb-page-bg,#f7f2f4)] dark:bg-gray-950">
       <aside className={`hidden lg:flex ${getDesktopSidebarClassName(sidebarCollapsed)}`}>
         <ClinicaBelezaSidebarContent {...sidebarProps} />
       </aside>

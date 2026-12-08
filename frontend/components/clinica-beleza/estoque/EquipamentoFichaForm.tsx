@@ -102,6 +102,7 @@ export function EquipamentoFichaForm({
   anexos,
   onAnexar,
   onRemoverAnexo,
+  onAbrirDocumento,
   categorias,
   procedimentos,
   categoriasIds,
@@ -127,6 +128,7 @@ export function EquipamentoFichaForm({
   anexos: Anexo[];
   onAnexar: (arquivo: File, tipo: string, locacao: boolean) => void;
   onRemoverAnexo: (id: number) => void;
+  onAbrirDocumento: (anexo: Anexo) => void;
   categorias: OpcaoVinculo[];
   procedimentos: OpcaoVinculo[];
   categoriasIds: number[];
@@ -175,8 +177,8 @@ export function EquipamentoFichaForm({
             </>
           ) : null}
         </div>
-        <ListaAnexos titulo={terceiro ? "Documentos desta locação" : "Documentos da máquina"} itens={terceiro ? anexosLocacao : anexosMaquina} leitura={leitura} onRemover={onRemoverAnexo} />
-        {terceiro ? <ListaAnexos titulo="Documentos permanentes da máquina" itens={anexosMaquina} leitura={leitura} onRemover={onRemoverAnexo} /> : null}
+        <ListaAnexos titulo={terceiro ? "Documentos desta locação" : "Documentos da máquina"} itens={terceiro ? anexosLocacao : anexosMaquina} leitura={leitura} onRemover={onRemoverAnexo} onAbrir={onAbrirDocumento} />
+        {terceiro ? <ListaAnexos titulo="Documentos permanentes da máquina" itens={anexosMaquina} leitura={leitura} onRemover={onRemoverAnexo} onAbrir={onAbrirDocumento} /> : null}
         {!leitura ? (
           <div className="flex flex-wrap gap-3 text-sm">
             <label className="inline-flex text-[var(--cb-primary,#8B3D52)] cursor-pointer">
@@ -412,15 +414,17 @@ export function EquipamentoFichaForm({
                 </div>
               );
             })}
-            <label className={LABEL}>{categoriasIds.length ? "Adicionar categoria" : "Categoria de procedimentos"}
-              <select disabled={leitura} className={ESTOQUE_INPUT_CLASS} value="" onChange={(e) => {
-                const id = Number(e.target.value);
-                if (id && !categoriasIds.includes(id)) setCategoriasIds([...categoriasIds, id]);
-              }}>
-                <option value="">{categoriasIds.length ? "Adicionar categoria" : "Escolha a categoria"}</option>
-                {categorias.filter((item) => !categoriasIds.includes(item.id)).map((item) => <option key={item.id} value={item.id}>{item.nome}</option>)}
-              </select>
-            </label>
+            {!leitura ? (
+              <label className={LABEL}>{categoriasIds.length ? "Adicionar categoria" : "Categoria de procedimentos"}
+                <select className={ESTOQUE_INPUT_CLASS} value="" onChange={(e) => {
+                  const id = Number(e.target.value);
+                  if (id && !categoriasIds.includes(id)) setCategoriasIds([...categoriasIds, id]);
+                }}>
+                  <option value="">{categoriasIds.length ? "Adicionar categoria" : "Escolha a categoria"}</option>
+                  {categorias.filter((item) => !categoriasIds.includes(item.id)).map((item) => <option key={item.id} value={item.id}>{item.nome}</option>)}
+                </select>
+              </label>
+            ) : null}
           </div>
         ) : (
           <div className="space-y-2">
@@ -434,23 +438,25 @@ export function EquipamentoFichaForm({
                 </div>
               );
             })}
-            <label className={LABEL}>Procedimento
-              <select disabled={leitura} className={ESTOQUE_INPUT_CLASS} value="" onChange={(e) => {
-                const id = Number(e.target.value);
-                if (id && !procedimentosIds.includes(id)) setProcedimentosIds([...procedimentosIds, id]);
-              }}>
-                <option value="">{procedimentosIds.length ? "Adicionar procedimento" : "Pesquise e escolha o procedimento"}</option>
-                {procedimentos.filter((item) => !procedimentosIds.includes(item.id) && !categoriasIds.some((categoriaId) => {
-                  const categoria = categorias.find((atual) => atual.id === categoriaId);
-                  return categoria ? mesmaCategoria(item.categoria, categoria) : false;
-                })).map((item) => <option key={item.id} value={item.id}>{item.nome}</option>)}
-              </select>
-            </label>
+            {!leitura ? (
+              <label className={LABEL}>Procedimento
+                <select className={ESTOQUE_INPUT_CLASS} value="" onChange={(e) => {
+                  const id = Number(e.target.value);
+                  if (id && !procedimentosIds.includes(id)) setProcedimentosIds([...procedimentosIds, id]);
+                }}>
+                  <option value="">{procedimentosIds.length ? "Adicionar procedimento" : "Pesquise e escolha o procedimento"}</option>
+                  {procedimentos.filter((item) => !procedimentosIds.includes(item.id) && !categoriasIds.some((categoriaId) => {
+                    const categoria = categorias.find((atual) => atual.id === categoriaId);
+                    return categoria ? mesmaCategoria(item.categoria, categoria) : false;
+                  })).map((item) => <option key={item.id} value={item.id}>{item.nome}</option>)}
+                </select>
+              </label>
+            ) : null}
           </div>
         )}
         <div className="flex items-center justify-between rounded-lg bg-emerald-50 dark:bg-emerald-950/30 px-3 py-2 text-sm">
           <span>{unicos.size} procedimento{unicos.size === 1 ? "" : "s"} vinculado{unicos.size === 1 ? "" : "s"}</span>
-          <button type="button" className="text-[var(--cb-primary,#8B3D52)]" onClick={() => setGerenciando(!gerenciando)}>Gerenciar procedimentos</button>
+          <button type="button" className="text-[var(--cb-primary,#8B3D52)]" onClick={() => setGerenciando(!gerenciando)}>{leitura ? "Visualizar procedimentos" : "Gerenciar procedimentos"}</button>
         </div>
         {gerenciando ? (
           <ul className="text-sm space-y-1 max-h-40 overflow-auto">
@@ -472,14 +478,16 @@ export function EquipamentoFichaForm({
   );
 }
 
-function ListaAnexos({ titulo, itens, leitura, onRemover }: { titulo: string; itens: Anexo[]; leitura: boolean; onRemover: (id: number) => void }) {
+function ListaAnexos({ titulo, itens, leitura, onRemover, onAbrir }: { titulo: string; itens: Anexo[]; leitura: boolean; onRemover: (id: number) => void; onAbrir: (anexo: Anexo) => void }) {
   if (!itens.length) return null;
   return (
     <div className="space-y-1 text-sm">
       <p className="text-xs font-medium text-gray-500">{titulo}</p>
       {itens.map((anexo) => (
         <div key={anexo.id} className="flex items-center justify-between gap-2">
-          {anexo.pendente || !anexo.arquivo ? <span className="truncate">{anexo.nome}</span> : <a className="underline truncate" href={anexo.arquivo} target="_blank" rel="noreferrer">{anexo.nome}</a>}
+          {anexo.pendente ? <span className="truncate">{anexo.nome}</span> : (
+            <button type="button" className="underline truncate text-left" onClick={() => onAbrir(anexo)}>{anexo.nome}</button>
+          )}
           {!leitura ? <button type="button" className="text-xs text-red-600" onClick={() => onRemover(anexo.id)}>Remover</button> : null}
         </div>
       ))}

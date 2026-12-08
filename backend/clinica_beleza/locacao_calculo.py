@@ -43,12 +43,25 @@ def dinheiro(valor) -> Decimal:
 
 
 def inteiro_nao_negativo(valor, nome: str) -> int:
-    if valor is None or valor == "":
+    if valor is None or (isinstance(valor, str) and not valor.strip()):
         raise ValueError(f"Informe {nome}.")
-    try:
-        numero = int(valor)
-    except (TypeError, ValueError) as exc:
-        raise ValueError(f"{nome} precisa ser um número inteiro.") from exc
+    if isinstance(valor, bool):
+        raise ValueError(f"{nome} precisa ser um número inteiro.")
+    if isinstance(valor, str):
+        texto = valor.strip()
+        if not texto.lstrip("-").isdigit():
+            raise ValueError(f"{nome} precisa ser um número inteiro.")
+        numero = int(texto)
+    elif isinstance(valor, int):
+        numero = valor
+    else:
+        try:
+            dec = Decimal(str(valor))
+        except Exception as exc:
+            raise ValueError(f"{nome} precisa ser um número inteiro.") from exc
+        if dec != dec.to_integral_value():
+            raise ValueError(f"{nome} precisa ser um número inteiro.")
+        numero = int(dec)
     if numero < 0:
         raise ValueError(f"{nome} não pode ser negativo.")
     return numero

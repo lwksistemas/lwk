@@ -374,7 +374,6 @@ class ProtocoloPersonalizadoPendentesView(APIView):
             .prefetch_related("procedimentos__procedure", "distribuicao_sessoes")
             .order_by("-created_at")
         )
-        from .models import ProtocoloContrato
         from .pacote_quantidades import disponivel_por_procedimento
         from .protocolo_personalizado import mapa_quantidades_pacote
 

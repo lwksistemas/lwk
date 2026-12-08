@@ -345,7 +345,7 @@ class OperacoesEquipamentoTests(TestCase):
         self.assertEqual(locacao.situacao, "finalizada")
         self.assertEqual(locacao.data_inicio.isoformat(), "2026-12-08")
         self.assertEqual(locacao.valor_fixo, Decimal("1700"))
-        LocacaoEquipamento.objects.create(
+        rascunho = LocacaoEquipamento.objects.create(
             loja_id=LOJA,
             equipamento=salva,
             numero=2,
@@ -354,6 +354,28 @@ class OperacoesEquipamentoTests(TestCase):
         salva.situacao = "disponivel"
         salva.data_entrada = None
         salva.save(update_fields=["situacao", "data_entrada", "updated_at"])
+        tentativa = salvar_equipamento(
+            {
+                "nome": "Periodo fechado",
+                "propriedade": "alugado",
+                "situacao": "em_uso",
+                "data_entrada": "2026-12-20",
+                "modalidade": "valor_fixo",
+                "periodo": "diario",
+                "quantidade": 4,
+                "valor_fixo": "50",
+            },
+            loja_id=LOJA,
+            equipamento_id=ficha.id,
+        )
+        rascunho.refresh_from_db()
+        locacao.refresh_from_db()
+        tentativa.refresh_from_db()
+        self.assertIsNone(rascunho.data_inicio)
+        self.assertEqual(rascunho.valor_fixo, Decimal("0"))
+        self.assertEqual(locacao.data_inicio.isoformat(), "2026-12-08")
+        self.assertEqual(locacao.valor_fixo, Decimal("1700"))
+        self.assertEqual(tentativa.situacao, "disponivel")
         corrigir_rascunho_de_locacao_finalizada(salva)
         salva.refresh_from_db()
         self.assertEqual(salva.situacao, "a_devolver")

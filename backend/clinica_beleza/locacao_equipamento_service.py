@@ -366,6 +366,14 @@ def sincronizar_locacao_da_ficha(equipamento: EquipamentoClinica, dados: dict, *
     aberta = locacao_aberta(equipamento)
     if aberta is None and not abrir_nova and equipamento.locacoes.exists():
         return None
+    if (
+        aberta is not None
+        and aberta.data_inicio is None
+        and not abrir_nova
+        and not dados.get("confirmar_nova_locacao")
+        and equipamento.locacoes.filter(situacao="finalizada").exists()
+    ):
+        return aberta
     if aberta and aberta.situacao != "em_andamento":
         return aberta
     comerciais = _campos_comerciais(dados, (dados.get("modalidade_locacao") or equipamento.modalidade_locacao or ""))

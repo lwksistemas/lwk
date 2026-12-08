@@ -339,7 +339,7 @@ def salvar_equipamento(dados: dict, *, loja_id: int, equipamento_id: int | None 
             campos["numero_nota"] = equipamento.numero_nota
             campos["numero_remessa"] = equipamento.numero_remessa
             campos["numero_contrato"] = equipamento.numero_contrato
-        campos = _preservar_locacao_finalizada(equipamento, campos)
+        campos = _preservar_locacao_finalizada(equipamento, campos, dados)
         for campo, valor in campos.items():
             if campo == "loja_id":
                 continue
@@ -352,24 +352,25 @@ def salvar_equipamento(dados: dict, *, loja_id: int, equipamento_id: int | None 
     return equipamento
 
 
-def _preservar_locacao_finalizada(equipamento: EquipamentoClinica, campos: dict) -> dict:
+def _preservar_locacao_finalizada(equipamento: EquipamentoClinica, campos: dict, dados: dict | None = None) -> dict:
     """Salvar a ficha depois do fechamento não reabre a locação nem apaga o período."""
     from .locacao_equipamento_service import locacao_aberta
 
-    if locacao_aberta(equipamento) is not None:
+    aberta = locacao_aberta(equipamento)
+    if aberta is not None and aberta.data_inicio is not None:
         return campos
-    ultima = equipamento.locacoes.order_by("-numero", "-id").first()
-    if ultima is None or ultima.situacao != "finalizada":
+    finalizada = equipamento.locacoes.filter(situacao="finalizada").order_by("-numero", "-id").first()
+    if finalizada is None:
         return campos
-    if equipamento.situacao in ("a_devolver", "devolvido"):
+    if not (dados or {}).get("confirmar_nova_locacao"):
         campos["situacao"] = equipamento.situacao
     campos["fornecedor"] = equipamento.fornecedor
     campos["proprietario_nome"] = equipamento.proprietario_nome
     campos["proprietario_documento"] = equipamento.proprietario_documento
     if not campos.get("data_entrada"):
-        campos["data_entrada"] = equipamento.data_entrada
+        campos["data_entrada"] = equipamento.data_entrada or finalizada.data_inicio
     if campos.get("previsao_devolucao") is None:
-        campos["previsao_devolucao"] = equipamento.previsao_devolucao
+        campos["previsao_devolucao"] = equipamento.previsao_devolucao or finalizada.previsao_devolucao
     return campos
 
 

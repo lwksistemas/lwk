@@ -96,7 +96,15 @@ interface Equipamento {
     previsao_devolucao: string | null;
     fornecedor_nome: string;
     quantidade?: number;
+    horario_inicio?: string;
     horario_encerramento?: string;
+    valor_fixo?: string;
+    valor_disparo?: string;
+    valor_disparo_abaixo?: string;
+    valor_hora?: string;
+    valor_utilizacao?: string;
+    minimo_disparos?: number;
+    observacoes?: string;
     situacao_rotulo?: string;
     situacao_devolucao?: string;
     devolucao_em?: string | null;
@@ -104,7 +112,7 @@ interface Equipamento {
     observacoes?: string;
     prorrogacoes?: { motivo: string; quantidade_anterior: number; quantidade_nova: number; responsavel_nome?: string; em?: string }[];
   } | null;
-  locacoes?: { id: number; numero: number; fornecedor_nome: string; data_inicio: string | null; data_fim?: string | null; data_encerramento: string | null; previsao_devolucao?: string | null; quantidade?: number; periodo?: string; horario_encerramento?: string; modalidade: string; situacao: string; situacao_rotulo?: string; situacao_conferencia: string; situacao_devolucao: string; devolucao_em?: string | null; devolucao_responsavel?: string; devolucao_representante?: string; devolucao_condicao_rotulo?: string; devolucao_observacao?: string; devolucao_foto?: string; prorrogacoes?: { motivo: string; quantidade_anterior: number; quantidade_nova: number; responsavel_nome?: string }[]; fechamento: { id: number; valor_total: string; total_disparos: number | null; quantidade: number; responsavel_nome: string; motivo_antecipacao?: string; confirmado_em?: string | null; conferencia_em?: string | null; conferencia_responsavel?: string; conferencia_representante?: string; conferencia_observacao?: string; conferencia_motivo?: string } | null; lancamento_id?: number | null; lancamentos?: Lancamento[] }[];
+  locacoes?: { id: number; numero: number; fornecedor_nome: string; data_inicio: string | null; data_fim?: string | null; data_encerramento: string | null; previsao_devolucao?: string | null; quantidade?: number; periodo?: string; horario_inicio?: string; horario_encerramento?: string; modalidade: string; valor_fixo?: string; valor_disparo?: string; valor_disparo_abaixo?: string; valor_hora?: string; valor_utilizacao?: string; minimo_disparos?: number; observacoes?: string; situacao: string; situacao_rotulo?: string; situacao_conferencia: string; situacao_devolucao: string; devolucao_em?: string | null; devolucao_responsavel?: string; devolucao_representante?: string; devolucao_condicao_rotulo?: string; devolucao_observacao?: string; devolucao_foto?: string; prorrogacoes?: { motivo: string; quantidade_anterior: number; quantidade_nova: number; responsavel_nome?: string }[]; fechamento: { id: number; valor_total: string; total_disparos: number | null; quantidade: number; responsavel_nome: string; motivo_antecipacao?: string; confirmado_em?: string | null; conferencia_em?: string | null; conferencia_responsavel?: string; conferencia_representante?: string; conferencia_observacao?: string; conferencia_motivo?: string } | null; lancamento_id?: number | null; lancamentos?: Lancamento[] }[];
   categorias?: { id: number; nome: string }[];
   procedimentos_ids?: number[];
   anexos: Anexo[];
@@ -490,6 +498,7 @@ export function EstoqueEquipamentosPageContent() {
   const [produtos, setProdutos] = useState<ProdutoEquipamento[]>([]);
   const [modo, setModo] = useState<Modo>("lista");
   const [atual, setAtual] = useState<Equipamento | null>(null);
+  const [editandoNova, setEditandoNova] = useState(false);
   const [form, setForm] = useState(VAZIO);
   const [erro, setErro] = useState("");
   const [aviso, setAviso] = useState("");
@@ -709,7 +718,11 @@ export function EstoqueEquipamentosPageContent() {
     });
   }, [busca, filtroPropriedade, filtroSituacao, indicador, lista]);
 
-  const preencher = (item: Equipamento) => {
+  const preencher = (item: Equipamento, opcoes?: { nova?: boolean }) => {
+    const visivel = opcoes?.nova ? null : locacaoVisivel(item);
+    const fechada = visivel?.situacao === "finalizada" ? visivel : null;
+    const dia = (valor?: string | null) => (valor || "").slice(0, 10);
+    setEditandoNova(Boolean(opcoes?.nova));
     setAtual(item);
     setForm({
       nome: item.nome,
@@ -721,8 +734,8 @@ export function EstoqueEquipamentosPageContent() {
       fornecedor_id: item.fornecedor_id || "",
       proprietario_nome: item.proprietario_nome,
       proprietario_documento: item.proprietario_documento,
-      data_entrada: item.data_entrada || "",
-      previsao_devolucao: item.previsao_devolucao || "",
+      data_entrada: dia(fechada?.data_inicio || item.data_entrada),
+      previsao_devolucao: dia(fechada?.previsao_devolucao || item.previsao_devolucao),
       modalidade_locacao: item.modalidade_locacao,
       situacao: item.situacao,
       numero_nota: item.numero_nota,
@@ -731,23 +744,23 @@ export function EstoqueEquipamentosPageContent() {
       chave_nfe: item.chave_nfe,
       observacoes: item.observacoes,
       produto_id: item.produto_id || "",
-      modalidade: item.modalidade || (item.modalidade_locacao === "por_uso" ? "por_utilizacao" : item.modalidade_locacao === "mensal" ? "valor_fixo" : item.propriedade === "alugado" ? "valor_fixo" : ""),
-      periodo: item.periodo || (item.modalidade_locacao === "mensal" ? "mensal" : "diario"),
-      minimo_disparos: item.minimo_disparos ? String(item.minimo_disparos) : "",
-      valor_utilizacao: moedaCampo(item.valor_utilizacao),
-      observacoes_locacao: item.locacao_aberta?.observacoes || "",
-      quantidade: String(item.quantidade || item.locacao_aberta?.quantidade || 1),
-      data_fim: item.data_fim || item.locacao_aberta?.data_fim || "",
-      horario_inicio: item.horario_inicio || "",
-      horario_encerramento: item.horario_encerramento || "",
+      modalidade: fechada?.modalidade || item.modalidade || (item.modalidade_locacao === "por_uso" ? "por_utilizacao" : item.modalidade_locacao === "mensal" ? "valor_fixo" : item.propriedade === "alugado" ? "valor_fixo" : ""),
+      periodo: fechada?.periodo || item.periodo || (item.modalidade_locacao === "mensal" ? "mensal" : "diario"),
+      minimo_disparos: String(fechada?.minimo_disparos || item.minimo_disparos || ""),
+      valor_utilizacao: moedaCampo(fechada?.valor_utilizacao || item.valor_utilizacao),
+      observacoes_locacao: fechada?.observacoes || item.locacao_aberta?.observacoes || "",
+      quantidade: String(fechada?.quantidade || item.quantidade || item.locacao_aberta?.quantidade || 1),
+      data_fim: dia(fechada?.data_fim || item.data_fim || item.locacao_aberta?.data_fim),
+      horario_inicio: fechada?.horario_inicio || item.horario_inicio || "",
+      horario_encerramento: fechada?.horario_encerramento || item.horario_encerramento || "",
       motivo_prorrogacao: "",
       valor: moedaCampo(item.valor),
-      valor_fixo: moedaCampo(item.valor_fixo || (Number(item.valor) > 0 ? item.valor : "")),
-      valor_disparo: moedaCampo(item.valor_disparo),
-      valor_disparo_abaixo: moedaCampo(item.valor_disparo_abaixo),
-      valor_hora: moedaCampo(item.valor_hora),
+      valor_fixo: moedaCampo(fechada?.valor_fixo || item.valor_fixo || (Number(item.valor) > 0 ? item.valor : "")),
+      valor_disparo: moedaCampo(fechada?.valor_disparo || item.valor_disparo),
+      valor_disparo_abaixo: moedaCampo(fechada?.valor_disparo_abaixo || item.valor_disparo_abaixo),
+      valor_hora: moedaCampo(fechada?.valor_hora || item.valor_hora),
     });
-    setQuantidadeOriginal(item.locacao_aberta ? Number(item.quantidade || item.locacao_aberta.quantidade || 1) : 0);
+    setQuantidadeOriginal(opcoes?.nova || item.locacao_aberta?.data_inicio ? Number(item.quantidade || item.locacao_aberta?.quantidade || 1) : 0);
     setAnexosPendentes([]);
     setExigeAnvisa(Boolean(item.exige_anvisa || item.registro_anvisa));
     setFotoPendente(null);
@@ -767,6 +780,7 @@ export function EstoqueEquipamentosPageContent() {
     setQuantidadeOriginal(0);
     setCategoriasIds([]);
     setProcedimentosIds([]);
+    setEditandoNova(false);
     setErro("");
     setAviso("");
   };
@@ -787,6 +801,12 @@ export function EstoqueEquipamentosPageContent() {
 
   const novaLocacao = async (item: Equipamento) => {
     setErro("");
+    if (item.locacao_aberta && !item.locacao_aberta.data_inicio) {
+      preencher(item, { nova: true });
+      setModo("editar");
+      setAviso("Nova locação em aberto. Informe o período e salve. A locação finalizada permanece no histórico.");
+      return;
+    }
     const res = await clinicaBelezaFetch(`/estoque/equipamentos/${item.id}/locacoes/`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
     const data = await res.json();
     if (!res.ok) {
@@ -794,7 +814,7 @@ export function EstoqueEquipamentosPageContent() {
       return;
     }
     await carregar();
-    preencher(data);
+    preencher(data, { nova: true });
     setModo("editar");
     setAviso("Nova locação aberta com as condições da anterior. Confira antes de salvar.");
   };
@@ -839,6 +859,7 @@ export function EstoqueEquipamentosPageContent() {
         procedimentos: procedimentosIds,
         valor: form.propriedade === "proprio" ? form.valor : form.valor_fixo,
         motivo_prorrogacao: quantidade > quantidadeOriginal ? form.motivo_prorrogacao : "",
+        confirmar_nova_locacao: editandoNova,
       }),
     });
     const data = await res.json();
@@ -1118,7 +1139,7 @@ export function EstoqueEquipamentosPageContent() {
                 form={form}
                 setForm={(proxima) => setForm((atual) => ({ ...atual, ...proxima }))}
                 leitura={leitura}
-                locacaoTravada={Boolean(atual && !atual.locacao_aberta && (atual.situacao === "a_devolver" || atual.situacao === "devolvido") && atual.locacoes?.some((locacao) => locacao.situacao === "finalizada"))}
+                locacaoTravada={Boolean(atual && !editandoNova && locacaoVisivel(atual)?.situacao === "finalizada")}
                 exigeAnvisa={exigeAnvisa}
                 setExigeAnvisa={setExigeAnvisa}
                 fornecedores={fornecedores}
@@ -1410,10 +1431,10 @@ function MenuEquipamento({
   if (podeEditar) opcoes.push({ id: "editar", label: "Editar", icon: Pencil, run: onEditar });
   if (podeEditar) opcoes.push({ id: "duplicar", label: "Duplicar cadastro", icon: Copy, run: onDuplicar });
   opcoes.push({ id: "historico", label: "Histórico de locações", icon: History, run: onHistorico });
-  if (podeEditar && item.locacao_aberta) {
+  if (podeEditar && item.locacao_aberta?.data_inicio) {
     opcoes.push({ id: "finalizar", label: "Finalizar locação", icon: FileCheck, run: onFinalizar });
   }
-  if (podeEditar && item.de_terceiro && !item.locacao_aberta && (item.situacao === "disponivel" || item.situacao === "devolvido")) {
+  if (podeEditar && item.de_terceiro && (item.situacao === "disponivel" || item.situacao === "devolvido") && (!item.locacao_aberta || !item.locacao_aberta.data_inicio)) {
     opcoes.push({ id: "nova", label: "Nova locação", icon: Copy, run: onNovaLocacao });
   }
   if (item.locacoes?.some((locacao) => locacao.fechamento)) {

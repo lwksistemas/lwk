@@ -164,36 +164,36 @@ export function EquipamentoFichaForm({
         <p className={SECTION}>Documentação</p>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <label className={LABEL}>Número da nota fiscal
-            <input disabled={leitura} className={ESTOQUE_INPUT_CLASS} value={form.numero_nota} onChange={(e) => setForm({ ...form, numero_nota: e.target.value })} />
+            <input disabled={edicaoLocacao} className={ESTOQUE_INPUT_CLASS} value={form.numero_nota} onChange={(e) => setForm({ ...form, numero_nota: e.target.value })} />
           </label>
           <label className={LABEL}>Chave da NF-e
-            <input disabled={leitura} className={ESTOQUE_INPUT_CLASS} value={form.chave_nfe} onChange={(e) => setForm({ ...form, chave_nfe: e.target.value })} />
+            <input disabled={edicaoLocacao} className={ESTOQUE_INPUT_CLASS} value={form.chave_nfe} onChange={(e) => setForm({ ...form, chave_nfe: e.target.value })} />
           </label>
           {terceiro ? (
             <>
               <label className={LABEL}>Documento de remessa
-                <input disabled={leitura} className={ESTOQUE_INPUT_CLASS} value={form.numero_remessa} onChange={(e) => setForm({ ...form, numero_remessa: e.target.value })} />
+                <input disabled={edicaoLocacao} className={ESTOQUE_INPUT_CLASS} value={form.numero_remessa} onChange={(e) => setForm({ ...form, numero_remessa: e.target.value })} />
               </label>
               <label className={LABEL}>Número do contrato
-                <input disabled={leitura} className={ESTOQUE_INPUT_CLASS} value={form.numero_contrato} onChange={(e) => setForm({ ...form, numero_contrato: e.target.value })} />
+                <input disabled={edicaoLocacao} className={ESTOQUE_INPUT_CLASS} value={form.numero_contrato} onChange={(e) => setForm({ ...form, numero_contrato: e.target.value })} />
               </label>
             </>
           ) : null}
         </div>
-        <ListaAnexos titulo={terceiro ? "Documentos desta locação" : "Documentos da máquina"} itens={terceiro ? anexosLocacao : anexosMaquina} leitura={leitura} onRemover={onRemoverAnexo} onAbrir={onAbrirDocumento} />
+        <ListaAnexos titulo={terceiro ? "Documentos desta locação" : "Documentos da máquina"} itens={terceiro ? anexosLocacao : anexosMaquina} leitura={edicaoLocacao} onRemover={onRemoverAnexo} onAbrir={onAbrirDocumento} />
         {terceiro ? <ListaAnexos titulo="Documentos permanentes da máquina" itens={anexosMaquina} leitura={leitura} onRemover={onRemoverAnexo} onAbrir={onAbrirDocumento} /> : null}
         {!leitura ? (
           <div className="flex flex-wrap gap-3 text-sm">
-            <label className="inline-flex text-[var(--cb-primary,#8B3D52)] cursor-pointer">
-              {terceiro ? "Anexar nesta locação" : "Adicionar anexo"}
-              <input type="file" className="hidden" onChange={(e) => e.target.files?.[0] && onAnexar(e.target.files[0], "outro", terceiro)} />
-            </label>
-            {terceiro ? (
-              <label className="inline-flex text-gray-500 cursor-pointer">
-                Anexar na máquina
-                <input type="file" className="hidden" onChange={(e) => e.target.files?.[0] && onAnexar(e.target.files[0], "outro", false)} />
+            {terceiro && !edicaoLocacao ? (
+              <label className="inline-flex text-[var(--cb-primary,#8B3D52)] cursor-pointer">
+                Anexar nesta locação
+                <input type="file" className="hidden" onChange={(e) => e.target.files?.[0] && onAnexar(e.target.files[0], "outro", true)} />
               </label>
             ) : null}
+            <label className={`inline-flex cursor-pointer ${terceiro ? "text-gray-500" : "text-[var(--cb-primary,#8B3D52)]"}`}>
+              {terceiro ? "Anexar na máquina" : "Adicionar anexo"}
+              <input type="file" className="hidden" onChange={(e) => e.target.files?.[0] && onAnexar(e.target.files[0], "outro", false)} />
+            </label>
           </div>
         ) : null}
       </ClinicaBelezaPanel>

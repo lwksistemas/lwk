@@ -787,6 +787,8 @@ class LocacaoEquipamento(LojaIsolationMixin, models.Model):
     devolucao_responsavel = models.CharField(max_length=200, blank=True, default="")
     devolucao_representante = models.CharField(max_length=200, blank=True, default="")
     devolucao_observacao = models.TextField(blank=True, default="")
+    devolucao_condicao = models.CharField(max_length=40, blank=True, default="")
+    devolucao_foto = models.CharField(max_length=500, blank=True, default="")
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 

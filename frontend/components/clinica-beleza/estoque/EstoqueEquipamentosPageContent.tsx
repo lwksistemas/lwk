@@ -10,7 +10,7 @@ import { clinicaBelezaFetch } from "@/lib/clinica-beleza-api";
 import { ESTOQUE_INPUT_CLASS } from "@/components/clinica-beleza/estoque/estoque-types";
 import { EquipamentoFichaForm, FotoEquipamento, type FichaEquipamento, type OpcaoVinculo } from "@/components/clinica-beleza/estoque/EquipamentoFichaForm";
 import { arquivoDeDataUrl, arquivoParaDataUrl, guardarRascunho, lerRascunho, limparRascunho } from "@/components/clinica-beleza/estoque/equipamento-rascunho";
-import { dataFimContratada, moedaCampo, unidadeContratada, usaDisparo } from "@/components/clinica-beleza/estoque/equipamento-locacao";
+import { MODALIDADES, dataFimContratada, moedaCampo, unidadeContratada, usaDisparo } from "@/components/clinica-beleza/estoque/equipamento-locacao";
 import { EstoqueIndicadorChip } from "@/components/clinica-beleza/estoque/EstoqueIndicadorChip";
 import { calcularPosicaoMenuAcoes, MENU_ACOES_LARGURA } from "@/lib/estoque-menu-posicao";
 import { formatCurrency } from "@/lib/financeiro-helpers";
@@ -94,10 +94,12 @@ interface Equipamento {
     quantidade?: number;
     horario_encerramento?: string;
     situacao_rotulo?: string;
+    situacao_devolucao?: string;
+    devolucao_em?: string | null;
     observacoes?: string;
     prorrogacoes?: { motivo: string; quantidade_anterior: number; quantidade_nova: number; responsavel_nome?: string; em?: string }[];
   } | null;
-  locacoes?: { id: number; numero: number; fornecedor_nome: string; data_inicio: string | null; data_fim?: string | null; data_encerramento: string | null; quantidade?: number; modalidade: string; situacao: string; situacao_rotulo?: string; situacao_conferencia: string; situacao_devolucao: string; prorrogacoes?: { motivo: string; quantidade_anterior: number; quantidade_nova: number; responsavel_nome?: string }[]; fechamento: { id: number; valor_total: string; total_disparos: number | null; quantidade: number; responsavel_nome: string; motivo_antecipacao?: string; confirmado_em?: string | null } | null }[];
+  locacoes?: { id: number; numero: number; fornecedor_nome: string; data_inicio: string | null; data_fim?: string | null; data_encerramento: string | null; previsao_devolucao?: string | null; quantidade?: number; periodo?: string; horario_encerramento?: string; modalidade: string; situacao: string; situacao_rotulo?: string; situacao_conferencia: string; situacao_devolucao: string; devolucao_em?: string | null; devolucao_responsavel?: string; devolucao_representante?: string; devolucao_condicao_rotulo?: string; devolucao_observacao?: string; devolucao_foto?: string; prorrogacoes?: { motivo: string; quantidade_anterior: number; quantidade_nova: number; responsavel_nome?: string }[]; fechamento: { id: number; valor_total: string; total_disparos: number | null; quantidade: number; responsavel_nome: string; motivo_antecipacao?: string; confirmado_em?: string | null } | null }[];
   categorias?: { id: number; nome: string }[];
   procedimentos_ids?: number[];
   anexos: Anexo[];
@@ -185,12 +187,22 @@ function dataBr(valor: string | null | undefined): string {
   return `${dia}/${mes}/${ano}`;
 }
 
+function dataHoraBr(valor: string | null | undefined): string {
+  if (!valor) return "";
+  const hora = valor.length > 10 ? valor.slice(11, 16) : "";
+  return hora ? `${dataBr(valor)} às ${hora}` : dataBr(valor);
+}
+
+function locacaoVisivel(item: Equipamento) {
+  return item.locacao_aberta || item.locacoes?.[0] || null;
+}
+
 function linhasPeriodo(item: Equipamento): string[] {
-  const locacao = item.locacao_aberta;
+  const locacao = locacaoVisivel(item);
   const linhas: string[] = [];
   if (locacao?.data_inicio) {
     const quantidade = Math.max(Number(locacao.quantidade || 1), 1);
-    const unidade = unidadeContratada(locacao.periodo || "diario", quantidade);
+    const unidade = unidadeContratada(locacao.periodo || item.periodo || "diario", quantidade);
     const inicio = locacao.data_inicio.slice(0, 10);
     const fim = (locacao.data_fim || "").slice(0, 10);
     const data = !fim || inicio === fim ? dataBr(inicio) : `${dataBr(inicio)} a ${dataBr(fim)}`;
@@ -204,6 +216,9 @@ function linhasPeriodo(item: Equipamento): string[] {
     linhas.push("Retirada prevista");
     linhas.push(dataBr(retirada));
   }
+  const devolvida = locacao && "devolucao_em" in locacao ? locacao.devolucao_em : "";
+  if (devolvida) linhas.push(`Devolvido em ${dataHoraBr(devolvida)}`);
+  else if (item.situacao === "devolvido" && item.data_devolucao) linhas.push(`Devolvido em ${dataBr(item.data_devolucao)}`);
   return linhas;
 }
 
@@ -229,10 +244,176 @@ function devolucaoProxima(item: Equipamento): boolean {
   return data.getTime() <= limite.getTime();
 }
 
+function rotuloModalidade(valor: string | undefined): string {
+  return MODALIDADES.find(([codigo]) => codigo === valor)?.[1] || valor || "—";
+}
+
 function textoMoeda(valor: string): string {
   const numero = Number(valor || 0);
   if (!Number.isFinite(numero) || numero <= 0) return "—";
   return formatCurrency(numero);
+}
+
+function agoraCampos() {
+  const agora = new Date();
+  const pad = (valor: number) => String(valor).padStart(2, "0");
+  return {
+    data: `${agora.getFullYear()}-${pad(agora.getMonth() + 1)}-${pad(agora.getDate())}`,
+    hora: `${pad(agora.getHours())}:${pad(agora.getMinutes())}`,
+    competencia: `${agora.getFullYear()}-${pad(agora.getMonth() + 1)}`,
+  };
+}
+
+const CONDICOES_DEVOLUCAO = [
+  ["boas", "Boas condições"],
+  ["avaria_leve", "Avaria leve"],
+  ["avaria_relevante", "Avaria relevante"],
+  ["incompleto", "Incompleto"],
+] as const;
+
+function ModalDevolucao({ item, onFechar, onConfirmou }: { item: Equipamento; onFechar: () => void; onConfirmou: (aviso: string) => void }) {
+  const inicio = agoraCampos();
+  const [data, setData] = useState(inicio.data);
+  const [hora, setHora] = useState(inicio.hora);
+  const [representante, setRepresentante] = useState("");
+  const [condicao, setCondicao] = useState("boas");
+  const [observacao, setObservacao] = useState("");
+  const [foto, setFoto] = useState<File | null>(null);
+  const [preview, setPreview] = useState("");
+  const [erro, setErro] = useState("");
+  const [salvando, setSalvando] = useState(false);
+  const locacao = locacaoVisivel(item);
+
+  const confirmar = async () => {
+    if (representante.trim().length < 2) {
+      setErro("Informe o representante que recebeu o equipamento.");
+      return;
+    }
+    setSalvando(true);
+    setErro("");
+    const corpo = new FormData();
+    corpo.append("data_devolucao", data);
+    corpo.append("horario_devolucao", hora);
+    corpo.append("representante", representante.trim());
+    corpo.append("condicao", condicao);
+    corpo.append("observacao", observacao);
+    if (foto) corpo.append("foto", foto);
+    const res = await clinicaBelezaFetch(`/estoque/equipamentos/${item.id}/devolver/`, { method: "POST", body: corpo });
+    const resposta = await res.json().catch(() => ({}));
+    setSalvando(false);
+    if (!res.ok) {
+      setErro(resposta.error || "Não foi possível registrar a devolução.");
+      return;
+    }
+    onConfirmou("Devolução registrada. O estoque, o cálculo e o pagamento não foram alterados.");
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-3 sm:p-4" onClick={onFechar}>
+      <div className="w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-xl bg-white dark:bg-neutral-900 p-4 sm:p-5 space-y-3" role="dialog" aria-modal="true" aria-labelledby="titulo-devolucao" onClick={(evento) => evento.stopPropagation()}>
+        <p id="titulo-devolucao" className="text-lg font-bold text-[var(--cb-primary,#8B3D52)]">Registrar devolução</p>
+        <div className="flex items-center gap-3">
+          <div className="h-14 w-14 shrink-0"><FotoEquipamento src={item.foto} tamanho="ficha" /></div>
+          <div className="min-w-0 text-sm">
+            <p className="font-semibold">{item.nome}</p>
+            <p>{[item.marca, item.modelo].filter(Boolean).join(" ") || "—"}</p>
+            <p>Série: {item.numero_serie || "—"}</p>
+            <p>Locadora: {locacao?.fornecedor_nome || item.fornecedor_nome || item.proprietario_nome || "—"}</p>
+          </div>
+        </div>
+        <div className="grid grid-cols-2 gap-3">
+          <label className={LABEL}>Data da devolução
+            <input type="date" className={ESTOQUE_INPUT_CLASS} value={data} onChange={(e) => setData(e.target.value)} />
+          </label>
+          <label className={LABEL}>Horário
+            <input type="time" className={ESTOQUE_INPUT_CLASS} value={hora} onChange={(e) => setHora(e.target.value)} />
+          </label>
+        </div>
+        <p className="text-xs text-gray-500">Preenchidos com o horário atual. Quem pode editar o estoque pode ajustar a data e o horário.</p>
+        <label className={LABEL}>Representante que recebeu
+          <input className={ESTOQUE_INPUT_CLASS} value={representante} onChange={(e) => setRepresentante(e.target.value)} />
+        </label>
+        <label className={LABEL}>Condição do equipamento
+          <select className={ESTOQUE_INPUT_CLASS} value={condicao} onChange={(e) => setCondicao(e.target.value)}>
+            {CONDICOES_DEVOLUCAO.map(([valor, rotulo]) => <option key={valor} value={valor}>{rotulo}</option>)}
+          </select>
+        </label>
+        <label className={LABEL}>Observações
+          <textarea className={ESTOQUE_INPUT_CLASS} rows={3} value={observacao} onChange={(e) => setObservacao(e.target.value)} />
+        </label>
+        <label className={LABEL}>Foto da devolução (opcional)
+          <input type="file" accept="image/jpeg,image/png,image/webp" className="block text-sm" onChange={(e) => {
+            const arquivo = e.target.files?.[0] || null;
+            setFoto(arquivo);
+            setPreview(arquivo ? URL.createObjectURL(arquivo) : "");
+          }} />
+        </label>
+        {preview ? <img src={preview} alt="" className="h-24 w-24 rounded object-cover" /> : null}
+        {erro ? <p className="text-sm text-red-600">{erro}</p> : null}
+        <div className="flex justify-end gap-2">
+          <button type="button" className="px-4 py-2 text-sm rounded-lg border" onClick={onFechar}>Cancelar</button>
+          <button type="button" className="px-4 py-2 text-sm font-medium text-white rounded-lg disabled:opacity-50" style={{ backgroundColor: "var(--cb-primary, #8B3D52)" }} disabled={salvando} onClick={() => void confirmar()}>Confirmar devolução</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function ModalFinanceiro({ item, onFechar, onConfirmou }: { item: Equipamento; onFechar: () => void; onConfirmou: (aviso: string) => void }) {
+  const inicio = agoraCampos();
+  const [vencimento, setVencimento] = useState(inicio.data);
+  const [competencia, setCompetencia] = useState(inicio.competencia);
+  const [erro, setErro] = useState("");
+  const [salvando, setSalvando] = useState(false);
+  const locacao = item.locacoes?.[0];
+  const disparo = usaDisparo(locacao?.modalidade || item.modalidade || "");
+  const valor = disparo ? locacao?.fechamento?.valor_total || "" : item.valor;
+
+  const confirmar = async () => {
+    setSalvando(true);
+    setErro("");
+    const res = await clinicaBelezaFetch(`/estoque/equipamentos/${item.id}/locacao/`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ competencia, vencimento }),
+    });
+    const resposta = await res.json().catch(() => ({}));
+    setSalvando(false);
+    if (!res.ok) {
+      setErro(resposta.error || "Não foi possível lançar a locação.");
+      return;
+    }
+    onConfirmou(resposta.ja_existia ? "Essa locação já estava nas contas a pagar e continua pendente." : "Locação lançada nas contas a pagar. O pagamento continua pendente.");
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-3 sm:p-4" onClick={onFechar}>
+      <div className="w-full max-w-lg rounded-xl bg-white dark:bg-neutral-900 p-4 sm:p-5 space-y-3" role="dialog" aria-modal="true" aria-labelledby="titulo-financeiro" onClick={(evento) => evento.stopPropagation()}>
+        <p id="titulo-financeiro" className="text-lg font-bold text-[var(--cb-primary,#8B3D52)]">Lançar no financeiro</p>
+        <div className="text-sm space-y-1">
+          <p>Equipamento: {item.nome}</p>
+          {locacao ? <p>Locação {locacao.numero} · {rotuloModalidade(locacao.modalidade)} · {locacao.situacao_rotulo || locacao.situacao}</p> : null}
+          <p>Locadora: {locacao?.fornecedor_nome || item.fornecedor_nome || item.proprietario_nome || "—"}</p>
+          {linhasPeriodo(item).filter((linha) => linha !== "—").map((linha, indice) => <p key={`${indice}-${linha}`}>{linha}</p>)}
+          <p>Valor total: {textoMoeda(valor)}</p>
+          <p>A conta nasce pendente. A devolução e o pagamento continuam separados, e um novo clique não duplica o lançamento.</p>
+        </div>
+        <label className={LABEL}>Vencimento
+          <input type="date" className={ESTOQUE_INPUT_CLASS} value={vencimento} onChange={(e) => setVencimento(e.target.value)} />
+        </label>
+        {!disparo ? (
+          <label className={LABEL}>Competência
+            <input type="month" className={ESTOQUE_INPUT_CLASS} value={competencia} onChange={(e) => setCompetencia(e.target.value)} />
+          </label>
+        ) : null}
+        {erro ? <p className="text-sm text-red-600">{erro}</p> : null}
+        <div className="flex justify-end gap-2">
+          <button type="button" className="px-4 py-2 text-sm rounded-lg border" onClick={onFechar}>Cancelar</button>
+          <button type="button" className="px-4 py-2 text-sm font-medium text-white rounded-lg disabled:opacity-50" style={{ backgroundColor: "var(--cb-primary, #8B3D52)" }} disabled={salvando} onClick={() => void confirmar()}>Confirmar lançamento</button>
+        </div>
+      </div>
+    </div>
+  );
 }
 
 export function EstoqueEquipamentosPageContent() {
@@ -255,7 +436,8 @@ export function EstoqueEquipamentosPageContent() {
   const [filtrosAbertos, setFiltrosAbertos] = useState(false);
   const [filtroPropriedade, setFiltroPropriedade] = useState("");
   const [filtroSituacao, setFiltroSituacao] = useState("");
-  const [confirma, setConfirma] = useState<null | { tipo: "devolver" | "locacao"; item: Equipamento }>(null);
+  const [devolucao, setDevolucao] = useState<Equipamento | null>(null);
+  const [financeiro, setFinanceiro] = useState<Equipamento | null>(null);
   const [fornecedores, setFornecedores] = useState<{ id: number; nome: string }[]>([]);
   const [exigeAnvisa, setExigeAnvisa] = useState(false);
   const [fotoPendente, setFotoPendente] = useState<File | null>(null);
@@ -630,32 +812,11 @@ export function EstoqueEquipamentosPageContent() {
     await carregar();
   };
 
-  const executarConfirma = async () => {
-    if (!confirma) return;
+  const concluirOperacao = async (avisoTexto: string) => {
+    setDevolucao(null);
+    setFinanceiro(null);
     setErro("");
-    if (confirma.tipo === "devolver") {
-      const res = await clinicaBelezaFetch(`/estoque/equipamentos/${confirma.item.id}/devolver/`, { method: "POST" });
-      const data = await res.json();
-      if (!res.ok) {
-        setErro(data.error || "Não foi possível registrar a devolução.");
-        return;
-      }
-      setAviso("Devolução registrada, sem baixa de estoque.");
-    } else {
-      const competencia = new Date().toISOString().slice(0, 7);
-      const res = await clinicaBelezaFetch(`/estoque/equipamentos/${confirma.item.id}/locacao/`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ competencia, vencimento: new Date().toISOString().slice(0, 10) }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        setErro(data.error || "Não foi possível lançar a locação.");
-        return;
-      }
-      setAviso(data.ja_existia ? "Essa locação já estava nas contas a pagar." : "Locação lançada nas contas a pagar.");
-    }
-    setConfirma(null);
+    setAviso(avisoTexto);
     await carregar();
   };
 
@@ -806,17 +967,6 @@ export function EstoqueEquipamentosPageContent() {
             </div>
             {erro ? <p className="text-sm text-red-600">{erro}</p> : null}
             {aviso ? <p className="text-sm text-gray-600 dark:text-gray-300">{aviso}</p> : null}
-            {confirma ? (
-              <div className="rounded-lg border border-gray-200 dark:border-neutral-700 px-3 py-2 text-sm flex flex-wrap items-center gap-2">
-                <span>
-                  {confirma.tipo === "devolver"
-                    ? `Registrar a devolução de ${confirma.item.nome}? O estoque não será baixado.`
-                    : `Lançar a locação de ${confirma.item.nome} em contas a pagar? Se já existir, não duplica e o pagamento continua pendente.`}
-                </span>
-                <button type="button" className="px-3 py-1 rounded-lg text-white text-sm" style={{ backgroundColor: "var(--cb-primary, #8B3D52)" }} onClick={() => void executarConfirma()}>Confirmar</button>
-                <button type="button" className="px-3 py-1 rounded-lg border text-sm" onClick={() => setConfirma(null)}>Cancelar</button>
-              </div>
-            ) : null}
             <div className="rounded-xl border border-gray-200 dark:border-neutral-700 bg-white dark:bg-neutral-900">
               <table className="w-full table-fixed text-sm">
                 <thead className="text-left text-[11px] uppercase tracking-wide text-gray-500 bg-gray-50 dark:bg-neutral-800/80">
@@ -859,16 +1009,15 @@ export function EstoqueEquipamentosPageContent() {
                           onVisualizar={() => { preencher(item); setErro(""); setGerenciando(true); setModo("ver"); }}
                           onEditar={() => { if (!podeEditar) return; preencher(item); setGerenciando(false); setModo("editar"); setErro(""); }}
                           onHistorico={() => { setAtual(item); setModo("historico"); }}
-                          onDevolver={() => setConfirma({ tipo: "devolver", item })}
+                          onDevolver={() => setDevolucao(item)}
                           onLocacao={() => {
                             const motivo = motivoFinanceiro(item);
                             if (motivo) {
                               setErro(motivo);
-                              setConfirma(null);
                               return;
                             }
                             setErro("");
-                            setConfirma({ tipo: "locacao", item });
+                            setFinanceiro(item);
                           }}
                           onDuplicar={() => void duplicar(item)}
                           onNovaLocacao={() => void novaLocacao(item)}
@@ -952,6 +1101,8 @@ export function EstoqueEquipamentosPageContent() {
           </form>
         )}
       </ClinicaBelezaPageContent>
+      {devolucao ? <ModalDevolucao item={devolucao} onFechar={() => setDevolucao(null)} onConfirmou={(avisoTexto) => void concluirOperacao(avisoTexto)} /> : null}
+      {financeiro ? <ModalFinanceiro item={financeiro} onFechar={() => setFinanceiro(null)} onConfirmou={(avisoTexto) => void concluirOperacao(avisoTexto)} /> : null}
     </>
   );
 }
@@ -1014,6 +1165,12 @@ function PainelHistorico({ item, onMudou }: { item: Equipamento; onMudou: () => 
               <li key={locacao.id}>
                 Locação {locacao.numero} · {locacao.fornecedor_nome || "—"} · {dataBr(locacao.data_inicio)} a {dataBr(locacao.data_fim || locacao.data_encerramento)} · {locacao.quantidade || 1} · {locacao.situacao_rotulo || locacao.situacao}
                 {locacao.fechamento?.motivo_antecipacao ? <span className="block text-xs">Finalização antecipada: {locacao.fechamento.motivo_antecipacao}{locacao.fechamento.responsavel_nome ? ` · ${locacao.fechamento.responsavel_nome}` : ""}</span> : null}
+                {locacao.situacao_devolucao === "devolvida" ? (
+                  <span className="block text-xs">
+                    Devolução{locacao.devolucao_em ? ` em ${dataHoraBr(locacao.devolucao_em)}` : ""}{locacao.devolucao_representante ? ` · recebido por ${locacao.devolucao_representante}` : ""}{locacao.devolucao_condicao_rotulo ? ` · ${locacao.devolucao_condicao_rotulo}` : ""}{locacao.devolucao_responsavel ? ` · registrado por ${locacao.devolucao_responsavel}` : ""}{locacao.devolucao_observacao ? ` · ${locacao.devolucao_observacao}` : ""}
+                    {locacao.devolucao_foto ? <img src={locacao.devolucao_foto} alt="Foto da devolução" className="mt-1 h-16 w-16 rounded object-cover" /> : null}
+                  </span>
+                ) : null}
                 {locacao.fechamento ? ` · ${textoMoeda(locacao.fechamento.valor_total)} · ${locacao.situacao_conferencia || "aguardando conferência"}` : ""}
                 {locacao.prorrogacoes?.length ? (
                   <ul className="ml-4 text-xs text-gray-500">
@@ -1131,10 +1288,10 @@ function MenuEquipamento({
   if (item.locacoes?.some((locacao) => locacao.fechamento)) {
     opcoes.push({ id: "comprovante", label: "Consultar comprovantes", icon: Receipt, run: onComprovante });
   }
-  if (podeEditar && item.de_terceiro && item.situacao !== "devolvido" && item.situacao !== "baixado") {
+  if (podeEditar && item.de_terceiro && item.situacao === "a_devolver") {
     opcoes.push({ id: "devolver", label: "Registrar devolução", icon: RotateCcw, run: onDevolver });
   }
-  if (podeEditar && item.propriedade === "alugado" && item.situacao !== "devolvido") {
+  if (podeEditar && item.propriedade === "alugado") {
     opcoes.push({ id: "locacao", label: "Lançar no financeiro", icon: Receipt, run: onLocacao });
   }
 

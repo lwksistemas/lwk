@@ -206,11 +206,45 @@ class OperacoesEquipamentoTests(TestCase):
 
         proprio = salvar_equipamento({"nome": "Nao devolve", "propriedade": "proprio"}, loja_id=LOJA)
         with self.assertRaisesMessage(ValueError, "Só equipamento de terceiro"):
-            devolver_equipamento(proprio.id)
-        devolver_equipamento(ficha.id)
+            devolver_equipamento(proprio.id, representante="Ana", condicao="boas")
+        locacao = ficha.locacoes.get()
+        with self.assertRaisesMessage(ValueError, "Finalize a locação"):
+            devolver_equipamento(ficha.id, representante="Ana", condicao="boas")
+        locacao.situacao = "finalizada"
+        locacao.save(update_fields=["situacao", "updated_at"])
+        ficha.situacao = "a_devolver"
+        ficha.save(update_fields=["situacao", "updated_at"])
+        antes = Despesa.objects.count()
+        produto = ficha.produto
+        quantidade = produto.quantidade_atual
+        custo = produto.preco_custo
+        devolver_equipamento(
+            ficha.id,
+            quando="2026-12-08",
+            hora="15:40",
+            responsavel="Marina",
+            representante="Carlos",
+            observacao="Entregue na portaria",
+            condicao="boas",
+        )
         ficha.refresh_from_db()
+        locacao.refresh_from_db()
         self.assertEqual(ficha.situacao, "devolvido")
-        self.assertIsNotNone(ficha.data_devolucao)
+        self.assertEqual(locacao.situacao, "finalizada")
+        self.assertEqual(locacao.situacao_devolucao, "devolvida")
+        self.assertEqual(locacao.devolucao_representante, "Carlos")
+        self.assertEqual(locacao.devolucao_responsavel, "Marina")
+        self.assertEqual(locacao.devolucao_condicao, "boas")
+        self.assertEqual(ficha.data_devolucao.isoformat(), "2026-12-08")
+        self.assertEqual(Despesa.objects.count(), antes)
+        produto.refresh_from_db()
+        self.assertEqual(produto.quantidade_atual, quantidade)
+        self.assertEqual(produto.preco_custo, custo)
+        repetido = lancar_despesa_locacao(ficha.id, competencia="2026-12", vencimento="2026-12-10")
+        self.assertTrue(repetido["ja_existia"])
+        self.assertEqual(Despesa.objects.get(pk=repetido["despesa_id"]).status, "PENDING")
+        with self.assertRaisesMessage(ValueError, "já teve a devolução"):
+            devolver_equipamento(ficha.id, representante="Carlos", condicao="boas")
 
     def test_uso_nao_baixa_quantidade_e_indisponivel_fica_de_fora(self):
         produto = ProdutoEstoque.objects.create(

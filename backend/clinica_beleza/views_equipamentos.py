@@ -14,7 +14,7 @@ from .estoque_equipamento_service import (
     salvar_equipamento,
     url_foto_equipamento,
 )
-from .models import Despesa, EquipamentoAnexo, EquipamentoClinica
+from .models import Despesa, EquipamentoAnexo, EquipamentoClinica, FechamentoLocacao
 from .permissions import CLINICA_ESTOQUE, CLINICA_PDV_SERVICO
 from .views_base import resolve_loja_id_from_request
 
@@ -26,6 +26,12 @@ def _lancamentos(equipamento: EquipamentoClinica) -> list[dict]:
 
     prefixo = chave_locacao(equipamento.id, "")
     filtro = Q(chave_nfe__startswith=prefixo)
+    chaves_fechamento = [
+        f"LOCF{int(fechamento_id):010d}"
+        for fechamento_id in FechamentoLocacao.objects.filter(locacao__equipamento=equipamento).values_list("id", flat=True)
+    ]
+    if chaves_fechamento:
+        filtro |= Q(chave_nfe__in=chaves_fechamento)
     if equipamento.chave_nfe:
         filtro |= Q(chave_nfe=equipamento.chave_nfe)
     return [
@@ -232,14 +238,20 @@ class EquipamentoDevolverView(APIView):
             equipamento = devolver_equipamento(
                 pk,
                 quando=request.data.get("data_devolucao"),
+                hora=request.data.get("horario_devolucao"),
                 responsavel=_nome_usuario(request)[1],
                 representante=request.data.get("representante") or "",
                 observacao=request.data.get("observacao") or "",
+                condicao=request.data.get("condicao") or "",
+                foto=request.FILES.get("foto"),
             )
         except LookupError:
             return Response({"error": "Equipamento não encontrado."}, status=status.HTTP_404_NOT_FOUND)
         except ValueError as exc:
             return Response({"error": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        from core.audit import registrar_audit_manual
+
+        registrar_audit_manual(request, "outro", f"Devolução do equipamento {equipamento.nome}")
         return Response(_ficha(equipamento))
 
 

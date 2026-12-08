@@ -64,6 +64,13 @@ MODALIDADES_DISPARO = ("por_disparo", "disparo_isencao", "fixo_disparo")
 # A raiz "equipamentos" é recusada pelo servidor de mídia. A foto fica dentro de fotos/.
 PASTA_FOTO_EQUIPAMENTO = "fotos/equipamentos"
 PASTA_FOTO_VISOR = "fotos/visores"
+PASTA_FOTO_DEVOLUCAO = "fotos/devolucoes"
+CONDICOES_DEVOLUCAO = {
+    "boas": "Boas condições",
+    "avaria_leve": "Avaria leve",
+    "avaria_relevante": "Avaria relevante",
+    "incompleto": "Incompleto",
+}
 _EXTENSOES_FOTO = {".jpg", ".jpeg", ".png", ".webp", ".gif"}
 
 
@@ -330,27 +337,109 @@ def _depois_de_salvar(equipamento: EquipamentoClinica, dados: dict) -> None:
     salvar_vinculos(equipamento, dados)
 
 
-def devolver_equipamento(equipamento_id: int, *, quando=None, responsavel="", representante="", observacao="") -> EquipamentoClinica:
+def _momento_devolucao(quando, hora):
+    from datetime import datetime, time
+
     from django.utils import timezone
 
-    from .locacao_equipamento_service import locacao_aberta
+    dia = _data(quando) or timezone.localdate()
+    texto = str(hora or "").strip()
+    if texto:
+        partes = texto.split(":")
+        try:
+            marcado = time(int(partes[0]), int(partes[1]) if len(partes) > 1 else 0)
+        except (TypeError, ValueError) as exc:
+            raise ValueError("Informe um horário válido para a devolução.") from exc
+    else:
+        agora = timezone.localtime()
+        marcado = agora.time().replace(second=0, microsecond=0)
+        if not quando:
+            return agora
+    combinado = datetime.combine(dia, marcado)
+    if timezone.is_naive(combinado):
+        combinado = timezone.make_aware(combinado, timezone.get_current_timezone())
+    return combinado
+
+
+def gravar_foto_devolucao(arquivo, loja) -> str:
+    """A foto da devolução fica na locação. Não substitui a foto do equipamento."""
+    from core.media_storage import media_upload, url_midia_sem_assinatura
+
+    if loja is None:
+        raise ValueError("Não foi possível identificar a clínica para enviar a foto.")
+    conteudo = arquivo.read()
+    if not conteudo:
+        raise ValueError("Envie a foto da devolução.")
+    nome = _nome_foto(arquivo, "devolucao.jpg")
+    url = media_upload(loja, conteudo, filename=nome, folder=PASTA_FOTO_DEVOLUCAO)
+    url = url_midia_sem_assinatura(url) if url else ""
+    if not url:
+        raise ValueError("Não foi possível enviar a foto da devolução para o servidor de mídia.")
+    return url
+
+
+def devolver_equipamento(
+    equipamento_id: int,
+    *,
+    quando=None,
+    hora=None,
+    responsavel="",
+    representante="",
+    observacao="",
+    condicao="",
+    foto=None,
+) -> EquipamentoClinica:
+    from django.utils import timezone
+
+    from superadmin.models import Loja
 
     equipamento = EquipamentoClinica.objects.filter(pk=equipamento_id).first()
     if equipamento is None:
         raise LookupError("Equipamento não encontrado.")
-    if equipamento.propriedade not in TERCEIROS:
-        raise ValueError("Só equipamento de terceiro tem devolução.")
-    equipamento.situacao = "devolvido"
-    equipamento.data_devolucao = _data(quando) or date.today()
-    equipamento.save(update_fields=["situacao", "data_devolucao", "updated_at"])
-    locacao = locacao_aberta(equipamento) or equipamento.locacoes.order_by("-numero").first()
-    if locacao is not None and locacao.situacao_devolucao != "devolvida":
+    recebedor = (representante or "").strip()
+    if len(recebedor) < 2:
+        raise ValueError("Informe o representante que recebeu o equipamento.")
+    codigo = (condicao or "").strip()
+    if codigo not in CONDICOES_DEVOLUCAO:
+        raise ValueError("Informe a condição do equipamento na devolução.")
+    momento = _momento_devolucao(quando, hora)
+    url_foto = ""
+    if foto:
+        url_foto = gravar_foto_devolucao(foto, Loja.objects.filter(pk=equipamento.loja_id).first())
+    from .estoque_service import tenant_atomic
+
+    with tenant_atomic():
+        equipamento = EquipamentoClinica.objects.select_for_update().filter(pk=equipamento_id).first()
+        if equipamento is None:
+            raise LookupError("Equipamento não encontrado.")
+        if equipamento.propriedade not in TERCEIROS:
+            raise ValueError("Só equipamento de terceiro tem devolução.")
+        locacao = equipamento.locacoes.select_for_update().order_by("-numero", "-id").first()
+        if locacao is None or locacao.situacao != "finalizada":
+            raise ValueError("Finalize a locação antes de registrar a devolução.")
+        if equipamento.situacao == "devolvido" or locacao.situacao_devolucao == "devolvida":
+            raise ValueError("Esta locação já teve a devolução registrada.")
+        equipamento.situacao = "devolvido"
+        equipamento.data_devolucao = timezone.localtime(momento).date()
+        equipamento.save(update_fields=["situacao", "data_devolucao", "updated_at"])
         locacao.situacao_devolucao = "devolvida"
-        locacao.devolucao_em = timezone.now()
+        locacao.devolucao_em = momento
         locacao.devolucao_responsavel = (responsavel or "")[:200]
-        locacao.devolucao_representante = (representante or "")[:200]
+        locacao.devolucao_representante = recebedor[:200]
         locacao.devolucao_observacao = observacao or ""
-        locacao.save()
+        locacao.devolucao_condicao = codigo
+        if url_foto:
+            locacao.devolucao_foto = url_foto
+        locacao.save(update_fields=[
+            "situacao_devolucao",
+            "devolucao_em",
+            "devolucao_responsavel",
+            "devolucao_representante",
+            "devolucao_observacao",
+            "devolucao_condicao",
+            "devolucao_foto",
+            "updated_at",
+        ])
     return equipamento
 
 

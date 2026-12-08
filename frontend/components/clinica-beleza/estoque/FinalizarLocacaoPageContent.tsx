@@ -169,6 +169,7 @@ export function FinalizarLocacaoPageContent() {
 
   const aplicarFechamento = (data: Fechamento) => {
     setFechamento(data);
+    setLocacao((atual) => atual ? { ...atual, situacao: "finalizada", situacao_rotulo: "Locação finalizada" } : atual);
     setCalculo((atual) => atual || {
       valor_total: data.valor_total,
       valor_periodo: "0",
@@ -339,7 +340,7 @@ export function FinalizarLocacaoPageContent() {
                 <span>Quantidade: {quantidadeTexto}</span>
                 {locacao.horario_encerramento ? <span>Encerramento às {locacao.horario_encerramento.slice(0, 5)}</span> : null}
                 {locacao.previsao_devolucao ? <span>Retirada prevista em {formatar(locacao.previsao_devolucao)}</span> : null}
-                <span className="font-medium text-[var(--cb-primary,#8B3D52)]">{locacao.situacao_rotulo || "Locação em andamento"}</span>
+                <span className="font-medium text-[var(--cb-primary,#8B3D52)]">{fechamento ? "Locação finalizada" : (locacao.situacao_rotulo || "Locação em andamento")}</span>
               </div>
             </div>
           </ClinicaBelezaPanel>
@@ -464,14 +465,15 @@ export function FinalizarLocacaoPageContent() {
         <div className="sticky bottom-0 z-10 shrink-0 border-t border-gray-200 dark:border-neutral-700 px-4 md:px-6 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] flex flex-wrap items-center justify-end gap-2 bg-white dark:bg-neutral-900">
           {erro ? <p className="mr-auto text-sm text-red-600">{erro}</p> : precisaJustificativa ? <p className="mr-auto text-sm text-amber-800 dark:text-amber-200">Informe a justificativa para finalizar uma locação que ainda não começou.</p> : null}
           <button type="button" className={BOTAO} onClick={voltar}>{bloqueado ? "Voltar" : "Cancelar"}</button>
-          {confirma ? (
+          {!bloqueado && confirma ? (
             <>
               <button type="button" className={BOTAO} onClick={() => setConfirma(false)}>Voltar à conferência</button>
               <button type="button" className="px-4 py-2 text-sm font-medium text-white rounded-lg disabled:opacity-50" style={{ background: "var(--cb-primary, #8B3D52)" }} disabled={salvando || precisaJustificativa} onClick={() => void confirmar()}>Confirmar finalização</button>
             </>
-          ) : (
-            <button type="button" className="px-4 py-2 text-sm font-medium text-white rounded-lg disabled:opacity-50" style={{ background: "var(--cb-primary, #8B3D52)" }} disabled={bloqueado || salvando || !disparosInformados || leituraInvalida || !calculo || precisaJustificativa} onClick={() => setConfirma(true)}>Confirmar e finalizar locação</button>
-          )}
+          ) : null}
+          {!bloqueado && !confirma ? (
+            <button type="button" className="px-4 py-2 text-sm font-medium text-white rounded-lg disabled:opacity-50" style={{ background: "var(--cb-primary, #8B3D52)" }} disabled={salvando || !disparosInformados || leituraInvalida || !calculo || precisaJustificativa} onClick={() => setConfirma(true)}>Confirmar e finalizar locação</button>
+          ) : null}
           <button type="button" className={BOTAO} disabled={!fechamento} onClick={() => void abrirPdf(false)}>Imprimir</button>
           <button type="button" className={BOTAO} disabled={!fechamento} onClick={() => void abrirPdf(true)}>Baixar PDF</button>
           <button type="button" className={BOTAO} disabled={!fechamento} onClick={() => void prepararEnvio("email")}>Enviar e-mail</button>

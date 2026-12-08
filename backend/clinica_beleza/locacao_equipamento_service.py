@@ -167,6 +167,13 @@ def serializar_locacao(locacao: LocacaoEquipamento) -> dict:
         "situacao_rotulo": rotulo_situacao_locacao(locacao),
         "situacao_conferencia": locacao.situacao_conferencia,
         "situacao_devolucao": locacao.situacao_devolucao,
+        "devolucao_em": locacao.devolucao_em.isoformat() if locacao.devolucao_em else None,
+        "devolucao_responsavel": locacao.devolucao_responsavel,
+        "devolucao_representante": locacao.devolucao_representante,
+        "devolucao_observacao": locacao.devolucao_observacao,
+        "devolucao_condicao": locacao.devolucao_condicao,
+        "devolucao_condicao_rotulo": _rotulo_condicao(locacao.devolucao_condicao),
+        "devolucao_foto": _url_foto_devolucao(locacao),
         "quantidade_sugerida": sugerir_quantidade(locacao),
         "como_funciona": (
             texto_como_funciona(
@@ -617,6 +624,19 @@ def _periodo_json(parte: dict) -> dict:
         "custo_disparos": str(dinheiro(parte.get("custo_disparos"))),
         "total": str(dinheiro(parte.get("total"))),
     }
+
+
+def _rotulo_condicao(codigo: str) -> str:
+    from .estoque_equipamento_service import CONDICOES_DEVOLUCAO
+
+    return CONDICOES_DEVOLUCAO.get(codigo or "", "")
+
+
+def _url_foto_devolucao(locacao: LocacaoEquipamento) -> str:
+    from core.media_storage import url_publica_midia
+
+    valor = (getattr(locacao, "devolucao_foto", "") or "").strip()
+    return url_publica_midia(valor) if valor else ""
 
 
 def _url_foto_visor(fechamento: FechamentoLocacao) -> str:

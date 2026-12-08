@@ -2,11 +2,16 @@
 
 from datetime import datetime
 from decimal import Decimal
+from io import BytesIO
+from zipfile import ZipFile
 
 from django.contrib.auth.models import User
 from django.core.management import call_command
 from django.test import TestCase
 from django.utils import timezone
+from pypdf import PdfReader
+from reportlab.lib.pagesizes import A4
+from reportlab.pdfgen import canvas as pdf_canvas
 
 from config.db_router import MultiTenantRouter
 from clinica_beleza.models import (
@@ -18,6 +23,7 @@ from clinica_beleza.models import (
     EquipamentoProcedimento,
     FechamentoLocacao,
     LocacaoEquipamento,
+    MemedTimbrado,
     Patient,
     Payment,
     Procedure,
@@ -28,6 +34,15 @@ from clinica_beleza.relatorio_tabela_pdf import gerar_pdf_resultado_equipamentos
 from clinica_beleza.resultado_equipamento_service import calcular_resultado_equipamentos, planilha_resultado
 from superadmin.models import Loja, PlanoAssinatura, TipoLoja
 from tenants.middleware import set_current_loja_id
+
+
+def _texto_pdf(conteudo: bytes) -> str:
+    leitor = PdfReader(BytesIO(conteudo))
+    return " ".join(" ".join((pagina.extract_text() or "").split()) for pagina in leitor.pages)
+
+
+def _planilha_xml(conteudo: bytes) -> str:
+    return ZipFile(BytesIO(conteudo)).read("xl/worksheets/sheet1.xml").decode()
 
 
 class ResultadoEquipamentoTests(TestCase):
@@ -202,7 +217,48 @@ class ResultadoEquipamentoTests(TestCase):
             data_fim=date(2026, 12, 31),
         )
         self.assertTrue(pdf.getvalue().startswith(b"%PDF"))
-        self.assertTrue(planilha_resultado(resultado).startswith(b"PK"))
+        texto = _texto_pdf(pdf.getvalue())
+        for trecho in (
+            "24.800,00",
+            "9.000,00",
+            "15.800,00",
+            "63,71%",
+            "64,29%",
+            "62,96%",
+            "ULTRAFORMER",
+            "ETERIA",
+            "01/12/2026 a 15/12/2026",
+            "01/12/2026 a 12/12/2026",
+            "Documento de uso interno",
+            "Página 1",
+            "Emitido em",
+        ):
+            self.assertIn(trecho, texto)
+        self.assertNotIn("Harmonis", texto)
+        self.assertNotIn("Harmonís", texto)
+        planilha = planilha_resultado(resultado)
+        self.assertTrue(planilha.startswith(b"PK"))
+        xml = _planilha_xml(planilha)
+        for trecho in ("24800.00", "9000.00", "15800.00", "63.71", "64.29", "62.96", "ULTRAFORMER", "ETERIA"):
+            self.assertIn(trecho, xml)
+        folha = BytesIO()
+        timbre = pdf_canvas.Canvas(folha, pagesize=A4)
+        timbre.drawString(72, 800, "TIMBRADO-TESTE")
+        timbre.save()
+        MemedTimbrado.objects.create(loja_id=self.loja.id, pdf=folha.getvalue(), pdf_nome="timbrado-teste.pdf")
+        com_timbre = gerar_pdf_resultado_equipamentos(
+            resultado=resultado,
+            loja=self.loja,
+            data_inicio=date(2026, 12, 1),
+            data_fim=date(2026, 12, 31),
+        )
+        texto_timbre = _texto_pdf(com_timbre.getvalue())
+        self.assertIn("TIMBRADO-TESTE", texto_timbre)
+        self.assertIn("24.800,00", texto_timbre)
+        self.assertIn("ULTRAFORMER", texto_timbre)
+        self.assertIn("Documento de uso interno", texto_timbre)
+        caixa = PdfReader(BytesIO(com_timbre.getvalue())).pages[0].mediabox
+        self.assertGreater(float(caixa.height), float(caixa.width))
 
     def test_segunda_locacao_nao_altera_a_primeira_e_o_custo_e_o_fechamento(self):
         from datetime import date

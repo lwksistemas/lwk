@@ -155,7 +155,7 @@ function quebrarRotulo(nome: string, limite = 16) {
     if (palavra.length > limite) {
       guardar(atual);
       atual = "";
-      for (let indice = 0; indice < palavra.length; indice += limite) linhas.push(palavra.slice(indice, indice + limite));
+      linhas.push(palavra);
       continue;
     }
     const proxima = atual ? `${atual} ${palavra}` : palavra;
@@ -404,9 +404,9 @@ export default function ResultadoEquipamentosPage() {
           <Indicador titulo="Margem de resultado" texto={relatorio ? margemTexto(indicadores?.margem ?? null) : "—"} classe={relatorio ? classeIndicador(indicadores?.margem) : classeIndicador("0")} />
         </div>
 
-        <div className="mt-4 grid grid-cols-1 xl:grid-cols-2 gap-3 items-start">
-          <section className="rounded-2xl border bg-white dark:bg-neutral-900 p-4">
-            <h2 className="font-semibold mb-3" style={{ color: "var(--cb-primary, #8B3D52)" }}>Resultado por equipamento</h2>
+        <div className="mt-4 grid grid-cols-1 xl:grid-cols-2 gap-3 items-stretch">
+          <section className="flex h-full flex-col rounded-2xl border bg-white dark:bg-neutral-900 p-4">
+            <h2 className="font-semibold mb-3 shrink-0" style={{ color: "var(--cb-primary, #8B3D52)" }}>Resultado por equipamento</h2>
             {grafico.length ? (
               <div className="overflow-x-auto">
                 <div className="h-80" style={{ width: "100%", minWidth: grafico.length * 168 }}>
@@ -427,17 +427,17 @@ export default function ResultadoEquipamentosPage() {
                 </div>
               </div>
             ) : <p className="text-sm text-gray-500">{carregando ? "Carregando…" : "Nenhuma locação finalizada no período."}</p>}
-            <div className="mt-2 flex flex-wrap gap-4 text-xs text-gray-600">
+            <div className="mt-2 flex shrink-0 flex-wrap gap-4 text-xs text-gray-600">
               <span><i className="inline-block w-3 h-3 rounded-sm mr-1 align-middle" style={{ background: VERDE }} />Faturamento</span>
               <span><i className="inline-block w-3 h-3 rounded-sm mr-1 align-middle" style={{ background: ROSA }} />Custo da locação</span>
               {temResultadoPositivo || !temResultadoNegativo ? <span><i className="inline-block w-3 h-3 rounded-sm mr-1 align-middle" style={{ background: ROXO }} />{temResultadoNegativo ? "Resultado positivo" : "Resultado"}</span> : null}
               {temResultadoNegativo ? <span><i className="inline-block w-3 h-3 rounded-sm mr-1 align-middle" style={{ background: VERMELHO }} />{temResultadoPositivo ? "Resultado negativo" : "Resultado"}</span> : null}
             </div>
           </section>
-          <section className="rounded-2xl border bg-white dark:bg-neutral-900 p-4">
-            <h2 className="font-semibold mb-3" style={{ color: "var(--cb-primary, #8B3D52)" }}>Composição do resultado</h2>
+          <section className="flex h-full flex-col rounded-2xl border bg-white dark:bg-neutral-900 p-4">
+            <h2 className="font-semibold mb-3 shrink-0" style={{ color: "var(--cb-primary, #8B3D52)" }}>Composição do resultado</h2>
             {composicao?.modo === "percentual" ? (
-              <div className="flex flex-wrap items-center gap-6">
+              <div className="flex flex-1 flex-wrap items-center gap-6">
                 <div className="relative h-56 w-56">
                   <ResponsiveContainer>
                     <PieChart>
@@ -460,25 +460,16 @@ export default function ResultadoEquipamentosPage() {
                 </div>
               </div>
             ) : (
-              <ComposicaoAbsoluta faturamento={composicao?.faturamento || 0} custo={composicao?.custo || 0} resultado={composicao?.resultado || 0} />
+              <div className="flex flex-1 flex-col justify-center">
+                <ComposicaoAbsoluta faturamento={composicao?.faturamento || 0} custo={composicao?.custo || 0} resultado={composicao?.resultado || 0} />
+              </div>
             )}
           </section>
         </div>
 
         <section className="mt-4 rounded-2xl border bg-white dark:bg-neutral-900 overflow-x-auto">
           <h2 className="px-4 pt-4 font-semibold" style={{ color: "var(--cb-primary, #8B3D52)" }}>Resultado por equipamento</h2>
-          <table className="w-full min-w-[1080px] table-fixed text-sm">
-            <colgroup>
-              <col style={{ width: "20%" }} />
-              <col style={{ width: "11%" }} />
-              <col style={{ width: "15%" }} />
-              <col style={{ width: "13%" }} />
-              <col style={{ width: "6%" }} />
-              <col style={{ width: "10%" }} />
-              <col style={{ width: "9%" }} />
-              <col style={{ width: "9%" }} />
-              <col style={{ width: "7%" }} />
-            </colgroup>
+          <table className="w-full text-sm">
             <thead className="text-left text-[11px] uppercase tracking-wide text-gray-500">
               <tr>
                 <th className="px-3 py-2 font-medium align-bottom">Equipamento</th>
@@ -503,19 +494,19 @@ export default function ResultadoEquipamentosPage() {
                 return (
                   <Fragment key={grupo.id}>
                     <tr className="border-t">
-                      <td className="px-3 py-2 align-top">
+                      <td className="px-3 py-2 align-top whitespace-normal min-w-[14rem]">
                         <span className="flex items-start gap-2">
                           <button type="button" className="mt-0.5 inline-flex shrink-0 flex-col items-center rounded px-0.5 text-[10px] leading-none text-gray-500 hover:bg-gray-100 dark:hover:bg-neutral-800" aria-expanded={aberto} onClick={() => alternarGrupo(grupo.id)}>
                             <ChevronDown size={14} className={`transition-transform ${aberto ? "rotate-180" : ""}`} />
                             {aberto ? "Ocultar" : "Detalhes"}
                           </button>
                           <FotoEquipamento src={grupo.foto} />
-                          <span className="min-w-0 flex-1 break-words font-medium" title={grupo.nome}>{grupo.nome}</span>
+                          <span className="block whitespace-normal break-words font-medium" title={grupo.nome}>{grupo.nome}</span>
                         </span>
                       </td>
-                      <td className="px-3 py-2 align-top break-words" title={grupo.modelo || undefined}>{grupo.modelo || "—"}</td>
-                      <td className="px-3 py-2 align-top break-words" title={locadora}>{locadora}</td>
-                      <td className="px-3 py-2 align-top break-words">{unica ? unica.periodo : "Várias locações"}</td>
+                      <td className="px-3 py-2 align-top whitespace-normal break-words min-w-[7rem]" title={grupo.modelo || undefined}>{grupo.modelo || "—"}</td>
+                      <td className="px-3 py-2 align-top whitespace-normal break-words min-w-[9rem]" title={locadora}>{locadora}</td>
+                      <td className="px-3 py-2 align-top whitespace-normal min-w-[12rem]" title={unica ? unica.periodo : "Várias locações"}>{unica ? unica.periodo : "Várias locações"}</td>
                       <td className="px-3 py-2 align-top whitespace-nowrap">{linha.diarias}</td>
                       <td className="px-3 py-2 align-top text-right whitespace-nowrap">{formatCurrency(linha.faturamento)}</td>
                       <td className="px-3 py-2 align-top text-right whitespace-nowrap">{linha.custo === null ? "Provisória" : formatCurrency(linha.custo)}</td>

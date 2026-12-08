@@ -99,23 +99,19 @@ class _NumberedCanvas(canvas.Canvas):
         page = self._pageNumber
         impresso = timezone.localtime(timezone.now()).strftime("%d/%m/%Y %H:%M")
         base = float(getattr(self, "footer_base_y", None) or (6 * mm))
+        emissao = getattr(self, "texto_emissao", None)
+        if not emissao:
+            emissao = f"Cópia impressa em {impresso}."
+        else:
+            emissao = str(emissao).format(impresso=impresso)
+        rodape = getattr(self, "texto_rodape", None) or (
+            "Documento confidencial — uso exclusivo da clínica e do paciente."
+        )
         self.setFont("Helvetica", 7)
         self.setFillGray(0.35)
-        self.drawCentredString(
-            A4[0] / 2,
-            base + 8 * mm,
-            f"Cópia impressa em {impresso}.",
-        )
-        self.drawCentredString(
-            A4[0] / 2,
-            base + 4 * mm,
-            "Documento confidencial — uso exclusivo da clínica e do paciente.",
-        )
-        self.drawCentredString(
-            A4[0] / 2,
-            base,
-            f"Página {page} de {total}",
-        )
+        self.drawCentredString(A4[0] / 2, base + 8 * mm, emissao)
+        self.drawCentredString(A4[0] / 2, base + 4 * mm, rodape)
+        self.drawCentredString(A4[0] / 2, base, f"Página {page} de {total}")
 
 
 def make_numbered_canvas(
@@ -123,8 +119,14 @@ def make_numbered_canvas(
     atendimento_label: str = "",
     top_margin: float | None = None,
     footer_base_y: float | None = None,
+    texto_emissao: str | None = None,
+    texto_rodape: str | None = None,
 ):
-    """Factory para SimpleDocTemplate (canvasmaker) com identificação do paciente."""
+    """Factory para SimpleDocTemplate (canvasmaker) com identificação do paciente.
+
+    ``texto_emissao`` pode usar ``{impresso}``. Sem esses textos, o rodapé do
+    prontuário permanece o atual.
+    """
 
     class _Canvas(_NumberedCanvas):
         def __init__(self, *args, **kwargs):
@@ -135,6 +137,8 @@ def make_numbered_canvas(
             self.footer_base_y = (
                 float(footer_base_y) if footer_base_y is not None else float(6 * mm)
             )
+            self.texto_emissao = texto_emissao
+            self.texto_rodape = texto_rodape
 
     return _Canvas
 

@@ -633,6 +633,8 @@ class EquipamentoClinica(LojaIsolationMixin, models.Model):
     numero_remessa = models.CharField(max_length=40, blank=True, default="")
     numero_contrato = models.CharField(max_length=40, blank=True, default="")
     observacoes = models.TextField(blank=True, default="")
+    exige_anvisa = models.BooleanField(default=False)
+    foto = models.FileField(upload_to="clinica/equipamentos/fotos/%Y/%m/", null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -652,6 +654,13 @@ class EquipamentoClinica(LojaIsolationMixin, models.Model):
 
 class EquipamentoAnexo(LojaIsolationMixin, models.Model):
     equipamento = models.ForeignKey(EquipamentoClinica, on_delete=models.CASCADE, related_name="anexos")
+    locacao = models.ForeignKey(
+        "LocacaoEquipamento",
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name="anexos",
+    )
     nome = models.CharField(max_length=200)
     tipo = models.CharField(max_length=20, default="outro")
     arquivo = models.FileField(upload_to="clinica/equipamentos/%Y/%m/")
@@ -701,5 +710,202 @@ class UsoEquipamento(LojaIsolationMixin, models.Model):
                 fields=["equipamento", "consulta"],
                 condition=models.Q(consulta__isnull=False),
                 name="cb_uso_equip_consulta_uniq",
+            ),
+        ]
+
+
+class LocacaoEquipamento(LojaIsolationMixin, models.Model):
+    """Cada período de locação da mesma máquina. Não reescreve os períodos anteriores."""
+
+    MODALIDADE = [
+        ("", "Sem cobrança"),
+        ("valor_fixo", "Valor fixo"),
+        ("por_disparo", "Por disparo"),
+        ("disparo_isencao", "Por disparo com isenção do aluguel"),
+        ("fixo_disparo", "Valor fixo + valor por disparo"),
+        ("por_hora", "Por hora"),
+        ("por_utilizacao", "Por atendimento ou utilização"),
+    ]
+    PERIODO = [
+        ("diario", "Diário"),
+        ("semanal", "Semanal"),
+        ("quinzenal", "Quinzenal"),
+        ("mensal", "Mensal"),
+        ("por_hora", "Por hora"),
+        ("por_utilizacao", "Por utilização"),
+        ("personalizado", "Período personalizado"),
+    ]
+    SITUACAO = [
+        ("em_andamento", "Em andamento"),
+        ("finalizada", "Finalizada"),
+        ("cancelada", "Cancelada"),
+    ]
+    CONFERENCIA = [
+        ("", "—"),
+        ("aguardando", "Aguardando conferência"),
+        ("conferida", "Conferida"),
+        ("divergencia", "Divergência"),
+    ]
+
+    equipamento = models.ForeignKey(EquipamentoClinica, on_delete=models.CASCADE, related_name="locacoes")
+    numero = models.PositiveIntegerField(default=1)
+    fornecedor = models.ForeignKey(
+        "clinica_beleza.Fornecedor",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="locacoes_equipamento",
+    )
+    proprietario_nome = models.CharField(max_length=200, blank=True, default="")
+    proprietario_documento = models.CharField(max_length=20, blank=True, default="")
+    data_inicio = models.DateField(null=True, blank=True)
+    previsao_devolucao = models.DateField(null=True, blank=True)
+    data_encerramento = models.DateField(null=True, blank=True)
+    modalidade = models.CharField(max_length=20, blank=True, default="", choices=MODALIDADE)
+    periodo = models.CharField(max_length=20, blank=True, default="diario", choices=PERIODO)
+    valor_fixo = models.DecimalField(max_digits=12, decimal_places=2, default=0)
+    minimo_disparos = models.PositiveIntegerField(default=0)
+    valor_disparo = models.DecimalField(max_digits=12, decimal_places=2, default=0)
+    valor_disparo_abaixo = models.DecimalField(max_digits=12, decimal_places=2, default=0)
+    valor_hora = models.DecimalField(max_digits=12, decimal_places=2, default=0)
+    valor_utilizacao = models.DecimalField(max_digits=12, decimal_places=2, default=0)
+    isencao_por_periodo = models.BooleanField(default=True)
+    numero_nota = models.CharField(max_length=20, blank=True, default="")
+    chave_nfe = models.CharField(max_length=44, blank=True, default="")
+    numero_remessa = models.CharField(max_length=40, blank=True, default="")
+    numero_contrato = models.CharField(max_length=40, blank=True, default="")
+    observacoes = models.TextField(blank=True, default="")
+    situacao = models.CharField(max_length=20, choices=SITUACAO, default="em_andamento")
+    situacao_conferencia = models.CharField(max_length=20, blank=True, default="", choices=CONFERENCIA)
+    situacao_devolucao = models.CharField(max_length=20, blank=True, default="")
+    devolucao_em = models.DateTimeField(null=True, blank=True)
+    devolucao_responsavel = models.CharField(max_length=200, blank=True, default="")
+    devolucao_representante = models.CharField(max_length=200, blank=True, default="")
+    devolucao_observacao = models.TextField(blank=True, default="")
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    objects = LojaIsolationManager()
+
+    class Meta:
+        app_label = "clinica_beleza"
+        ordering = ["-numero", "-id"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["equipamento", "numero"],
+                name="cb_locacao_numero_uniq",
+            ),
+            models.UniqueConstraint(
+                fields=["equipamento"],
+                condition=models.Q(situacao="em_andamento"),
+                name="cb_locacao_aberta_uniq",
+            ),
+        ]
+
+
+class FechamentoLocacao(LojaIsolationMixin, models.Model):
+    """Valor definitivo da locação. Não lança pagamento nem conta a pagar."""
+
+    locacao = models.OneToOneField(LocacaoEquipamento, on_delete=models.PROTECT, related_name="fechamento")
+    numero_comprovante = models.CharField(max_length=30, blank=True, default="")
+    revisao = models.PositiveIntegerField(default=1)
+    quantidade = models.PositiveIntegerField(default=1)
+    total_disparos = models.PositiveIntegerField(null=True, blank=True)
+    leitura_inicial = models.PositiveIntegerField(null=True, blank=True)
+    leitura_final = models.PositiveIntegerField(null=True, blank=True)
+    dias = models.JSONField(default=list, blank=True)
+    condicoes = models.JSONField(default=dict, blank=True)
+    diaria_isenta = models.BooleanField(default=False)
+    valor_periodo = models.DecimalField(max_digits=12, decimal_places=2, default=0)
+    valor_disparos = models.DecimalField(max_digits=12, decimal_places=2, default=0)
+    valor_total = models.DecimalField(max_digits=12, decimal_places=2, default=0)
+    valor_unitario_disparo = models.DecimalField(max_digits=12, decimal_places=2, default=0)
+    foto_visor = models.FileField(upload_to="clinica/equipamentos/visores/%Y/%m/", null=True, blank=True)
+    observacoes = models.TextField(blank=True, default="")
+    responsavel_id = models.PositiveIntegerField(null=True, blank=True)
+    responsavel_nome = models.CharField(max_length=200, blank=True, default="")
+    confirmado_em = models.DateTimeField(auto_now_add=True)
+    conferencia_representante = models.CharField(max_length=200, blank=True, default="")
+    conferencia_em = models.DateTimeField(null=True, blank=True)
+    conferencia_responsavel = models.CharField(max_length=200, blank=True, default="")
+    conferencia_observacao = models.TextField(blank=True, default="")
+    conferencia_motivo = models.TextField(blank=True, default="")
+
+    objects = LojaIsolationManager()
+
+    class Meta:
+        app_label = "clinica_beleza"
+
+
+class FechamentoRevisao(LojaIsolationMixin, models.Model):
+    fechamento = models.ForeignKey(FechamentoLocacao, on_delete=models.CASCADE, related_name="revisoes")
+    revisao = models.PositiveIntegerField()
+    quantidade_anterior = models.PositiveIntegerField(default=0)
+    disparos_anteriores = models.PositiveIntegerField(null=True, blank=True)
+    valor_anterior = models.DecimalField(max_digits=12, decimal_places=2, default=0)
+    quantidade_nova = models.PositiveIntegerField(default=0)
+    disparos_novos = models.PositiveIntegerField(null=True, blank=True)
+    valor_novo = models.DecimalField(max_digits=12, decimal_places=2, default=0)
+    motivo = models.TextField()
+    responsavel_id = models.PositiveIntegerField(null=True, blank=True)
+    responsavel_nome = models.CharField(max_length=200, blank=True, default="")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    objects = LojaIsolationManager()
+
+    class Meta:
+        app_label = "clinica_beleza"
+        ordering = ["-revisao", "-id"]
+
+
+class ComprovanteEnvio(LojaIsolationMixin, models.Model):
+    fechamento = models.ForeignKey(FechamentoLocacao, on_delete=models.CASCADE, related_name="envios")
+    canal = models.CharField(max_length=20)
+    destinatario = models.CharField(max_length=200, blank=True, default="")
+    situacao = models.CharField(max_length=20, default="enviado")
+    detalhe = models.CharField(max_length=300, blank=True, default="")
+    responsavel_id = models.PositiveIntegerField(null=True, blank=True)
+    responsavel_nome = models.CharField(max_length=200, blank=True, default="")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    objects = LojaIsolationManager()
+
+    class Meta:
+        app_label = "clinica_beleza"
+        ordering = ["-created_at"]
+
+
+class EquipamentoCategoria(LojaIsolationMixin, models.Model):
+    equipamento = models.ForeignKey(EquipamentoClinica, on_delete=models.CASCADE, related_name="categorias")
+    categoria = models.ForeignKey(
+        "clinica_beleza.CategoriaProcedimento",
+        on_delete=models.CASCADE,
+        related_name="equipamentos",
+    )
+
+    objects = LojaIsolationManager()
+
+    class Meta:
+        app_label = "clinica_beleza"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["equipamento", "categoria"],
+                name="cb_equip_categoria_uniq",
+            ),
+        ]
+
+
+class EquipamentoProcedimento(LojaIsolationMixin, models.Model):
+    equipamento = models.ForeignKey(EquipamentoClinica, on_delete=models.CASCADE, related_name="procedimentos")
+    procedure = models.ForeignKey(Procedure, on_delete=models.CASCADE, related_name="equipamentos")
+
+    objects = LojaIsolationManager()
+
+    class Meta:
+        app_label = "clinica_beleza"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["equipamento", "procedure"],
+                name="cb_equip_procedimento_uniq",
             ),
         ]

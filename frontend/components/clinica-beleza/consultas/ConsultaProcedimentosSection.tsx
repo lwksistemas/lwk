@@ -27,11 +27,14 @@ export function ConsultaProcedimentosSection({
     showAddForm,
     showManageList,
     procedureId,
+    equipamentoId,
+    maquinas,
     erro,
     avisoTermo,
     opcoesDisponiveis,
     podeAdicionar,
     setProcedureId,
+    setEquipamentoId,
     toggleManageList,
     abrirAddForm,
     fecharAddForm,
@@ -73,6 +76,9 @@ export function ConsultaProcedimentosSection({
         <ProcedimentoAdicionarForm
           opcoesDisponiveis={opcoesDisponiveis}
           procedureId={procedureId}
+          maquinas={maquinas}
+          equipamentoId={equipamentoId}
+          onEquipamentoChange={setEquipamentoId}
           saving={saving}
           onProcedureChange={setProcedureId}
           onAdicionar={() => void adicionar()}

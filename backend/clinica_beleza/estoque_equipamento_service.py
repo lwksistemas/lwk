@@ -116,7 +116,10 @@ def salvar_equipamento(dados: dict, *, loja_id: int, equipamento_id: int | None 
         atual = gravado.situacao if gravado else ""
     situacao = normalizar_situacao(propriedade, dados.get("situacao"), atual)
     modalidade = (dados.get("modalidade_locacao") or "").strip().lower()
+    modalidade_nova = (dados.get("modalidade") or "").strip().lower()
     if propriedade != "alugado":
+        modalidade = ""
+    elif modalidade_nova:
         modalidade = ""
     elif modalidade and modalidade not in ("mensal", "periodo", "por_uso"):
         raise ValueError("A locação pode ser mensal, por período ou por uso.")
@@ -161,14 +164,17 @@ def salvar_equipamento(dados: dict, *, loja_id: int, equipamento_id: int | None 
         "numero_remessa": (dados.get("numero_remessa") or "")[:40] if propriedade in TERCEIROS else "",
         "numero_contrato": (dados.get("numero_contrato") or "")[:40] if propriedade in TERCEIROS else "",
         "observacoes": dados.get("observacoes") or "",
+        "exige_anvisa": bool(dados.get("exige_anvisa") or dados.get("registro_anvisa")),
     }
+    if not campos["exige_anvisa"]:
+        campos["registro_anvisa"] = ""
     serie = campos["numero_serie"].strip()
     if serie:
-        conflito = EquipamentoClinica.objects.filter(numero_serie__iexact=serie)
+        conflito = EquipamentoClinica.objects.filter(numero_serie__iexact=serie, marca__iexact=campos["marca"].strip())
         if equipamento_id:
             conflito = conflito.exclude(pk=equipamento_id)
         if conflito.exists():
-            raise ValueError("Já existe um equipamento com este número de série. Use a ficha existente.")
+            raise ValueError("Já existe um equipamento desta marca com este número de série. Use a ficha existente.")
     if equipamento_id:
         equipamento = EquipamentoClinica.objects.filter(pk=equipamento_id).first()
         if equipamento is None:
@@ -178,11 +184,25 @@ def salvar_equipamento(dados: dict, *, loja_id: int, equipamento_id: int | None 
                 continue
             setattr(equipamento, campo, valor)
         equipamento.save()
+        _depois_de_salvar(equipamento, dados)
         return equipamento
-    return EquipamentoClinica.objects.create(**campos)
+    equipamento = EquipamentoClinica.objects.create(**campos)
+    _depois_de_salvar(equipamento, dados)
+    return equipamento
 
 
-def devolver_equipamento(equipamento_id: int, *, quando=None) -> EquipamentoClinica:
+def _depois_de_salvar(equipamento: EquipamentoClinica, dados: dict) -> None:
+    from .locacao_equipamento_service import salvar_vinculos, sincronizar_locacao_da_ficha
+
+    sincronizar_locacao_da_ficha(equipamento, dados)
+    salvar_vinculos(equipamento, dados)
+
+
+def devolver_equipamento(equipamento_id: int, *, quando=None, responsavel="", representante="", observacao="") -> EquipamentoClinica:
+    from django.utils import timezone
+
+    from .locacao_equipamento_service import locacao_aberta
+
     equipamento = EquipamentoClinica.objects.filter(pk=equipamento_id).first()
     if equipamento is None:
         raise LookupError("Equipamento não encontrado.")
@@ -191,6 +211,14 @@ def devolver_equipamento(equipamento_id: int, *, quando=None) -> EquipamentoClin
     equipamento.situacao = "devolvido"
     equipamento.data_devolucao = _data(quando) or date.today()
     equipamento.save(update_fields=["situacao", "data_devolucao", "updated_at"])
+    locacao = locacao_aberta(equipamento) or equipamento.locacoes.order_by("-numero").first()
+    if locacao is not None and locacao.situacao_devolucao != "devolvida":
+        locacao.situacao_devolucao = "devolvida"
+        locacao.devolucao_em = timezone.now()
+        locacao.devolucao_responsavel = (responsavel or "")[:200]
+        locacao.devolucao_representante = (representante or "")[:200]
+        locacao.devolucao_observacao = observacao or ""
+        locacao.save()
     return equipamento
 
 
@@ -199,11 +227,30 @@ def registrar_uso_da_consulta(produto, consulta):
     produto_id = getattr(produto, "id", None)
     if not produto_id or getattr(produto, "tipo_item", "consumo") != "equipamento":
         return None
-    equipamento = (
-        EquipamentoClinica.objects.filter(produto_id=produto_id, situacao__in=SITUACOES_ATENDIMENTO)
-        .order_by("id")
-        .first()
+    compativeis = list(
+        EquipamentoClinica.objects.filter(produto_id=produto_id, situacao__in=SITUACOES_ATENDIMENTO).order_by("id")
     )
+    if consulta is not None and getattr(consulta, "appointment_id", None):
+        from .models import AppointmentProcedure
+
+        marcado = (
+            AppointmentProcedure.objects.filter(
+                appointment_id=consulta.appointment_id,
+                equipamento__produto_id=produto_id,
+            )
+            .select_related("equipamento")
+            .first()
+        )
+        if marcado is not None and marcado.equipamento_id:
+            equipamento = marcado.equipamento
+        elif len(compativeis) == 1:
+            equipamento = compativeis[0]
+        else:
+            return None
+    elif len(compativeis) == 1:
+        equipamento = compativeis[0]
+    else:
+        return None
     if equipamento is None:
         return None
     uso, _criado = UsoEquipamento.objects.get_or_create(

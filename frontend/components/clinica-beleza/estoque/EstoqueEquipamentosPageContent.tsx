@@ -2,12 +2,13 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
-import { Building2, CalendarClock, Filter, History, Package, Pencil, Eye, RotateCcw, Receipt, MoreVertical, Users } from "lucide-react";
+import { Building2, CalendarClock, Copy, Filter, History, Package, Pencil, Eye, RotateCcw, Receipt, MoreVertical, Users, FileCheck } from "lucide-react";
 import { createPortal } from "react-dom";
 import { ClinicaBelezaPageContent, ClinicaBelezaPanel } from "@/components/clinica-beleza/ClinicaBelezaPageContent";
 import { ClinicaBelezaStandardPageHeader } from "@/components/clinica-beleza/ClinicaBelezaPageHeaderContext";
 import { clinicaBelezaFetch } from "@/lib/clinica-beleza-api";
 import { ESTOQUE_INPUT_CLASS } from "@/components/clinica-beleza/estoque/estoque-types";
+import { EquipamentoFichaForm, type FichaEquipamento, type OpcaoVinculo } from "@/components/clinica-beleza/estoque/EquipamentoFichaForm";
 import { EstoqueIndicadorChip } from "@/components/clinica-beleza/estoque/EstoqueIndicadorChip";
 import { calcularPosicaoMenuAcoes, MENU_ACOES_LARGURA } from "@/lib/estoque-menu-posicao";
 import { formatCurrency } from "@/lib/financeiro-helpers";
@@ -63,6 +64,20 @@ interface Equipamento {
   chave_nfe: string;
   observacoes: string;
   de_terceiro: boolean;
+  foto?: string;
+  exige_anvisa?: boolean;
+  modalidade?: string;
+  periodo?: string;
+  valor_fixo?: string;
+  minimo_disparos?: number;
+  valor_disparo?: string;
+  valor_disparo_abaixo?: string;
+  valor_hora?: string;
+  valor_utilizacao?: string;
+  locacao_aberta?: { id: number; situacao: string; data_inicio: string | null; previsao_devolucao: string | null; fornecedor_nome: string; observacoes?: string } | null;
+  locacoes?: { id: number; numero: number; fornecedor_nome: string; data_inicio: string | null; data_encerramento: string | null; modalidade: string; situacao: string; situacao_conferencia: string; situacao_devolucao: string; fechamento: { id: number; valor_total: string; total_disparos: number | null; quantidade: number; responsavel_nome: string } | null }[];
+  categorias?: { id: number; nome: string }[];
+  procedimentos_ids?: number[];
   anexos: Anexo[];
   usos: Uso[];
   lancamentos: Lancamento[];
@@ -122,6 +137,15 @@ const VAZIO = {
   chave_nfe: "",
   observacoes: "",
   produto_id: "" as number | "",
+  modalidade: "valor_fixo",
+  periodo: "diario",
+  valor_fixo: "",
+  minimo_disparos: "",
+  valor_disparo: "",
+  valor_disparo_abaixo: "",
+  valor_hora: "",
+  valor_utilizacao: "",
+  observacoes_locacao: "",
 };
 
 const SECTION = "text-sm font-semibold text-[var(--cb-primary,#8B3D52)] mb-3";
@@ -168,6 +192,14 @@ export function EstoqueEquipamentosPageContent() {
   const [confirma, setConfirma] = useState<null | { tipo: "devolver" | "locacao"; item: Equipamento }>(null);
   const [fornecedores, setFornecedores] = useState<{ id: number; nome: string }[]>([]);
   const [exigeAnvisa, setExigeAnvisa] = useState(false);
+  const [fotoPendente, setFotoPendente] = useState<File | null>(null);
+  const [fotoPreview, setFotoPreview] = useState("");
+  const [categorias, setCategorias] = useState<OpcaoVinculo[]>([]);
+  const [procedimentosOpcoes, setProcedimentosOpcoes] = useState<OpcaoVinculo[]>([]);
+  const [categoriasIds, setCategoriasIds] = useState<number[]>([]);
+  const [procedimentosIds, setProcedimentosIds] = useState<number[]>([]);
+  const [modoVinculo, setModoVinculo] = useState<"categoria" | "individual">("categoria");
+  const [gerenciando, setGerenciando] = useState(false);
   const abriuProduto = useRef(false);
   const terceiro = form.propriedade !== "proprio";
   const leitura = modo === "ver";
@@ -201,6 +233,16 @@ export function EstoqueEquipamentosPageContent() {
         if (Array.isArray(linhas)) setProdutos(linhas.map((item) => ({ id: item.id, nome: item.nome })));
       })
       .catch(() => setProdutos([]));
+    void clinicaBelezaFetch("/estoque/equipamentos/opcoes/")
+      .then((res) => res.json())
+      .then((data) => {
+        if (Array.isArray(data?.categorias)) setCategorias(data.categorias);
+        if (Array.isArray(data?.procedimentos)) setProcedimentosOpcoes(data.procedimentos);
+      })
+      .catch(() => {
+        setCategorias([]);
+        setProcedimentosOpcoes([]);
+      });
   }, [carregar]);
 
   useEffect(() => {
@@ -302,8 +344,21 @@ export function EstoqueEquipamentosPageContent() {
       chave_nfe: item.chave_nfe,
       observacoes: item.observacoes,
       produto_id: item.produto_id || "",
+      modalidade: item.modalidade || (item.modalidade_locacao === "por_uso" ? "por_utilizacao" : item.modalidade_locacao === "mensal" ? "valor_fixo" : item.propriedade === "alugado" ? "valor_fixo" : ""),
+      periodo: item.periodo || (item.modalidade_locacao === "mensal" ? "mensal" : "diario"),
+      valor_fixo: item.valor_fixo || (Number(item.valor) > 0 ? item.valor : ""),
+      minimo_disparos: item.minimo_disparos ? String(item.minimo_disparos) : "",
+      valor_disparo: item.valor_disparo || "",
+      valor_disparo_abaixo: item.valor_disparo_abaixo || "",
+      valor_hora: item.valor_hora || "",
+      valor_utilizacao: item.valor_utilizacao || "",
+      observacoes_locacao: item.locacao_aberta?.observacoes || "",
     });
-    setExigeAnvisa(Boolean(item.registro_anvisa));
+    setExigeAnvisa(Boolean(item.exige_anvisa || item.registro_anvisa));
+    setFotoPendente(null);
+    setFotoPreview(item.foto || "");
+    setCategoriasIds((item.categorias || []).map((categoria) => categoria.id));
+    setProcedimentosIds(item.procedimentos_ids || []);
   };
 
   const abrirNovo = () => {
@@ -311,8 +366,40 @@ export function EstoqueEquipamentosPageContent() {
     setAtual(null);
     setForm(VAZIO);
     setExigeAnvisa(false);
+    setFotoPendente(null);
+    setFotoPreview("");
+    setCategoriasIds([]);
+    setProcedimentosIds([]);
     setErro("");
     setAviso("");
+  };
+
+  const duplicar = async (item: Equipamento) => {
+    setErro("");
+    const res = await clinicaBelezaFetch(`/estoque/equipamentos/${item.id}/duplicar/`, { method: "POST" });
+    const data = await res.json();
+    if (!res.ok) {
+      setErro(data.error || "Não foi possível duplicar o cadastro.");
+      return;
+    }
+    await carregar();
+    preencher(data);
+    setModo("editar");
+    setAviso("Cadastro duplicado. Informe o número de série e a documentação desta máquina.");
+  };
+
+  const novaLocacao = async (item: Equipamento) => {
+    setErro("");
+    const res = await clinicaBelezaFetch(`/estoque/equipamentos/${item.id}/locacoes/`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+    const data = await res.json();
+    if (!res.ok) {
+      setErro(data.error || "Não foi possível abrir uma nova locação.");
+      return;
+    }
+    await carregar();
+    preencher(data);
+    setModo("editar");
+    setAviso("Nova locação aberta com as condições da anterior. Confira antes de salvar.");
   };
 
   const salvar = async () => {
@@ -323,14 +410,23 @@ export function EstoqueEquipamentosPageContent() {
       body: JSON.stringify({
         ...form,
         produto_id: form.produto_id || null,
-        fornecedor_id: form.propriedade === "proprio" ? form.fornecedor_id || null : null,
+        fornecedor_id: form.fornecedor_id || null,
         registro_anvisa: exigeAnvisa ? form.registro_anvisa : "",
+        exige_anvisa: exigeAnvisa,
+        categorias: categoriasIds,
+        procedimentos: procedimentosIds,
+        valor: form.propriedade === "proprio" ? form.valor : form.valor_fixo,
       }),
     });
     const data = await res.json();
     if (!res.ok) {
       setErro(data.error || "Não foi possível salvar.");
       return;
+    }
+    if (fotoPendente && data.id) {
+      const corpo = new FormData();
+      corpo.append("foto", fotoPendente);
+      await clinicaBelezaFetch(`/estoque/equipamentos/${data.id}/foto/`, { method: "POST", body: corpo });
     }
     setAviso("Equipamento salvo. O estoque de consumo não foi alterado.");
     setModo("lista");
@@ -366,8 +462,23 @@ export function EstoqueEquipamentosPageContent() {
     await carregar();
   };
 
-  const anexar = async (arquivo: File, tipo: "fiscal" | "contrato") => {
+  const removerAnexo = async (anexoId: number) => {
     if (!atual) return;
+    const res = await clinicaBelezaFetch(`/estoque/equipamentos/${atual.id}/anexos/?anexo=${anexoId}`, { method: "DELETE" });
+    if (!res.ok) {
+      setErro("Não foi possível remover o anexo.");
+      return;
+    }
+    const linhas = await carregar();
+    const renovado = linhas.find((linha) => linha.id === atual.id);
+    if (renovado) setAtual(renovado);
+  };
+
+  const anexar = async (arquivo: File, tipo: "fiscal" | "contrato") => {
+    if (!atual) {
+      setErro("Salve o equipamento para anexar a nota e o contrato.");
+      return;
+    }
     const body = new FormData();
     body.append("arquivo", arquivo);
     body.append("tipo", tipo);
@@ -509,26 +620,32 @@ export function EstoqueEquipamentosPageContent() {
                 <thead className="text-left text-[11px] uppercase tracking-wide text-gray-500 bg-gray-50 dark:bg-neutral-800/80">
                   <tr>
                     <th className="px-3 py-2 font-medium">Equipamento</th>
+                    <th className="px-3 py-2 font-medium">Marca / modelo</th>
+                    <th className="px-3 py-2 font-medium">Série</th>
                     <th className="px-3 py-2 font-medium">Propriedade</th>
                     <th className="px-3 py-2 font-medium">Situação</th>
-                    <th className="px-3 py-2 font-medium">Série</th>
-                    <th className="px-3 py-2 font-medium">Previsão</th>
+                    <th className="px-3 py-2 font-medium">Locadora</th>
+                    <th className="px-3 py-2 font-medium">Período</th>
                     <th className="px-2 py-2 w-12" />
                   </tr>
                 </thead>
                 <tbody>
                   {visiveis.length === 0 ? (
-                    <tr><td colSpan={6} className="px-3 py-8 text-center text-gray-500">{vazio}</td></tr>
+                    <tr><td colSpan={8} className="px-3 py-8 text-center text-gray-500">{vazio}</td></tr>
                   ) : visiveis.map((item) => (
                     <tr key={item.id} className="border-t border-gray-100 dark:border-neutral-800">
                       <td className="px-3 py-2 min-w-0">
-                        <span className="block font-medium text-gray-900 dark:text-gray-100 truncate" title={item.nome}>{item.nome}</span>
-                        <span className="block text-xs text-gray-500 truncate">{item.fornecedor_nome || item.proprietario_nome || "Sem proprietário informado"}</span>
+                        <span className="flex items-center gap-2">
+                          {item.foto ? <img src={item.foto} alt="" className="h-8 w-8 rounded object-cover" /> : null}
+                          <span className="block font-medium text-gray-900 dark:text-gray-100 truncate" title={item.nome}>{item.nome}</span>
+                        </span>
                       </td>
+                      <td className="px-3 py-2 whitespace-nowrap">{[item.marca, item.modelo].filter(Boolean).join(" ") || "—"}</td>
+                      <td className="px-3 py-2 whitespace-nowrap">{item.numero_serie || "—"}</td>
                       <td className="px-3 py-2 whitespace-nowrap">{PROPRIEDADE[item.propriedade]}</td>
                       <td className="px-3 py-2 whitespace-nowrap">{SITUACAO[item.situacao] || item.situacao}</td>
-                      <td className="px-3 py-2 whitespace-nowrap">{item.numero_serie || "—"}</td>
-                      <td className="px-3 py-2 whitespace-nowrap">{dataBr(item.previsao_devolucao)}</td>
+                      <td className="px-3 py-2 whitespace-nowrap">{item.locacao_aberta?.fornecedor_nome || item.fornecedor_nome || item.proprietario_nome || "—"}</td>
+                      <td className="px-3 py-2 whitespace-nowrap">{item.locacao_aberta ? `${dataBr(item.locacao_aberta.data_inicio)} a ${dataBr(item.locacao_aberta.previsao_devolucao)}` : dataBr(item.previsao_devolucao)}</td>
                       <td className="px-2 py-2 text-right">
                         <MenuEquipamento
                           item={item}
@@ -537,6 +654,10 @@ export function EstoqueEquipamentosPageContent() {
                           onHistorico={() => { setAtual(item); setModo("historico"); }}
                           onDevolver={() => setConfirma({ tipo: "devolver", item })}
                           onLocacao={() => setConfirma({ tipo: "locacao", item })}
+                          onDuplicar={() => void duplicar(item)}
+                          onNovaLocacao={() => void novaLocacao(item)}
+                          onFinalizar={() => router.push(`${basePath}/equipamentos/${item.id}/finalizar`)}
+                          onComprovante={() => { setAtual(item); setModo("historico"); }}
                         />
                       </td>
                     </tr>
@@ -544,7 +665,16 @@ export function EstoqueEquipamentosPageContent() {
                 </tbody>
               </table>
             </div>
-            {modo === "historico" && atual ? <PainelHistorico item={lista.find((linha) => linha.id === atual.id) || atual} /> : null}
+            {modo === "historico" && atual ? (
+              <PainelHistorico
+                item={lista.find((linha) => linha.id === atual.id) || atual}
+                onMudou={async () => {
+                  const linhas = await carregar();
+                  const renovado = linhas.find((linha) => linha.id === atual.id);
+                  if (renovado) setAtual(renovado);
+                }}
+              />
+            ) : null}
           </div>
         ) : (
           <form
@@ -556,175 +686,38 @@ export function EstoqueEquipamentosPageContent() {
           >
             <div className="flex-1 min-h-0 overflow-y-auto p-4 md:p-6 space-y-4">
               {erro ? <p className="text-sm text-red-600">{erro}</p> : null}
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-                <ClinicaBelezaPanel className="p-4 sm:p-5 space-y-3 !bg-white dark:!bg-neutral-900">
-                  <p className={SECTION}>Identificação</p>
-                  <label className={LABEL}>Nome *
-                    <input required disabled={leitura} className={ESTOQUE_INPUT_CLASS} value={form.nome} onChange={(e) => setForm({ ...form, nome: e.target.value })} />
-                  </label>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <label className={LABEL}>Marca
-                      <input disabled={leitura} className={ESTOQUE_INPUT_CLASS} value={form.marca} onChange={(e) => setForm({ ...form, marca: e.target.value })} />
-                    </label>
-                    <label className={LABEL}>Modelo
-                      <input disabled={leitura} className={ESTOQUE_INPUT_CLASS} value={form.modelo} onChange={(e) => setForm({ ...form, modelo: e.target.value })} />
-                    </label>
-                  </div>
-                  <label className={LABEL}>Número de série
-                    <input disabled={leitura} className={ESTOQUE_INPUT_CLASS} value={form.numero_serie} onChange={(e) => setForm({ ...form, numero_serie: e.target.value })} />
-                  </label>
-                  <label className="inline-flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300">
-                    <input
-                      type="checkbox"
-                      disabled={leitura}
-                      checked={exigeAnvisa}
-                      onChange={(e) => {
-                        setExigeAnvisa(e.target.checked);
-                        if (!e.target.checked) setForm({ ...form, registro_anvisa: "" });
-                      }}
-                    />
-                    Este equipamento exige registro Anvisa
-                  </label>
-                  {exigeAnvisa ? (
-                    <label className={LABEL}>Registro Anvisa
-                      <input disabled={leitura} className={ESTOQUE_INPUT_CLASS} value={form.registro_anvisa} onChange={(e) => setForm({ ...form, registro_anvisa: e.target.value })} />
-                    </label>
-                  ) : null}
-                </ClinicaBelezaPanel>
-                <ClinicaBelezaPanel className="p-4 sm:p-5 space-y-3 !bg-white dark:!bg-neutral-900">
-                  <p className={SECTION}>Propriedade e situação</p>
-                  <label className={LABEL}>Propriedade
-                    <select
-                      disabled={leitura}
-                      className={ESTOQUE_INPUT_CLASS}
-                      value={form.propriedade}
-                      onChange={(e) => {
-                        const propriedade = e.target.value as Propriedade;
-                        const permitidas = situacoesDa(propriedade).map(([valor]) => valor);
-                        setForm({
-                          ...form,
-                          propriedade,
-                          situacao: permitidas.includes(form.situacao) ? form.situacao : "disponivel",
-                        });
-                      }}
-                    >
-                      {Object.entries(PROPRIEDADE).map(([valor, rotulo]) => <option key={valor} value={valor}>{rotulo === "Próprio" ? "Próprio da clínica" : rotulo}</option>)}
-                    </select>
-                  </label>
-                  <label className={LABEL}>Situação
-                    <select disabled={leitura} className={ESTOQUE_INPUT_CLASS} value={form.situacao} onChange={(e) => setForm({ ...form, situacao: e.target.value })}>
-                      {situacoesDa(form.propriedade).map(([valor, rotulo]) => <option key={valor} value={valor}>{rotulo}</option>)}
-                      {situacoesDa(form.propriedade).some(([valor]) => valor === form.situacao) ? null : (
-                        <option value={form.situacao}>{SITUACAO[form.situacao] || form.situacao}</option>
-                      )}
-                    </select>
-                  </label>
-                  <label className={LABEL}>Produto do estoque classificado como equipamento
-                    <select disabled={leitura} className={ESTOQUE_INPUT_CLASS} value={form.produto_id} onChange={(e) => setForm({ ...form, produto_id: e.target.value ? Number(e.target.value) : "" })}>
-                      <option value="">Sem vínculo</option>
-                      {produtos.map((produto) => <option key={produto.id} value={produto.id}>{produto.nome}</option>)}
-                    </select>
-                  </label>
-                  <p className="text-xs text-gray-500">Ao salvar, a ficha fica disponível nos procedimentos. Se nenhum produto for escolhido, o sistema cria o vínculo com quantidade e custo zerados, para o valor não entrar de novo no estoque de consumo.</p>
-                </ClinicaBelezaPanel>
-                <ClinicaBelezaPanel className="p-4 sm:p-5 space-y-3 !bg-white dark:!bg-neutral-900">
-                  <p className={SECTION}>Dados de aquisição ou entrada e devolução</p>
-                  {form.propriedade === "proprio" ? (
-                    <>
-                      <label className={LABEL}>Fornecedor
-                        <select disabled={leitura} className={ESTOQUE_INPUT_CLASS} value={form.fornecedor_id} onChange={(e) => setForm({ ...form, fornecedor_id: e.target.value ? Number(e.target.value) : "" })}>
-                          <option value="">Escolha o fornecedor</option>
-                          {fornecedores.map((fornecedor) => <option key={fornecedor.id} value={fornecedor.id}>{fornecedor.nome}</option>)}
-                        </select>
-                      </label>
-                      <label className={LABEL}>Data de aquisição
-                        <input type="date" disabled={leitura} className={ESTOQUE_INPUT_CLASS} value={form.data_entrada} onChange={(e) => setForm({ ...form, data_entrada: e.target.value })} />
-                      </label>
-                      <label className={LABEL}>Valor de aquisição
-                        <input inputMode="decimal" disabled={leitura} className={ESTOQUE_INPUT_CLASS} value={form.valor} onChange={(e) => setForm({ ...form, valor: e.target.value })} />
-                      </label>
-                    </>
-                  ) : (
-                    <>
-                      <label className={LABEL}>Proprietário
-                        <input disabled={leitura} className={ESTOQUE_INPUT_CLASS} value={form.proprietario_nome} onChange={(e) => setForm({ ...form, proprietario_nome: e.target.value })} />
-                      </label>
-                      <label className={LABEL}>CPF ou CNPJ do proprietário
-                        <input disabled={leitura} className={ESTOQUE_INPUT_CLASS} value={form.proprietario_documento} onChange={(e) => setForm({ ...form, proprietario_documento: e.target.value })} />
-                      </label>
-                      <label className={LABEL}>Data de entrada
-                        <input type="date" disabled={leitura} className={ESTOQUE_INPUT_CLASS} value={form.data_entrada} onChange={(e) => setForm({ ...form, data_entrada: e.target.value })} />
-                      </label>
-                      <label className={LABEL}>Previsão de devolução
-                        <input type="date" disabled={leitura} className={ESTOQUE_INPUT_CLASS} value={form.previsao_devolucao} onChange={(e) => setForm({ ...form, previsao_devolucao: e.target.value })} />
-                      </label>
-                      {form.propriedade === "alugado" ? (
-                        <>
-                          <label className={LABEL}>Valor da locação
-                            <input inputMode="decimal" disabled={leitura} className={ESTOQUE_INPUT_CLASS} value={form.valor} onChange={(e) => setForm({ ...form, valor: e.target.value })} />
-                          </label>
-                          <label className={LABEL}>Modalidade da locação
-                            <select disabled={leitura} className={ESTOQUE_INPUT_CLASS} value={form.modalidade_locacao} onChange={(e) => setForm({ ...form, modalidade_locacao: e.target.value })}>
-                              <option value="">Escolha</option>
-                              <option value="mensal">Mensal</option>
-                              <option value="periodo">Por período</option>
-                              <option value="por_uso">Por uso</option>
-                            </select>
-                          </label>
-                        </>
-                      ) : null}
-                      <p className="text-xs text-gray-500">Devolvido em {dataBr(atual?.data_devolucao)}. A devolução não baixa o estoque de consumo.</p>
-                    </>
-                  )}
-                </ClinicaBelezaPanel>
-                <ClinicaBelezaPanel className="p-4 sm:p-5 space-y-3 !bg-white dark:!bg-neutral-900">
-                  <p className={SECTION}>Documentação</p>
-                  <label className={LABEL}>Número da nota fiscal
-                    <input disabled={leitura} className={ESTOQUE_INPUT_CLASS} value={form.numero_nota} onChange={(e) => setForm({ ...form, numero_nota: e.target.value })} />
-                  </label>
-                  <label className={LABEL}>Chave da NF-e
-                    <input disabled={leitura} className={ESTOQUE_INPUT_CLASS} value={form.chave_nfe} onChange={(e) => setForm({ ...form, chave_nfe: e.target.value })} />
-                  </label>
-                  {terceiro ? (
-                    <>
-                      <label className={LABEL}>Documento de remessa
-                        <input disabled={leitura} className={ESTOQUE_INPUT_CLASS} value={form.numero_remessa} onChange={(e) => setForm({ ...form, numero_remessa: e.target.value })} />
-                      </label>
-                      <label className={LABEL}>Número do contrato
-                        <input disabled={leitura} className={ESTOQUE_INPUT_CLASS} value={form.numero_contrato} onChange={(e) => setForm({ ...form, numero_contrato: e.target.value })} />
-                      </label>
-                    </>
-                  ) : null}
-                  <label className={LABEL}>Observações
-                    <textarea disabled={leitura} rows={3} className={ESTOQUE_INPUT_CLASS} value={form.observacoes} onChange={(e) => setForm({ ...form, observacoes: e.target.value })} />
-                  </label>
-                  {atual ? (
-                    <div className="space-y-2 text-sm">
-                      <p className="font-medium text-gray-800 dark:text-gray-100">Anexos</p>
-                      {atual.anexos?.length ? (
-                        <ul className="space-y-1">
-                          {atual.anexos.map((anexo) => (
-                            <li key={anexo.id}>
-                              <a className="underline" href={anexo.arquivo} target="_blank" rel="noreferrer">{anexo.nome}</a>
-                              <span className="text-gray-500"> · {anexo.tipo === "fiscal" ? "documento fiscal" : anexo.tipo === "contrato" ? "contrato" : anexo.tipo}</span>
-                            </li>
-                          ))}
-                        </ul>
-                      ) : <p className="text-xs text-gray-500">Nenhum anexo ainda.</p>}
-                      {!leitura ? (
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                          <label className="text-xs text-gray-600 dark:text-gray-300">Documento fiscal
-                            <input className="block mt-1 text-sm" type="file" onChange={(e) => e.target.files?.[0] && void anexar(e.target.files[0], "fiscal")} />
-                          </label>
-                          <label className="text-xs text-gray-600 dark:text-gray-300">Contrato
-                            <input className="block mt-1 text-sm" type="file" onChange={(e) => e.target.files?.[0] && void anexar(e.target.files[0], "contrato")} />
-                          </label>
-                        </div>
-                      ) : null}
-                    </div>
-                  ) : <p className="text-xs text-gray-500">Salve o equipamento para anexar a nota e o contrato.</p>}
-                </ClinicaBelezaPanel>
-              </div>
+              <EquipamentoFichaForm
+                form={form}
+                setForm={(proxima) => setForm((atual) => ({ ...atual, ...proxima }))}
+                leitura={leitura}
+                exigeAnvisa={exigeAnvisa}
+                setExigeAnvisa={setExigeAnvisa}
+                fornecedores={fornecedores}
+                foto={fotoPreview}
+                onFoto={(arquivo) => { setFotoPendente(arquivo); setFotoPreview(URL.createObjectURL(arquivo)); }}
+                onRemoverFoto={() => {
+                  if (fotoPendente) {
+                    setFotoPendente(null);
+                    setFotoPreview(atual?.foto || "");
+                    return;
+                  }
+                  setFotoPreview("");
+                  if (atual) void clinicaBelezaFetch(`/estoque/equipamentos/${atual.id}/foto/`, { method: "DELETE" });
+                }}
+                anexos={atual?.anexos || []}
+                onAnexar={(arquivo, tipo) => void anexar(arquivo, tipo === "fiscal" ? "fiscal" : "contrato")}
+                onRemoverAnexo={(id) => void removerAnexo(id)}
+                categorias={categorias}
+                procedimentos={procedimentosOpcoes}
+                categoriasIds={categoriasIds}
+                setCategoriasIds={setCategoriasIds}
+                procedimentosIds={procedimentosIds}
+                setProcedimentosIds={setProcedimentosIds}
+                modoVinculo={modoVinculo}
+                setModoVinculo={setModoVinculo}
+                gerenciando={gerenciando}
+                setGerenciando={setGerenciando}
+              />
             </div>
             <div className="shrink-0 border-t border-gray-200 dark:border-neutral-700 px-4 md:px-6 py-3 flex justify-end gap-3 bg-white dark:bg-neutral-900">
               <button type="button" className="px-4 py-2 text-sm rounded-lg border" onClick={() => setModo("lista")}>Cancelar</button>
@@ -741,10 +734,77 @@ export function EstoqueEquipamentosPageContent() {
   );
 }
 
-function PainelHistorico({ item }: { item: Equipamento }) {
+async function conferir(fechamentoId: number, situacao: string, motivo: string, onMudou: () => Promise<void>) {
+  if (situacao === "divergencia" && motivo.trim().length < 3) return;
+  const res = await clinicaBelezaFetch(`/estoque/equipamentos/fechamentos/${fechamentoId}/conferencia/`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ situacao, motivo }),
+  });
+  if (res.ok) await onMudou();
+}
+
+async function corrigir(locacao: NonNullable<Equipamento["locacoes"]>[number], onMudou: () => Promise<void>) {
+  if (!locacao.fechamento) return;
+  const motivo = window.prompt("Motivo da correção") || "";
+  if (motivo.trim().length < 3) return;
+  const usaDisparos = locacao.modalidade === "por_disparo" || locacao.modalidade === "disparo_isencao" || locacao.modalidade === "fixo_disparo";
+  const informado = window.prompt(
+    usaDisparos && locacao.fechamento.quantidade > 1 ? "Disparos de cada período, separados por vírgula" : usaDisparos ? "Nova quantidade de disparos" : "Nova quantidade",
+    String(usaDisparos ? locacao.fechamento.total_disparos || 0 : locacao.fechamento.quantidade),
+  );
+  if (informado === null) return;
+  const varios = usaDisparos && informado.includes(",");
+  const corpo = varios
+    ? { motivo, quantidade: informado.split(",").length, dias: informado.split(",").map((valor) => ({ disparos: Number(valor.trim()) })) }
+    : usaDisparos
+      ? { motivo, quantidade: locacao.fechamento.quantidade || 1, total_disparos: Number(informado) }
+      : { motivo, quantidade: Number(informado) };
+  const res = await clinicaBelezaFetch(`/estoque/equipamentos/fechamentos/${locacao.fechamento.id}/corrigir/`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(corpo),
+  });
+  if (res.ok) await onMudou();
+}
+
+async function baixarComprovante(fechamentoId: number) {
+  const res = await clinicaBelezaFetch(`/estoque/equipamentos/fechamentos/${fechamentoId}/pdf/?baixar=1`);
+  if (!res.ok) return;
+  const blob = await res.blob();
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = `comprovante-locacao-${fechamentoId}.pdf`;
+  link.click();
+  URL.revokeObjectURL(url);
+}
+
+function PainelHistorico({ item, onMudou }: { item: Equipamento; onMudou: () => Promise<void> }) {
   return (
     <ClinicaBelezaPanel className="p-4 sm:p-5 space-y-4 !bg-white dark:!bg-neutral-900">
       <p className={SECTION}>{item.nome}</p>
+      <div>
+        <p className="text-sm font-medium">Locações</p>
+        {item.locacoes?.length ? (
+          <ul className="mt-1 text-sm text-gray-600 dark:text-gray-300 space-y-1">
+            {item.locacoes.map((locacao) => (
+              <li key={locacao.id}>
+                Locação {locacao.numero} · {locacao.fornecedor_nome || "—"} · {dataBr(locacao.data_inicio)} a {dataBr(locacao.data_encerramento)} · {locacao.situacao}
+                {locacao.fechamento ? ` · ${textoMoeda(locacao.fechamento.valor_total)} · ${locacao.situacao_conferencia || "aguardando conferência"}` : ""}
+                {locacao.fechamento ? (
+                  <span className="inline-flex flex-wrap gap-2 ml-2">
+                    <button type="button" className="underline" onClick={() => void baixarComprovante(locacao.fechamento!.id)}>Comprovante</button>
+                    <button type="button" className="underline" onClick={() => void conferir(locacao.fechamento!.id, "conferida", "", onMudou)}>Conferida</button>
+                    <button type="button" className="underline" onClick={() => void conferir(locacao.fechamento!.id, "divergencia", window.prompt("Motivo da divergência") || "", onMudou)}>Divergência</button>
+                    <button type="button" className="underline" onClick={() => void corrigir(locacao, onMudou)}>Corrigir</button>
+                  </span>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+        ) : <p className="text-sm text-gray-500">Nenhuma locação registrada.</p>}
+      </div>
       <div>
         <p className="text-sm font-medium">Usos no atendimento</p>
         {item.usos?.length ? (
@@ -776,6 +836,10 @@ function MenuEquipamento({
   onHistorico,
   onDevolver,
   onLocacao,
+  onDuplicar,
+  onNovaLocacao,
+  onFinalizar,
+  onComprovante,
 }: {
   item: Equipamento;
   onVisualizar: () => void;
@@ -783,6 +847,10 @@ function MenuEquipamento({
   onHistorico: () => void;
   onDevolver: () => void;
   onLocacao: () => void;
+  onDuplicar: () => void;
+  onNovaLocacao: () => void;
+  onFinalizar: () => void;
+  onComprovante: () => void;
 }) {
   const [aberto, setAberto] = useState(false);
   const [coords, setCoords] = useState<{ top: number; left: number; flipUp: boolean; maxHeight: number } | null>(null);
@@ -819,14 +887,23 @@ function MenuEquipamento({
   const opcoes = [
     { id: "ver", label: "Visualizar", icon: Eye, run: onVisualizar },
     { id: "editar", label: "Editar", icon: Pencil, run: onEditar },
-    { id: "historico", label: "Consultar histórico", icon: History, run: onHistorico },
-    { id: "financeiro", label: "Consultar lançamento", icon: Receipt, run: onHistorico },
+    { id: "duplicar", label: "Duplicar cadastro", icon: Copy, run: onDuplicar },
+    { id: "historico", label: "Histórico de locações", icon: History, run: onHistorico },
   ];
+  if (item.locacao_aberta) {
+    opcoes.push({ id: "finalizar", label: "Finalizar locação", icon: FileCheck, run: onFinalizar });
+  }
+  if (item.de_terceiro && !item.locacao_aberta && (item.situacao === "disponivel" || item.situacao === "devolvido")) {
+    opcoes.push({ id: "nova", label: "Nova locação", icon: Copy, run: onNovaLocacao });
+  }
+  if (item.locacoes?.some((locacao) => locacao.fechamento)) {
+    opcoes.push({ id: "comprovante", label: "Consultar comprovantes", icon: Receipt, run: onComprovante });
+  }
   if (item.de_terceiro && item.situacao !== "devolvido" && item.situacao !== "baixado") {
     opcoes.push({ id: "devolver", label: "Registrar devolução", icon: RotateCcw, run: onDevolver });
   }
   if (item.propriedade === "alugado" && item.situacao !== "devolvido") {
-    opcoes.push({ id: "locacao", label: "Lançar locação", icon: Receipt, run: onLocacao });
+    opcoes.push({ id: "locacao", label: "Lançar no financeiro", icon: Receipt, run: onLocacao });
   }
 
   return (

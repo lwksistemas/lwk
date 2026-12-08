@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useParams, usePathname, useRouter } from "next/navigation";
 import { useClinicaBelezaDark } from "@/hooks/useClinicaBelezaDark";
 import { syncLojaTenantSlug } from "@/lib/auth";
@@ -29,8 +29,21 @@ export function useClinicaBelezaShell(loja: LojaInfo) {
     if (slug) syncLojaTenantSlug(slug);
   }, [slug]);
 
+  const menuAntesDaFinalizacao = useRef<boolean | null>(null);
   useEffect(() => {
     setSidebarOpen(false);
+    const finalizando = /\/estoque\/equipamentos\/\d+\/finalizar\/?$/.test(pathname);
+    if (finalizando) {
+      setSidebarCollapsed((atual) => {
+        if (menuAntesDaFinalizacao.current === null) menuAntesDaFinalizacao.current = atual;
+        return true;
+      });
+      return;
+    }
+    if (menuAntesDaFinalizacao.current !== null) {
+      setSidebarCollapsed(menuAntesDaFinalizacao.current);
+      menuAntesDaFinalizacao.current = null;
+    }
   }, [pathname]);
 
   useEffect(() => {

@@ -14,6 +14,9 @@ import { PROCEDIMENTOS_SELECT_CLASS } from "./procedimentos-consulta-types";
 export function ProcedimentoAdicionarForm({
   opcoesDisponiveis,
   procedureId,
+  maquinas = [],
+  equipamentoId = "",
+  onEquipamentoChange,
   saving,
   onProcedureChange,
   onAdicionar,
@@ -21,6 +24,9 @@ export function ProcedimentoAdicionarForm({
 }: {
   opcoesDisponiveis: ProcedureOption[];
   procedureId: number | "";
+  maquinas?: { id: number; nome: string; numero_serie: string }[];
+  equipamentoId?: number | "";
+  onEquipamentoChange?: (id: number | "") => void;
   saving: boolean;
   onProcedureChange: (id: number | "") => void;
   onAdicionar: () => void;
@@ -63,11 +69,28 @@ export function ProcedimentoAdicionarForm({
           </option>
         ))}
       </select>
+      {maquinas.length > 1 ? (
+        <label className="block text-xs font-medium text-gray-700 dark:text-gray-300">
+          Máquina utilizada
+          <select
+            value={equipamentoId}
+            onChange={(e) => onEquipamentoChange?.(e.target.value ? Number(e.target.value) : "")}
+            className={`${PROCEDIMENTOS_SELECT_CLASS} mt-1`}
+          >
+            <option value="">Selecione a máquina</option>
+            {maquinas.map((maquina) => (
+              <option key={maquina.id} value={maquina.id}>
+                {maquina.nome}{maquina.numero_serie ? ` · ${maquina.numero_serie}` : ""}
+              </option>
+            ))}
+          </select>
+        </label>
+      ) : null}
       <div className="flex flex-wrap gap-2">
         <button
           type="button"
           onClick={onAdicionar}
-          disabled={saving || !procedureId}
+          disabled={saving || !procedureId || (maquinas.length > 1 && !equipamentoId)}
           className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium text-white disabled:opacity-50"
           style={{ backgroundColor: "var(--cb-primary, #8B3D52)" }}
         >

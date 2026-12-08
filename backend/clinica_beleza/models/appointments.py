@@ -391,6 +391,14 @@ class AppointmentProcedure(LojaIsolationMixin, models.Model):
         help_text="Aplicações deste procedimento nesta sessão (protocolo personalizado).",
     )
     ordem = models.PositiveSmallIntegerField(default=0, verbose_name="Ordem")
+    equipamento = models.ForeignKey(
+        "clinica_beleza.EquipamentoClinica",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="procedimentos_atendimento",
+        verbose_name="Máquina utilizada",
+    )
 
     objects = LojaIsolationManager()
 

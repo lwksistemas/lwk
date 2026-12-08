@@ -152,13 +152,21 @@ class AppointmentProcedureSerializer(serializers.ModelSerializer):
     procedure_name = serializers.CharField(source="procedure.nome", read_only=True)
     duracao = serializers.SerializerMethodField()
     valor_efetivo = serializers.SerializerMethodField()
+    equipamento_nome = serializers.SerializerMethodField()
 
     class Meta:
         model = AppointmentProcedure
         fields = [
             "id", "procedure", "procedure_name", "duracao_minutos",
             "duracao", "valor", "quantidade", "valor_efetivo", "ordem",
+            "equipamento", "equipamento_nome",
         ]
+
+    def get_equipamento_nome(self, obj):
+        if not obj.equipamento_id:
+            return ""
+        serie = obj.equipamento.numero_serie
+        return f"{obj.equipamento.nome} · {serie}" if serie else obj.equipamento.nome
 
     def get_duracao(self, obj):
         return obj.get_duracao()

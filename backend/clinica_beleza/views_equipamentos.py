@@ -12,7 +12,7 @@ from .estoque_equipamento_service import (
     salvar_equipamento,
 )
 from .models import Despesa, EquipamentoAnexo, EquipamentoClinica
-from .permissions import CLINICA_ESTOQUE
+from .permissions import CLINICA_ESTOQUE, CLINICA_PDV_SERVICO
 from .views_base import resolve_loja_id_from_request
 
 
@@ -39,7 +39,9 @@ def _lancamentos(equipamento: EquipamentoClinica) -> list[dict]:
 
 
 def _ficha(equipamento: EquipamentoClinica) -> dict:
-    return {
+    from .locacao_equipamento_service import procedimentos_vinculados, serializar_locacao
+
+    ficha = {
         "id": equipamento.id,
         "produto_id": equipamento.produto_id,
         "fornecedor_id": equipamento.fornecedor_id,
@@ -68,7 +70,13 @@ def _ficha(equipamento: EquipamentoClinica) -> dict:
         "numero_remessa": equipamento.numero_remessa,
         "numero_contrato": equipamento.numero_contrato,
         "observacoes": equipamento.observacoes,
+        "exige_anvisa": equipamento.exige_anvisa,
+        "foto": equipamento.foto.url if equipamento.foto else "",
         "de_terceiro": equipamento.de_terceiro,
+        "locacao_aberta": None,
+        "locacoes": [],
+        "categorias": [{"id": item.categoria_id, "nome": item.categoria.nome} for item in equipamento.categorias.all()],
+        "procedimentos": [],
         "anexos": [
             {"id": anexo.id, "nome": anexo.nome, "tipo": anexo.tipo, "arquivo": anexo.arquivo.url if anexo.arquivo else ""}
             for anexo in equipamento.anexos.all()
@@ -84,6 +92,27 @@ def _ficha(equipamento: EquipamentoClinica) -> dict:
             for uso in equipamento.usos.all()[:30]
         ],
     }
+    locacoes = list(equipamento.locacoes.all())
+    ficha["locacoes"] = [serializar_locacao(item) for item in locacoes]
+    aberta = next((item for item in ficha["locacoes"] if item["situacao"] == "em_andamento"), None)
+    ficha["locacao_aberta"] = aberta
+    if aberta:
+        ficha["modalidade"] = aberta["modalidade"]
+        ficha["periodo"] = aberta["periodo"]
+        ficha["valor_fixo"] = aberta["valor_fixo"]
+        ficha["minimo_disparos"] = aberta["minimo_disparos"]
+        ficha["valor_disparo"] = aberta["valor_disparo"]
+        ficha["valor_disparo_abaixo"] = aberta["valor_disparo_abaixo"]
+        ficha["valor_hora"] = aberta["valor_hora"]
+        ficha["valor_utilizacao"] = aberta["valor_utilizacao"]
+        ficha["isencao_por_periodo"] = aberta["isencao_por_periodo"]
+        ficha["como_funciona"] = aberta["como_funciona"]
+        if not ficha["fornecedor_id"]:
+            ficha["fornecedor_id"] = aberta["fornecedor_id"]
+            ficha["fornecedor_nome"] = aberta["fornecedor_nome"]
+    ficha["procedimentos"] = procedimentos_vinculados(equipamento)
+    ficha["procedimentos_ids"] = [item["id"] for item in ficha["procedimentos"] if item["individual"]]
+    return ficha
 
 
 class EquipamentoListView(APIView):
@@ -91,14 +120,16 @@ class EquipamentoListView(APIView):
 
     def get(self, request):
         ensure_loja_context(request)
-        qs = EquipamentoClinica.objects.select_related("fornecedor").order_by("nome", "numero_serie")
+        qs = EquipamentoClinica.objects.select_related("fornecedor").prefetch_related(
+            "anexos", "usos", "categorias__categoria", "procedimentos__procedure", "locacoes__fornecedor", "locacoes__fechamento__revisoes", "locacoes__fechamento__envios",
+        ).order_by("nome", "numero_serie")
         propriedade = (request.query_params.get("propriedade") or "").strip()
         if propriedade:
             qs = qs.filter(propriedade=propriedade)
         produto = request.query_params.get("produto")
         if produto:
             qs = qs.filter(produto_id=produto)
-        return Response([_ficha(item) for item in qs.prefetch_related("anexos", "usos")])
+        return Response([_ficha(item) for item in qs])
 
     def post(self, request):
         ensure_loja_context(request)
@@ -109,8 +140,33 @@ class EquipamentoListView(APIView):
         return Response(_ficha(equipamento), status=status.HTTP_201_CREATED)
 
 
+def _payload_finalizacao(request) -> dict:
+    import json
+
+    if request.content_type and "multipart/form-data" in request.content_type:
+        dados = {chave: request.data.get(chave) for chave in request.data}
+        if isinstance(dados.get("dias"), str) and dados.get("dias"):
+            dados["dias"] = json.loads(dados["dias"])
+        return dados
+    return request.data
+
+
+def _nome_usuario(request) -> tuple[int | None, str]:
+    user = getattr(request, "user", None)
+    if user is None or not getattr(user, "is_authenticated", False):
+        return None, ""
+    return user.pk, (user.get_full_name() or user.username or "")[:200]
+
+
 class EquipamentoDetailView(APIView):
     permission_classes = CLINICA_ESTOQUE
+
+    def get(self, request, pk):
+        ensure_loja_context(request)
+        equipamento = EquipamentoClinica.objects.filter(pk=pk).first()
+        if equipamento is None:
+            return Response({"error": "Equipamento não encontrado."}, status=status.HTTP_404_NOT_FOUND)
+        return Response(_ficha(equipamento))
 
     def put(self, request, pk):
         ensure_loja_context(request)
@@ -133,7 +189,13 @@ class EquipamentoDevolverView(APIView):
     def post(self, request, pk):
         ensure_loja_context(request)
         try:
-            equipamento = devolver_equipamento(pk, quando=request.data.get("data_devolucao"))
+            equipamento = devolver_equipamento(
+                pk,
+                quando=request.data.get("data_devolucao"),
+                responsavel=_nome_usuario(request)[1],
+                representante=request.data.get("representante") or "",
+                observacao=request.data.get("observacao") or "",
+            )
         except LookupError:
             return Response({"error": "Equipamento não encontrado."}, status=status.HTTP_404_NOT_FOUND)
         except ValueError as exc:
@@ -178,3 +240,271 @@ class EquipamentoAnexoView(APIView):
             arquivo=arquivo,
         )
         return Response({"id": anexo.id, "nome": anexo.nome}, status=status.HTTP_201_CREATED)
+
+    def delete(self, request, pk):
+        ensure_loja_context(request)
+        anexo_id = request.data.get("anexo_id") or request.query_params.get("anexo")
+        anexo = EquipamentoAnexo.objects.filter(pk=anexo_id, equipamento_id=pk).first()
+        if anexo is None:
+            return Response({"error": "Anexo não encontrado."}, status=status.HTTP_404_NOT_FOUND)
+        anexo.arquivo.delete(save=False)
+        anexo.delete()
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+def _erro(exc):
+    if isinstance(exc, LookupError):
+        return Response({"error": str(exc)}, status=status.HTTP_404_NOT_FOUND)
+    return Response({"error": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+
+
+class EquipamentoOpcoesView(APIView):
+    permission_classes = CLINICA_ESTOQUE
+
+    def get(self, request):
+        ensure_loja_context(request)
+        from .locacao_equipamento_service import opcoes_vinculo
+
+        return Response(opcoes_vinculo())
+
+
+class EquipamentoCompativeisView(APIView):
+    permission_classes = CLINICA_PDV_SERVICO
+
+    def get(self, request):
+        ensure_loja_context(request)
+        from .locacao_equipamento_service import maquinas_compativeis
+        from .models import Procedure
+
+        procedure = Procedure.objects.filter(pk=request.query_params.get("procedimento")).first()
+        if procedure is None:
+            return Response({"error": "Procedimento não encontrado."}, status=status.HTTP_404_NOT_FOUND)
+        return Response([
+            {"id": item.id, "nome": item.nome, "numero_serie": item.numero_serie, "marca": item.marca, "modelo": item.modelo}
+            for item in maquinas_compativeis(procedure)
+        ])
+
+
+class EquipamentoDuplicarView(APIView):
+    permission_classes = CLINICA_ESTOQUE
+
+    def post(self, request, pk):
+        ensure_loja_context(request)
+        from .locacao_equipamento_service import duplicar_equipamento
+
+        try:
+            equipamento = duplicar_equipamento(pk)
+        except (LookupError, ValueError) as exc:
+            return _erro(exc)
+        return Response(_ficha(equipamento), status=status.HTTP_201_CREATED)
+
+
+class EquipamentoFotoView(APIView):
+    permission_classes = CLINICA_ESTOQUE
+
+    def post(self, request, pk):
+        ensure_loja_context(request)
+        equipamento = EquipamentoClinica.objects.filter(pk=pk).first()
+        if equipamento is None:
+            return Response({"error": "Equipamento não encontrado."}, status=status.HTTP_404_NOT_FOUND)
+        arquivo = request.FILES.get("foto") or request.FILES.get("arquivo")
+        if arquivo is None:
+            return Response({"error": "Envie a foto do equipamento."}, status=status.HTTP_400_BAD_REQUEST)
+        if equipamento.foto:
+            equipamento.foto.delete(save=False)
+        equipamento.foto = arquivo
+        equipamento.save(update_fields=["foto", "updated_at"])
+        return Response(_ficha(equipamento))
+
+    def delete(self, request, pk):
+        ensure_loja_context(request)
+        equipamento = EquipamentoClinica.objects.filter(pk=pk).first()
+        if equipamento is None:
+            return Response({"error": "Equipamento não encontrado."}, status=status.HTTP_404_NOT_FOUND)
+        if equipamento.foto:
+            equipamento.foto.delete(save=False)
+            equipamento.foto = None
+            equipamento.save(update_fields=["foto", "updated_at"])
+        return Response(_ficha(equipamento))
+
+
+class EquipamentoNovaLocacaoView(APIView):
+    permission_classes = CLINICA_ESTOQUE
+
+    def post(self, request, pk):
+        ensure_loja_context(request)
+        from .locacao_equipamento_service import nova_locacao
+
+        try:
+            nova_locacao(pk, request.data)
+        except (LookupError, ValueError) as exc:
+            return _erro(exc)
+        equipamento = EquipamentoClinica.objects.filter(pk=pk).first()
+        return Response(_ficha(equipamento), status=status.HTTP_201_CREATED)
+
+
+class EquipamentoFinalizarView(APIView):
+    permission_classes = CLINICA_ESTOQUE
+
+    def get(self, request, pk):
+        ensure_loja_context(request)
+        from .locacao_equipamento_service import locacao_aberta, serializar_locacao
+
+        equipamento = EquipamentoClinica.objects.filter(pk=pk).first()
+        if equipamento is None:
+            return Response({"error": "Equipamento não encontrado."}, status=status.HTTP_404_NOT_FOUND)
+        aberta = locacao_aberta(equipamento)
+        if aberta is None:
+            return Response({"error": "Não há locação em andamento."}, status=status.HTTP_400_BAD_REQUEST)
+        return Response({"equipamento": _ficha(equipamento), "locacao": serializar_locacao(aberta)})
+
+    def post(self, request, pk):
+        ensure_loja_context(request)
+        from core.audit import registrar_audit_manual
+
+        from .locacao_equipamento_service import finalizar_locacao, locacao_aberta, previsualizar_fechamento, serializar_fechamento
+
+        equipamento = EquipamentoClinica.objects.filter(pk=pk).first()
+        if equipamento is None:
+            return Response({"error": "Equipamento não encontrado."}, status=status.HTTP_404_NOT_FOUND)
+        aberta = locacao_aberta(equipamento)
+        if aberta is None:
+            from .models import FechamentoLocacao
+
+            ultimo = FechamentoLocacao.objects.filter(locacao__equipamento=equipamento).order_by("-id").first()
+            if ultimo is not None:
+                return Response(serializar_fechamento(ultimo))
+            return Response({"error": "Não há locação em andamento."}, status=status.HTTP_400_BAD_REQUEST)
+        dados = _payload_finalizacao(request)
+        if dados.get("preview"):
+            try:
+                return Response(previsualizar_fechamento(aberta, dados))
+            except ValueError as exc:
+                return _erro(exc)
+        usuario_id, usuario_nome = _nome_usuario(request)
+        try:
+            fechamento = finalizar_locacao(
+                aberta.id,
+                dados,
+                responsavel_id=usuario_id,
+                responsavel_nome=usuario_nome,
+                foto=request.FILES.get("foto_visor"),
+            )
+        except (LookupError, ValueError) as exc:
+            return _erro(exc)
+        registrar_audit_manual(
+            request,
+            "outro",
+            f"Fechamento da locação {fechamento.numero_comprovante}",
+            detalhes={"fechamento_id": fechamento.id, "valor_total": str(fechamento.valor_total)},
+        )
+        return Response(serializar_fechamento(fechamento), status=status.HTTP_201_CREATED)
+
+
+class FechamentoPdfView(APIView):
+    permission_classes = CLINICA_ESTOQUE
+
+    def get(self, request, pk):
+        ensure_loja_context(request)
+        from .locacao_comprovante import resposta_pdf
+        from .models import FechamentoLocacao
+
+        fechamento = FechamentoLocacao.objects.filter(pk=pk).first()
+        if fechamento is None:
+            return Response({"error": "Comprovante não encontrado."}, status=status.HTTP_404_NOT_FOUND)
+        return resposta_pdf(fechamento, baixar=request.query_params.get("baixar") == "1")
+
+
+class FechamentoPdfPublicView(APIView):
+    permission_classes = []
+    authentication_classes = []
+    throttle_classes = []
+
+    def get(self, request, pk, token):
+        from .public_pdf import ler_pdf_publico
+        from .throttles import PublicPdfThrottle
+
+        self.throttle_classes = [PublicPdfThrottle]
+        cached = ler_pdf_publico("locacao_pdf", token)
+        if not cached or cached.get("fechamento_id") != pk:
+            return Response({"error": "Comprovante expirado ou inválido."}, status=status.HTTP_404_NOT_FOUND)
+        pdf = cached.get("pdf")
+        if not pdf:
+            return Response({"error": "PDF não disponível."}, status=status.HTTP_404_NOT_FOUND)
+        from django.http import HttpResponse
+
+        response = HttpResponse(pdf, content_type="application/pdf")
+        response["Content-Disposition"] = f'inline; filename="comprovante-locacao-{pk}.pdf"'
+        return response
+
+
+class FechamentoEnviarView(APIView):
+    permission_classes = CLINICA_ESTOQUE
+
+    def post(self, request, pk):
+        ensure_loja_context(request)
+        from .locacao_comprovante import enviar_comprovante, mensagem_comprovante
+        from .models import FechamentoLocacao
+
+        fechamento = FechamentoLocacao.objects.select_related("locacao__fornecedor", "locacao__equipamento").filter(pk=pk).first()
+        if fechamento is None:
+            return Response({"error": "Comprovante não encontrado."}, status=status.HTTP_404_NOT_FOUND)
+        if request.data.get("preparar"):
+            fornecedor = fechamento.locacao.fornecedor
+            return Response({
+                "mensagem": mensagem_comprovante(fechamento),
+                "email": fornecedor.email if fornecedor else "",
+                "telefone": fornecedor.telefone if fornecedor else "",
+            })
+        usuario_id, usuario_nome = _nome_usuario(request)
+        try:
+            resultado = enviar_comprovante(
+                fechamento,
+                canal=request.data.get("canal") or "",
+                destinatario=request.data.get("destinatario") or "",
+                responsavel_id=usuario_id,
+                responsavel_nome=usuario_nome,
+            )
+        except ValueError as exc:
+            return _erro(exc)
+        return Response(resultado)
+
+
+class FechamentoConferenciaView(APIView):
+    permission_classes = CLINICA_ESTOQUE
+
+    def post(self, request, pk):
+        ensure_loja_context(request)
+        from core.audit import registrar_audit_manual
+
+        from .locacao_equipamento_service import registrar_conferencia, serializar_fechamento
+
+        try:
+            fechamento = registrar_conferencia(pk, request.data, responsavel_nome=_nome_usuario(request)[1])
+        except (LookupError, ValueError) as exc:
+            return _erro(exc)
+        registrar_audit_manual(request, "outro", f"Conferência da locação {fechamento.numero_comprovante}")
+        return Response(serializar_fechamento(fechamento))
+
+
+class FechamentoCorrigirView(APIView):
+    permission_classes = CLINICA_ESTOQUE
+
+    def post(self, request, pk):
+        ensure_loja_context(request)
+        from core.audit import registrar_audit_manual
+
+        from .locacao_equipamento_service import corrigir_fechamento, serializar_fechamento
+
+        usuario_id, usuario_nome = _nome_usuario(request)
+        try:
+            fechamento = corrigir_fechamento(pk, request.data, responsavel_id=usuario_id, responsavel_nome=usuario_nome)
+        except (LookupError, ValueError) as exc:
+            return _erro(exc)
+        registrar_audit_manual(
+            request,
+            "outro",
+            f"Correção do comprovante {fechamento.numero_comprovante}",
+            detalhes={"revisao": fechamento.revisao, "valor_total": str(fechamento.valor_total)},
+        )
+        return Response(serializar_fechamento(fechamento))

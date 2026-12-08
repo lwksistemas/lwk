@@ -80,7 +80,7 @@ def cliente_presente_para_procedimento(consulta) -> bool:
     return getattr(appointment, "status", "") in ("CONFIRMED", "IN_PROGRESS")
 
 
-def adicionar_procedimento_consulta(consulta: Consulta, procedure_id: int) -> AppointmentProcedure:
+def adicionar_procedimento_consulta(consulta: Consulta, procedure_id: int, equipamento_id=None) -> AppointmentProcedure:
     if not cliente_presente_para_procedimento(consulta):
         if getattr(consulta, "status", "") == "COMPLETED":
             raise ValueError("Não é possível incluir procedimentos com a consulta finalizada.")
@@ -100,12 +100,16 @@ def adicionar_procedimento_consulta(consulta: Consulta, procedure_id: int) -> Ap
     valor = resolver_preco_procedimento(convenio, procedure)
     max_ordem = appointment.appointment_procedures.aggregate(m=Max("ordem"))["m"] or 0
 
+    from .locacao_equipamento_service import vincular_maquina_no_atendimento
+
+    equipamento = vincular_maquina_no_atendimento(consulta, procedure, equipamento_id)
     ap = AppointmentProcedure.objects.create(
         appointment=appointment,
         procedure=procedure,
         ordem=max_ordem + 1,
         valor=valor,
         loja_id=consulta.loja_id,
+        equipamento=equipamento,
     )
     _sync_primary_procedure(appointment, consulta)
 
@@ -135,7 +139,12 @@ def remover_procedimento_consulta(consulta: Consulta, appointment_procedure_id: 
         raise ValueError("Procedimento do atendimento não encontrado.") from exc
 
     procedure_id = ap.procedure_id
+    equipamento_id = ap.equipamento_id
     ap.delete()
+    if equipamento_id and not appointment.appointment_procedures.filter(equipamento_id=equipamento_id).exists():
+        from .models import UsoEquipamento
+
+        UsoEquipamento.objects.filter(consulta=consulta, equipamento_id=equipamento_id).delete()
 
     ConsultaTermoProcedimento.objects.filter(
         consulta=consulta,

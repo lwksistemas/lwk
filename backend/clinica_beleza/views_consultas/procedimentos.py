@@ -31,7 +31,7 @@ class ConsultaProcedimentoListView(GetObjectMixin, APIView):
         from ..consulta_procedimentos_service import _garantir_procedimentos_legacy
 
         _garantir_procedimentos_legacy(consulta.appointment)
-        qs = consulta.appointment.appointment_procedures.select_related("procedure").order_by("ordem", "id")
+        qs = consulta.appointment.appointment_procedures.select_related("procedure", "equipamento").order_by("ordem", "id")
         return Response(AppointmentProcedureSerializer(qs, many=True).data)
 
     def post(self, request, consulta_id):
@@ -44,11 +44,15 @@ class ConsultaProcedimentoListView(GetObjectMixin, APIView):
             return Response({"error": "Informe o procedimento."}, status=status.HTTP_400_BAD_REQUEST)
 
         try:
-            ap = adicionar_procedimento_consulta(consulta, int(procedure_id))
+            ap = adicionar_procedimento_consulta(
+                consulta,
+                int(procedure_id),
+                request.data.get("equipamento") or None,
+            )
         except ValueError as exc:
             return Response({"error": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
 
-        ap = consulta.appointment.appointment_procedures.select_related("procedure").get(pk=ap.pk)
+        ap = consulta.appointment.appointment_procedures.select_related("procedure", "equipamento").get(pk=ap.pk)
         consulta.refresh_from_db()
         return Response(
             {

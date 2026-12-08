@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { clinicaBelezaFetch } from "@/lib/clinica-beleza-api";
 import { ClinicaBelezaAPI } from "@/lib/clinica-beleza-api";
 import type { Consulta, ConsultaProcedimento } from "../consultas-types";
 import type { AppointmentProcedureItem, ProcedureOption } from "./procedimentos-consulta-types";
@@ -25,6 +26,8 @@ export function useConsultaProcedimentos({
   const [showAddForm, setShowAddForm] = useState(false);
   const [showManageList, setShowManageList] = useState(false);
   const [procedureId, setProcedureId] = useState<number | "">("");
+  const [equipamentoId, setEquipamentoId] = useState<number | "">("");
+  const [maquinas, setMaquinas] = useState<{ id: number; nome: string; numero_serie: string }[]>([]);
   const [erro, setErro] = useState("");
   const [avisoTermo, setAvisoTermo] = useState("");
 
@@ -73,7 +76,22 @@ export function useConsultaProcedimentos({
   const fecharAddForm = () => {
     setShowAddForm(false);
     setProcedureId("");
+    setEquipamentoId("");
+    setMaquinas([]);
     setErro("");
+  };
+
+  const escolherProcedimento = (id: number | "") => {
+    setProcedureId(id);
+    setEquipamentoId("");
+    if (!id) {
+      setMaquinas([]);
+      return;
+    }
+    void clinicaBelezaFetch(`/estoque/equipamentos/compativeis/?procedimento=${id}`)
+      .then((res) => res.json())
+      .then((data) => setMaquinas(Array.isArray(data) ? data : []))
+      .catch(() => setMaquinas([]));
   };
 
   const adicionar = async () => {
@@ -86,7 +104,12 @@ export function useConsultaProcedimentos({
     setAvisoTermo("");
     const procId = Number(procedureId);
     try {
-      const res = await ClinicaBelezaAPI.consultas.procedimentos.add(consultaId, procId);
+      if (maquinas.length > 1 && !equipamentoId) {
+        setErro("Há mais de uma máquina disponível. Selecione qual foi utilizada.");
+        setSaving(false);
+        return;
+      }
+      const res = await ClinicaBelezaAPI.consultas.procedimentos.add(consultaId, procId, equipamentoId ? Number(equipamentoId) : undefined);
       const lista = await ClinicaBelezaAPI.consultas.procedimentos.list(consultaId);
       setItens(Array.isArray(lista) ? lista : []);
       setProcedureId("");
@@ -126,11 +149,14 @@ export function useConsultaProcedimentos({
     showAddForm,
     showManageList,
     procedureId,
+    equipamentoId,
+    maquinas,
     erro,
     avisoTermo,
     opcoesDisponiveis,
     podeAdicionar,
-    setProcedureId,
+    setProcedureId: escolherProcedimento,
+    setEquipamentoId,
     toggleManageList,
     abrirAddForm,
     fecharAddForm,

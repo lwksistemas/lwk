@@ -126,10 +126,10 @@ export const consultasApi = {
           ordem: number;
         }>
       >(`/consultas/${consultaId}/procedimentos/`),
-    add: (consultaId: number, procedureId: number) =>
+    add: (consultaId: number, procedureId: number, equipamentoId?: number) =>
       cbPost<{ item: unknown; consulta: Record<string, unknown> }>(
         `/consultas/${consultaId}/procedimentos/`,
-        { procedure: procedureId },
+        { procedure: procedureId, equipamento: equipamentoId || undefined },
       ),
     remove: async (consultaId: number, appointmentProcedureId: number) => {
       await cbDelete(`/consultas/${consultaId}/procedimentos/${appointmentProcedureId}/`);

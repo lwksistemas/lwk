@@ -96,6 +96,7 @@ const PERIODOS: { id: Preset; label: string }[] = [
 const VERDE = "#34d399";
 const ROSA = "#f9a8d4";
 const ROXO = "#c084fc";
+const VERMELHO = "#ef4444";
 
 function iso(data: Date) {
   const mes = String(data.getMonth() + 1).padStart(2, "0");
@@ -129,13 +130,72 @@ function dataBr(valor: string) {
 }
 
 function margemTexto(valor: string | null) {
-  if (valor === null || valor === undefined || valor === "") return "—";
+  if (valor === null || valor === undefined || valor === "") return "Não aplicável";
   return `${Number(valor).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}%`;
 }
 
 function resultadoClasse(valor: string | null) {
   if (valor === null) return "text-amber-700";
   return Number(valor) < 0 ? "text-red-600" : "text-emerald-600";
+}
+
+function classeIndicador(valor: string | null | undefined) {
+  if (valor === null || valor === undefined || valor === "") return "bg-gray-50 text-gray-600 dark:bg-neutral-800 dark:text-gray-300";
+  return Number(valor) < 0 ? "bg-red-50 text-red-700" : "bg-emerald-50 text-emerald-700";
+}
+
+function quebrarRotulo(nome: string, limite = 16) {
+  const palavras = nome.split(/\s+/).filter(Boolean);
+  const linhas: string[] = [];
+  let atual = "";
+  const guardar = (texto: string) => {
+    if (texto) linhas.push(texto);
+  };
+  for (const palavra of palavras) {
+    if (palavra.length > limite) {
+      guardar(atual);
+      atual = "";
+      for (let indice = 0; indice < palavra.length; indice += limite) linhas.push(palavra.slice(indice, indice + limite));
+      continue;
+    }
+    const proxima = atual ? `${atual} ${palavra}` : palavra;
+    if (proxima.length > limite) {
+      guardar(atual);
+      atual = palavra;
+    } else {
+      atual = proxima;
+    }
+  }
+  guardar(atual);
+  return linhas.length ? linhas : [nome];
+}
+
+function TickEquipamento({ x = 0, y = 0, payload }: { x?: number; y?: number; payload?: { value?: string } }) {
+  const nome = String(payload?.value || "");
+  const linhas = quebrarRotulo(nome);
+  return (
+    <g transform={`translate(${x},${y})`}>
+      <title>{nome}</title>
+      {linhas.map((linha, indice) => (
+        <text key={`${linha}-${indice}`} y={12 + indice * 12} textAnchor="middle" fill="#6b7280" fontSize={11}>
+          {linha}
+        </text>
+      ))}
+    </g>
+  );
+}
+
+function DicaGrafico({ active, payload }: { active?: boolean; payload?: { payload?: Relatorio["grafico"][number] }[] }) {
+  const item = payload?.[0]?.payload;
+  if (!active || !item) return null;
+  return (
+    <div className="rounded-xl border border-gray-200 bg-white px-3 py-2 text-xs shadow-md dark:border-neutral-700 dark:bg-neutral-900">
+      <p className="mb-1 font-medium text-gray-900 dark:text-gray-100">{item.nome}</p>
+      <p className="text-emerald-700">Faturamento: {formatCurrency(item.faturamento)}</p>
+      <p className="text-pink-700">Custo da locação: {formatCurrency(item.custo)}</p>
+      <p className={item.resultado < 0 ? "text-red-600" : "text-violet-700"}>Resultado: {formatCurrency(item.resultado)}</p>
+    </div>
+  );
 }
 
 export default function ResultadoEquipamentosPage() {
@@ -157,6 +217,7 @@ export default function ResultadoEquipamentosPage() {
   const [erro, setErro] = useState("");
   const [carregando, setCarregando] = useState(false);
   const [abertos, setAbertos] = useState<number[]>([]);
+  const [detalhes, setDetalhes] = useState<number[]>([]);
 
   const consultar = useCallback(async () => {
     setCarregando(true);
@@ -247,6 +308,15 @@ export default function ResultadoEquipamentosPage() {
 
   const indicadores = relatorio?.indicadores;
   const composicao = relatorio?.composicao;
+  const grafico = relatorio?.grafico || [];
+  const temResultadoPositivo = grafico.some((item) => item.resultado >= 0);
+  const temResultadoNegativo = grafico.some((item) => item.resultado < 0);
+  const alternarGrupo = (id: number) => {
+    setAbertos((atual) => atual.includes(id) ? atual.filter((item) => item !== id) : [...atual, id]);
+  };
+  const alternarLocacao = (id: number) => {
+    setDetalhes((atual) => atual.includes(id) ? atual.filter((item) => item !== id) : [...atual, id]);
+  };
 
   return (
     <>
@@ -328,37 +398,40 @@ export default function ResultadoEquipamentosPage() {
         {erro ? <p className="mt-3 text-sm text-red-600">{erro}</p> : null}
 
         <div className="mt-4 grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
-          <Indicador titulo="Faturamento dos procedimentos" valor={indicadores?.faturamento} classe="bg-emerald-50 text-emerald-700" />
+          <Indicador titulo="Faturamento dos procedimentos" valor={indicadores?.faturamento} classe={classeIndicador(indicadores?.faturamento ?? "0")} />
           <Indicador titulo="Custo da locação" valor={indicadores?.custo} classe="bg-pink-50 text-pink-700" />
-          <Indicador titulo="Resultado após locação" valor={indicadores?.resultado} classe={Number(indicadores?.resultado || 0) < 0 ? "bg-red-50 text-red-700" : "bg-emerald-50 text-emerald-700"} />
-          <Indicador titulo="Margem de resultado" texto={margemTexto(indicadores?.margem ?? null)} classe={Number(indicadores?.resultado || 0) < 0 ? "bg-red-50 text-red-700" : "bg-emerald-50 text-emerald-700"} />
+          <Indicador titulo="Resultado após locação" valor={indicadores?.resultado} classe={classeIndicador(indicadores?.resultado ?? "0")} />
+          <Indicador titulo="Margem de resultado" texto={relatorio ? margemTexto(indicadores?.margem ?? null) : "—"} classe={relatorio ? classeIndicador(indicadores?.margem) : classeIndicador("0")} />
         </div>
 
-        <div className="mt-4 grid grid-cols-1 xl:grid-cols-2 gap-3">
+        <div className="mt-4 grid grid-cols-1 xl:grid-cols-2 gap-3 items-start">
           <section className="rounded-2xl border bg-white dark:bg-neutral-900 p-4">
             <h2 className="font-semibold mb-3" style={{ color: "var(--cb-primary, #8B3D52)" }}>Resultado por equipamento</h2>
-            {relatorio?.grafico.length ? (
-              <div className="h-72">
-                <ResponsiveContainer width="100%" height="100%">
-                  <BarChart data={relatorio.grafico} margin={{ top: 24, right: 8, left: 0, bottom: 8 }}>
-                    <XAxis dataKey="nome" tick={{ fontSize: 11 }} interval={0} />
-                    <YAxis tick={{ fontSize: 11 }} />
-                    <Tooltip formatter={(valor) => formatCurrency(Number(valor || 0))} />
-                    <Bar dataKey="faturamento" name="Faturamento" fill={VERDE} radius={[4, 4, 0, 0]}>
-                      <LabelList dataKey="faturamento" position="top" formatter={(valor) => formatCurrency(Number(valor || 0))} style={{ fontSize: 10 }} />
-                    </Bar>
-                    <Bar dataKey="custo" name="Custo da locação" fill={ROSA} radius={[4, 4, 0, 0]} />
-                    <Bar dataKey="resultado" name="Resultado" radius={[4, 4, 0, 0]}>
-                      {relatorio.grafico.map((item) => <Cell key={item.id} fill={item.resultado < 0 ? "#ef4444" : ROXO} />)}
-                    </Bar>
-                  </BarChart>
-                </ResponsiveContainer>
+            {grafico.length ? (
+              <div className="overflow-x-auto">
+                <div className="h-80" style={{ width: "100%", minWidth: grafico.length * 168 }}>
+                  <ResponsiveContainer width="100%" height="100%">
+                    <BarChart data={grafico} margin={{ top: 28, right: 8, left: 8, bottom: 8 }} barGap={2} barCategoryGap="18%">
+                      <XAxis dataKey="nome" interval={0} height={64} tick={<TickEquipamento />} />
+                      <YAxis width={104} tick={{ fontSize: 11 }} tickFormatter={(valor) => formatCurrency(Number(valor ?? 0))} />
+                      <Tooltip content={<DicaGrafico />} cursor={{ fill: "rgba(0,0,0,0.04)" }} allowEscapeViewBox={{ x: true, y: true }} wrapperStyle={{ zIndex: 20 }} />
+                      <Bar dataKey="faturamento" name="Faturamento" fill={VERDE} radius={[4, 4, 0, 0]}>
+                        <LabelList dataKey="faturamento" position="top" formatter={(valor) => formatCurrency(Number(valor || 0))} style={{ fontSize: 10 }} />
+                      </Bar>
+                      <Bar dataKey="custo" name="Custo da locação" fill={ROSA} radius={[4, 4, 0, 0]} />
+                      <Bar dataKey="resultado" name="Resultado" radius={[4, 4, 0, 0]}>
+                        {grafico.map((item) => <Cell key={item.id} fill={item.resultado < 0 ? VERMELHO : ROXO} />)}
+                      </Bar>
+                    </BarChart>
+                  </ResponsiveContainer>
+                </div>
               </div>
             ) : <p className="text-sm text-gray-500">{carregando ? "Carregando…" : "Nenhuma locação finalizada no período."}</p>}
             <div className="mt-2 flex flex-wrap gap-4 text-xs text-gray-600">
-              <span><i className="inline-block w-3 h-3 rounded-sm mr-1" style={{ background: VERDE }} />Faturamento</span>
-              <span><i className="inline-block w-3 h-3 rounded-sm mr-1" style={{ background: ROSA }} />Custo da locação</span>
-              <span><i className="inline-block w-3 h-3 rounded-sm mr-1" style={{ background: ROXO }} />Resultado</span>
+              <span><i className="inline-block w-3 h-3 rounded-sm mr-1 align-middle" style={{ background: VERDE }} />Faturamento</span>
+              <span><i className="inline-block w-3 h-3 rounded-sm mr-1 align-middle" style={{ background: ROSA }} />Custo da locação</span>
+              {temResultadoPositivo || !temResultadoNegativo ? <span><i className="inline-block w-3 h-3 rounded-sm mr-1 align-middle" style={{ background: ROXO }} />{temResultadoNegativo ? "Resultado positivo" : "Resultado"}</span> : null}
+              {temResultadoNegativo ? <span><i className="inline-block w-3 h-3 rounded-sm mr-1 align-middle" style={{ background: VERMELHO }} />{temResultadoPositivo ? "Resultado negativo" : "Resultado"}</span> : null}
             </div>
           </section>
           <section className="rounded-2xl border bg-white dark:bg-neutral-900 p-4">
@@ -387,30 +460,36 @@ export default function ResultadoEquipamentosPage() {
                 </div>
               </div>
             ) : (
-              <div className="text-sm space-y-2">
-                <p>Faturamento: {formatCurrency(composicao?.faturamento || 0)}</p>
-                <p>Custo da locação: {formatCurrency(composicao?.custo || 0)}</p>
-                <p className={Number(composicao?.resultado || 0) < 0 ? "text-red-600 font-medium" : ""}>Resultado após locação: {formatCurrency(composicao?.resultado || 0)}</p>
-                <p className="text-gray-500">A composição percentual não se aplica quando não há faturamento ou o resultado é negativo.</p>
-              </div>
+              <ComposicaoAbsoluta faturamento={composicao?.faturamento || 0} custo={composicao?.custo || 0} resultado={composicao?.resultado || 0} />
             )}
           </section>
         </div>
 
         <section className="mt-4 rounded-2xl border bg-white dark:bg-neutral-900 overflow-x-auto">
           <h2 className="px-4 pt-4 font-semibold" style={{ color: "var(--cb-primary, #8B3D52)" }}>Resultado por equipamento</h2>
-          <table className="w-full min-w-[980px] text-sm">
+          <table className="w-full min-w-[1080px] table-fixed text-sm">
+            <colgroup>
+              <col style={{ width: "20%" }} />
+              <col style={{ width: "11%" }} />
+              <col style={{ width: "15%" }} />
+              <col style={{ width: "13%" }} />
+              <col style={{ width: "6%" }} />
+              <col style={{ width: "10%" }} />
+              <col style={{ width: "9%" }} />
+              <col style={{ width: "9%" }} />
+              <col style={{ width: "7%" }} />
+            </colgroup>
             <thead className="text-left text-[11px] uppercase tracking-wide text-gray-500">
               <tr>
-                <th className="px-3 py-2 font-medium">Equipamento</th>
-                <th className="px-3 py-2 font-medium">Modelo</th>
-                <th className="px-3 py-2 font-medium">Locadora</th>
-                <th className="px-3 py-2 font-medium">Período da locação</th>
-                <th className="px-3 py-2 font-medium">Diárias</th>
-                <th className="px-3 py-2 font-medium text-right">Faturamento</th>
-                <th className="px-3 py-2 font-medium text-right">Custo da locação</th>
-                <th className="px-3 py-2 font-medium text-right">Resultado</th>
-                <th className="px-3 py-2 font-medium text-right">Margem</th>
+                <th className="px-3 py-2 font-medium align-bottom">Equipamento</th>
+                <th className="px-3 py-2 font-medium align-bottom">Modelo</th>
+                <th className="px-3 py-2 font-medium align-bottom">Locadora</th>
+                <th className="px-3 py-2 font-medium align-bottom">Período da locação</th>
+                <th className="px-3 py-2 font-medium align-bottom">Diárias</th>
+                <th className="px-3 py-2 font-medium text-right align-bottom">Faturamento</th>
+                <th className="px-3 py-2 font-medium text-right align-bottom">Custo da locação</th>
+                <th className="px-3 py-2 font-medium text-right align-bottom">Resultado</th>
+                <th className="px-3 py-2 font-medium text-right align-bottom">Margem</th>
               </tr>
             </thead>
             <tbody>
@@ -420,69 +499,41 @@ export default function ResultadoEquipamentosPage() {
                 const unica = grupo.locacoes.length === 1 ? grupo.locacoes[0] : null;
                 const aberto = abertos.includes(grupo.id);
                 const linha = unica || grupo;
+                const locadora = linha.locadora || "—";
                 return (
                   <Fragment key={grupo.id}>
-                    <tr className="border-t cursor-pointer" onClick={() => setAbertos((atual) => atual.includes(grupo.id) ? atual.filter((id) => id !== grupo.id) : [...atual, grupo.id])}>
-                      <td className="px-3 py-2">
-                        <span className="flex items-center gap-2">
-                          <ChevronDown size={14} className={aberto ? "rotate-180" : ""} />
+                    <tr className="border-t">
+                      <td className="px-3 py-2 align-top">
+                        <span className="flex items-start gap-2">
+                          <button type="button" className="mt-0.5 inline-flex shrink-0 flex-col items-center rounded px-0.5 text-[10px] leading-none text-gray-500 hover:bg-gray-100 dark:hover:bg-neutral-800" aria-expanded={aberto} onClick={() => alternarGrupo(grupo.id)}>
+                            <ChevronDown size={14} className={`transition-transform ${aberto ? "rotate-180" : ""}`} />
+                            {aberto ? "Ocultar" : "Detalhes"}
+                          </button>
                           <FotoEquipamento src={grupo.foto} />
-                          <span className="font-medium">{grupo.nome}</span>
+                          <span className="min-w-0 flex-1 break-words font-medium" title={grupo.nome}>{grupo.nome}</span>
                         </span>
                       </td>
-                      <td className="px-3 py-2">{grupo.modelo || "—"}</td>
-                      <td className="px-3 py-2">{linha.locadora || "—"}</td>
-                      <td className="px-3 py-2">{unica ? unica.periodo : "Várias locações"}</td>
-                      <td className="px-3 py-2">{linha.diarias}</td>
-                      <td className="px-3 py-2 text-right">{formatCurrency(linha.faturamento)}</td>
-                      <td className="px-3 py-2 text-right">{linha.custo === null ? "Provisória" : formatCurrency(linha.custo)}</td>
-                      <td className={`px-3 py-2 text-right font-medium ${resultadoClasse(linha.resultado)}`}>{linha.resultado === null ? "Provisória" : formatCurrency(linha.resultado)}</td>
-                      <td className={`px-3 py-2 text-right ${resultadoClasse(linha.resultado)}`}>{linha.provisoria ? "—" : margemTexto(linha.margem)}</td>
+                      <td className="px-3 py-2 align-top break-words" title={grupo.modelo || undefined}>{grupo.modelo || "—"}</td>
+                      <td className="px-3 py-2 align-top break-words" title={locadora}>{locadora}</td>
+                      <td className="px-3 py-2 align-top break-words">{unica ? unica.periodo : "Várias locações"}</td>
+                      <td className="px-3 py-2 align-top whitespace-nowrap">{linha.diarias}</td>
+                      <td className="px-3 py-2 align-top text-right whitespace-nowrap">{formatCurrency(linha.faturamento)}</td>
+                      <td className="px-3 py-2 align-top text-right whitespace-nowrap">{linha.custo === null ? "Provisória" : formatCurrency(linha.custo)}</td>
+                      <td className={`px-3 py-2 align-top text-right whitespace-nowrap font-medium ${resultadoClasse(linha.resultado)}`}>{linha.resultado === null ? "Provisória" : formatCurrency(linha.resultado)}</td>
+                      <td className={`px-3 py-2 align-top text-right break-words ${linha.provisoria || linha.margem == null ? "text-gray-500" : resultadoClasse(linha.resultado)}`}>{linha.provisoria ? "—" : margemTexto(linha.margem)}</td>
                     </tr>
                     {aberto ? (
                       <tr className="border-t bg-gray-50 dark:bg-neutral-950">
                         <td colSpan={9} className="px-4 py-3 space-y-3">
                           {grupo.locacoes.map((item) => (
-                            <div key={item.id} className="rounded-xl border bg-white dark:bg-neutral-900 p-3 space-y-2">
-                              <div className="flex flex-wrap justify-between gap-2 text-sm">
-                                <p className="font-medium">Locação {item.numero} · {item.periodo} · {item.locadora}{item.provisoria ? " · Provisória" : ""}</p>
-                                <p>Disparos: {item.disparos ?? "—"} · Custo: {item.custo === null ? "Provisória" : formatCurrency(item.custo)} · Resultado: {item.resultado === null ? "Provisória" : formatCurrency(item.resultado)}</p>
-                              </div>
-                              <div className="flex flex-wrap gap-3 text-sm">
-                                {item.fechamento_id ? <button type="button" className="underline" onClick={(e) => { e.stopPropagation(); void abrirRelatorioPdf(`/estoque/equipamentos/fechamentos/${item.fechamento_id}/pdf/`, "visualizar", null); }}>Comprovante da locação</button> : null}
-                                {item.lancamentos[0] ? <a className="underline" href={`/loja/${slug}/clinica-beleza/financeiro?aba=despesas&despesa=${item.lancamentos[0].id}`}>Lançamento financeiro</a> : null}
-                              </div>
-                              {item.atendimentos.length ? (
-                                <table className="w-full text-xs">
-                                  <thead className="text-left text-gray-500">
-                                    <tr>
-                                      <th className="py-1">Data</th>
-                                      <th>Cliente</th>
-                                      <th>Profissional</th>
-                                      <th>Procedimento</th>
-                                      <th className="text-right">Valor</th>
-                                      <th className="text-right">Desconto</th>
-                                      <th className="text-right">Recebido</th>
-                                      <th className="text-right">A receber</th>
-                                    </tr>
-                                  </thead>
-                                  <tbody>
-                                    {item.atendimentos.map((atendimento, indice) => (
-                                      <tr key={`${item.id}-${indice}`}>
-                                        <td className="py-1">{dataBr(atendimento.data)}</td>
-                                        <td>{atendimento.cliente || "—"}</td>
-                                        <td>{atendimento.profissional || "—"}</td>
-                                        <td>{atendimento.procedimento || "—"}</td>
-                                        <td className="text-right">{formatCurrency(atendimento.valor)}</td>
-                                        <td className="text-right">{formatCurrency(atendimento.desconto)}</td>
-                                        <td className="text-right">{formatCurrency(atendimento.recebido)}</td>
-                                        <td className="text-right">{formatCurrency(atendimento.a_receber)}</td>
-                                      </tr>
-                                    ))}
-                                  </tbody>
-                                </table>
-                              ) : <p className="text-xs text-gray-500">Nenhum procedimento realizado nesta locação no período.</p>}
-                            </div>
+                            <PainelLocacao
+                              key={item.id}
+                              item={item}
+                              slug={slug}
+                              aberto={unica != null || detalhes.includes(item.id)}
+                              mostrarControle={unica == null}
+                              onAlternar={() => alternarLocacao(item.id)}
+                            />
                           ))}
                         </td>
                       </tr>
@@ -495,10 +546,10 @@ export default function ResultadoEquipamentosPage() {
               <tfoot>
                 <tr className="border-t font-semibold">
                   <td className="px-3 py-2" colSpan={5}>Total</td>
-                  <td className="px-3 py-2 text-right">{formatCurrency(indicadores.faturamento)}</td>
-                  <td className="px-3 py-2 text-right">{formatCurrency(indicadores.custo)}</td>
-                  <td className={`px-3 py-2 text-right ${resultadoClasse(indicadores.resultado)}`}>{formatCurrency(indicadores.resultado)}</td>
-                  <td className={`px-3 py-2 text-right ${resultadoClasse(indicadores.resultado)}`}>{margemTexto(indicadores.margem)}</td>
+                  <td className="px-3 py-2 text-right whitespace-nowrap">{formatCurrency(indicadores.faturamento)}</td>
+                  <td className="px-3 py-2 text-right whitespace-nowrap">{formatCurrency(indicadores.custo)}</td>
+                  <td className={`px-3 py-2 text-right whitespace-nowrap ${resultadoClasse(indicadores.resultado)}`}>{formatCurrency(indicadores.resultado)}</td>
+                  <td className={`px-3 py-2 text-right break-words ${indicadores.margem == null ? "text-gray-500" : resultadoClasse(indicadores.resultado)}`}>{margemTexto(indicadores.margem)}</td>
                 </tr>
               </tfoot>
             ) : null}
@@ -529,6 +580,92 @@ async function imprimir(query: string, setErro: (valor: string) => void) {
     fecharJanelaPdf(janela);
     setErro("Não foi possível gerar o PDF.");
   }
+}
+
+function ComposicaoAbsoluta({ faturamento, custo, resultado }: { faturamento: number; custo: number; resultado: number }) {
+  const maior = Math.max(Math.abs(faturamento), Math.abs(custo), Math.abs(resultado), 0);
+  const negativo = resultado < 0;
+  const linhas = [
+    { rotulo: "Faturamento dos procedimentos", valor: faturamento, cor: VERDE, classe: "text-emerald-700" },
+    { rotulo: "Custo da locação", valor: custo, cor: ROSA, classe: "text-pink-700" },
+    { rotulo: "Resultado após locação", valor: resultado, cor: negativo ? VERMELHO : resultado > 0 ? VERDE : "#d1d5db", classe: negativo ? "text-red-600" : resultado > 0 ? "text-emerald-700" : "text-gray-700", destaque: true },
+  ];
+  return (
+    <div className="space-y-3">
+      {linhas.map((linha) => (
+        <div key={linha.rotulo} className={linha.destaque ? `rounded-xl border px-3 py-2 ${negativo ? "border-red-200 bg-red-50" : resultado > 0 ? "border-emerald-200 bg-emerald-50" : "border-gray-200 bg-gray-50"}` : ""}>
+          <div className="flex items-baseline justify-between gap-3 text-sm">
+            <span>{linha.rotulo}</span>
+            <span className={`font-semibold whitespace-nowrap ${linha.classe}`}>{formatCurrency(linha.valor)}</span>
+          </div>
+          <div className="mt-1.5 h-2 rounded-full bg-gray-100 dark:bg-neutral-800">
+            <div className="h-full rounded-full" style={{ width: maior > 0 ? `${Math.max((Math.abs(linha.valor) / maior) * 100, linha.valor === 0 ? 0 : 4)}%` : "0%", background: linha.cor }} />
+          </div>
+        </div>
+      ))}
+      <p className="text-xs text-gray-500">A composição percentual não se aplica quando não há faturamento ou o resultado é negativo.</p>
+    </div>
+  );
+}
+
+function PainelLocacao({ item, slug, aberto, mostrarControle, onAlternar }: { item: LocacaoLinha; slug: string; aberto: boolean; mostrarControle: boolean; onAlternar: () => void }) {
+  return (
+    <div className="rounded-xl border bg-white dark:bg-neutral-900 p-3 space-y-2">
+      <div className="flex flex-wrap items-start justify-between gap-2 text-sm">
+        <p className="min-w-0 font-medium break-words">
+          Locação {item.numero} · {item.periodo} · <span title={item.locadora}>{item.locadora}</span>{item.provisoria ? " · Provisória" : ""}
+        </p>
+        <div className="flex flex-wrap items-center gap-3">
+          <p>Disparos: {item.disparos ?? "—"} · Custo: {item.custo === null ? "Provisória" : formatCurrency(item.custo)} · Resultado: <span className={resultadoClasse(item.resultado)}>{item.resultado === null ? "Provisória" : formatCurrency(item.resultado)}</span></p>
+          {mostrarControle ? (
+            <button type="button" className="underline" style={{ color: "var(--cb-primary, #8B3D52)" }} aria-expanded={aberto} onClick={onAlternar}>
+              {aberto ? "Ocultar detalhes" : "Detalhes"}
+            </button>
+          ) : null}
+        </div>
+      </div>
+      {aberto ? (
+        <>
+          <div className="flex flex-wrap gap-3 text-sm">
+            {item.fechamento_id ? <button type="button" className="underline" onClick={() => void abrirRelatorioPdf(`/estoque/equipamentos/fechamentos/${item.fechamento_id}/pdf/`, "visualizar", null)}>Comprovante da locação</button> : null}
+            {item.lancamentos[0] ? <a className="underline" href={`/loja/${slug}/clinica-beleza/financeiro?aba=despesas&despesa=${item.lancamentos[0].id}`}>Lançamento financeiro</a> : null}
+          </div>
+          {item.atendimentos.length ? (
+            <div className="overflow-x-auto">
+              <table className="w-full text-xs">
+                <thead className="text-left text-gray-500">
+                  <tr>
+                    <th className="py-1 pr-2">Data</th>
+                    <th className="pr-2">Cliente</th>
+                    <th className="pr-2">Profissional</th>
+                    <th className="pr-2">Procedimento</th>
+                    <th className="pr-2 text-right">Valor</th>
+                    <th className="pr-2 text-right">Desconto</th>
+                    <th className="pr-2 text-right">Recebido</th>
+                    <th className="text-right">A receber</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {item.atendimentos.map((atendimento, indice) => (
+                    <tr key={`${item.id}-${indice}`}>
+                      <td className="py-1 pr-2 whitespace-nowrap">{dataBr(atendimento.data)}</td>
+                      <td className="pr-2 break-words" title={atendimento.cliente || undefined}>{atendimento.cliente || "—"}</td>
+                      <td className="pr-2 break-words" title={atendimento.profissional || undefined}>{atendimento.profissional || "—"}</td>
+                      <td className="pr-2 break-words" title={atendimento.procedimento || undefined}>{atendimento.procedimento || "—"}</td>
+                      <td className="pr-2 text-right whitespace-nowrap">{formatCurrency(atendimento.valor)}</td>
+                      <td className="pr-2 text-right whitespace-nowrap">{formatCurrency(atendimento.desconto)}</td>
+                      <td className="pr-2 text-right whitespace-nowrap">{formatCurrency(atendimento.recebido)}</td>
+                      <td className="text-right whitespace-nowrap">{formatCurrency(atendimento.a_receber)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : <p className="text-xs text-gray-500">Nenhum procedimento realizado nesta locação no período.</p>}
+        </>
+      ) : null}
+    </div>
+  );
 }
 
 function Indicador({ titulo, valor, texto, classe }: { titulo: string; valor?: string; texto?: string; classe: string }) {

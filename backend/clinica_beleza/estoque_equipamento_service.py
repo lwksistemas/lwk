@@ -339,6 +339,7 @@ def salvar_equipamento(dados: dict, *, loja_id: int, equipamento_id: int | None 
             campos["numero_nota"] = equipamento.numero_nota
             campos["numero_remessa"] = equipamento.numero_remessa
             campos["numero_contrato"] = equipamento.numero_contrato
+        campos = _preservar_locacao_finalizada(equipamento, campos)
         for campo, valor in campos.items():
             if campo == "loja_id":
                 continue
@@ -349,6 +350,27 @@ def salvar_equipamento(dados: dict, *, loja_id: int, equipamento_id: int | None 
     equipamento = EquipamentoClinica.objects.create(**campos)
     _depois_de_salvar(equipamento, dados)
     return equipamento
+
+
+def _preservar_locacao_finalizada(equipamento: EquipamentoClinica, campos: dict) -> dict:
+    """Salvar a ficha depois do fechamento não reabre a locação nem apaga o período."""
+    from .locacao_equipamento_service import locacao_aberta
+
+    if locacao_aberta(equipamento) is not None:
+        return campos
+    ultima = equipamento.locacoes.order_by("-numero", "-id").first()
+    if ultima is None or ultima.situacao != "finalizada":
+        return campos
+    if equipamento.situacao in ("a_devolver", "devolvido"):
+        campos["situacao"] = equipamento.situacao
+    campos["fornecedor"] = equipamento.fornecedor
+    campos["proprietario_nome"] = equipamento.proprietario_nome
+    campos["proprietario_documento"] = equipamento.proprietario_documento
+    if not campos.get("data_entrada"):
+        campos["data_entrada"] = equipamento.data_entrada
+    if campos.get("previsao_devolucao") is None:
+        campos["previsao_devolucao"] = equipamento.previsao_devolucao
+    return campos
 
 
 def _depois_de_salvar(equipamento: EquipamentoClinica, dados: dict) -> None:

@@ -53,6 +53,25 @@ def locacao_aberta(equipamento: EquipamentoClinica) -> LocacaoEquipamento | None
     return equipamento.locacoes.filter(situacao="em_andamento").order_by("-numero").first()
 
 
+def corrigir_rascunho_de_locacao_finalizada(equipamento: EquipamentoClinica) -> EquipamentoClinica:
+    """Locação sem período, aberta depois do fechamento, não substitui a locação finalizada."""
+    aberta = equipamento.locacoes.filter(situacao="em_andamento").order_by("-numero", "-id").first()
+    anterior = equipamento.locacoes.filter(situacao="finalizada").order_by("-numero", "-id").first()
+    if anterior is None:
+        return equipamento
+    if aberta is not None and aberta.data_inicio is None and anterior.situacao_devolucao != "devolvida":
+        aberta.delete()
+        cache = getattr(equipamento, "_prefetched_objects_cache", None)
+        if cache is not None:
+            cache.pop("locacoes", None)
+        aberta = None
+        _espelhar_na_ficha(equipamento, anterior)
+    if aberta is None and anterior.situacao_devolucao != "devolvida" and equipamento.situacao in ("disponivel", "em_uso"):
+        equipamento.situacao = "a_devolver"
+        equipamento.save(update_fields=["situacao", "updated_at"])
+    return equipamento
+
+
 def sugerir_quantidade(locacao: LocacaoEquipamento, hoje: date | None = None) -> int:
     """A quantidade vem do período contratado. A data de retirada não acrescenta diária."""
     del hoje
@@ -340,11 +359,13 @@ def _registrar_prorrogacao(aberta: LocacaoEquipamento, campos: dict, dados: dict
     aberta.prorrogacoes = historico
 
 
-def sincronizar_locacao_da_ficha(equipamento: EquipamentoClinica, dados: dict) -> LocacaoEquipamento | None:
+def sincronizar_locacao_da_ficha(equipamento: EquipamentoClinica, dados: dict, *, abrir_nova: bool = False) -> LocacaoEquipamento | None:
     """Grava ou atualiza só a locação em andamento. Locação finalizada permanece como foi fechada."""
     if equipamento.propriedade not in TERCEIROS:
         return None
     aberta = locacao_aberta(equipamento)
+    if aberta is None and not abrir_nova and equipamento.locacoes.exists():
+        return None
     if aberta and aberta.situacao != "em_andamento":
         return aberta
     comerciais = _campos_comerciais(dados, (dados.get("modalidade_locacao") or equipamento.modalidade_locacao or ""))
@@ -446,7 +467,7 @@ def nova_locacao(equipamento_id: int, dados: dict) -> LocacaoEquipamento:
         equipamento.situacao = "disponivel"
         equipamento.data_devolucao = None
         equipamento.save(update_fields=["situacao", "data_devolucao", "updated_at"])
-    return sincronizar_locacao_da_ficha(equipamento, sugestao)
+    return sincronizar_locacao_da_ficha(equipamento, sugestao, abrir_nova=True)
 
 
 def duplicar_equipamento(equipamento_id: int) -> EquipamentoClinica:
@@ -728,7 +749,7 @@ def finalizar_locacao(locacao_id: int, dados: dict, *, responsavel_id=None, resp
         locacao.data_encerramento = timezone.localdate()
         locacao.save(update_fields=["situacao", "situacao_conferencia", "data_encerramento", "updated_at"])
         equipamento = locacao.equipamento
-        if equipamento.propriedade in TERCEIROS and equipamento.situacao in SITUACOES_ATENDIMENTO:
+        if equipamento.propriedade in TERCEIROS and equipamento.situacao not in ("devolvido", "baixado", "a_devolver"):
             equipamento.situacao = "a_devolver"
             equipamento.save(update_fields=["situacao", "updated_at"])
     if foto:

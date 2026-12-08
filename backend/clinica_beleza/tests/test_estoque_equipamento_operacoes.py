@@ -300,6 +300,67 @@ class OperacoesEquipamentoTests(TestCase):
         self.assertEqual(nova.valor_fixo, Decimal("900"))
         self.assertNotEqual(nova.id, anterior.id)
 
+    def test_salvar_depois_de_finalizar_nao_apaga_periodo_nem_reabre(self):
+        from clinica_beleza.locacao_equipamento_service import corrigir_rascunho_de_locacao_finalizada
+        from clinica_beleza.models import LocacaoEquipamento
+
+        ficha = salvar_equipamento(
+            {
+                "nome": "Periodo fechado",
+                "propriedade": "alugado",
+                "valor": "1700",
+                "modalidade": "valor_fixo",
+                "periodo": "diario",
+                "quantidade": 1,
+                "data_entrada": "2026-12-08",
+                "proprietario_nome": "Locador",
+                "situacao": "em_uso",
+            },
+            loja_id=LOJA,
+        )
+        locacao = ficha.locacoes.get()
+        locacao.situacao = "finalizada"
+        locacao.save(update_fields=["situacao", "updated_at"])
+        ficha.situacao = "a_devolver"
+        ficha.save(update_fields=["situacao", "updated_at"])
+        salva = salvar_equipamento(
+            {
+                "nome": "Periodo fechado",
+                "propriedade": "alugado",
+                "situacao": "disponivel",
+                "data_entrada": "",
+                "previsao_devolucao": "",
+                "modalidade": "valor_fixo",
+                "periodo": "diario",
+                "quantidade": 2,
+                "valor_fixo": "900",
+            },
+            loja_id=LOJA,
+            equipamento_id=ficha.id,
+        )
+        locacao.refresh_from_db()
+        salva.refresh_from_db()
+        self.assertEqual(salva.situacao, "a_devolver")
+        self.assertEqual(salva.locacoes.count(), 1)
+        self.assertEqual(locacao.situacao, "finalizada")
+        self.assertEqual(locacao.data_inicio.isoformat(), "2026-12-08")
+        self.assertEqual(locacao.valor_fixo, Decimal("1700"))
+        LocacaoEquipamento.objects.create(
+            loja_id=LOJA,
+            equipamento=salva,
+            numero=2,
+            situacao="em_andamento",
+        )
+        salva.situacao = "disponivel"
+        salva.data_entrada = None
+        salva.save(update_fields=["situacao", "data_entrada", "updated_at"])
+        corrigir_rascunho_de_locacao_finalizada(salva)
+        salva.refresh_from_db()
+        self.assertEqual(salva.situacao, "a_devolver")
+        self.assertEqual(salva.data_entrada.isoformat(), "2026-12-08")
+        self.assertEqual(salva.locacoes.filter(situacao="em_andamento").count(), 0)
+        self.assertEqual(salva.locacoes.get().data_inicio.isoformat(), "2026-12-08")
+
     def test_uso_nao_baixa_quantidade_e_indisponivel_fica_de_fora(self):
         produto = ProdutoEstoque.objects.create(
             loja_id=LOJA, nome="Usado no atendimento", tipo_item="equipamento", quantidade_atual=1, preco_custo=Decimal("10"),

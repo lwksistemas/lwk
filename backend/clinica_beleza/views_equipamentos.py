@@ -124,28 +124,36 @@ def _ficha(equipamento: EquipamentoClinica) -> dict:
     ficha["locacoes"] = [serializar_locacao(item) for item in locacoes]
     aberta = next((item for item in ficha["locacoes"] if item["situacao"] == "em_andamento"), None)
     ficha["locacao_aberta"] = aberta
-    if aberta:
-        ficha["modalidade"] = aberta["modalidade"]
-        ficha["periodo"] = aberta["periodo"]
-        ficha["valor_fixo"] = aberta["valor_fixo"]
-        ficha["minimo_disparos"] = aberta["minimo_disparos"]
-        ficha["valor_disparo"] = aberta["valor_disparo"]
-        ficha["valor_disparo_abaixo"] = aberta["valor_disparo_abaixo"]
-        ficha["valor_hora"] = aberta["valor_hora"]
-        ficha["valor_utilizacao"] = aberta["valor_utilizacao"]
-        ficha["isencao_por_periodo"] = aberta["isencao_por_periodo"]
-        ficha["como_funciona"] = aberta["como_funciona"]
-        ficha["quantidade"] = aberta["quantidade"]
-        ficha["data_fim"] = aberta["data_fim"]
-        ficha["horario_inicio"] = aberta["horario_inicio"]
-        ficha["horario_encerramento"] = aberta["horario_encerramento"]
-        ficha["numero_nota"] = aberta["numero_nota"]
-        ficha["chave_nfe"] = aberta["chave_nfe"]
-        ficha["numero_remessa"] = aberta["numero_remessa"]
-        ficha["numero_contrato"] = aberta["numero_contrato"]
+    exibicao = aberta or next((item for item in ficha["locacoes"] if item["situacao"] == "finalizada"), None)
+    if exibicao:
+        ficha["modalidade"] = exibicao["modalidade"]
+        ficha["periodo"] = exibicao["periodo"]
+        ficha["valor_fixo"] = exibicao["valor_fixo"]
+        ficha["minimo_disparos"] = exibicao["minimo_disparos"]
+        ficha["valor_disparo"] = exibicao["valor_disparo"]
+        ficha["valor_disparo_abaixo"] = exibicao["valor_disparo_abaixo"]
+        ficha["valor_hora"] = exibicao["valor_hora"]
+        ficha["valor_utilizacao"] = exibicao["valor_utilizacao"]
+        ficha["isencao_por_periodo"] = exibicao["isencao_por_periodo"]
+        ficha["como_funciona"] = exibicao["como_funciona"]
+        ficha["quantidade"] = exibicao["quantidade"]
+        ficha["data_fim"] = exibicao["data_fim"]
+        ficha["horario_inicio"] = exibicao["horario_inicio"]
+        ficha["horario_encerramento"] = exibicao["horario_encerramento"]
+        ficha["numero_nota"] = exibicao["numero_nota"]
+        ficha["chave_nfe"] = exibicao["chave_nfe"]
+        ficha["numero_remessa"] = exibicao["numero_remessa"]
+        ficha["numero_contrato"] = exibicao["numero_contrato"]
         if not ficha["fornecedor_id"]:
-            ficha["fornecedor_id"] = aberta["fornecedor_id"]
-            ficha["fornecedor_nome"] = aberta["fornecedor_nome"]
+            ficha["fornecedor_id"] = exibicao["fornecedor_id"]
+            ficha["fornecedor_nome"] = exibicao["fornecedor_nome"]
+        if aberta is None:
+            if exibicao.get("data_inicio"):
+                ficha["data_entrada"] = exibicao["data_inicio"]
+            if exibicao.get("previsao_devolucao"):
+                ficha["previsao_devolucao"] = exibicao["previsao_devolucao"]
+            if exibicao.get("proprietario_nome"):
+                ficha["proprietario_nome"] = exibicao["proprietario_nome"]
     ficha["procedimentos"] = procedimentos_vinculados(equipamento)
     ficha["procedimentos_ids"] = [item["id"] for item in ficha["procedimentos"] if item["individual"]]
     return ficha
@@ -165,7 +173,10 @@ class EquipamentoListView(APIView):
         produto = request.query_params.get("produto")
         if produto:
             qs = qs.filter(produto_id=produto)
-        return Response([_ficha(item) for item in qs])
+        from .locacao_equipamento_service import corrigir_rascunho_de_locacao_finalizada
+
+        equipamentos = [corrigir_rascunho_de_locacao_finalizada(item) for item in qs]
+        return Response([_ficha(item) for item in equipamentos])
 
     def post(self, request):
         ensure_loja_context(request)

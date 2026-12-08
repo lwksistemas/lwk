@@ -217,7 +217,10 @@ function horaBr(valor: string | null | undefined): string {
 }
 
 function locacaoVisivel(item: Equipamento) {
-  return item.locacao_aberta || item.locacoes?.[0] || null;
+  const aberta = item.locacao_aberta;
+  if (aberta?.data_inicio) return aberta;
+  const comPeriodo = (item.locacoes || []).find((locacao) => locacao.data_inicio);
+  return comPeriodo || aberta || item.locacoes?.[0] || null;
 }
 
 function linhasPeriodo(item: Equipamento): string[] {
@@ -254,7 +257,7 @@ function linhasPeriodo(item: Equipamento): string[] {
 
 function rotuloLocacao(item: Equipamento): string {
   if (item.propriedade === "proprio") return "—";
-  return item.locacao_aberta?.situacao_rotulo || item.locacoes?.[0]?.situacao_rotulo || "—";
+  return locacaoVisivel(item)?.situacao_rotulo || "—";
 }
 
 function motivoFinanceiro(item: Equipamento): string {
@@ -1051,7 +1054,7 @@ export function EstoqueEquipamentosPageContent() {
                       <td className="px-3 py-2 align-top whitespace-normal break-words">{PROPRIEDADE[item.propriedade]}</td>
                       <td className="px-3 py-2 align-top whitespace-normal break-words">{SITUACAO[item.situacao] || item.situacao}</td>
                       <td className="px-3 py-2 align-top whitespace-normal break-words">{rotuloLocacao(item)}</td>
-                      <td className="px-3 py-2 align-top whitespace-normal break-words" title={item.locacao_aberta?.fornecedor_nome || item.fornecedor_nome || item.proprietario_nome || ""}>{item.locacao_aberta?.fornecedor_nome || item.fornecedor_nome || item.proprietario_nome || "—"}</td>
+                      <td className="px-3 py-2 align-top whitespace-normal break-words" title={locacaoVisivel(item)?.fornecedor_nome || item.fornecedor_nome || item.proprietario_nome || ""}>{locacaoVisivel(item)?.fornecedor_nome || item.fornecedor_nome || item.proprietario_nome || "—"}</td>
                       <td className="px-3 py-2 align-top whitespace-normal break-words min-w-[9.5rem]">
                         {linhasPeriodo(item).map((linha, indice) => <span key={`${item.id}-${indice}`} className="block">{linha}</span>)}
                       </td>
@@ -1111,6 +1114,7 @@ export function EstoqueEquipamentosPageContent() {
                 form={form}
                 setForm={(proxima) => setForm((atual) => ({ ...atual, ...proxima }))}
                 leitura={leitura}
+                locacaoTravada={Boolean(atual && !atual.locacao_aberta && (atual.situacao === "a_devolver" || atual.situacao === "devolvido") && atual.locacoes?.some((locacao) => locacao.situacao === "finalizada"))}
                 exigeAnvisa={exigeAnvisa}
                 setExigeAnvisa={setExigeAnvisa}
                 fornecedores={fornecedores}

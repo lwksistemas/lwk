@@ -22,6 +22,7 @@ interface FinanceiroDespesasTabProps {
   onPageChange: (page: number) => void;
   onEdit: (d: DespesaItem) => void;
   onRemove: (d: DespesaItem) => void;
+  consultaId?: string;
 }
 
 export function FinanceiroDespesasTab({
@@ -37,6 +38,7 @@ export function FinanceiroDespesasTab({
   onPageChange,
   onEdit,
   onRemove,
+  consultaId = "",
 }: FinanceiroDespesasTabProps) {
   return (
     <>
@@ -52,6 +54,7 @@ export function FinanceiroDespesasTab({
           <option value="CANCELLED">Cancelado</option>
         </select>
       </div>
+      {consultaId ? <p className="mb-2 text-sm text-gray-600 dark:text-gray-300">Despesa vinculada à locação.</p> : null}
       <section className="bg-white dark:bg-neutral-800 rounded-xl shadow-md overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
@@ -79,7 +82,7 @@ export function FinanceiroDespesasTab({
                 </tr>
               ) : (
                 despesas.map((d) => (
-                  <tr key={d.id} className="border-b border-gray-100 dark:border-neutral-700">
+                  <tr key={d.id} className={`border-b border-gray-100 dark:border-neutral-700 ${consultaId && String(d.id) === consultaId ? "bg-[color-mix(in_srgb,var(--cb-primary,#8B3D52)_12%,transparent)]" : ""}`}>
                     <td className="py-3 px-4 whitespace-nowrap">{d.numero_nota || "—"}</td>
                     <td className="py-3 px-4">{d.fornecedor_nome || "—"}</td>
                     <td className="py-3 px-4 whitespace-nowrap">

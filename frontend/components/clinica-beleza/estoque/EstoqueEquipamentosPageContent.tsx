@@ -31,7 +31,11 @@ interface Lancamento {
   descricao: string;
   valor: string;
   status: string;
+  status_rotulo?: string;
   data_vencimento: string | null;
+  categoria_nome?: string;
+  numero_nota?: string;
+  fornecedor_nome?: string;
 }
 
 interface Anexo {
@@ -96,10 +100,11 @@ interface Equipamento {
     situacao_rotulo?: string;
     situacao_devolucao?: string;
     devolucao_em?: string | null;
+    lancamento_id?: number | null;
     observacoes?: string;
     prorrogacoes?: { motivo: string; quantidade_anterior: number; quantidade_nova: number; responsavel_nome?: string; em?: string }[];
   } | null;
-  locacoes?: { id: number; numero: number; fornecedor_nome: string; data_inicio: string | null; data_fim?: string | null; data_encerramento: string | null; previsao_devolucao?: string | null; quantidade?: number; periodo?: string; horario_encerramento?: string; modalidade: string; situacao: string; situacao_rotulo?: string; situacao_conferencia: string; situacao_devolucao: string; devolucao_em?: string | null; devolucao_responsavel?: string; devolucao_representante?: string; devolucao_condicao_rotulo?: string; devolucao_observacao?: string; devolucao_foto?: string; prorrogacoes?: { motivo: string; quantidade_anterior: number; quantidade_nova: number; responsavel_nome?: string }[]; fechamento: { id: number; valor_total: string; total_disparos: number | null; quantidade: number; responsavel_nome: string; motivo_antecipacao?: string; confirmado_em?: string | null } | null }[];
+  locacoes?: { id: number; numero: number; fornecedor_nome: string; data_inicio: string | null; data_fim?: string | null; data_encerramento: string | null; previsao_devolucao?: string | null; quantidade?: number; periodo?: string; horario_encerramento?: string; modalidade: string; situacao: string; situacao_rotulo?: string; situacao_conferencia: string; situacao_devolucao: string; devolucao_em?: string | null; devolucao_responsavel?: string; devolucao_representante?: string; devolucao_condicao_rotulo?: string; devolucao_observacao?: string; devolucao_foto?: string; prorrogacoes?: { motivo: string; quantidade_anterior: number; quantidade_nova: number; responsavel_nome?: string }[]; fechamento: { id: number; valor_total: string; total_disparos: number | null; quantidade: number; responsavel_nome: string; motivo_antecipacao?: string; confirmado_em?: string | null; conferencia_em?: string | null; conferencia_responsavel?: string; conferencia_representante?: string; conferencia_observacao?: string; conferencia_motivo?: string } | null; lancamento_id?: number | null; lancamentos?: Lancamento[] }[];
   categorias?: { id: number; nome: string }[];
   procedimentos_ids?: number[];
   anexos: Anexo[];
@@ -187,10 +192,28 @@ function dataBr(valor: string | null | undefined): string {
   return `${dia}/${mes}/${ano}`;
 }
 
+const FUSO_LOJA = "America/Sao_Paulo";
+
 function dataHoraBr(valor: string | null | undefined): string {
   if (!valor) return "";
-  const hora = valor.length > 10 ? valor.slice(11, 16) : "";
-  return hora ? `${dataBr(valor)} às ${hora}` : dataBr(valor);
+  if (valor.length <= 10) return dataBr(valor);
+  const data = new Date(valor);
+  if (Number.isNaN(data.getTime())) return dataBr(valor);
+  const texto = new Intl.DateTimeFormat("pt-BR", {
+    timeZone: FUSO_LOJA,
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  }).format(data);
+  return texto.replace(",", " às");
+}
+
+function horaBr(valor: string | null | undefined): string {
+  const texto = dataHoraBr(valor);
+  const partes = texto.split(" às ");
+  return partes[1] || "";
 }
 
 function locacaoVisivel(item: Equipamento) {
@@ -217,8 +240,15 @@ function linhasPeriodo(item: Equipamento): string[] {
     linhas.push(dataBr(retirada));
   }
   const devolvida = locacao && "devolucao_em" in locacao ? locacao.devolucao_em : "";
-  if (devolvida) linhas.push(`Devolvido em ${dataHoraBr(devolvida)}`);
-  else if (item.situacao === "devolvido" && item.data_devolucao) linhas.push(`Devolvido em ${dataBr(item.data_devolucao)}`);
+  if (devolvida) {
+    linhas.push("Devolvido em");
+    linhas.push(dataBr(devolvida));
+    const hora = horaBr(devolvida);
+    if (hora) linhas.push(hora);
+  } else if (item.situacao === "devolvido" && item.data_devolucao) {
+    linhas.push("Devolvido em");
+    linhas.push(dataBr(item.data_devolucao));
+  }
   return linhas;
 }
 
@@ -280,6 +310,7 @@ function ModalDevolucao({ item, onFechar, onConfirmou }: { item: Equipamento; on
   const [observacao, setObservacao] = useState("");
   const [foto, setFoto] = useState<File | null>(null);
   const [preview, setPreview] = useState("");
+  const [ampliar, setAmpliar] = useState(false);
   const [erro, setErro] = useState("");
   const [salvando, setSalvando] = useState(false);
   const locacao = locacaoVisivel(item);
@@ -309,6 +340,7 @@ function ModalDevolucao({ item, onFechar, onConfirmou }: { item: Equipamento; on
   };
 
   return (
+    <>
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-3 sm:p-4" onClick={onFechar}>
       <div className="w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-xl bg-white dark:bg-neutral-900 p-4 sm:p-5 space-y-3" role="dialog" aria-modal="true" aria-labelledby="titulo-devolucao" onClick={(evento) => evento.stopPropagation()}>
         <p id="titulo-devolucao" className="text-lg font-bold text-[var(--cb-primary,#8B3D52)]">Registrar devolução</p>
@@ -341,14 +373,27 @@ function ModalDevolucao({ item, onFechar, onConfirmou }: { item: Equipamento; on
         <label className={LABEL}>Observações
           <textarea className={ESTOQUE_INPUT_CLASS} rows={3} value={observacao} onChange={(e) => setObservacao(e.target.value)} />
         </label>
-        <label className={LABEL}>Foto da devolução (opcional)
-          <input type="file" accept="image/jpeg,image/png,image/webp" className="block text-sm" onChange={(e) => {
-            const arquivo = e.target.files?.[0] || null;
-            setFoto(arquivo);
-            setPreview(arquivo ? URL.createObjectURL(arquivo) : "");
-          }} />
-        </label>
-        {preview ? <img src={preview} alt="" className="h-24 w-24 rounded object-cover" /> : null}
+        <div>
+          <p className={LABEL}>Foto da devolução (opcional)</p>
+          <div className="flex gap-3 items-start">
+            <button type="button" className="h-24 w-24 shrink-0 rounded-xl border border-dashed border-gray-300 dark:border-neutral-600 bg-gray-50 dark:bg-neutral-800 overflow-hidden" onClick={() => preview && setAmpliar(true)}>
+              <FotoEquipamento src={preview} tamanho="ficha" />
+            </button>
+            <div className="space-y-1 text-sm">
+              <label className="block text-[var(--cb-primary,#8B3D52)] cursor-pointer">
+                {preview ? "Alterar foto" : "Importar foto"}
+                <input type="file" accept="image/jpeg,image/png,image/webp" className="hidden" onChange={(e) => {
+                  const arquivo = e.target.files?.[0] || null;
+                  e.target.value = "";
+                  setFoto(arquivo);
+                  setPreview(arquivo ? URL.createObjectURL(arquivo) : "");
+                }} />
+              </label>
+              {preview ? <button type="button" className="block text-[var(--cb-primary,#8B3D52)]" onClick={() => setAmpliar(true)}>Ampliar</button> : null}
+              {preview ? <button type="button" className="block text-gray-500" onClick={() => { setFoto(null); setPreview(""); }}>Remover</button> : null}
+            </div>
+          </div>
+        </div>
         {erro ? <p className="text-sm text-red-600">{erro}</p> : null}
         <div className="flex justify-end gap-2">
           <button type="button" className="px-4 py-2 text-sm rounded-lg border" onClick={onFechar}>Cancelar</button>
@@ -356,6 +401,12 @@ function ModalDevolucao({ item, onFechar, onConfirmou }: { item: Equipamento; on
         </div>
       </div>
     </div>
+    {ampliar && preview ? (
+      <button type="button" className="fixed inset-0 z-[60] bg-black/70 flex items-center justify-center p-6" onClick={() => setAmpliar(false)}>
+        <img src={preview} alt="Foto da devolução" className="max-h-full max-w-full object-contain" />
+      </button>
+    ) : null}
+    </>
   );
 }
 
@@ -451,6 +502,7 @@ export function EstoqueEquipamentosPageContent() {
   const [anexosPendentes, setAnexosPendentes] = useState<{ id: number; arquivo: File; tipo: string; locacao: boolean }[]>([]);
   const [quantidadeOriginal, setQuantidadeOriginal] = useState(0);
   const [podeEditar, setPodeEditar] = useState(true);
+  const [podeVerFinanceiro, setPodeVerFinanceiro] = useState(false);
   const abriuProduto = useRef(false);
   const restaurouRascunho = useRef(false);
   const terceiro = form.propriedade !== "proprio";
@@ -489,6 +541,7 @@ export function EstoqueEquipamentosPageContent() {
       .then((res) => res.json())
       .then((data) => {
         if (typeof data?.pode_editar_estoque === "boolean") setPodeEditar(data.pode_editar_estoque);
+        if (typeof data?.pode_ver_financeiro === "boolean") setPodeVerFinanceiro(data.pode_ver_financeiro);
       })
       .catch(() => setPodeEditar(true));
     void clinicaBelezaFetch("/estoque/equipamentos/opcoes/")
@@ -967,18 +1020,18 @@ export function EstoqueEquipamentosPageContent() {
             </div>
             {erro ? <p className="text-sm text-red-600">{erro}</p> : null}
             {aviso ? <p className="text-sm text-gray-600 dark:text-gray-300">{aviso}</p> : null}
-            <div className="rounded-xl border border-gray-200 dark:border-neutral-700 bg-white dark:bg-neutral-900">
-              <table className="w-full table-fixed text-sm">
+            <div className="rounded-xl border border-gray-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 overflow-x-auto">
+              <table className="w-full min-w-[960px] table-fixed text-sm">
                 <thead className="text-left text-[11px] uppercase tracking-wide text-gray-500 bg-gray-50 dark:bg-neutral-800/80">
                   <tr>
-                    <th className="px-3 py-2 font-medium w-[20%]">Equipamento</th>
+                    <th className="px-3 py-2 font-medium w-[15%]">Equipamento</th>
                     <th className="px-3 py-2 font-medium w-[10%]">Marca / modelo</th>
                     <th className="px-3 py-2 font-medium w-[8%]">Série</th>
                     <th className="px-3 py-2 font-medium w-[9%]">Propriedade</th>
                     <th className="px-3 py-2 font-medium w-[10%]">Situação</th>
                     <th className="px-3 py-2 font-medium w-[12%]">Locação</th>
                     <th className="px-3 py-2 font-medium w-[10%]">Locadora</th>
-                    <th className="px-3 py-2 font-medium w-[17%]">Período</th>
+                    <th className="px-3 py-2 font-medium w-[22%]">Período</th>
                     <th className="px-2 py-2 w-[4%]" />
                   </tr>
                 </thead>
@@ -999,13 +1052,14 @@ export function EstoqueEquipamentosPageContent() {
                       <td className="px-3 py-2 align-top whitespace-normal break-words">{SITUACAO[item.situacao] || item.situacao}</td>
                       <td className="px-3 py-2 align-top whitespace-normal break-words">{rotuloLocacao(item)}</td>
                       <td className="px-3 py-2 align-top whitespace-normal break-words" title={item.locacao_aberta?.fornecedor_nome || item.fornecedor_nome || item.proprietario_nome || ""}>{item.locacao_aberta?.fornecedor_nome || item.fornecedor_nome || item.proprietario_nome || "—"}</td>
-                      <td className="px-3 py-2 align-top whitespace-normal break-words">
+                      <td className="px-3 py-2 align-top whitespace-normal break-words min-w-[9.5rem]">
                         {linhasPeriodo(item).map((linha, indice) => <span key={`${item.id}-${indice}`} className="block">{linha}</span>)}
                       </td>
                       <td className="px-2 py-2 text-right">
                         <MenuEquipamento
                           item={item}
                           podeEditar={podeEditar}
+                          podeVerFinanceiro={podeVerFinanceiro}
                           onVisualizar={() => { preencher(item); setErro(""); setGerenciando(true); setModo("ver"); }}
                           onEditar={() => { if (!podeEditar) return; preencher(item); setGerenciando(false); setModo("editar"); setErro(""); }}
                           onHistorico={() => { setAtual(item); setModo("historico"); }}
@@ -1022,6 +1076,7 @@ export function EstoqueEquipamentosPageContent() {
                           onDuplicar={() => void duplicar(item)}
                           onNovaLocacao={() => void novaLocacao(item)}
                           onFinalizar={() => router.push(`${basePath}/equipamentos/${item.id}/finalizar`)}
+                          onConsultarFinanceiro={(despesaId) => router.push(`/loja/${slug}/clinica-beleza/financeiro?aba=despesas&despesa=${despesaId}`)}
                           onComprovante={() => { setAtual(item); setModo("historico"); }}
                         />
                       </td>
@@ -1033,6 +1088,7 @@ export function EstoqueEquipamentosPageContent() {
             {modo === "historico" && atual ? (
               <PainelHistorico
                 item={lista.find((linha) => linha.id === atual.id) || atual}
+                podeVerFinanceiro={podeVerFinanceiro}
                 onMudou={async () => {
                   const linhas = await carregar();
                   const renovado = linhas.find((linha) => linha.id === atual.id);
@@ -1153,65 +1209,128 @@ async function baixarComprovante(fechamentoId: number) {
   URL.revokeObjectURL(url);
 }
 
-function PainelHistorico({ item, onMudou }: { item: Equipamento; onMudou: () => Promise<void> }) {
+const CONFERENCIA: Record<string, string> = {
+  "": "Aguardando conferência",
+  aguardando: "Aguardando conferência",
+  conferida: "Conferida",
+  divergencia: "Divergência",
+};
+
+const PAGAMENTO: Record<string, string> = {
+  PENDING: "Pagamento pendente",
+  PAID: "Pago",
+  PARTIAL: "Pagamento parcial",
+  CANCELLED: "Cancelado",
+  DRAFT: "Rascunho",
+};
+
+function rotuloPagamento(lancamento: Lancamento): string {
+  return lancamento.status_rotulo || PAGAMENTO[lancamento.status] || lancamento.status;
+}
+
+function rotuloConferencia(valor: string | undefined): string {
+  if (!valor) return CONFERENCIA[""];
+  return CONFERENCIA[valor] || valor;
+}
+
+function PainelHistorico({ item, podeVerFinanceiro, onMudou }: { item: Equipamento; podeVerFinanceiro: boolean; onMudou: () => Promise<void> }) {
+  const slug = useParams().slug as string;
+  const [fotoAmpliada, setFotoAmpliada] = useState("");
+  const idsNasLocacoes = new Set((item.locacoes || []).flatMap((locacao) => (locacao.lancamentos || []).map((lancamento) => lancamento.id)));
+  const outros = (item.lancamentos || []).filter((lancamento) => !idsNasLocacoes.has(lancamento.id));
   return (
     <ClinicaBelezaPanel className="p-4 sm:p-5 space-y-4 !bg-white dark:!bg-neutral-900">
       <p className={SECTION}>{item.nome}</p>
-      <div>
-        <p className="text-sm font-medium">Locações</p>
-        {item.locacoes?.length ? (
-          <ul className="mt-1 text-sm text-gray-600 dark:text-gray-300 space-y-1">
-            {item.locacoes.map((locacao) => (
-              <li key={locacao.id}>
-                Locação {locacao.numero} · {locacao.fornecedor_nome || "—"} · {dataBr(locacao.data_inicio)} a {dataBr(locacao.data_fim || locacao.data_encerramento)} · {locacao.quantidade || 1} · {locacao.situacao_rotulo || locacao.situacao}
-                {locacao.fechamento?.motivo_antecipacao ? <span className="block text-xs">Finalização antecipada: {locacao.fechamento.motivo_antecipacao}{locacao.fechamento.responsavel_nome ? ` · ${locacao.fechamento.responsavel_nome}` : ""}</span> : null}
-                {locacao.situacao_devolucao === "devolvida" ? (
-                  <span className="block text-xs">
-                    Devolução{locacao.devolucao_em ? ` em ${dataHoraBr(locacao.devolucao_em)}` : ""}{locacao.devolucao_representante ? ` · recebido por ${locacao.devolucao_representante}` : ""}{locacao.devolucao_condicao_rotulo ? ` · ${locacao.devolucao_condicao_rotulo}` : ""}{locacao.devolucao_responsavel ? ` · registrado por ${locacao.devolucao_responsavel}` : ""}{locacao.devolucao_observacao ? ` · ${locacao.devolucao_observacao}` : ""}
-                    {locacao.devolucao_foto ? <img src={locacao.devolucao_foto} alt="Foto da devolução" className="mt-1 h-16 w-16 rounded object-cover" /> : null}
-                  </span>
-                ) : null}
-                {locacao.fechamento ? ` · ${textoMoeda(locacao.fechamento.valor_total)} · ${locacao.situacao_conferencia || "aguardando conferência"}` : ""}
-                {locacao.prorrogacoes?.length ? (
-                  <ul className="ml-4 text-xs text-gray-500">
-                    {locacao.prorrogacoes.map((item, indice) => (
-                      <li key={indice}>Prorrogação de {item.quantidade_anterior} para {item.quantidade_nova}. {item.motivo} {item.responsavel_nome ? `· ${item.responsavel_nome}` : ""}</li>
-                    ))}
-                  </ul>
-                ) : null}
-                {locacao.fechamento ? (
-                  <span className="inline-flex flex-wrap gap-2 ml-2">
+      {item.locacoes?.length ? item.locacoes.map((locacao) => {
+        const quantidade = Math.max(Number(locacao.quantidade || 1), 1);
+        const unidade = unidadeContratada(locacao.periodo || "diario", quantidade);
+        return (
+          <article key={locacao.id} className="rounded-xl border border-gray-200 dark:border-neutral-700 p-3 space-y-3 text-sm">
+            <p className="font-semibold text-[var(--cb-primary,#8B3D52)]">Locação {locacao.numero}</p>
+            <section className="space-y-1">
+              <p className="font-medium">Dados da locação</p>
+              <p>Locadora: {locacao.fornecedor_nome || "—"}</p>
+              <p>Período: {dataBr(locacao.data_inicio)} a {dataBr(locacao.data_fim || locacao.data_encerramento)} · {quantidade} {unidade}</p>
+              {locacao.horario_encerramento ? <p>Encerramento às {locacao.horario_encerramento.slice(0, 5)}</p> : null}
+              {locacao.previsao_devolucao ? <p>Retirada prevista em {dataBr(locacao.previsao_devolucao)}</p> : null}
+              <p>Situação: {locacao.situacao_rotulo || locacao.situacao}</p>
+              {locacao.prorrogacoes?.length ? (
+                <ul className="text-xs text-gray-500">
+                  {locacao.prorrogacoes.map((prorrogacao, indice) => (
+                    <li key={indice}>Prorrogação de {prorrogacao.quantidade_anterior} para {prorrogacao.quantidade_nova}. {prorrogacao.motivo}{prorrogacao.responsavel_nome ? ` · ${prorrogacao.responsavel_nome}` : ""}</li>
+                  ))}
+                </ul>
+              ) : null}
+            </section>
+            <section className="space-y-1">
+              <p className="font-medium">Dados da finalização</p>
+              {locacao.fechamento ? (
+                <>
+                  <p>Valor calculado: {textoMoeda(locacao.fechamento.valor_total)}{locacao.fechamento.total_disparos != null ? ` · ${locacao.fechamento.total_disparos} disparos` : ""}</p>
+                  <p>Responsável: {locacao.fechamento.responsavel_nome || "—"}{locacao.fechamento.confirmado_em ? ` · ${dataHoraBr(locacao.fechamento.confirmado_em)}` : ""}</p>
+                  {locacao.fechamento.motivo_antecipacao ? <p>Finalização antecipada: {locacao.fechamento.motivo_antecipacao}</p> : null}
+                  <span className="inline-flex flex-wrap gap-2">
                     <button type="button" className="underline" onClick={() => void baixarComprovante(locacao.fechamento!.id)}>Comprovante</button>
                     <button type="button" className="underline" onClick={() => void conferir(locacao.fechamento!.id, "conferida", "", onMudou)}>Conferida</button>
                     <button type="button" className="underline" onClick={() => void conferir(locacao.fechamento!.id, "divergencia", window.prompt("Motivo da divergência") || "", onMudou)}>Divergência</button>
                     <button type="button" className="underline" onClick={() => void corrigir(locacao, onMudou)}>Corrigir</button>
                   </span>
-                ) : null}
-              </li>
-            ))}
-          </ul>
-        ) : <p className="text-sm text-gray-500">Nenhuma locação registrada.</p>}
-      </div>
+                </>
+              ) : <p className="text-gray-500">Locação ainda não finalizada.</p>}
+            </section>
+            <section className="space-y-1">
+              <p className="font-medium">Dados da devolução</p>
+              {locacao.situacao_devolucao === "devolvida" ? (
+                <>
+                  <p>{locacao.devolucao_em ? dataHoraBr(locacao.devolucao_em) : "—"}{locacao.devolucao_condicao_rotulo ? ` · ${locacao.devolucao_condicao_rotulo}` : ""}</p>
+                  <p>Recebido por {locacao.devolucao_representante || "—"}{locacao.devolucao_responsavel ? ` · registrado por ${locacao.devolucao_responsavel}` : ""}</p>
+                  {locacao.devolucao_observacao ? <p>{locacao.devolucao_observacao}</p> : null}
+                  {locacao.devolucao_foto ? <button type="button" onClick={() => setFotoAmpliada(locacao.devolucao_foto || "")}><img src={locacao.devolucao_foto} alt="Foto da devolução" className="h-16 w-16 rounded object-cover" /></button> : null}
+                </>
+              ) : <p className="text-gray-500">Devolução ainda não registrada.</p>}
+            </section>
+            <section className="space-y-1">
+              <p className="font-medium">Conferência</p>
+              <p>{rotuloConferencia(locacao.situacao_conferencia)}</p>
+              {locacao.fechamento?.conferencia_em ? <p>{dataHoraBr(locacao.fechamento.conferencia_em)}{locacao.fechamento.conferencia_responsavel ? ` · ${locacao.fechamento.conferencia_responsavel}` : ""}{locacao.fechamento.conferencia_representante ? ` · ${locacao.fechamento.conferencia_representante}` : ""}</p> : null}
+              {locacao.fechamento?.conferencia_motivo ? <p>{locacao.fechamento.conferencia_motivo}</p> : null}
+              {locacao.fechamento?.conferencia_observacao ? <p>{locacao.fechamento.conferencia_observacao}</p> : null}
+            </section>
+            <section className="space-y-1">
+              <p className="font-medium">Lançamento financeiro</p>
+              {locacao.lancamentos?.length ? locacao.lancamentos.map((lancamento) => (
+                <p key={lancamento.id}>
+                  {lancamento.categoria_nome || "Locação de equipamentos"} · {textoMoeda(lancamento.valor)} · {rotuloPagamento(lancamento)} · venc. {dataBr(lancamento.data_vencimento)}
+                  {podeVerFinanceiro ? <a className="ml-2 underline" href={`/loja/${slug}/clinica-beleza/financeiro?aba=despesas&despesa=${lancamento.id}`}>Consultar no financeiro</a> : null}
+                </p>
+              )) : <p className="text-gray-500">Nenhum lançamento desta locação.</p>}
+            </section>
+          </article>
+        );
+      }) : <p className="text-sm text-gray-500">Nenhuma locação registrada.</p>}
+      {outros.length ? (
+        <section className="space-y-1 text-sm">
+          <p className="font-medium">Outros lançamentos</p>
+          {outros.map((lancamento) => (
+            <p key={lancamento.id}>{lancamento.descricao} · {textoMoeda(lancamento.valor)} · {rotuloPagamento(lancamento)} · venc. {dataBr(lancamento.data_vencimento)}</p>
+          ))}
+        </section>
+      ) : null}
       <div>
         <p className="text-sm font-medium">Usos no atendimento</p>
         {item.usos?.length ? (
           <ul className="mt-1 text-sm text-gray-600 dark:text-gray-300 space-y-1">
             {item.usos.map((uso) => (
-              <li key={uso.id}>{uso.inicio?.slice(0, 16).replace("T", " ") || "—"} · consulta {uso.consulta_id || "—"} · {uso.observacao}</li>
+              <li key={uso.id}>{uso.inicio ? dataHoraBr(uso.inicio) : "—"} · consulta {uso.consulta_id || "—"} · {uso.observacao}</li>
             ))}
           </ul>
         ) : <p className="text-sm text-gray-500">Nenhum uso registrado. O atendimento não reduz a quantidade.</p>}
       </div>
-      <div>
-        <p className="text-sm font-medium">Lançamentos financeiros</p>
-        {item.lancamentos?.length ? (
-          <ul className="mt-1 text-sm text-gray-600 dark:text-gray-300 space-y-1">
-            {item.lancamentos.map((lancamento) => (
-              <li key={lancamento.id}>{lancamento.descricao} · {textoMoeda(lancamento.valor)} · {lancamento.status} · venc. {dataBr(lancamento.data_vencimento)}</li>
-            ))}
-          </ul>
-        ) : <p className="text-sm text-gray-500">Nenhum lançamento vinculado. A remessa não gera conta a pagar.</p>}
-      </div>
+      {fotoAmpliada ? (
+        <button type="button" className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-6" onClick={() => setFotoAmpliada("")}>
+          <img src={fotoAmpliada} alt="Foto da devolução" className="max-h-full max-w-full object-contain" />
+        </button>
+      ) : null}
     </ClinicaBelezaPanel>
   );
 }
@@ -1219,6 +1338,7 @@ function PainelHistorico({ item, onMudou }: { item: Equipamento; onMudou: () => 
 function MenuEquipamento({
   item,
   podeEditar,
+  podeVerFinanceiro,
   onVisualizar,
   onEditar,
   onHistorico,
@@ -1227,10 +1347,12 @@ function MenuEquipamento({
   onDuplicar,
   onNovaLocacao,
   onFinalizar,
+  onConsultarFinanceiro,
   onComprovante,
 }: {
   item: Equipamento;
   podeEditar: boolean;
+  podeVerFinanceiro: boolean;
   onVisualizar: () => void;
   onEditar: () => void;
   onHistorico: () => void;
@@ -1239,6 +1361,7 @@ function MenuEquipamento({
   onDuplicar: () => void;
   onNovaLocacao: () => void;
   onFinalizar: () => void;
+  onConsultarFinanceiro: (despesaId: number) => void;
   onComprovante: () => void;
 }) {
   const [aberto, setAberto] = useState(false);
@@ -1291,7 +1414,11 @@ function MenuEquipamento({
   if (podeEditar && item.de_terceiro && item.situacao === "a_devolver") {
     opcoes.push({ id: "devolver", label: "Registrar devolução", icon: RotateCcw, run: onDevolver });
   }
-  if (podeEditar && item.propriedade === "alugado") {
+  const locacaoMenu = locacaoVisivel(item);
+  const lancamentoId = locacaoMenu && "lancamento_id" in locacaoMenu ? locacaoMenu.lancamento_id : null;
+  if (lancamentoId && podeVerFinanceiro) {
+    opcoes.push({ id: "consultar-financeiro", label: "Consultar lançamento financeiro", icon: Receipt, run: () => onConsultarFinanceiro(lancamentoId) });
+  } else if (podeEditar && item.propriedade === "alugado" && !lancamentoId) {
     opcoes.push({ id: "locacao", label: "Lançar no financeiro", icon: Receipt, run: onLocacao });
   }
 

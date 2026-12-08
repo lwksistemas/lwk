@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { ClinicaBelezaAPI } from "@/lib/clinica-beleza-api";
 import { useClinicaBelezaPaginatedList } from "@/hooks/clinica-beleza";
 import { useToast } from "@/components/ui/Toast";
@@ -15,7 +16,9 @@ import type {
 
 export function useFinanceiroPage() {
   const toast = useToast();
-  const [tab, setTab] = useState<FinanceiroTab>("receitas");
+  const searchParams = useSearchParams();
+  const despesaConsulta = searchParams.get("despesa") || "";
+  const [tab, setTab] = useState<FinanceiroTab>(searchParams.get("aba") === "despesas" ? "despesas" : "receitas");
   const [resumo, setResumo] = useState<FinanceiroResumo | null>(null);
   const [professionals, setProfessionals] = useState<FinanceiroProfessional[]>([]);
   const [loadingResumo, setLoadingResumo] = useState(true);
@@ -69,10 +72,11 @@ export function useFinanceiroPage() {
   const despesaQueryParams = useMemo(
     () => ({
       status: despesaStatusFilter || undefined,
-      inicio: intervalo.inicio || undefined,
-      fim: intervalo.fim || undefined,
+      inicio: despesaConsulta ? undefined : intervalo.inicio || undefined,
+      fim: despesaConsulta ? undefined : intervalo.fim || undefined,
+      id: despesaConsulta || undefined,
     }),
-    [despesaStatusFilter, intervalo],
+    [despesaStatusFilter, intervalo, despesaConsulta],
   );
 
   const paymentsList = useClinicaBelezaPaginatedList<FinanceiroPayment>({
@@ -84,7 +88,7 @@ export function useFinanceiroPage() {
   const despesasList = useClinicaBelezaPaginatedList<DespesaItem>({
     path: "/despesas/",
     queryParams: despesaQueryParams,
-    reloadDeps: [despesaStatusFilter, intervalo.inicio, intervalo.fim],
+    reloadDeps: [despesaStatusFilter, intervalo.inicio, intervalo.fim, despesaConsulta],
   });
 
   const loadResumo = useCallback(async () => {
@@ -165,8 +169,9 @@ export function useFinanceiroPage() {
     try {
       await ClinicaBelezaAPI.financeiro.despesas.delete(d.id);
       await loadAll();
-    } catch {
-      toast.error("Não foi possível excluir a despesa.");
+    } catch (e: unknown) {
+      const mensagem = e && typeof e === "object" && "error" in e ? String((e as { error: string }).error) : "Não foi possível excluir a despesa.";
+      toast.error(mensagem);
     }
   };
 
@@ -178,6 +183,7 @@ export function useFinanceiroPage() {
   return {
     tab,
     setTab,
+    despesaConsulta,
     resumo,
     professionals,
     loadingResumo,

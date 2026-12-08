@@ -164,6 +164,7 @@ export function FinanceiroPageContent() {
                 onPageChange={f.setDespesasPage}
                 onEdit={f.editarDespesa}
                 onRemove={f.removerDespesa}
+                consultaId={f.despesaConsulta}
               />
             )}
           </>

@@ -60,7 +60,28 @@ def chave_locacao(equipamento_id: int, competencia: str) -> str:
     return f"LOC{int(equipamento_id):010d}{str(competencia or '').replace('-', '')}"[:44]
 
 
+def chave_fechamento_locacao(fechamento_id: int) -> str:
+    return f"LOCF{int(fechamento_id):010d}"[:44]
+
+
+def despesa_vinculada_locacao(chave: str) -> bool:
+    texto = (chave or "").strip()
+    return texto.startswith("LOC")
+
+
+def rotulo_pagamento(status: str) -> str:
+    return ROTULOS_PAGAMENTO.get(status or "", status or "—")
+
+
 MODALIDADES_DISPARO = ("por_disparo", "disparo_isencao", "fixo_disparo")
+NOME_CATEGORIA_LOCACAO = "Locação de equipamentos"
+ROTULOS_PAGAMENTO = {
+    "PENDING": "Pagamento pendente",
+    "PAID": "Pago",
+    "PARTIAL": "Pagamento parcial",
+    "CANCELLED": "Cancelado",
+    "DRAFT": "Rascunho",
+}
 # A raiz "equipamentos" é recusada pelo servidor de mídia. A foto fica dentro de fotos/.
 PASTA_FOTO_EQUIPAMENTO = "fotos/equipamentos"
 PASTA_FOTO_VISOR = "fotos/visores"
@@ -505,7 +526,7 @@ def lancar_despesa_locacao(equipamento_id: int, *, competencia: str, vencimento:
         valor = fechamento.valor_total
         if valor <= 0:
             raise ValueError("O fechamento ainda não tem valor para lançar.")
-        chave = f"LOCF{int(fechamento.id):010d}"[:44]
+        chave = chave_fechamento_locacao(fechamento.id)
         descricao = f"Locação {equipamento.nome} {fechamento.numero_comprovante or locacao.numero}"[:200]
         nota = locacao.numero_nota
         fornecedor = locacao.proprietario_nome or equipamento.proprietario_nome
@@ -517,14 +538,16 @@ def lancar_despesa_locacao(equipamento_id: int, *, competencia: str, vencimento:
         descricao = f"Locação {equipamento.nome} {competencia}"[:200]
         nota = equipamento.numero_nota
         fornecedor = equipamento.proprietario_nome
-    existente = Despesa.objects.filter(chave_nfe=chave).first()
+    existente = Despesa.objects.filter(chave_nfe=chave).select_related("categoria").first()
     if existente is not None:
+        _aplicar_categoria_locacao(existente)
         return {"lancado": False, "ja_existia": True, "despesa_id": existente.id}
     if equipamento.chave_nfe and Despesa.objects.filter(chave_nfe=equipamento.chave_nfe).exists():
         return {"lancado": False, "ja_existia": True, "despesa_id": Despesa.objects.filter(chave_nfe=equipamento.chave_nfe).first().id}
     despesa = Despesa.objects.create(
         loja_id=equipamento.loja_id,
         descricao=descricao,
+        categoria=_categoria_locacao(equipamento.loja_id),
         valor=valor,
         status="PENDING",
         data_vencimento=_data(vencimento),
@@ -535,6 +558,111 @@ def lancar_despesa_locacao(equipamento_id: int, *, competencia: str, vencimento:
         observacoes="Conta a pagar da locação. Não confirma pagamento, conferência nem devolução.",
     )
     return {"lancado": True, "ja_existia": False, "despesa_id": despesa.id}
+
+
+def _categoria_locacao(loja_id: int):
+    from .models import CategoriaDespesa
+
+    existente = (
+        CategoriaDespesa.objects.filter(loja_id=loja_id, nome__iexact=NOME_CATEGORIA_LOCACAO)
+        .order_by("id")
+        .first()
+    )
+    if existente is not None:
+        return existente
+    return CategoriaDespesa.objects.create(loja_id=loja_id, nome=NOME_CATEGORIA_LOCACAO)
+
+
+def _aplicar_categoria_locacao(despesa):
+    if despesa.categoria_id or not despesa_vinculada_locacao(despesa.chave_nfe):
+        return despesa
+    despesa.categoria = _categoria_locacao(despesa.loja_id)
+    despesa.save(update_fields=["categoria", "updated_at"])
+    return despesa
+
+
+def buscar_despesa_locacao(locacao):
+    """A despesa da locação por disparo segue o fechamento. A de valor fixo segue a competência."""
+    from django.utils import timezone
+
+    from .models import Despesa, FechamentoLocacao
+
+    if locacao.modalidade in MODALIDADES_DISPARO:
+        fechamento = getattr(locacao, "fechamento", None)
+        if fechamento is None:
+            fechamento = FechamentoLocacao.objects.filter(locacao=locacao).first()
+        if fechamento is None:
+            return None
+        return Despesa.objects.select_related("categoria").filter(chave_nfe=chave_fechamento_locacao(fechamento.id)).first()
+    chave = chave_locacao(locacao.equipamento_id, timezone.localdate().strftime("%Y-%m"))
+    return Despesa.objects.select_related("categoria").filter(chave_nfe=chave).first()
+
+
+def despesas_da_locacao(locacao):
+    from .models import Despesa, FechamentoLocacao
+
+    if locacao.modalidade in MODALIDADES_DISPARO:
+        fechamento = getattr(locacao, "fechamento", None)
+        if fechamento is None:
+            fechamento = FechamentoLocacao.objects.filter(locacao=locacao).first()
+        if fechamento is None:
+            return []
+        encontrada = Despesa.objects.select_related("categoria").filter(chave_nfe=chave_fechamento_locacao(fechamento.id)).first()
+        return [encontrada] if encontrada is not None else []
+    chaves = [chave_locacao(locacao.equipamento_id, competencia) for competencia in _competencias_locacao(locacao)]
+    if not chaves:
+        return []
+    return list(Despesa.objects.select_related("categoria").filter(chave_nfe__in=chaves).order_by("data_vencimento", "id"))
+
+
+def _competencias_locacao(locacao) -> list[str]:
+    from django.utils import timezone
+
+    inicio = locacao.data_inicio
+    fim = locacao.data_fim or locacao.data_encerramento or timezone.localdate()
+    if inicio is None:
+        return []
+    ano, mes = inicio.year, inicio.month
+    limite = (fim.year, fim.month)
+    meses = []
+    while (ano, mes) <= limite and len(meses) < 36:
+        meses.append(f"{ano:04d}-{mes:02d}")
+        mes += 1
+        if mes == 13:
+            mes = 1
+            ano += 1
+    return meses
+
+
+def resumo_despesa(despesa) -> dict:
+    _aplicar_categoria_locacao(despesa)
+    categoria = despesa.categoria.nome if despesa.categoria_id else ""
+    return {
+        "id": despesa.id,
+        "descricao": despesa.descricao,
+        "valor": str(despesa.valor),
+        "status": despesa.status,
+        "status_rotulo": rotulo_pagamento(despesa.status),
+        "data_vencimento": despesa.data_vencimento.isoformat() if despesa.data_vencimento else None,
+        "categoria_nome": categoria,
+        "numero_nota": despesa.numero_nota,
+        "fornecedor_nome": despesa.fornecedor_nome,
+        "chave_nfe": despesa.chave_nfe,
+    }
+
+
+def sincronizar_despesa_do_fechamento(fechamento) -> None:
+    """A correção do fechamento acompanha a conta pendente. Conta paga ou cancelada não é reescrita."""
+    from .models import Despesa
+
+    despesa = Despesa.objects.filter(chave_nfe=chave_fechamento_locacao(fechamento.id)).first()
+    if despesa is None:
+        return
+    if despesa.status in ("PAID", "PARTIAL", "CANCELLED"):
+        raise ValueError("A despesa desta locação já foi paga ou cancelada. O fechamento não pode divergir do financeiro.")
+    if despesa.valor != fechamento.valor_total:
+        despesa.valor = fechamento.valor_total
+        despesa.save(update_fields=["valor", "updated_at"])
 
 
 def _anexar_documento_na_ficha(ficha: EquipamentoClinica, item: dict, *, operacao: str) -> None:

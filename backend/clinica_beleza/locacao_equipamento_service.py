@@ -126,6 +126,33 @@ def rotulo_situacao_locacao(locacao: LocacaoEquipamento, hoje=None) -> str:
     return "Locação em andamento"
 
 
+def iso_no_fuso(valor):
+    """Hora da loja (TIME_ZONE). O banco guarda UTC; a resposta leva o relógio local e o deslocamento."""
+    if not valor:
+        return None
+    if timezone.is_aware(valor):
+        valor = timezone.localtime(valor)
+    return valor.replace(microsecond=0).isoformat()
+
+
+def _lancamentos_locacao(locacao: LocacaoEquipamento) -> list[dict]:
+    from .estoque_equipamento_service import despesas_da_locacao, resumo_despesa
+
+    return [resumo_despesa(item) for item in despesas_da_locacao(locacao)]
+
+
+def _lancamento_atual_id(locacao: LocacaoEquipamento):
+    from .estoque_equipamento_service import buscar_despesa_locacao
+
+    despesa = buscar_despesa_locacao(locacao)
+    if despesa is None:
+        return None
+    from .estoque_equipamento_service import resumo_despesa
+
+    resumo_despesa(despesa)
+    return despesa.id
+
+
 def serializar_locacao(locacao: LocacaoEquipamento) -> dict:
     fechamento = getattr(locacao, "fechamento", None)
     if fechamento is None:
@@ -167,7 +194,7 @@ def serializar_locacao(locacao: LocacaoEquipamento) -> dict:
         "situacao_rotulo": rotulo_situacao_locacao(locacao),
         "situacao_conferencia": locacao.situacao_conferencia,
         "situacao_devolucao": locacao.situacao_devolucao,
-        "devolucao_em": locacao.devolucao_em.isoformat() if locacao.devolucao_em else None,
+        "devolucao_em": iso_no_fuso(locacao.devolucao_em),
         "devolucao_responsavel": locacao.devolucao_responsavel,
         "devolucao_representante": locacao.devolucao_representante,
         "devolucao_observacao": locacao.devolucao_observacao,
@@ -187,6 +214,8 @@ def serializar_locacao(locacao: LocacaoEquipamento) -> dict:
             else []
         ),
         "fechamento": serializar_fechamento(fechamento) if fechamento else None,
+        "lancamentos": _lancamentos_locacao(locacao),
+        "lancamento_id": _lancamento_atual_id(locacao),
     }
 
 
@@ -207,11 +236,11 @@ def serializar_fechamento(fechamento: FechamentoLocacao) -> dict:
         "valor_total": str(fechamento.valor_total),
         "observacoes": fechamento.observacoes,
         "responsavel_nome": fechamento.responsavel_nome,
-        "confirmado_em": fechamento.confirmado_em.isoformat() if fechamento.confirmado_em else None,
+        "confirmado_em": iso_no_fuso(fechamento.confirmado_em),
         "foto_visor": _url_foto_visor(fechamento),
         "motivo_antecipacao": (fechamento.condicoes or {}).get("motivo_antecipacao") or "",
         "conferencia_representante": fechamento.conferencia_representante,
-        "conferencia_em": fechamento.conferencia_em.isoformat() if fechamento.conferencia_em else None,
+        "conferencia_em": iso_no_fuso(fechamento.conferencia_em),
         "conferencia_responsavel": fechamento.conferencia_responsavel,
         "conferencia_observacao": fechamento.conferencia_observacao,
         "conferencia_motivo": fechamento.conferencia_motivo,
@@ -224,7 +253,7 @@ def serializar_fechamento(fechamento: FechamentoLocacao) -> dict:
                 "valor_novo": str(item.valor_novo),
                 "motivo": item.motivo,
                 "responsavel_nome": item.responsavel_nome,
-                "created_at": item.created_at.isoformat() if item.created_at else None,
+                "created_at": iso_no_fuso(item.created_at),
             }
             for item in fechamento.revisoes.all()
         ],
@@ -234,7 +263,7 @@ def serializar_fechamento(fechamento: FechamentoLocacao) -> dict:
                 "destinatario": item.destinatario,
                 "situacao": item.situacao,
                 "responsavel_nome": item.responsavel_nome,
-                "created_at": item.created_at.isoformat() if item.created_at else None,
+                "created_at": iso_no_fuso(item.created_at),
             }
             for item in fechamento.envios.all()
         ],
@@ -306,7 +335,7 @@ def _registrar_prorrogacao(aberta: LocacaoEquipamento, campos: dict, dados: dict
         "periodo_novo": campos.get("periodo") or "",
         "motivo": motivo,
         "responsavel_nome": (dados.get("responsavel_nome") or "")[:200],
-        "em": timezone.now().isoformat(),
+        "em": iso_no_fuso(timezone.now()),
     })
     aberta.prorrogacoes = historico
 
@@ -763,6 +792,9 @@ def corrigir_fechamento(fechamento_id: int, dados: dict, *, responsavel_id=None,
         if dados.get("observacoes") is not None:
             fechamento.observacoes = dados.get("observacoes") or ""
         fechamento.save()
+        from .estoque_equipamento_service import sincronizar_despesa_do_fechamento
+
+        sincronizar_despesa_do_fechamento(fechamento)
         locacao.situacao_conferencia = "divergencia"
         locacao.save(update_fields=["situacao_conferencia", "updated_at"])
         return fechamento

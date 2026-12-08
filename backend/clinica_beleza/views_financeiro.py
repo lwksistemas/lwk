@@ -479,6 +479,8 @@ class DespesaListView(APIView):
 
     def get(self, request):
         qs = Despesa.objects.select_related("categoria").order_by("-data_vencimento", "-created_at")
+        if ident := request.query_params.get("id"):
+            qs = qs.filter(pk=ident)
         if s := request.query_params.get("status"):
             qs = qs.filter(status=s)
         if c := request.query_params.get("categoria"):
@@ -517,6 +519,13 @@ class DespesaDetailView(GetObjectMixin, APIView):
         obj, err = self.object_or_404(pk)
         if err:
             return err
+        from .estoque_equipamento_service import despesa_vinculada_locacao
+
+        if despesa_vinculada_locacao(obj.chave_nfe) and "chave_nfe" in request.data and request.data.get("chave_nfe") != obj.chave_nfe:
+            return Response(
+                {"error": "A chave que vincula esta despesa à locação não pode ser alterada."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
         serializer = DespesaSerializer(obj, data=request.data, partial=True)
         if serializer.is_valid():
             serializer.save()
@@ -527,5 +536,12 @@ class DespesaDetailView(GetObjectMixin, APIView):
         obj, err = self.object_or_404(pk)
         if err:
             return err
+        from .estoque_equipamento_service import despesa_vinculada_locacao
+
+        if despesa_vinculada_locacao(obj.chave_nfe):
+            return Response(
+                {"error": "Esta despesa está vinculada a uma locação. Registre o pagamento ou cancele a conta, sem excluir o vínculo."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
         obj.delete()
         return Response(status=status.HTTP_204_NO_CONTENT)

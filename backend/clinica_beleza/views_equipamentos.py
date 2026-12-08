@@ -22,7 +22,7 @@ from .views_base import resolve_loja_id_from_request
 def _lancamentos(equipamento: EquipamentoClinica) -> list[dict]:
     from django.db.models import Q
 
-    from .estoque_equipamento_service import chave_locacao
+    from .estoque_equipamento_service import chave_locacao, resumo_despesa
 
     prefixo = chave_locacao(equipamento.id, "")
     filtro = Q(chave_nfe__startswith=prefixo)
@@ -35,15 +35,8 @@ def _lancamentos(equipamento: EquipamentoClinica) -> list[dict]:
     if equipamento.chave_nfe:
         filtro |= Q(chave_nfe=equipamento.chave_nfe)
     return [
-        {
-            "id": despesa.id,
-            "descricao": despesa.descricao,
-            "valor": str(despesa.valor),
-            "status": despesa.status,
-            "data_vencimento": despesa.data_vencimento.isoformat() if despesa.data_vencimento else None,
-            "chave_nfe": despesa.chave_nfe,
-        }
-        for despesa in Despesa.objects.filter(filtro).exclude(chave_nfe="").order_by("-id")[:20]
+        resumo_despesa(despesa)
+        for despesa in Despesa.objects.filter(filtro).exclude(chave_nfe="").select_related("categoria").order_by("-id")[:20]
     ]
 
 
@@ -67,6 +60,7 @@ def _loja_do_equipamento(equipamento: EquipamentoClinica):
 
 
 def _ficha(equipamento: EquipamentoClinica) -> dict:
+    from .locacao_equipamento_service import iso_no_fuso
     from .locacao_equipamento_service import procedimentos_vinculados, serializar_locacao
 
     ficha = {
@@ -120,7 +114,7 @@ def _ficha(equipamento: EquipamentoClinica) -> dict:
             {
                 "id": uso.id,
                 "consulta_id": uso.consulta_id,
-                "inicio": uso.inicio.isoformat() if uso.inicio else None,
+                "inicio": iso_no_fuso(uso.inicio),
                 "observacao": uso.observacao,
             }
             for uso in equipamento.usos.all()[:30]

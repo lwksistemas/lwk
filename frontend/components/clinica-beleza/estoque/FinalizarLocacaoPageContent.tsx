@@ -506,5 +506,9 @@ function formatar(valor: string | null): string {
 function formatarDataHora(valor: string): string {
   const data = new Date(valor);
   if (Number.isNaN(data.getTime())) return valor;
-  return data.toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" });
+  return new Intl.DateTimeFormat("pt-BR", {
+    timeZone: "America/Sao_Paulo",
+    dateStyle: "short",
+    timeStyle: "short",
+  }).format(data);
 }

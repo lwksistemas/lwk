@@ -203,6 +203,12 @@ class OperacoesEquipamentoTests(TestCase):
         self.assertTrue(segundo["ja_existia"])
         self.assertEqual(primeiro["despesa_id"], segundo["despesa_id"])
         self.assertEqual(Despesa.objects.filter(chave_nfe__startswith=f"LOC{ficha.id:010d}").count(), 1)
+        from clinica_beleza.models import CategoriaDespesa
+
+        conta = Despesa.objects.get(pk=primeiro["despesa_id"])
+        self.assertEqual(conta.categoria.nome, "Locação de equipamentos")
+        self.assertEqual(conta.status, "PENDING")
+        self.assertEqual(CategoriaDespesa.objects.filter(nome__iexact="Locação de equipamentos").count(), 1)
 
         proprio = salvar_equipamento({"nome": "Nao devolve", "propriedade": "proprio"}, loja_id=LOJA)
         with self.assertRaisesMessage(ValueError, "Só equipamento de terceiro"):
@@ -236,6 +242,11 @@ class OperacoesEquipamentoTests(TestCase):
         self.assertEqual(locacao.devolucao_responsavel, "Marina")
         self.assertEqual(locacao.devolucao_condicao, "boas")
         self.assertEqual(ficha.data_devolucao.isoformat(), "2026-12-08")
+        from clinica_beleza.locacao_equipamento_service import serializar_locacao
+
+        devolucao = serializar_locacao(locacao)["devolucao_em"]
+        self.assertIn("T15:40:00", devolucao)
+        self.assertIn("-03:00", devolucao)
         self.assertEqual(Despesa.objects.count(), antes)
         produto.refresh_from_db()
         self.assertEqual(produto.quantidade_atual, quantidade)
@@ -245,6 +256,49 @@ class OperacoesEquipamentoTests(TestCase):
         self.assertEqual(Despesa.objects.get(pk=repetido["despesa_id"]).status, "PENDING")
         with self.assertRaisesMessage(ValueError, "já teve a devolução"):
             devolver_equipamento(ficha.id, representante="Carlos", condicao="boas")
+
+    def test_nova_locacao_mantem_a_serie_e_o_historico(self):
+        from clinica_beleza.locacao_equipamento_service import nova_locacao
+
+        ficha = salvar_equipamento(
+            {
+                "nome": "Segunda locacao",
+                "propriedade": "alugado",
+                "numero_serie": "SERIE-1",
+                "valor": "1500",
+                "modalidade_locacao": "mensal",
+                "proprietario_nome": "Locador",
+            },
+            loja_id=LOJA,
+        )
+        anterior = ficha.locacoes.get()
+        valor_anterior = anterior.valor_fixo
+        anterior.situacao = "finalizada"
+        anterior.save(update_fields=["situacao", "updated_at"])
+        ficha.situacao = "a_devolver"
+        ficha.save(update_fields=["situacao", "updated_at"])
+        devolver_equipamento(
+            ficha.id,
+            quando="2026-12-08",
+            hora="14:05",
+            responsavel="Marina",
+            representante="Carlos",
+            condicao="boas",
+        )
+        nova = nova_locacao(
+            ficha.id,
+            {"modalidade": "valor_fixo", "periodo": "diario", "valor_fixo": "900", "quantidade": 3, "data_inicio": "2026-12-20"},
+        )
+        anterior.refresh_from_db()
+        ficha.refresh_from_db()
+        self.assertEqual(ficha.numero_serie, "SERIE-1")
+        self.assertEqual(ficha.locacoes.count(), 2)
+        self.assertEqual(anterior.situacao, "finalizada")
+        self.assertEqual(anterior.situacao_devolucao, "devolvida")
+        self.assertEqual(anterior.valor_fixo, valor_anterior)
+        self.assertEqual(nova.situacao, "em_andamento")
+        self.assertEqual(nova.valor_fixo, Decimal("900"))
+        self.assertNotEqual(nova.id, anterior.id)
 
     def test_uso_nao_baixa_quantidade_e_indisponivel_fica_de_fora(self):
         produto = ProdutoEstoque.objects.create(

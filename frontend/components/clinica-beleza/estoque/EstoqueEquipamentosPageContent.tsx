@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
-import { Building2, CalendarClock, Copy, Filter, History, Package, Pencil, Eye, RotateCcw, Receipt, MoreVertical, Users, FileCheck } from "lucide-react";
+import { Building2, CalendarClock, ChevronDown, Copy, Filter, History, Package, Pencil, Eye, RotateCcw, Receipt, MoreVertical, Users, FileCheck } from "lucide-react";
 import { createPortal } from "react-dom";
 import { ClinicaBelezaPageContent, ClinicaBelezaPanel } from "@/components/clinica-beleza/ClinicaBelezaPageContent";
 import { ClinicaBelezaStandardPageHeader } from "@/components/clinica-beleza/ClinicaBelezaPageHeaderContext";
@@ -22,6 +22,7 @@ type Indicador = "total" | "proprios" | "terceiros" | "devolucoes" | null;
 interface Uso {
   id: number;
   consulta_id: number | null;
+  locacao_id?: number | null;
   inicio: string | null;
   observacao: string;
 }
@@ -112,7 +113,7 @@ interface Equipamento {
     observacoes?: string;
     prorrogacoes?: { motivo: string; quantidade_anterior: number; quantidade_nova: number; responsavel_nome?: string; em?: string }[];
   } | null;
-  locacoes?: { id: number; numero: number; numero_serie?: string; fornecedor_nome: string; data_inicio: string | null; data_fim?: string | null; data_encerramento: string | null; previsao_devolucao?: string | null; quantidade?: number; periodo?: string; horario_inicio?: string; horario_encerramento?: string; modalidade: string; valor_fixo?: string; valor_disparo?: string; valor_disparo_abaixo?: string; valor_hora?: string; valor_utilizacao?: string; minimo_disparos?: number; observacoes?: string; situacao: string; situacao_rotulo?: string; situacao_conferencia: string; situacao_devolucao: string; devolucao_em?: string | null; devolucao_responsavel?: string; devolucao_representante?: string; devolucao_condicao_rotulo?: string; devolucao_observacao?: string; devolucao_foto?: string; prorrogacoes?: { motivo: string; quantidade_anterior: number; quantidade_nova: number; responsavel_nome?: string }[]; fechamento: { id: number; valor_total: string; total_disparos: number | null; quantidade: number; responsavel_nome: string; motivo_antecipacao?: string; confirmado_em?: string | null; conferencia_em?: string | null; conferencia_responsavel?: string; conferencia_representante?: string; conferencia_observacao?: string; conferencia_motivo?: string } | null; lancamento_id?: number | null; lancamentos?: Lancamento[] }[];
+  locacoes?: { id: number; numero: number; numero_serie?: string; fornecedor_nome: string; data_inicio: string | null; data_fim?: string | null; data_encerramento: string | null; previsao_devolucao?: string | null; quantidade?: number; periodo?: string; horario_inicio?: string; horario_encerramento?: string; modalidade: string; valor_fixo?: string; valor_disparo?: string; valor_disparo_abaixo?: string; valor_hora?: string; valor_utilizacao?: string; minimo_disparos?: number; observacoes?: string; situacao: string; situacao_rotulo?: string; situacao_conferencia: string; situacao_devolucao: string; devolucao_em?: string | null; devolucao_responsavel?: string; devolucao_representante?: string; devolucao_condicao_rotulo?: string; devolucao_observacao?: string; devolucao_foto?: string; prorrogacoes?: { motivo: string; quantidade_anterior: number; quantidade_nova: number; responsavel_nome?: string }[]; fechamento: { id: number; valor_total: string; total_disparos: number | null; quantidade: number; responsavel_nome: string; motivo_antecipacao?: string; confirmado_em?: string | null; conferencia_em?: string | null; conferencia_responsavel?: string; conferencia_representante?: string; conferencia_observacao?: string; conferencia_motivo?: string; revisoes?: { motivo: string; responsavel_nome: string; created_at?: string | null; valor_anterior: string; valor_novo: string; disparos_anteriores: number | null; disparos_novos: number | null }[] } | null; lancamento_id?: number | null; lancamentos?: Lancamento[] }[];
   categorias?: { id: number; nome: string }[];
   procedimentos_ids?: number[];
   anexos: Anexo[];
@@ -198,6 +199,11 @@ function dataBr(valor: string | null | undefined): string {
   const [ano, mes, dia] = valor.slice(0, 10).split("-");
   if (!dia) return valor;
   return `${dia}/${mes}/${ano}`;
+}
+
+function inteiroBr(valor: number | null | undefined): string {
+  if (valor == null || !Number.isFinite(Number(valor))) return "—";
+  return new Intl.NumberFormat("pt-BR").format(Number(valor));
 }
 
 const FUSO_LOJA = "America/Sao_Paulo";
@@ -1272,15 +1278,18 @@ function PainelHistorico({ item, podeVerFinanceiro, onMudou }: { item: Equipamen
         const financeiro = locacao.lancamentos?.[0];
         const situacao = locacao.situacao_rotulo === "Locação finalizada" ? "Finalizado" : (locacao.situacao_rotulo || locacao.situacao);
         return (
-          <details key={locacao.id} className="rounded-xl border border-gray-200 dark:border-neutral-700 text-sm">
-            <summary className="cursor-pointer list-none p-3 space-y-2">
-              <p className="font-semibold text-[var(--cb-primary,#8B3D52)]">Locação {locacao.numero}</p>
+          <details key={locacao.id} className="group rounded-xl border border-gray-200 dark:border-neutral-700 text-sm">
+            <summary className="cursor-pointer list-none p-3 space-y-2 [&::-webkit-details-marker]:hidden">
+              <span className="flex items-center justify-between gap-2">
+                <p className="font-semibold text-[var(--cb-primary,#8B3D52)]">Locação {locacao.numero}</p>
+                <ChevronDown size={16} className="shrink-0 text-gray-400 transition-transform group-open:rotate-180" />
+              </span>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-1">
                 <p>Locadora: {locacao.fornecedor_nome || "—"}</p>
                 <p>Período: {periodo}</p>
                 <p>Diárias: {quantidade} {unidade}</p>
                 <p>Situação: {situacao}</p>
-                <p>Disparos: {locacao.fechamento?.total_disparos ?? "—"}</p>
+                <p>Disparos: {locacao.fechamento?.total_disparos != null ? inteiroBr(locacao.fechamento.total_disparos) : "—"}</p>
                 <p>Valor total: {locacao.fechamento ? textoMoeda(locacao.fechamento.valor_total) : "—"}</p>
                 <p>Devolução: {locacao.situacao_devolucao === "devolvida" ? (locacao.devolucao_em ? dataHoraBr(locacao.devolucao_em) : "Registrada") : "Não registrada"}</p>
                 <p>Conferência: {rotuloConferencia(locacao.situacao_conferencia)}</p>
@@ -1305,9 +1314,16 @@ function PainelHistorico({ item, podeVerFinanceiro, onMudou }: { item: Equipamen
               <p className="font-medium">Dados da finalização</p>
               {locacao.fechamento ? (
                 <>
-                  <p>Valor calculado: {textoMoeda(locacao.fechamento.valor_total)}{locacao.fechamento.total_disparos != null ? ` · ${locacao.fechamento.total_disparos} disparos` : ""}</p>
+                  <p>Valor calculado: {textoMoeda(locacao.fechamento.valor_total)}{locacao.fechamento.total_disparos != null ? ` · ${inteiroBr(locacao.fechamento.total_disparos)} disparos` : ""}</p>
                   <p>Responsável: {locacao.fechamento.responsavel_nome || "—"}{locacao.fechamento.confirmado_em ? ` · ${dataHoraBr(locacao.fechamento.confirmado_em)}` : ""}</p>
                   {locacao.fechamento.motivo_antecipacao ? <p>Finalização antecipada: {locacao.fechamento.motivo_antecipacao}</p> : null}
+                  {locacao.fechamento.revisoes?.length ? (
+                    <ul className="text-xs text-gray-500 space-y-1">
+                      {locacao.fechamento.revisoes.map((revisao, indice) => (
+                        <li key={`${revisao.created_at || indice}`}>Correção: {revisao.motivo}. {revisao.responsavel_nome || "—"}{revisao.created_at ? ` · ${dataHoraBr(revisao.created_at)}` : ""}. De {textoMoeda(revisao.valor_anterior)} para {textoMoeda(revisao.valor_novo)}{revisao.disparos_novos != null ? ` · ${inteiroBr(revisao.disparos_anteriores)} para ${inteiroBr(revisao.disparos_novos)} disparos` : ""}.</li>
+                      ))}
+                    </ul>
+                  ) : null}
                   <span className="inline-flex flex-wrap gap-2">
                     <button type="button" className="underline" onClick={() => void baixarComprovante(locacao.fechamento!.id)}>Comprovante</button>
                     <button type="button" className="underline" onClick={() => void conferir(locacao.fechamento!.id, "conferida", "", onMudou)}>Conferida</button>
@@ -1344,6 +1360,16 @@ function PainelHistorico({ item, podeVerFinanceiro, onMudou }: { item: Equipamen
                 </p>
               )) : <p className="text-gray-500">Nenhum lançamento desta locação.</p>}
             </section>
+            <section className="space-y-1">
+              <p className="font-medium">Atendimentos desta locação</p>
+              {(item.usos || []).some((uso) => uso.locacao_id === locacao.id) ? (
+                <ul className="text-gray-600 dark:text-gray-300 space-y-1">
+                  {(item.usos || []).filter((uso) => uso.locacao_id === locacao.id).map((uso) => (
+                    <li key={uso.id}>{uso.inicio ? dataHoraBr(uso.inicio) : "—"} · consulta {uso.consulta_id || "—"} · {uso.observacao}</li>
+                  ))}
+                </ul>
+              ) : <p className="text-gray-500">Nenhum atendimento vinculado a esta locação.</p>}
+            </section>
             </div>
           </details>
         );
@@ -1357,14 +1383,14 @@ function PainelHistorico({ item, podeVerFinanceiro, onMudou }: { item: Equipamen
         </section>
       ) : null}
       <div>
-        <p className="text-sm font-medium">Usos no atendimento</p>
-        {item.usos?.length ? (
+        <p className="text-sm font-medium">Usos sem locação vinculada</p>
+        {(item.usos || []).some((uso) => !uso.locacao_id) ? (
           <ul className="mt-1 text-sm text-gray-600 dark:text-gray-300 space-y-1">
-            {item.usos.map((uso) => (
+            {(item.usos || []).filter((uso) => !uso.locacao_id).map((uso) => (
               <li key={uso.id}>{uso.inicio ? dataHoraBr(uso.inicio) : "—"} · consulta {uso.consulta_id || "—"} · {uso.observacao}</li>
             ))}
           </ul>
-        ) : <p className="text-sm text-gray-500">Nenhum uso registrado. O atendimento não reduz a quantidade.</p>}
+        ) : <p className="text-sm text-gray-500">Os atendimentos novos ficam na locação vigente. O atendimento não reduz a quantidade.</p>}
       </div>
       {fotoAmpliada ? (
         <button type="button" className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-6" onClick={() => setFotoAmpliada("")}>

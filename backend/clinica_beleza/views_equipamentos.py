@@ -115,6 +115,7 @@ def _ficha(equipamento: EquipamentoClinica) -> dict:
                 "id": uso.id,
                 "consulta_id": uso.consulta_id,
                 "inicio": iso_no_fuso(uso.inicio),
+                "locacao_id": uso.locacao_id,
                 "observacao": uso.observacao,
             }
             for uso in equipamento.usos.all()[:30]

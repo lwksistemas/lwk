@@ -73,13 +73,17 @@ def corrigir_rascunho_de_locacao_finalizada(equipamento: EquipamentoClinica) -> 
     return equipamento
 
 
+def locacao_vigente(equipamento: EquipamentoClinica) -> LocacaoEquipamento | None:
+    return equipamento.locacoes.filter(situacao="em_andamento", data_inicio__isnull=False).order_by("-numero", "-id").first()
+
+
 def aceita_atendimento(equipamento: EquipamentoClinica) -> bool:
     """Locação finalizada não entra em atendimento. A vigência é uma locação em andamento com início."""
     if equipamento.situacao not in SITUACOES_ATENDIMENTO:
         return False
     if equipamento.propriedade not in TERCEIROS:
         return True
-    return equipamento.locacoes.filter(situacao="em_andamento", data_inicio__isnull=False).exists()
+    return locacao_vigente(equipamento) is not None
 
 
 def sugerir_quantidade(locacao: LocacaoEquipamento, hoje: date | None = None) -> int:
@@ -637,6 +641,7 @@ def vincular_maquina_no_atendimento(consulta, procedure: Procedure, equipamento_
             "loja_id": escolhida.loja_id,
             "appointment_id": getattr(consulta, "appointment_id", None),
             "profissional_id": getattr(consulta, "professional_id", None),
+            "locacao": locacao_vigente(escolhida),
             "observacao": "Uso no atendimento",
         },
     )

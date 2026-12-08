@@ -426,7 +426,9 @@ class OperacoesEquipamentoTests(TestCase):
         self.assertEqual(criada.numero_serie, "SERIE-DEV")
         self.assertEqual(locacao.situacao, "finalizada")
         self.assertEqual(locacao.valor_fixo, Decimal("100"))
-        self.assertIsNotNone(registrar_uso_da_consulta(produto, None))
+        self.assertIsNotNone(uso := registrar_uso_da_consulta(produto, None))
+        self.assertEqual(uso.locacao_id, criada.id)
+        self.assertEqual(locacao.usos.count(), 0)
 
     def test_uso_nao_baixa_quantidade_e_indisponivel_fica_de_fora(self):
         produto = ProdutoEstoque.objects.create(
@@ -513,6 +515,26 @@ class OperacoesEquipamentoTests(TestCase):
         with self.assertRaisesMessage(ValueError, "correção da locação"):
             validar_alteracao_despesa_locacao(despesa, {"valor": "10"})
         validar_alteracao_despesa_locacao(despesa, {"status": "PAID", "valor": "751.50"})
+        despesa.status = "PAID"
+        despesa.save(update_fields=["status", "updated_at"])
+        from clinica_beleza.locacao_equipamento_service import corrigir_fechamento
+        from clinica_beleza.models import FechamentoRevisao
+
+        with self.assertRaisesMessage(ValueError, "já foi paga ou cancelada"):
+            corrigir_fechamento(fechamento.id, {"motivo": "Leitura revisada", "quantidade": 1, "total_disparos": 400}, responsavel_nome="Marina")
+        fechamento.refresh_from_db()
+        locacao.refresh_from_db()
+        self.assertEqual(fechamento.valor_total, Decimal("751.50"))
+        self.assertEqual(locacao.valor_fixo, Decimal("2000"))
+        despesa.status = "PENDING"
+        despesa.save(update_fields=["status", "updated_at"])
+        corrigir_fechamento(fechamento.id, {"motivo": "Leitura revisada", "quantidade": 1, "total_disparos": 400}, responsavel_nome="Marina")
+        revisao = FechamentoRevisao.objects.get(fechamento=fechamento)
+        self.assertEqual(revisao.motivo, "Leitura revisada")
+        self.assertEqual(revisao.responsavel_nome, "Marina")
+        self.assertIsNotNone(revisao.created_at)
+        self.assertEqual(revisao.valor_anterior, Decimal("751.50"))
+        self.assertEqual(locacao.valor_fixo, Decimal("2000"))
 
     def test_nao_abre_segunda_locacao_com_a_primeira_em_andamento(self):
         from clinica_beleza.locacao_equipamento_service import nova_locacao

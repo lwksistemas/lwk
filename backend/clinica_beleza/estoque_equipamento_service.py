@@ -548,7 +548,7 @@ def registrar_uso_da_consulta(produto, consulta):
         return None
     if equipamento is None:
         return None
-    from .locacao_equipamento_service import aceita_atendimento
+    from .locacao_equipamento_service import aceita_atendimento, locacao_vigente
 
     if not aceita_atendimento(equipamento):
         return None
@@ -559,6 +559,7 @@ def registrar_uso_da_consulta(produto, consulta):
             "loja_id": equipamento.loja_id,
             "appointment_id": getattr(consulta, "appointment_id", None),
             "profissional_id": getattr(consulta, "professional_id", None),
+            "locacao": locacao_vigente(equipamento),
             "observacao": "Uso no atendimento",
         },
     )

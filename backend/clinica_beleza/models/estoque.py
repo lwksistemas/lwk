@@ -697,6 +697,13 @@ class UsoEquipamento(LojaIsolationMixin, models.Model):
         blank=True,
         related_name="usos_equipamento",
     )
+    locacao = models.ForeignKey(
+        "LocacaoEquipamento",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="usos",
+    )
     inicio = models.DateTimeField(auto_now_add=True)
     observacao = models.CharField(max_length=200, blank=True, default="")
 

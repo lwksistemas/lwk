@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronLeft, X, Plus, FolderOpen } from 'lucide-react';
 import apiClient from '@/lib/api-client';
-import { pastaTemFilhos, pastasDoNivel, type PastaCatalogo } from '@/lib/crm-catalogo-pastas';
+import { caminhoDentroDaPasta, pastaTemFilhos, pastasDoNivel, type PastaCatalogo } from '@/lib/crm-catalogo-pastas';
 
 interface Produto {
   id: number;
@@ -26,6 +26,7 @@ interface Props {
   onCategoriaChange?: (cat: string | null) => void;
   tituloVoltar?: string;
   onVoltarRaiz?: () => void;
+  pastaJaAberta?: string | string[];
 }
 
 interface Pasta {
@@ -98,10 +99,14 @@ function listarProdutos(pasta: Pasta, prefixo: string[] = []): { produto: Produt
   );
 }
 
-function montarArvore(produtos: Produto[]): Pasta {
+function montarArvore(produtos: Produto[], pastaJaAberta: string | string[] = ''): Pasta {
   const raiz: Pasta = { nome: '', cor: '#3B82F6', itens: [], filhos: [] };
   for (const produto of produtos) {
-    const caminho = caminhoDoProduto(produto);
+    const caminho = caminhoDentroDaPasta(caminhoDoProduto(produto), pastaJaAberta);
+    if (caminho.length === 0) {
+      raiz.itens.push(produto);
+      continue;
+    }
     let pasta = raiz;
     caminho.forEach((nome, indice) => {
       let filho = pasta.filhos.find((item) => item.nome === nome);
@@ -128,8 +133,9 @@ function ProdutoSeletorLocal({
   itensSelecionados = [],
   tituloVoltar,
   onVoltarRaiz,
+  pastaJaAberta = '',
 }: Props) {
-  const arvore = useMemo(() => montarArvore(produtos), [produtos]);
+  const arvore = useMemo(() => montarArvore(produtos, pastaJaAberta), [produtos, pastaJaAberta]);
   const [caminho, setCaminho] = useState<string[]>([]);
   const [busca, setBusca] = useState('');
 
@@ -423,6 +429,9 @@ function SeletorCatalogoPrestadora({
         onFechar={onFechar}
         itensSelecionados={itensSelecionados}
         tituloVoltar={pastaAtual?.nome || 'Categorias'}
+        pastaJaAberta={caminho
+          .map((id) => pastas.find((pasta) => pasta.id === id)?.nome || '')
+          .filter(Boolean)}
         onVoltarRaiz={voltar}
       />
     );

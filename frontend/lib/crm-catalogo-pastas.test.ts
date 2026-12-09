@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { pastaTemFilhos, pastasDoNivel, type PastaCatalogo } from './crm-catalogo-pastas';
+import { caminhoDentroDaPasta, pastaTemFilhos, pastasDoNivel, type PastaCatalogo } from './crm-catalogo-pastas';
 
 const pastas: PastaCatalogo[] = [
   { id: 1, nome: 'PROTEÇÃO JURÍDICA', cor: '#3B82F6', pai: null, ordem: 1, total: 589, direto: 0 },
@@ -16,5 +16,19 @@ describe('pastas do catálogo', () => {
     expect(pastasDoNivel(pastas, 1).map((pasta) => pasta.total)).toEqual([400, 189]);
     expect(pastaTemFilhos(pastas, 1)).toBe(true);
     expect(pastaTemFilhos(pastas, 2)).toBe(false);
+  });
+
+  it('não repete a pasta que já foi aberta em nenhuma empresa', () => {
+    expect(caminhoDentroDaPasta(['MENSAL'], 'MENSAL')).toEqual([]);
+    expect(caminhoDentroDaPasta(['ANUAL'], 'anual')).toEqual([]);
+    expect(caminhoDentroDaPasta(['MEDICINA', 'MEDICINA', 'TABELA BLUE'], 'MEDICINA')).toEqual(['TABELA BLUE']);
+    expect(caminhoDentroDaPasta(
+      ['PROTEÇÃO JURÍDICA', 'MEDICINA', 'TABELA BLUE'],
+      ['PROTEÇÃO JURÍDICA', 'MEDICINA'],
+    )).toEqual(['TABELA BLUE']);
+    expect(caminhoDentroDaPasta(['MENSAL', 'MEDICINA', 'TABELA BLUE'], 'MENSAL')).toEqual([
+      'MEDICINA',
+      'TABELA BLUE',
+    ]);
   });
 });

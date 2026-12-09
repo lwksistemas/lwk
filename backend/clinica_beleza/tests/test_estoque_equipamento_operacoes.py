@@ -633,3 +633,60 @@ class OperacoesEquipamentoTests(TestCase):
         self.assertEqual(rotulo_situacao_locacao(locacao), "Locação finalizada")
         self.assertEqual(locacao.situacao_devolucao, "")
         self.assertEqual(Despesa.objects.count(), antes)
+
+    def test_excluir_remove_locacao_e_lancamento_pendente_e_recusa_pagamento(self):
+        from datetime import date
+
+        from clinica_beleza.estoque_equipamento_service import chave_fechamento_locacao, excluir_equipamento
+        from clinica_beleza.models import FechamentoLocacao, LocacaoEquipamento
+
+        ficha = salvar_equipamento(
+            {"nome": "Teste locação", "propriedade": "alugado", "proprietario_nome": "Locadora teste", "situacao": "devolvido"},
+            loja_id=LOJA,
+        )
+        outro = salvar_equipamento({"nome": "Máquina que fica", "propriedade": "proprio"}, loja_id=LOJA)
+        produto_id = ficha.produto_id
+        locacao = ficha.locacoes.get()
+        locacao.situacao = "finalizada"
+        locacao.data_inicio = date(2026, 12, 8)
+        locacao.data_fim = date(2026, 12, 8)
+        locacao.save(update_fields=["situacao", "data_inicio", "data_fim", "updated_at"])
+        fechamento = FechamentoLocacao.objects.create(loja_id=LOJA, locacao=locacao, valor_total=Decimal("100.00"))
+        chave = chave_fechamento_locacao(fechamento.id)
+        Despesa.objects.create(
+            loja_id=LOJA,
+            descricao="Locação de teste",
+            valor=Decimal("100.00"),
+            data_vencimento=date(2026, 12, 20),
+            status="PENDING",
+            chave_nfe=chave,
+        )
+        excluir_equipamento(ficha.id)
+        self.assertFalse(EquipamentoClinica.objects.filter(pk=ficha.id).exists())
+        self.assertFalse(LocacaoEquipamento.objects.filter(pk=locacao.id).exists())
+        self.assertFalse(Despesa.objects.filter(chave_nfe=chave).exists())
+        self.assertFalse(ProdutoEstoque.objects.filter(pk=produto_id).exists())
+        self.assertTrue(EquipamentoClinica.objects.filter(pk=outro.id).exists())
+
+        pago = salvar_equipamento(
+            {"nome": "Teste pago", "propriedade": "alugado", "proprietario_nome": "Locadora teste"},
+            loja_id=LOJA,
+        )
+        locacao_paga = pago.locacoes.get()
+        locacao_paga.situacao = "finalizada"
+        locacao_paga.data_inicio = date(2026, 12, 8)
+        locacao_paga.data_fim = date(2026, 12, 8)
+        locacao_paga.save(update_fields=["situacao", "data_inicio", "data_fim", "updated_at"])
+        fechamento_pago = FechamentoLocacao.objects.create(loja_id=LOJA, locacao=locacao_paga, valor_total=Decimal("80.00"))
+        Despesa.objects.create(
+            loja_id=LOJA,
+            descricao="Locação paga",
+            valor=Decimal("80.00"),
+            data_vencimento=date(2026, 12, 20),
+            status="PAID",
+            chave_nfe=chave_fechamento_locacao(fechamento_pago.id),
+        )
+        with self.assertRaisesMessage(ValueError, "já tem pagamento"):
+            excluir_equipamento(pago.id)
+        self.assertTrue(EquipamentoClinica.objects.filter(pk=pago.id).exists())
+        self.assertEqual(Despesa.objects.filter(status="PAID").count(), 1)

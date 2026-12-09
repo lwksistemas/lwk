@@ -234,6 +234,22 @@ class EquipamentoDetailView(APIView):
             registrar_audit_manual(request, "outro", f"Prorrogação da locação do equipamento {equipamento.nome}")
         return Response(_ficha(equipamento))
 
+    def delete(self, request, pk):
+        ensure_loja_context(request)
+        from core.audit import registrar_audit_manual
+        from core.media_storage import media_delete_by_url
+
+        from .estoque_equipamento_service import excluir_equipamento
+
+        try:
+            resultado = excluir_equipamento(pk)
+        except (LookupError, ValueError) as exc:
+            return _erro(exc)
+        for url in resultado.pop("fotos", []):
+            media_delete_by_url(url)
+        registrar_audit_manual(request, "outro", f"Exclusão do equipamento {resultado['nome']}", detalhes=resultado)
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
 
 class EquipamentoDevolverView(APIView):
     permission_classes = CLINICA_ESTOQUE

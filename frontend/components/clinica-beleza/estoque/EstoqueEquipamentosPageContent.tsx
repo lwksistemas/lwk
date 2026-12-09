@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
-import { Building2, CalendarClock, ChevronDown, Copy, Filter, History, Package, Pencil, Eye, RotateCcw, Receipt, MoreVertical, Users, FileCheck } from "lucide-react";
+import { Building2, CalendarClock, ChevronDown, Copy, Filter, History, Package, Pencil, Eye, RotateCcw, Receipt, MoreVertical, Trash2, Users, FileCheck } from "lucide-react";
 import { createPortal } from "react-dom";
 import { ClinicaBelezaPageContent, ClinicaBelezaPanel } from "@/components/clinica-beleza/ClinicaBelezaPageContent";
 import { ClinicaBelezaStandardPageHeader } from "@/components/clinica-beleza/ClinicaBelezaPageHeaderContext";
@@ -795,6 +795,24 @@ export function EstoqueEquipamentosPageContent() {
     setAviso("");
   };
 
+  const excluir = async (item: Equipamento) => {
+    const confirma = window.confirm(`Excluir ${item.nome}?\n\nO cadastro, as locações e o lançamento ainda em aberto desta locação saem juntos. Atendimentos e clientes permanecem. Se o lançamento já foi pago, a exclusão é recusada.`);
+    if (!confirma) return;
+    setErro("");
+    const res = await clinicaBelezaFetch(`/estoque/equipamentos/${item.id}/`, { method: "DELETE" });
+    if (res.ok) {
+      if (atual?.id === item.id) {
+        setAtual(null);
+        setModo("lista");
+      }
+      setAviso("Equipamento excluído.");
+      await carregar();
+      return;
+    }
+    const data = await res.json().catch(() => ({}));
+    setErro(data.error || "Não foi possível excluir o equipamento.");
+  };
+
   const duplicar = async (item: Equipamento) => {
     setErro("");
     const res = await clinicaBelezaFetch(`/estoque/equipamentos/${item.id}/duplicar/`, { method: "POST" });
@@ -1103,6 +1121,7 @@ export function EstoqueEquipamentosPageContent() {
                             setFinanceiro(item);
                           }}
                           onDuplicar={() => void duplicar(item)}
+                          onExcluir={() => void excluir(item)}
                           onNovaLocacao={() => void novaLocacao(item)}
                           onFinalizar={() => router.push(`${basePath}/equipamentos/${item.id}/finalizar`)}
                           onConsultarFinanceiro={(despesaId) => router.push(`/loja/${slug}/clinica-beleza/financeiro?aba=despesas&despesa=${despesaId}`)}
@@ -1411,6 +1430,7 @@ function MenuEquipamento({
   onDevolver,
   onLocacao,
   onDuplicar,
+  onExcluir,
   onNovaLocacao,
   onFinalizar,
   onConsultarFinanceiro,
@@ -1425,6 +1445,7 @@ function MenuEquipamento({
   onDevolver: () => void;
   onLocacao: () => void;
   onDuplicar: () => void;
+  onExcluir: () => void;
   onNovaLocacao: () => void;
   onFinalizar: () => void;
   onConsultarFinanceiro: (despesaId: number) => void;
@@ -1487,6 +1508,7 @@ function MenuEquipamento({
   } else if (podeEditar && item.propriedade === "alugado" && !lancamentoId) {
     opcoes.push({ id: "locacao", label: "Lançar no financeiro", icon: Receipt, run: onLocacao });
   }
+  if (podeEditar) opcoes.push({ id: "excluir", label: "Excluir", icon: Trash2, run: onExcluir, perigo: true });
 
   return (
     <>
@@ -1518,7 +1540,7 @@ function MenuEquipamento({
             <button
               key={opcao.id}
               type="button"
-              className="w-full px-3 py-2 text-left text-sm hover:bg-gray-50 dark:hover:bg-neutral-800 inline-flex items-center gap-2"
+              className={`w-full px-3 py-2 text-left text-sm hover:bg-gray-50 dark:hover:bg-neutral-800 inline-flex items-center gap-2 ${"perigo" in opcao && opcao.perigo ? "text-red-600" : ""}`}
               onClick={() => {
                 setAberto(false);
                 opcao.run();

@@ -219,6 +219,55 @@ def remover_foto_visor(fechamento) -> None:
         media_delete_by_url(str(anterior))
 
 
+def excluir_equipamento(equipamento_id: int) -> dict:
+    """Remove o cadastro e a locação. Não apaga atendimento, cliente nem lançamento já pago."""
+    from django.db.models import ProtectedError, Q
+
+    from .estoque_service import tenant_atomic
+    from .models import ComprovanteEnvio, EquipamentoAnexo, FechamentoLocacao, FechamentoRevisao
+
+    with tenant_atomic():
+        equipamento = EquipamentoClinica.objects.select_for_update().filter(pk=equipamento_id).first()
+        if equipamento is None:
+            raise LookupError("Equipamento não encontrado.")
+        fechamentos = list(FechamentoLocacao.objects.filter(locacao__equipamento=equipamento))
+        filtro = Q(chave_nfe__startswith=chave_locacao(equipamento.id, ""))
+        for fechamento in fechamentos:
+            filtro |= Q(chave_nfe=chave_fechamento_locacao(fechamento.id))
+        despesas = list(Despesa.objects.filter(filtro).exclude(chave_nfe=""))
+        if any(despesa.status in ("PAID", "PARTIAL") for despesa in despesas):
+            raise ValueError("Esta locação já tem pagamento no financeiro. Estorne o lançamento antes de excluir o equipamento.")
+        fotos = []
+        for url in [_texto_foto(equipamento), *(fechamento.foto_visor or "" for fechamento in fechamentos), *(locacao.devolucao_foto or "" for locacao in equipamento.locacoes.all())]:
+            if str(url).startswith("http"):
+                fotos.append(str(url))
+        anexos = list(EquipamentoAnexo.objects.filter(equipamento=equipamento))
+        if despesas:
+            Despesa.objects.filter(pk__in=[despesa.pk for despesa in despesas]).delete()
+        if fechamentos:
+            FechamentoRevisao.objects.filter(fechamento__in=fechamentos).delete()
+            ComprovanteEnvio.objects.filter(fechamento__in=fechamentos).delete()
+            FechamentoLocacao.objects.filter(pk__in=[fechamento.pk for fechamento in fechamentos]).delete()
+        for anexo in anexos:
+            if anexo.arquivo:
+                anexo.arquivo.delete(save=False)
+        produto = equipamento.produto if equipamento.produto_id else None
+        nome = equipamento.nome
+        identificador = equipamento.pk
+        equipamento.delete()
+        if (
+            produto is not None
+            and produto.tipo_item == "equipamento"
+            and produto.quantidade_atual == 0
+            and not EquipamentoClinica.objects.filter(produto=produto).exists()
+        ):
+            try:
+                produto.delete()
+            except ProtectedError:
+                pass
+    return {"id": identificador, "nome": nome, "fotos": fotos}
+
+
 def remover_foto_equipamento(equipamento: EquipamentoClinica) -> None:
     from core.media_storage import media_delete_by_url
 

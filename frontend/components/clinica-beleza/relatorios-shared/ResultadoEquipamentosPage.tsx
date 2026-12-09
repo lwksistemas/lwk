@@ -36,6 +36,7 @@ interface LocacaoLinha {
   periodo: string;
   diarias: number;
   provisoria: boolean;
+  custo_rotulo?: string;
   faturamento: string;
   custo: string | null;
   resultado: string | null;
@@ -54,6 +55,7 @@ interface Grupo {
   locadora: string;
   diarias: number;
   provisoria: boolean;
+  custo_rotulo?: string;
   faturamento: string;
   custo: string | null;
   resultado: string | null;
@@ -160,6 +162,20 @@ function PeriodoTexto({ texto }: { texto: string }) {
     );
   }
   return <span className="block whitespace-normal break-words">{texto || "—"}</span>;
+}
+
+function textoCusto(linha: { custo: string | null; custo_rotulo?: string }) {
+  if (linha.custo_rotulo === "Aguardando finalização da locação") return "Aguardando finalização da locação";
+  if (linha.custo == null) return "Provisória";
+  const valor = formatCurrency(linha.custo);
+  return linha.custo_rotulo === "Previsto" ? `${valor} previsto` : valor;
+}
+
+function textoResultado(linha: { resultado: string | null; custo_rotulo?: string }) {
+  if (linha.custo_rotulo === "Aguardando finalização da locação") return "Provisório";
+  if (linha.resultado == null) return "Provisória";
+  const valor = formatCurrency(linha.resultado);
+  return linha.custo_rotulo === "Previsto" ? `${valor} provisório` : valor;
 }
 
 function dataBr(valor: string) {
@@ -552,9 +568,9 @@ export default function ResultadoEquipamentosPage() {
                       </td>
                       <td className="px-3 py-2 align-top whitespace-nowrap">{linha.diarias}</td>
                       <td className="px-3 py-2 align-top text-right whitespace-nowrap">{formatCurrency(linha.faturamento)}</td>
-                      <td className="px-3 py-2 align-top text-right whitespace-nowrap">{linha.custo === null ? "Provisória" : formatCurrency(linha.custo)}</td>
-                      <td className={`px-3 py-2 align-top text-right whitespace-nowrap font-medium ${resultadoClasse(linha.resultado)}`}>{linha.resultado === null ? "Provisória" : formatCurrency(linha.resultado)}</td>
-                      <td className={`px-3 py-2 align-top text-right break-words ${linha.provisoria || linha.margem == null ? "text-gray-500" : resultadoClasse(linha.resultado)}`}>{linha.provisoria ? "—" : margemTexto(linha.margem)}</td>
+                      <td className="px-3 py-2 align-top text-right whitespace-normal min-w-[8rem]">{textoCusto(linha)}</td>
+                      <td className={`px-3 py-2 align-top text-right whitespace-normal font-medium min-w-[8rem] ${resultadoClasse(linha.resultado)}`}>{textoResultado(linha)}</td>
+                      <td className={`px-3 py-2 align-top text-right break-words ${linha.margem == null ? "text-gray-500" : resultadoClasse(linha.resultado)}`}>{linha.custo_rotulo === "Aguardando finalização da locação" || linha.margem == null ? "—" : margemTexto(linha.margem)}</td>
                     </tr>
                     {aberto ? (
                       <tr className="border-t bg-gray-50 dark:bg-neutral-950">
@@ -655,7 +671,7 @@ function PainelLocacao({ item, slug, aberto, mostrarControle, onAlternar }: { it
           Locação {item.numero} · {item.periodo} · <span title={item.locadora}>{item.locadora}</span>{item.provisoria ? " · Provisória" : ""}
         </p>
         <div className="flex flex-wrap items-center gap-3">
-          <p>Disparos: {item.disparos ?? "—"} · Custo: {item.custo === null ? "Provisória" : formatCurrency(item.custo)} · Resultado: <span className={resultadoClasse(item.resultado)}>{item.resultado === null ? "Provisória" : formatCurrency(item.resultado)}</span></p>
+          <p>Disparos: {item.disparos ?? "—"} · Custo: {textoCusto(item)} · Resultado: <span className={resultadoClasse(item.resultado)}>{textoResultado(item)}</span></p>
           {mostrarControle ? (
             <button type="button" className="underline" style={{ color: "var(--cb-primary, #8B3D52)" }} aria-expanded={aberto} onClick={onAlternar}>
               {aberto ? "Ocultar detalhes" : "Detalhes"}

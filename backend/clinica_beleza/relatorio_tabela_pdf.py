@@ -969,16 +969,37 @@ def _desenho_composicao(composicao: dict, largura: float, altura: float) -> Draw
     return desenho
 
 
+def _texto_custo_pdf(locacao: dict) -> str:
+    rotulo = locacao.get("custo_rotulo") or ""
+    if rotulo == "Aguardando finalização da locação":
+        return rotulo
+    if rotulo == "Previsto":
+        return f"{_fmt_moeda(locacao.get('custo'))} previsto"
+    if locacao.get("provisoria"):
+        return "Provisória"
+    return _fmt_moeda(locacao.get("custo"))
+
+
+def _texto_resultado_pdf(locacao: dict) -> str:
+    rotulo = locacao.get("custo_rotulo") or ""
+    if rotulo == "Aguardando finalização da locação":
+        return "Provisório"
+    if rotulo == "Previsto":
+        return f"{_fmt_moeda(locacao.get('resultado'))} provisório"
+    if locacao.get("provisoria"):
+        return "Provisória"
+    return _fmt_moeda(locacao.get("resultado"))
+
+
 def _tabela_resultado_pdf(resultado: dict, largura: float) -> Table:
     indicadores = resultado.get("indicadores") or {}
     cabecalhos = ["Equipamento", "Modelo", "Locadora", "Período da locação", "Diárias", "Faturamento", "Custo da locação", "Resultado", "Margem"]
     dados = [[_paragrafo(titulo, tamanho=6.5, negrito=True, cor=colors.HexColor("#4b5563")) for titulo in cabecalhos]]
     for grupo in resultado.get("grupos") or []:
         for locacao in grupo.get("locacoes") or []:
-            provisoria = bool(locacao.get("provisoria"))
-            custo = "Provisória" if provisoria else _fmt_moeda(locacao.get("custo"))
-            valor_resultado = None if provisoria else locacao.get("resultado")
-            margem = None if provisoria else locacao.get("margem")
+            custo = _texto_custo_pdf(locacao)
+            valor_resultado = locacao.get("resultado")
+            margem = None if locacao.get("custo_rotulo") == "Aguardando finalização da locação" else locacao.get("margem")
             dados.append([
                 _paragrafo(locacao.get("nome") or "—", negrito=True),
                 _paragrafo(locacao.get("modelo") or "—"),
@@ -987,8 +1008,8 @@ def _tabela_resultado_pdf(resultado: dict, largura: float) -> Table:
                 _paragrafo(locacao.get("diarias") or 0, direita=True),
                 _paragrafo(_fmt_moeda(locacao.get("faturamento")), direita=True, cor=_VERDE_PDF),
                 _paragrafo(custo, direita=True),
-                _paragrafo("Provisória" if provisoria else _fmt_moeda(valor_resultado), direita=True, negrito=True, cor=_cor_numero(valor_resultado)),
-                _paragrafo("—" if provisoria else _fmt_pct(margem), direita=True, cor=_cor_numero(margem) if not provisoria else colors.HexColor("#6b7280")),
+                _paragrafo(_texto_resultado_pdf(locacao), direita=True, negrito=True, cor=_cor_numero(valor_resultado)),
+                _paragrafo("—" if margem is None else _fmt_pct(margem), direita=True, cor=_cor_numero(margem) if margem is not None else colors.HexColor("#6b7280")),
             ])
     dados.append([
         _paragrafo("Total", negrito=True),

@@ -83,7 +83,140 @@ def aceita_atendimento(equipamento: EquipamentoClinica) -> bool:
         return False
     if equipamento.propriedade not in TERCEIROS:
         return True
-    return locacao_vigente(equipamento) is not None
+    vigente = locacao_vigente(equipamento)
+    return vigente is not None and vigente.data_inicio <= timezone.localdate()
+
+
+SITUACOES_MANUAIS = ("manutencao", "indisponivel", "baixado")
+SITUACOES_SEM_USO = SITUACOES_MANUAIS + ("devolvido", "a_devolver")
+
+
+def _dia_da_consulta(consulta):
+    momento = consulta.appointment.date
+    if timezone.is_aware(momento):
+        momento = timezone.localtime(momento)
+    return momento.date()
+
+
+def _locacao_cobre(locacao: LocacaoEquipamento, dia) -> bool:
+    if locacao.situacao == "cancelada" or locacao.data_inicio is None or dia < locacao.data_inicio:
+        return False
+    fim = locacao.data_fim or locacao.data_encerramento or locacao.previsao_devolucao or locacao.data_inicio
+    if fim < locacao.data_inicio:
+        fim = locacao.data_inicio
+    return dia <= fim
+
+
+def _procedimento_da_maquina(equipamento: EquipamentoClinica, procedure) -> bool:
+    if procedure is None:
+        return False
+    if equipamento.procedimentos.filter(procedure_id=procedure.id).exists():
+        return True
+    texto = (getattr(procedure, "categoria", "") or "").strip()
+    if not texto:
+        return False
+    return equipamento.categorias.filter(
+        Q(categoria__slug__iexact=texto) | Q(categoria__nome__iexact=texto)
+    ).exists()
+
+
+def maquinas_elegiveis(procedure, dia) -> list:
+    """Uma máquina elegível na data do atendimento. Locação futura e situação manual ficam de fora."""
+    encontradas = []
+    equipamentos = EquipamentoClinica.objects.exclude(situacao__in=SITUACOES_SEM_USO).prefetch_related(
+        "procedimentos", "categorias__categoria", "locacoes",
+    )
+    for equipamento in equipamentos:
+        if not _procedimento_da_maquina(equipamento, procedure):
+            continue
+        if equipamento.propriedade in TERCEIROS:
+            locacoes = [locacao for locacao in equipamento.locacoes.all() if _locacao_cobre(locacao, dia)]
+            if len(locacoes) != 1:
+                continue
+            encontradas.append((equipamento, locacoes[0]))
+        else:
+            encontradas.append((equipamento, None))
+    return encontradas
+
+
+def _gravar_uso(equipamento: EquipamentoClinica, consulta, locacao: LocacaoEquipamento | None) -> None:
+    uso, criado = UsoEquipamento.objects.get_or_create(
+        equipamento=equipamento,
+        consulta=consulta,
+        defaults={
+            "loja_id": equipamento.loja_id,
+            "appointment_id": consulta.appointment_id,
+            "profissional_id": consulta.professional_id,
+            "locacao": locacao,
+            "observacao": "Uso no atendimento",
+        },
+    )
+    if not criado and uso.locacao_id is None and locacao is not None:
+        uso.locacao = locacao
+        uso.save(update_fields=["locacao"])
+
+
+def marcar_em_uso_no_inicio(consulta) -> None:
+    """A primeira utilização muda para Em uso. Não mexe em manutenção nem indisponível."""
+    if getattr(consulta, "appointment_id", None) is None or consulta.appointment.date is None:
+        return
+    dia = _dia_da_consulta(consulta)
+    linhas = list(consulta.appointment.appointment_procedures.select_related("procedure"))
+    procedimentos = [linha.procedure for linha in linhas if linha.procedure_id]
+    if not procedimentos and consulta.appointment.procedure_id:
+        procedimentos = [consulta.appointment.procedure]
+    for procedure in procedimentos:
+        opcoes = maquinas_elegiveis(procedure, dia)
+        if len(opcoes) != 1:
+            continue
+        equipamento = opcoes[0][0]
+        if equipamento.situacao == "disponivel":
+            equipamento.situacao = "em_uso"
+            equipamento.save(update_fields=["situacao", "updated_at"])
+
+
+def registrar_equipamento_do_atendimento(consulta) -> None:
+    """Grava a máquina e a locação da data. Duas máquinas elegíveis permanecem na conferência."""
+    from .models import AppointmentProcedure
+
+    if consulta is None or consulta.status not in ("COMPLETED", "RECEBER"):
+        return
+    if getattr(consulta, "appointment_id", None) is None or consulta.appointment.date is None:
+        return
+    dia = _dia_da_consulta(consulta)
+    linhas = AppointmentProcedure.objects.filter(appointment_id=consulta.appointment_id).select_related("procedure", "equipamento")
+    for linha in linhas:
+        if linha.equipamento_id:
+            if linha.equipamento.propriedade in TERCEIROS:
+                locacoes = [locacao for locacao in linha.equipamento.locacoes.all() if _locacao_cobre(locacao, dia)]
+                _gravar_uso(linha.equipamento, consulta, locacoes[0] if len(locacoes) == 1 else None)
+            else:
+                _gravar_uso(linha.equipamento, consulta, None)
+            continue
+        opcoes = maquinas_elegiveis(linha.procedure, dia)
+        if len(opcoes) != 1:
+            continue
+        equipamento, locacao = opcoes[0]
+        linha.equipamento = equipamento
+        linha.save(update_fields=["equipamento"])
+        _gravar_uso(equipamento, consulta, locacao)
+    for uso in UsoEquipamento.objects.filter(consulta=consulta).select_related("equipamento"):
+        equipamento = uso.equipamento
+        if equipamento.propriedade in TERCEIROS or equipamento.situacao in SITUACOES_MANUAIS:
+            continue
+        if equipamento.situacao != "em_uso":
+            continue
+        if UsoEquipamento.objects.filter(equipamento=equipamento, consulta__status="IN_PROGRESS").exclude(consulta=consulta).exists():
+            continue
+        equipamento.situacao = "disponivel"
+        equipamento.save(update_fields=["situacao", "updated_at"])
+
+
+def marcar_a_devolver(equipamento: EquipamentoClinica) -> None:
+    if equipamento.situacao in SITUACOES_MANUAIS or equipamento.situacao == "devolvido":
+        return
+    equipamento.situacao = "a_devolver"
+    equipamento.save(update_fields=["situacao", "updated_at"])
 
 
 def sugerir_quantidade(locacao: LocacaoEquipamento, hoje: date | None = None) -> int:
@@ -391,7 +524,8 @@ def sincronizar_locacao_da_ficha(equipamento: EquipamentoClinica, dados: dict, *
         and equipamento.locacoes.filter(situacao="finalizada").exists()
     ):
         return aberta
-    if confirmar and equipamento.situacao == "devolvido":
+    inicio_novo = _data(dados.get("data_entrada") or dados.get("data_inicio"))
+    if confirmar and equipamento.situacao == "devolvido" and inicio_novo and inicio_novo <= timezone.localdate():
         equipamento.situacao = "disponivel"
         equipamento.data_devolucao = None
     if aberta and aberta.situacao != "em_andamento":
@@ -606,7 +740,12 @@ def procedimentos_vinculados(equipamento: EquipamentoClinica) -> list[dict]:
 
 
 def maquinas_compativeis(procedure: Procedure):
-    sem_vigencia = Q(propriedade__in=TERCEIROS) & ~Q(locacoes__situacao="em_andamento", locacoes__data_inicio__isnull=False)
+    hoje = timezone.localdate()
+    sem_vigencia = Q(propriedade__in=TERCEIROS) & ~Q(
+        locacoes__situacao="em_andamento",
+        locacoes__data_inicio__isnull=False,
+        locacoes__data_inicio__lte=hoje,
+    )
     por_procedimento = EquipamentoClinica.objects.filter(
         procedimentos__procedure=procedure,
         situacao__in=SITUACOES_ATENDIMENTO,
@@ -777,6 +916,7 @@ def finalizar_locacao(locacao_id: int, dados: dict, *, responsavel_id=None, resp
         if not locacao.numero_serie:
             locacao.numero_serie = (locacao.equipamento.numero_serie or "")[:80]
         locacao.save(update_fields=["situacao", "situacao_conferencia", "data_encerramento", "numero_serie", "updated_at"])
+        marcar_a_devolver(locacao.equipamento)
     if foto:
         from superadmin.models import Loja
 

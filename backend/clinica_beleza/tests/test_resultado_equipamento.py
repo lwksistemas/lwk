@@ -440,3 +440,200 @@ class ResultadoEquipamentoTests(TestCase):
         por_nome = {grupo["nome"]: Decimal(grupo["faturamento"]) for grupo in regularizado["grupos"]}
         self.assertEqual(por_nome["Ultraformer"], Decimal("14250.00"))
         self.assertEqual(por_nome["Eteria"], Decimal("10800.00"))
+
+    def test_atendimento_finalizado_liga_a_unica_maquina_e_fecha_o_resultado(self):
+        from datetime import date
+
+        from clinica_beleza.estoque_equipamento_service import devolver_equipamento, lancar_despesa_locacao
+        from clinica_beleza.locacao_calculo import calcular_periodo_isencao
+        from clinica_beleza.locacao_equipamento_service import (
+            finalizar_locacao,
+            marcar_em_uso_no_inicio,
+            registrar_equipamento_do_atendimento,
+        )
+        from clinica_beleza.models import CategoriaProcedimento, EquipamentoCategoria
+        from clinica_beleza.relatorio_tabela_pdf import gerar_pdf_resultado_equipamentos
+
+        self.assertEqual(calcular_periodo_isencao(499, "1700", 500, "2", "1.50")["total"], Decimal("2698.00"))
+        self.assertEqual(calcular_periodo_isencao(500, "1700", 500, "2", "1.50")["total"], Decimal("750.00"))
+        self.assertEqual(calcular_periodo_isencao(501, "1700", 500, "2", "1.50")["total"], Decimal("751.50"))
+        self.assertEqual(calcular_periodo_isencao(3000, "1700", 500, "2", "1.50")["total"], Decimal("4500.00"))
+
+        dia = date(2026, 12, 8)
+        ultra = self._maquina("Ultraformer", "LPT")
+        cat_ultra = CategoriaProcedimento.objects.create(loja_id=self.loja.id, nome="Ultraformer", slug="ultraformer-teste")
+        EquipamentoCategoria.objects.create(loja_id=self.loja.id, equipamento=ultra, categoria=cat_ultra)
+        loc_ultra = self._locacao(ultra, dia, dia, Decimal("0"), situacao="em_andamento", disparos=1)
+        loc_ultra.valor_fixo = Decimal("1700")
+        loc_ultra.minimo_disparos = 500
+        loc_ultra.valor_disparo = Decimal("1.50")
+        loc_ultra.valor_disparo_abaixo = Decimal("2")
+        loc_ultra.quantidade = 1
+        loc_ultra.save()
+        consultas = []
+        for nome, valor in (("Terço médio", "1800"), ("Full face", "2500"), ("Bichectomia", "950"), ("Terço médio e papada", "2500")):
+            procedimento = self._procedimento(nome, Decimal(valor))
+            procedimento.categoria = "Ultraformer"
+            procedimento.save(update_fields=["categoria"])
+            consultas.append(self._uso(ultra, None, procedimento, Decimal(valor), dia, na_linha=False))
+        self._uso(ultra, None, consultas[0].procedure, Decimal("999"), dia, na_linha=False, status="SCHEDULED", agenda="SCHEDULED")
+        for consulta in consultas:
+            marcar_em_uso_no_inicio(consulta)
+        ultra.refresh_from_db()
+        self.assertEqual(ultra.situacao, "em_uso")
+        for consulta in consultas:
+            registrar_equipamento_do_atendimento(consulta)
+        aberto = calcular_resultado_equipamentos(data_inicio=date(2026, 12, 1), data_fim=date(2026, 12, 31), equipamento_id=ultra.id)
+        linha = aberto["grupos"][0]["locacoes"][0]
+        self.assertEqual(Decimal(linha["faturamento"]), Decimal("7750.00"))
+        self.assertEqual(linha["custo_rotulo"], "Aguardando finalização da locação")
+        self.assertIsNone(linha["resultado"])
+        self.assertEqual(Decimal(aberto["indicadores"]["faturamento"]), Decimal("0.00"))
+        fechamento = finalizar_locacao(loc_ultra.id, {"total_disparos": 3000}, responsavel_nome="Teste")
+        self.assertEqual(fechamento.valor_total, Decimal("4500.00"))
+        ultra.refresh_from_db()
+        self.assertEqual(ultra.situacao, "a_devolver")
+        devolver_equipamento(ultra.id, representante="Locadora teste", condicao="boas")
+        ultra.refresh_from_db()
+        self.assertEqual(ultra.situacao, "devolvido")
+        primeiro = lancar_despesa_locacao(ultra.id, competencia="2026-12", vencimento="2026-12-20")
+        repetido = lancar_despesa_locacao(ultra.id, competencia="2026-12", vencimento="2026-12-20")
+        self.assertTrue(primeiro["lancado"])
+        self.assertTrue(repetido["ja_existia"])
+        self.assertEqual(Despesa.objects.filter(chave_nfe__startswith="LOCF").count(), 1)
+
+        eteria = self._maquina("Eteria", "ET")
+        eteria.valor = Decimal("800")
+        eteria.modalidade_locacao = "periodo"
+        eteria.save(update_fields=["valor", "modalidade_locacao"])
+        cat_eteria = CategoriaProcedimento.objects.create(loja_id=self.loja.id, nome="Depilação a laser", slug="depilacao-laser-teste")
+        EquipamentoCategoria.objects.create(loja_id=self.loja.id, equipamento=eteria, categoria=cat_eteria)
+        loc_eteria = self._locacao(eteria, dia, dia, Decimal("0"), situacao="em_andamento")
+        loc_eteria.valor_fixo = Decimal("800")
+        loc_eteria.quantidade = 1
+        loc_eteria.save(update_fields=["valor_fixo", "quantidade"])
+        for nome, valor in (("Axilas", "250"), ("Pernas", "600"), ("Virilha", "350"), ("Corpo", "800")):
+            procedimento = self._procedimento(nome, Decimal(valor))
+            procedimento.categoria = "Depilação a laser"
+            procedimento.save(update_fields=["categoria"])
+            consulta = self._uso(eteria, None, procedimento, Decimal(valor), dia, na_linha=False)
+            registrar_equipamento_do_atendimento(consulta)
+        previsto = calcular_resultado_equipamentos(data_inicio=date(2026, 12, 1), data_fim=date(2026, 12, 31), equipamento_id=eteria.id)
+        linha_eteria = previsto["grupos"][0]["locacoes"][0]
+        self.assertEqual(Decimal(linha_eteria["faturamento"]), Decimal("2000.00"))
+        self.assertEqual(linha_eteria["custo_rotulo"], "Previsto")
+        self.assertEqual(Decimal(linha_eteria["custo"]), Decimal("800.00"))
+        self.assertEqual(Decimal(linha_eteria["resultado"]), Decimal("1200.00"))
+        finalizar_locacao(loc_eteria.id, {}, responsavel_nome="Teste")
+        eteria.refresh_from_db()
+        self.assertEqual(eteria.situacao, "a_devolver")
+
+        resultado = calcular_resultado_equipamentos(data_inicio=date(2026, 12, 1), data_fim=date(2026, 12, 31))
+        indicadores = resultado["indicadores"]
+        self.assertEqual(Decimal(indicadores["faturamento"]), Decimal("9750.00"))
+        self.assertEqual(Decimal(indicadores["custo"]), Decimal("5300.00"))
+        self.assertEqual(Decimal(indicadores["resultado"]), Decimal("4450.00"))
+        self.assertEqual(Decimal(indicadores["margem"]), Decimal("45.64"))
+        por_nome = {grupo["nome"]: grupo for grupo in resultado["grupos"]}
+        self.assertEqual(Decimal(por_nome["Ultraformer"]["faturamento"]), Decimal("7750.00"))
+        self.assertEqual(Decimal(por_nome["Ultraformer"]["resultado"]), Decimal("3250.00"))
+        self.assertEqual(Decimal(por_nome["Ultraformer"]["margem"]), Decimal("41.94"))
+        self.assertEqual(Decimal(por_nome["Eteria"]["faturamento"]), Decimal("2000.00"))
+        self.assertEqual(Decimal(por_nome["Eteria"]["custo"]), Decimal("800.00"))
+        self.assertEqual(Decimal(por_nome["Eteria"]["margem"]), Decimal("60.00"))
+        texto = _texto_pdf(gerar_pdf_resultado_equipamentos(
+            resultado=resultado,
+            loja=self.loja,
+            data_inicio=date(2026, 12, 1),
+            data_fim=date(2026, 12, 31),
+        ).getvalue())
+        self.assertIn("9.750,00", texto)
+        self.assertIn("5.300,00", texto)
+        self.assertIn("4.450,00", texto)
+        self.assertIn("45,64%", texto)
+
+    def test_nao_liga_maquina_ambigua_futura_cancelada_nem_em_manutencao(self):
+        from datetime import date, timedelta
+
+        from clinica_beleza.locacao_equipamento_service import (
+            marcar_em_uso_no_inicio,
+            registrar_equipamento_do_atendimento,
+        )
+        from clinica_beleza.models import CategoriaProcedimento, EquipamentoCategoria
+
+        dia = date(2026, 12, 8)
+        categoria = CategoriaProcedimento.objects.create(loja_id=self.loja.id, nome="Laser teste", slug="laser-teste")
+        primeira = self._maquina("Primeira laser", "A")
+        segunda = self._maquina("Segunda laser", "B")
+        EquipamentoCategoria.objects.create(loja_id=self.loja.id, equipamento=primeira, categoria=categoria)
+        EquipamentoCategoria.objects.create(loja_id=self.loja.id, equipamento=segunda, categoria=categoria)
+        self._locacao(primeira, dia, dia, Decimal("100"), situacao="em_andamento")
+        self._locacao(segunda, dia, dia, Decimal("100"), situacao="em_andamento")
+        procedimento = self._procedimento("Procedimento ambíguo", Decimal("400"))
+        procedimento.categoria = "Laser teste"
+        procedimento.save(update_fields=["categoria"])
+        consulta = self._uso(primeira, None, procedimento, Decimal("400"), dia, na_linha=False)
+        registrar_equipamento_do_atendimento(consulta)
+        linha = AppointmentProcedure.objects.get(appointment=consulta.appointment)
+        self.assertIsNone(linha.equipamento_id)
+        resultado = calcular_resultado_equipamentos(data_inicio=dia, data_fim=dia)
+        self.assertEqual(resultado["pendencias"]["quantidade"], 1)
+
+        futura = self._maquina("Futura", "C")
+        EquipamentoCategoria.objects.create(loja_id=self.loja.id, equipamento=futura, categoria=categoria)
+        amanha = dia + timedelta(days=1)
+        self._locacao(futura, amanha, amanha, Decimal("100"), situacao="em_andamento", numero=1)
+        procedimento_futuro = self._procedimento("Procedimento futuro", Decimal("300"))
+        procedimento_futuro.categoria = "Laser teste"
+        procedimento_futuro.save(update_fields=["categoria"])
+        # A categoria também está nas duas máquinas de hoje, então continua ambígua.
+        # A locação futura, sozinha, não recebe o atendimento de hoje.
+        so_futura = self._maquina("Somente futura", "D")
+        cat_futura = CategoriaProcedimento.objects.create(loja_id=self.loja.id, nome="Futuro isolado", slug="futuro-isolado")
+        EquipamentoCategoria.objects.create(loja_id=self.loja.id, equipamento=so_futura, categoria=cat_futura)
+        self._locacao(so_futura, amanha, amanha, Decimal("100"), situacao="em_andamento")
+        proc_futuro = self._procedimento("Só no futuro", Decimal("150"))
+        proc_futuro.categoria = "Futuro isolado"
+        proc_futuro.save(update_fields=["categoria"])
+        consulta_futura = self._uso(so_futura, None, proc_futuro, Decimal("150"), dia, na_linha=False)
+        marcar_em_uso_no_inicio(consulta_futura)
+        registrar_equipamento_do_atendimento(consulta_futura)
+        so_futura.refresh_from_db()
+        self.assertEqual(so_futura.situacao, "disponivel")
+        self.assertIsNone(AppointmentProcedure.objects.get(appointment=consulta_futura.appointment).equipamento_id)
+
+        cancelada = self._uso(primeira, None, procedimento, Decimal("50"), dia, na_linha=False, status="CANCELLED", agenda="CANCELLED")
+        registrar_equipamento_do_atendimento(cancelada)
+        self.assertIsNone(AppointmentProcedure.objects.get(appointment=cancelada.appointment).equipamento_id)
+
+        propria = self._maquina("Própria", "P")
+        propria.propriedade = "proprio"
+        propria.situacao = "disponivel"
+        propria.save(update_fields=["propriedade", "situacao"])
+        cat_propria = CategoriaProcedimento.objects.create(loja_id=self.loja.id, nome="Propria teste", slug="propria-teste")
+        EquipamentoCategoria.objects.create(loja_id=self.loja.id, equipamento=propria, categoria=cat_propria)
+        proc_proprio = self._procedimento("Uso próprio", Decimal("100"))
+        proc_proprio.categoria = "Propria teste"
+        proc_proprio.save(update_fields=["categoria"])
+        consulta_propria = self._uso(propria, None, proc_proprio, Decimal("100"), dia, na_linha=False)
+        marcar_em_uso_no_inicio(consulta_propria)
+        propria.refresh_from_db()
+        self.assertEqual(propria.situacao, "em_uso")
+        registrar_equipamento_do_atendimento(consulta_propria)
+        propria.refresh_from_db()
+        self.assertEqual(propria.situacao, "disponivel")
+
+        bloqueada = self._maquina("Em manutenção", "M")
+        bloqueada.situacao = "manutencao"
+        bloqueada.save(update_fields=["situacao"])
+        cat_bloqueada = CategoriaProcedimento.objects.create(loja_id=self.loja.id, nome="Bloqueada teste", slug="bloqueada-teste")
+        EquipamentoCategoria.objects.create(loja_id=self.loja.id, equipamento=bloqueada, categoria=cat_bloqueada)
+        proc_bloqueado = self._procedimento("Uso bloqueado", Decimal("80"))
+        proc_bloqueado.categoria = "Bloqueada teste"
+        proc_bloqueado.save(update_fields=["categoria"])
+        consulta_bloqueada = self._uso(bloqueada, None, proc_bloqueado, Decimal("80"), dia, na_linha=False)
+        marcar_em_uso_no_inicio(consulta_bloqueada)
+        registrar_equipamento_do_atendimento(consulta_bloqueada)
+        bloqueada.refresh_from_db()
+        self.assertEqual(bloqueada.situacao, "manutencao")
+        self.assertIsNone(AppointmentProcedure.objects.get(appointment=consulta_bloqueada.appointment).equipamento_id)

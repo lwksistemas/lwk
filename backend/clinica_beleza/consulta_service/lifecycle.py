@@ -243,6 +243,9 @@ def iniciar_consulta(consulta, *, bypass_inadimplencia=False):
 
     consulta_service.sync_consulta_from_appointment_status(appointment, "IN_PROGRESS", old_status)
     consulta.refresh_from_db()
+    from ..locacao_equipamento_service import marcar_em_uso_no_inicio
+
+    marcar_em_uso_no_inicio(consulta)
     return consulta
 
 
@@ -306,6 +309,9 @@ def finalizar_consulta(
             appointment.version = (appointment.version or 1) + 1
             appointment.save(update_fields=["status", "version", "updated_at"])
             consulta_service.sync_consulta_from_appointment_status(appointment, "COMPLETED", old_status)
+            from ..locacao_equipamento_service import registrar_equipamento_do_atendimento
+
+            registrar_equipamento_do_atendimento(consulta)
         if not consulta.data_fim:
             consulta.data_fim = data_fim_forcada or now()
             consulta.save(update_fields=["data_fim", "updated_at"])
@@ -359,6 +365,9 @@ def finalizar_consulta(
     consulta.save(update_fields=["status", "data_inicio", "data_fim", "updated_at"])
 
     consulta_service.sync_consulta_from_appointment_status(appointment, "COMPLETED", old_status)
+    from ..locacao_equipamento_service import registrar_equipamento_do_atendimento
+
+    registrar_equipamento_do_atendimento(consulta)
 
     try:
         MotorRegras().executar("AGENDAMENTO_FINALIZADO", {"appointment": appointment})

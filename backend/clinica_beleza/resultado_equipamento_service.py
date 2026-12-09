@@ -193,11 +193,29 @@ def calcular_resultado_equipamentos(
         sobreposicao, contratados = _dias_no_periodo(intervalo, data_inicio, data_fim)
         provisoria = locacao.situacao != "finalizada"
         fechamento = _fechamento(locacao)
-        custo_cheio = Decimal(str(fechamento.valor_total or 0)) if fechamento is not None and not provisoria else Decimal(0)
-        custo = _ratear(custo_cheio, sobreposicao, contratados) if not provisoria else Decimal(0)
         bolsa = receita.get(locacao.id) or {"faturamento": Decimal(0), "desconto": Decimal(0), "recebido": Decimal(0), "atendimentos": []}
         faturamento = _dinheiro(bolsa["faturamento"])
-        resultado = _dinheiro(faturamento - custo) if not provisoria else None
+        custo_rotulo = ""
+        if provisoria and locacao.modalidade in ("por_disparo", "disparo_isencao", "fixo_disparo"):
+            custo = None
+            resultado = None
+            custo_rotulo = "Aguardando finalização da locação"
+        elif provisoria:
+            from .locacao_calculo import calcular_locacao as calcular_custo_previsto
+
+            try:
+                quantidade = int(locacao.quantidade or 0) or max(contratados, 1)
+                previsto = calcular_custo_previsto(locacao, quantidade=quantidade, disparos=None)
+                cheio = Decimal(str(previsto["valor_total"]))
+            except (TypeError, ValueError):
+                cheio = Decimal(0)
+            custo = _ratear(cheio, sobreposicao, contratados)
+            resultado = _dinheiro(faturamento - custo)
+            custo_rotulo = "Previsto"
+        else:
+            custo_cheio = Decimal(str(fechamento.valor_total or 0)) if fechamento is not None else Decimal(0)
+            custo = _ratear(custo_cheio, sobreposicao, contratados)
+            resultado = _dinheiro(faturamento - custo)
         lancamentos = []
         if not provisoria:
             for despesa in despesas_da_locacao(locacao):
@@ -224,9 +242,10 @@ def calcular_resultado_equipamentos(
             "desconto": _texto(bolsa["desconto"]),
             "recebido": _texto(bolsa["recebido"]),
             "a_receber": _texto(faturamento - _dinheiro(bolsa["recebido"])),
-            "custo": None if provisoria else _texto(custo),
+            "custo": None if custo is None else _texto(custo),
+            "custo_rotulo": custo_rotulo,
             "resultado": None if resultado is None else _texto(resultado),
-            "margem": None if provisoria else _margem(faturamento, resultado or Decimal(0)),
+            "margem": None if resultado is None else _margem(faturamento, resultado),
             "disparos": fechamento.total_disparos if fechamento is not None else None,
             "fechamento_id": fechamento.id if fechamento is not None else None,
             "lancamentos": lancamentos,
@@ -355,6 +374,39 @@ def vincular_atendimento_locacao(*, procedimento_id: int, equipamento_id: int, l
     }
 
 
+def _celula_custo(locacao: dict) -> str:
+    rotulo = locacao.get("custo_rotulo") or ""
+    if rotulo == "Aguardando finalização da locação":
+        return rotulo
+    if rotulo == "Previsto":
+        return f'{locacao.get("custo") or "0.00"} previsto'
+    if locacao.get("provisoria"):
+        return "Provisória"
+    return locacao.get("custo") or ""
+
+
+def _celula_resultado(locacao: dict) -> str:
+    rotulo = locacao.get("custo_rotulo") or ""
+    if rotulo == "Aguardando finalização da locação":
+        return "Provisório"
+    if rotulo == "Previsto":
+        return f'{locacao.get("resultado") or "0.00"} provisório'
+    if locacao.get("provisoria"):
+        return "Provisória"
+    return locacao.get("resultado") or ""
+
+
+def _celula_situacao(locacao: dict) -> str:
+    rotulo = locacao.get("custo_rotulo") or ""
+    if rotulo == "Previsto":
+        return "Provisória — custo previsto"
+    if rotulo == "Aguardando finalização da locação":
+        return "Provisória — aguardando finalização"
+    if locacao.get("provisoria"):
+        return "Provisória"
+    return "Finalizada"
+
+
 def planilha_resultado(resultado: dict) -> bytes:
     cabecalho = [
         "Equipamento", "Modelo", "Locadora", "Período", "Diárias",
@@ -370,10 +422,10 @@ def planilha_resultado(resultado: dict) -> bytes:
                 locacao["periodo"],
                 locacao["diarias"],
                 locacao["faturamento"],
-                "Provisória" if locacao["provisoria"] else locacao["custo"],
-                "Provisória" if locacao["provisoria"] else locacao["resultado"],
+                _celula_custo(locacao),
+                _celula_resultado(locacao),
                 "" if locacao["margem"] is None else locacao["margem"],
-                "Provisória" if locacao["provisoria"] else "Finalizada",
+                _celula_situacao(locacao),
             ])
     totais = resultado.get("indicadores") or {}
     linhas.append([

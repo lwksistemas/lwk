@@ -72,13 +72,8 @@ function corDaLoja(slug: string): string {
   }
 }
 
-function tipoPdf(aba: AbaRelatorio, restrito: boolean): string {
-  if (aba === 'graficos' || aba === 'visao_geral') return 'vendas_leads';
-  if (aba === 'comissoes') return 'comissoes';
-  if (aba === 'notas_fiscais') return 'nfse_emitidas';
-  if (aba === 'qualidade') return 'negociacao_ganhos';
-  if (aba === 'prestadoras') return 'prestadoras';
-  return restrito ? 'vendas_vendedor' : 'vendas_total';
+function tipoPdf(_aba: AbaRelatorio, _restrito: boolean): string {
+  return 'painel';
 }
 
 export default function RelatoriosPage() {
@@ -184,10 +179,14 @@ export default function RelatoriosPage() {
       }
       const payload: Record<string, unknown> = {
         tipo,
+        aba,
         periodo,
         acao,
         vendedor_id: filtro.vendedorId || null,
         empresa_prestadora_id: prestadoraId ? Number(prestadoraId) : null,
+        produto_id: filtro.produtoId || null,
+        situacao: filtro.situacao || null,
+        recorte: filtro.recorte || null,
       };
       if (periodo === 'personalizado') {
         payload.data_inicio = dataInicio;

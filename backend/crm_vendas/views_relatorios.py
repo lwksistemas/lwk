@@ -87,7 +87,29 @@ def gerar_relatorio(request):
             periodo_label = f"{data_inicio_custom}_a_{data_fim_custom}"
 
         comissao_somente = None if usuario_administra_crm(request) else current_vendedor_id
-        if tipo == "vendas_total":
+        assunto_painel = "Relatório"
+        if tipo == "painel":
+            from .relatorios_painel import PainelRelatorioErro
+            from .relatorios_painel_pdf import _TITULOS, gerar_relatorio_do_painel
+
+            aba_pdf = (request.data.get("aba") or "visao_geral").strip()
+            try:
+                pdf_buffer = gerar_relatorio_do_painel(request, {
+                    "aba": aba_pdf,
+                    "periodo": periodo,
+                    "data_inicio": data_inicio_custom,
+                    "data_fim": data_fim_custom,
+                    "vendedor_id": vendedor_id,
+                    "empresa_prestadora_id": empresa_prestadora_id,
+                    "produto_id": request.data.get("produto_id"),
+                    "situacao": request.data.get("situacao") or "",
+                    "recorte": request.data.get("recorte") or "",
+                })
+            except PainelRelatorioErro as erro:
+                return Response({"detail": str(erro)}, status=400)
+            filename = f"relatorio_{aba_pdf}_{periodo_label}.pdf"
+            assunto_painel = _TITULOS.get(aba_pdf, "Relatório")
+        elif tipo == "vendas_total":
             pdf_buffer = gerar_relatorio_vendas_total(loja_id, periodo, empresa_prestadora_id=empresa_prestadora_id, data_inicio_custom=data_inicio_custom, data_fim_custom=data_fim_custom, comissao_somente_vendedor_id=comissao_somente)
             filename = f"relatorio_vendas_total_{periodo_label}.pdf"
         elif tipo == "nfse_emitidas":
@@ -162,6 +184,7 @@ def gerar_relatorio(request):
             assunto = {
                 "nfse_emitidas": "Notas fiscais emitidas",
                 "prestadoras": "Relatório de prestadoras",
+                "painel": assunto_painel,
             }.get(tipo, "Relatório de Vendas")
             email = create_email_message(
                 subject=f"{assunto} - {loja.nome}",

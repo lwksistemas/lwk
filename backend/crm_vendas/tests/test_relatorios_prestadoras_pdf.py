@@ -22,6 +22,7 @@ class PrestadorasPdfTest(SimpleTestCase):
                 "total_vendas": {"valor": 129566, "tipo": "dinheiro", "disponivel": True},
                 "adesao": {"valor": 70125, "tipo": "dinheiro", "disponivel": True},
                 "valor_mensal": {"valor": 30784, "tipo": "dinheiro", "disponivel": True},
+                "valor_anual": {"valor": 22015, "tipo": "dinheiro", "disponivel": True},
                 "quantidade": {"valor": 131, "tipo": "quantidade", "disponivel": True},
             },
             "por_prestadora": [
@@ -33,11 +34,13 @@ class PrestadorasPdfTest(SimpleTestCase):
                     {"chave": "prestadora", "titulo": "Prestadora"},
                     {"chave": "adesao", "titulo": "Adesão (R$)"},
                     {"chave": "valor_mensal", "titulo": "Valor mensal (R$)"},
+                    {"chave": "valor_anual", "titulo": "Valor anual (R$)"},
                 ],
                 "linhas": [{
                     "prestadora": "ULTRASIS INFORMATICA LTDA",
                     "adesao": 70125,
                     "valor_mensal": 30784,
+                    "valor_anual": 22015,
                 }],
             },
         })
@@ -46,6 +49,8 @@ class PrestadorasPdfTest(SimpleTestCase):
         self.assertIn("Prestadoras", texto)
         self.assertIn("Adesão das vendas ganhas", texto)
         self.assertIn("Valor mensal das vendas ganhas", texto)
+        self.assertIn("Valor anual das vendas ganhas", texto)
+        self.assertIn("R$ 22.015,00", texto)
         self.assertIn("R$ 70.125,00", texto)
         self.assertIn("R$ 30.784,00", texto)
         self.assertIn("Vendas por prestadora", texto)

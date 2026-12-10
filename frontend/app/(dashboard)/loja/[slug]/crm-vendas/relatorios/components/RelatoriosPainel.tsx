@@ -67,6 +67,7 @@ const ROTULOS: Record<string, string> = {
   prestadoras: 'Prestadoras',
   adesao: 'Adesão das vendas ganhas',
   valor_mensal: 'Valor mensal das vendas ganhas',
+  valor_anual: 'Valor anual das vendas ganhas',
   meta: 'Meta',
 };
 
@@ -130,7 +131,7 @@ export function RelatoriosPainel({
     <div className="space-y-4">
       {dados.aba === 'prestadoras' ? (
         <p className="text-xs text-gray-500 dark:text-gray-400">
-          Adesão soma os itens de cobrança única das vendas ganhas. Valor mensal soma só a recorrência mensal. Trimestral, semestral e anual continuam no total de vendas e não entram nessas duas colunas.
+          Adesão soma a cobrança única das vendas ganhas. Valor mensal e valor anual são da prestadora. Trimestral e semestral continuam só no total de vendas.
         </p>
       ) : null}
       {dados.aba === 'notas_fiscais' ? (

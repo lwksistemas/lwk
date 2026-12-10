@@ -562,12 +562,13 @@ def _prestadoras(ganhos, inicio, fim, prestadora_id, ve_comissao, pagina, tamanh
     linhas = []
     for item in ranking:
         etapa = partes.get(item["id"], vazio)
-        valores = partes_valor.get(item["id"], {"adesao": 0.0, "mensal": 0.0})
+        valores = partes_valor.get(item["id"], {"adesao": 0.0, "mensal": 0.0, "anual": 0.0})
         linhas.append({
             "prestadora": item["nome"],
             "vendas": item["valor"],
             "adesao": valores["adesao"],
             "valor_mensal": valores["mensal"],
+            "valor_anual": valores["anual"],
             "quantidade": item["quantidade"],
             "calculadas": item["comissao"] if ve_comissao else None,
             "aguardando_relatorio": etapa["geracao"] if ve_comissao else None,
@@ -583,6 +584,7 @@ def _prestadoras(ganhos, inicio, fim, prestadora_id, ve_comissao, pagina, tamanh
             "total_vendas": indicador(total, tipo="dinheiro"),
             "adesao": indicador(round(sum(item["adesao"] for item in linhas), 2), tipo="dinheiro"),
             "valor_mensal": indicador(round(sum(item["valor_mensal"] for item in linhas), 2), tipo="dinheiro"),
+            "valor_anual": indicador(round(sum(item["valor_anual"] for item in linhas), 2), tipo="dinheiro"),
             "quantidade": indicador(sum(item["quantidade"] for item in ranking), tipo="quantidade"),
             "prestadoras": indicador(len(ranking), tipo="quantidade"),
             "calculadas": indicador(sum(item["comissao"] for item in ranking), tipo="dinheiro") if ve_comissao else indisponivel("dinheiro"),
@@ -601,6 +603,7 @@ def _prestadoras(ganhos, inicio, fim, prestadora_id, ve_comissao, pagina, tamanh
                 ("vendas", "Vendas (R$)"),
                 ("adesao", "Adesão (R$)"),
                 ("valor_mensal", "Valor mensal (R$)"),
+                ("valor_anual", "Valor anual (R$)"),
                 ("quantidade", "Quantidade"),
                 ("calculadas", "Comissões calculadas (R$)"),
                 ("aguardando_relatorio", "Aguardando relatório (R$)"),

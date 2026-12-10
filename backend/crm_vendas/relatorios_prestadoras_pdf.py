@@ -28,6 +28,8 @@ _ROTULOS = {
     "total_vendas": "Total de vendas",
     "adesao": "Adesão das vendas ganhas",
     "valor_mensal": "Valor mensal das vendas ganhas",
+    "valor_trimestral": "Valor trimestral das vendas ganhas",
+    "valor_semestral": "Valor semestral das vendas ganhas",
     "valor_anual": "Valor anual das vendas ganhas",
     "quantidade": "Quantidade",
     "prestadoras": "Prestadoras",
@@ -156,7 +158,7 @@ def gerar_pdf_prestadoras(loja_id: int, payload: dict) -> BytesIO:
     story.append(Spacer(1, 0.25 * cm))
     story.append(Paragraph(f"Vendas ganhas · {periodo_txt}", normal))
     story.append(Paragraph(
-        "Adesão soma a cobrança única. Valor mensal e valor anual são da prestadora. Trimestral e semestral ficam no total de vendas.",
+        "Adesão é a comissão, o repasse ou a cobrança única da empresa. Valor mensal, trimestral, semestral e anual são da prestadora.",
         pequeno,
     ))
     story.append(Spacer(1, 0.3 * cm))

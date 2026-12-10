@@ -30,6 +30,8 @@ _ROTULOS = {
     "percentual": "Percentual médio",
     "adesao": "Adesão das vendas ganhas",
     "valor_mensal": "Valor mensal das vendas ganhas",
+    "valor_trimestral": "Valor trimestral das vendas ganhas",
+    "valor_semestral": "Valor semestral das vendas ganhas",
     "valor_anual": "Valor anual das vendas ganhas",
 }
 

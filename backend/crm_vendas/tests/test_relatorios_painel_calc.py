@@ -71,12 +71,16 @@ class RelatoriosPainelCalcTests(SimpleTestCase):
             (1, "mensal", "392.50"),
             (1, "anual", "800.00"),
             (1, "trimestral", "50"),
+            (1, "semestral", "25"),
             (1, None, "10"),
             (2, "mensal", "100"),
         ])
-        self.assertEqual(partes[1], {"adesao": 1510.0, "mensal": 392.5, "anual": 800.0})
-        self.assertEqual(partes[2], {"adesao": 0.0, "mensal": 100.0, "anual": 0.0})
-        self.assertNotIn(50, (partes[1]["adesao"], partes[1]["mensal"], partes[1]["anual"]))
+        self.assertEqual(partes[1], {
+            "adesao": 1510.0, "mensal": 392.5, "trimestral": 50.0, "semestral": 25.0, "anual": 800.0,
+        })
+        self.assertEqual(partes[2], {
+            "adesao": 0.0, "mensal": 100.0, "trimestral": 0.0, "semestral": 0.0, "anual": 0.0,
+        })
 
     def test_comissao_nao_entra_em_duas_etapas(self):
         partes = repartir_comissoes(

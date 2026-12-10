@@ -22,6 +22,8 @@ class PrestadorasPdfTest(SimpleTestCase):
                 "total_vendas": {"valor": 129566, "tipo": "dinheiro", "disponivel": True},
                 "adesao": {"valor": 70125, "tipo": "dinheiro", "disponivel": True},
                 "valor_mensal": {"valor": 30784, "tipo": "dinheiro", "disponivel": True},
+                "valor_trimestral": {"valor": 1200, "tipo": "dinheiro", "disponivel": True},
+                "valor_semestral": {"valor": 800, "tipo": "dinheiro", "disponivel": True},
                 "valor_anual": {"valor": 22015, "tipo": "dinheiro", "disponivel": True},
                 "quantidade": {"valor": 131, "tipo": "quantidade", "disponivel": True},
             },
@@ -50,6 +52,11 @@ class PrestadorasPdfTest(SimpleTestCase):
         self.assertIn("Adesão das vendas ganhas", texto)
         self.assertIn("Valor mensal das vendas ganhas", texto)
         self.assertIn("Valor anual das vendas ganhas", texto)
+        self.assertIn("Valor trimestral das vendas ganhas", texto)
+        self.assertIn("Valor semestral das vendas ganhas", texto)
+        self.assertIn("R$ 1.200,00", texto)
+        self.assertIn("são da prestadora", texto)
+        self.assertNotIn("ficam no total de vendas", texto)
         self.assertIn("R$ 22.015,00", texto)
         self.assertIn("R$ 70.125,00", texto)
         self.assertIn("R$ 30.784,00", texto)

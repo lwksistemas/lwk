@@ -177,22 +177,26 @@ def taxa_percentual(parte: int, todo: int):
 
 
 def separar_adesao_mensal(linhas) -> dict:
-    """Separa adesão, mensalidade e anuidade. Trimestral e semestral ficam de fora."""
+    """Adesão é da empresa. Mensal, trimestral, semestral e anual são da prestadora."""
     por: dict = {}
+    vazio = {"adesao": 0.0, "mensal": 0.0, "trimestral": 0.0, "semestral": 0.0, "anual": 0.0}
     for prestadora_id, recorrencia, total in linhas:
-        bolsa = por.setdefault(prestadora_id, {"adesao": 0.0, "mensal": 0.0, "anual": 0.0})
+        bolsa = por.setdefault(prestadora_id, dict(vazio))
         valor = float(_num(total))
         tipo = recorrencia or "unico"
         if tipo == "mensal":
             bolsa["mensal"] += valor
+        elif tipo == "trimestral":
+            bolsa["trimestral"] += valor
+        elif tipo == "semestral":
+            bolsa["semestral"] += valor
         elif tipo == "anual":
             bolsa["anual"] += valor
         elif tipo == "unico":
             bolsa["adesao"] += valor
     for bolsa in por.values():
-        bolsa["adesao"] = round(bolsa["adesao"], 2)
-        bolsa["mensal"] = round(bolsa["mensal"], 2)
-        bolsa["anual"] = round(bolsa["anual"], 2)
+        for chave in vazio:
+            bolsa[chave] = round(bolsa[chave], 2)
     return por
 
 

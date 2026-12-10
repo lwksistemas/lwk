@@ -176,6 +176,23 @@ def taxa_percentual(parte: int, todo: int):
     return round(parte / todo * 100, 1)
 
 
+def separar_adesao_mensal(linhas) -> dict:
+    """Separa a cobrança única da mensalidade. Outras recorrências ficam de fora."""
+    por: dict = {}
+    for prestadora_id, recorrencia, total in linhas:
+        bolsa = por.setdefault(prestadora_id, {"adesao": 0.0, "mensal": 0.0})
+        valor = float(_num(total))
+        tipo = recorrencia or "unico"
+        if tipo == "mensal":
+            bolsa["mensal"] += valor
+        elif tipo == "unico":
+            bolsa["adesao"] += valor
+    for bolsa in por.values():
+        bolsa["adesao"] = round(bolsa["adesao"], 2)
+        bolsa["mensal"] = round(bolsa["mensal"], 2)
+    return por
+
+
 def indicador(valor, *, tipo: str, disponivel: bool = True, rotulo: str | None = None) -> dict:
     if not disponivel:
         return {"valor": None, "tipo": tipo, "disponivel": False, "rotulo": rotulo or "Não disponível"}

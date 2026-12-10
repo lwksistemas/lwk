@@ -65,6 +65,8 @@ const ROTULOS: Record<string, string> = {
   tempo_resposta: 'Tempo de resposta',
   cumprimento_acoes: 'Cumprimento das ações',
   prestadoras: 'Prestadoras',
+  adesao: 'Adesão das vendas ganhas',
+  valor_mensal: 'Valor mensal das vendas ganhas',
   meta: 'Meta',
 };
 
@@ -126,6 +128,11 @@ export function RelatoriosPainel({
 
   return (
     <div className="space-y-4">
+      {dados.aba === 'prestadoras' ? (
+        <p className="text-xs text-gray-500 dark:text-gray-400">
+          Adesão soma os itens de cobrança única das vendas ganhas. Valor mensal soma só a recorrência mensal. Trimestral, semestral e anual continuam no total de vendas e não entram nessas duas colunas.
+        </p>
+      ) : null}
       {dados.aba === 'notas_fiscais' ? (
         <p className="text-xs text-gray-500 dark:text-gray-400">
           NFS-e emitidas da loja no período. O valor e a média usam só as notas emitidas. As canceladas aparecem na tabela para consulta e não entram na soma. O PDF lista as emitidas e informa as canceladas à parte. O filtro de vendedor não se aplica a esta aba.

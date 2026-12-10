@@ -28,6 +28,8 @@ _ROTULOS = {
     "recebidas": "Comissões recebidas",
     "pendentes": "Pendentes de recebimento",
     "percentual": "Percentual médio",
+    "adesao": "Adesão das vendas ganhas",
+    "valor_mensal": "Valor mensal das vendas ganhas",
 }
 
 

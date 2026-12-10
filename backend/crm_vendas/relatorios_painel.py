@@ -21,6 +21,7 @@ from .relatorios_painel_calc import (
     periodo_equivalente,
     periodo_incompleto,
     repartir_comissoes,
+    separar_adesao_mensal,
     rotulo_do_ponto,
     taxa_percentual,
     texto_conversao,
@@ -529,10 +530,31 @@ def _vendedores(ganhos, leads, inicio, fim, vendedor_id, ve_comissao, pagina, ta
     }
 
 
+def _adesao_e_mensal(ganhos) -> dict:
+    from django.db.models import DecimalField, ExpressionWrapper, F
+
+    from .models import OportunidadeItem
+
+    subtotal = ExpressionWrapper(
+        F("quantidade") * F("preco_unitario"),
+        output_field=DecimalField(max_digits=14, decimal_places=2),
+    )
+    consulta = (
+        OportunidadeItem.objects.filter(oportunidade_id__in=ganhos.values("id"))
+        .values("oportunidade__empresa_prestadora_id", "produto_servico__recorrencia")
+        .annotate(total=Sum(subtotal))
+    )
+    return separar_adesao_mensal(
+        (row["oportunidade__empresa_prestadora_id"], row["produto_servico__recorrencia"], row["total"])
+        for row in consulta
+    )
+
+
 def _prestadoras(ganhos, inicio, fim, prestadora_id, ve_comissao, pagina, tamanho):
     ranking = _ranking(ganhos, "empresa_prestadora_id", "empresa_prestadora__nome", "Sem prestadora")
     if prestadora_id:
         ranking = [item for item in ranking if item["id"] == prestadora_id]
+    partes_valor = _adesao_e_mensal(ganhos)
     total = sum(item["valor"] for item in ranking) or 0
     relatorios = _relatorios(inicio, fim, None, prestadora_id)
     partes = _partes_por_prestadora(ganhos, relatorios) if ve_comissao else {}
@@ -540,9 +562,12 @@ def _prestadoras(ganhos, inicio, fim, prestadora_id, ve_comissao, pagina, tamanh
     linhas = []
     for item in ranking:
         etapa = partes.get(item["id"], vazio)
+        valores = partes_valor.get(item["id"], {"adesao": 0.0, "mensal": 0.0})
         linhas.append({
             "prestadora": item["nome"],
             "vendas": item["valor"],
+            "adesao": valores["adesao"],
+            "valor_mensal": valores["mensal"],
             "quantidade": item["quantidade"],
             "calculadas": item["comissao"] if ve_comissao else None,
             "aguardando_relatorio": etapa["geracao"] if ve_comissao else None,
@@ -556,6 +581,8 @@ def _prestadoras(ganhos, inicio, fim, prestadora_id, ve_comissao, pagina, tamanh
     return {
         "indicadores": {
             "total_vendas": indicador(total, tipo="dinheiro"),
+            "adesao": indicador(round(sum(item["adesao"] for item in linhas), 2), tipo="dinheiro"),
+            "valor_mensal": indicador(round(sum(item["valor_mensal"] for item in linhas), 2), tipo="dinheiro"),
             "quantidade": indicador(sum(item["quantidade"] for item in ranking), tipo="quantidade"),
             "prestadoras": indicador(len(ranking), tipo="quantidade"),
             "calculadas": indicador(sum(item["comissao"] for item in ranking), tipo="dinheiro") if ve_comissao else indisponivel("dinheiro"),
@@ -572,6 +599,8 @@ def _prestadoras(ganhos, inicio, fim, prestadora_id, ve_comissao, pagina, tamanh
             [
                 ("prestadora", "Prestadora"),
                 ("vendas", "Vendas (R$)"),
+                ("adesao", "Adesão (R$)"),
+                ("valor_mensal", "Valor mensal (R$)"),
                 ("quantidade", "Quantidade"),
                 ("calculadas", "Comissões calculadas (R$)"),
                 ("aguardando_relatorio", "Aguardando relatório (R$)"),

@@ -14,6 +14,7 @@ from crm_vendas.relatorios_painel_calc import (
     crescimento_percentual,
     formatar_telefone,
     media_mensal,
+    separar_adesao_mensal,
     meses_considerados,
     periodo_anterior,
     periodo_equivalente,
@@ -63,6 +64,18 @@ class RelatoriosPainelCalcTests(SimpleTestCase):
     def test_conversao_separa_vendas_de_leads(self):
         self.assertEqual(texto_conversao(1, 3), "33,3% (1 de 3)")
         self.assertIsNone(texto_conversao(0, 0))
+
+    def test_adesao_nao_entra_no_valor_mensal(self):
+        partes = separar_adesao_mensal([
+            (1, "unico", "1500.00"),
+            (1, "mensal", "392.50"),
+            (1, "anual", "800.00"),
+            (1, None, "10"),
+            (2, "mensal", "100"),
+        ])
+        self.assertEqual(partes[1], {"adesao": 1510.0, "mensal": 392.5})
+        self.assertEqual(partes[2], {"adesao": 0.0, "mensal": 100.0})
+        self.assertNotIn(800, (partes[1]["adesao"], partes[1]["mensal"]))
 
     def test_comissao_nao_entra_em_duas_etapas(self):
         partes = repartir_comissoes(

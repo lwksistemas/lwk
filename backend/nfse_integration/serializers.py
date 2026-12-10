@@ -128,6 +128,11 @@ class EmitirNFSeSerializer(serializers.Serializer):
         allow_blank=True,
         help_text="cTribNac (6 dígitos) para esta emissão (sobrescreve config da loja)",
     )
+    repasse_id = serializers.IntegerField(
+        required=False,
+        allow_null=True,
+        help_text="Repasse importado do PDF. A nota usa o valor confirmado e não emite o mesmo número de novo.",
+    )
 
     def validate(self, data):
         """Valida que ou conta_id ou dados manuais foram fornecidos."""

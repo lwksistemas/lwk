@@ -21,6 +21,7 @@ import { getCrmApiErrorDetail } from '@/lib/crm-utils';
 import { useCRMConfig } from '@/contexts/CRMConfigContext';
 import { ServicoFields } from './ServicoFields';
 import { ModalFormButtons } from './ModalFormButtons';
+import { descricaoComRepasse, RepassePdfCampo, type RepasseImportado } from './RepassePdfCampo';
 import { ModalEmitirNFSeStepInicio } from './ModalEmitirNFSeStepInicio';
 import { ModalEmitirNFSeTomadorFields } from './ModalEmitirNFSeTomadorFields';
 import { ModalEmitirNFSeEnderecoFields } from './ModalEmitirNFSeEnderecoFields';
@@ -43,6 +44,7 @@ export function ModalEmitirNFSe({ onClose, onSuccess, onRefreshList }: ModalEmit
   const [documentoTomador, setDocumentoTomador] = useState('');
   const [contaBuscaId, setContaBuscaId] = useState('');
   const [formData, setFormData] = useState(NFSE_EMISSAO_INITIAL_FORM);
+  const [repasseId, setRepasseId] = useState<number | null>(null);
 
   const resolverDefaultsServico = async (empresaId: number | null) => {
     const templates = await carregarNfseDescricaoTemplates();
@@ -74,6 +76,19 @@ export function ModalEmitirNFSe({ onClose, onSuccess, onRefreshList }: ModalEmit
   const handleFieldChange = (field: string, value: string | boolean) => {
     setFormData((prev) => ({ ...prev, [field]: value }));
   };
+
+  const aplicarRepasse = (repasse: RepasseImportado) => {
+    setRepasseId(repasse.id);
+    setFormData((prev) => ({
+      ...prev,
+      valor_servicos: repasse.valor,
+      servico_descricao: descricaoComRepasse(prev.servico_descricao, repasse.descricao),
+    }));
+  };
+
+  const repasseCampo = formData.conta_id ? (
+    <RepassePdfCampo prestadoraId={formData.conta_id} onImportado={aplicarRepasse} />
+  ) : null;
 
   const handleContinuarInicio = async () => {
     setErroInicio('');
@@ -143,6 +158,7 @@ export function ModalEmitirNFSe({ onClose, onSuccess, onRefreshList }: ModalEmit
         codigo_servico: formData.codigo_servico || undefined,
         item_lista_servico: formData.item_lista_servico || undefined,
         codigo_tributacao_nacional: formData.codigo_tributacao_nacional || undefined,
+        repasse_id: repasseId || undefined,
       };
 
       const payload =
@@ -223,6 +239,7 @@ export function ModalEmitirNFSe({ onClose, onSuccess, onRefreshList }: ModalEmit
                       <span className="text-gray-500 dark:text-gray-400"> · {formData.tomador_cpf_cnpj}</span>
                     ) : null}
                   </p>
+                  {repasseCampo}
                   <ServicoFields
                     servico_descricao={formData.servico_descricao}
                     valor_servicos={formData.valor_servicos}
@@ -254,7 +271,8 @@ export function ModalEmitirNFSe({ onClose, onSuccess, onRefreshList }: ModalEmit
                     <ModalEmitirNFSeTomadorFields formData={formData} onChange={handleFieldChange} />
                     <ModalEmitirNFSeEnderecoFields formData={formData} onChange={handleFieldChange} />
                   </div>
-                  <div className="min-w-0 lg:border-l lg:border-gray-200 dark:lg:border-gray-700 lg:pl-6">
+                  <div className="min-w-0 lg:border-l lg:border-gray-200 dark:lg:border-gray-700 lg:pl-6 space-y-4">
+                    {repasseCampo}
                     <ServicoFields
                       servico_descricao={formData.servico_descricao}
                       valor_servicos={formData.valor_servicos}
@@ -276,6 +294,7 @@ export function ModalEmitirNFSe({ onClose, onSuccess, onRefreshList }: ModalEmit
                   setStep('inicio');
                   setFonteTomador(null);
                   setError('');
+                  setRepasseId(null);
                 }}
                 onClose={onClose}
               />

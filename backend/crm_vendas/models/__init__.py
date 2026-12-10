@@ -13,6 +13,7 @@ from .leads import Lead
 from .oportunidade_items import OportunidadeItem
 from .oportunidade_notas import OportunidadeNota
 from .oportunidades import Oportunidade
+from .repasse import RepassePrestadora
 from .templates import ContratoTemplate, NfseDescricaoTemplate, PropostaTemplate
 from .vendedores import Vendedor, VendedorCategoriaComissao
 
@@ -37,6 +38,7 @@ __all__ = [
     "Proposta",
     "PropostaTemplate",
     "RecorrenciaFinanceiroCRM",
+    "RepassePrestadora",
     "RelatorioComissao",
     "Vendedor",
     "VendedorCategoriaComissao",

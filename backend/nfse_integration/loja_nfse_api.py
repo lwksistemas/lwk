@@ -603,6 +603,10 @@ def processar_emissao_nfse_loja_sync(
             loja_id=loja_id, numero_rps=int(numero_reservado), status="emitida",
         ).first()
         if ja_emitida:
+            if validated_data.get("repasse_id"):
+                from crm_vendas.repasse_service import vincular_repasse_na_nota
+
+                vincular_repasse_na_nota(loja_id, int(validated_data["repasse_id"]), ja_emitida.id)
             return (
                 {
                     "success": True,
@@ -637,6 +641,10 @@ def processar_emissao_nfse_loja_sync(
             numero_nf=resultado["numero_nf"],
         ).first()
         if nfse:
+            if validated_data.get("repasse_id") and nfse.status == "emitida":
+                from crm_vendas.repasse_service import vincular_repasse_na_nota
+
+                vincular_repasse_na_nota(loja_id, int(validated_data["repasse_id"]), nfse.id)
             body = {
                 "success": True,
                 "message": "NFS-e emitida com sucesso",
@@ -689,6 +697,18 @@ def processar_emissao_nfse_loja(
     )
     if motivo_codigo:
         return {"success": False, "error": motivo_codigo}, status.HTTP_400_BAD_REQUEST
+
+    if validated_data.get("repasse_id"):
+        from crm_vendas.repasse_service import RepasseIndisponivel, exigir_repasse_para_nota
+
+        try:
+            exigir_repasse_para_nota(
+                loja_id,
+                int(validated_data["repasse_id"]),
+                validated_data.get("conta_id"),
+            )
+        except RepasseIndisponivel as exc:
+            return {"success": False, "error": str(exc)}, status.HTTP_400_BAD_REQUEST
 
     tomador = montar_dados_tomador_nfse(validated_data, loja_id)
     try:

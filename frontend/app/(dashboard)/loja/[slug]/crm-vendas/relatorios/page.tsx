@@ -77,6 +77,7 @@ function tipoPdf(aba: AbaRelatorio, restrito: boolean): string {
   if (aba === 'comissoes') return 'comissoes';
   if (aba === 'notas_fiscais') return 'nfse_emitidas';
   if (aba === 'qualidade') return 'negociacao_ganhos';
+  if (aba === 'prestadoras') return 'prestadoras';
   return restrito ? 'vendas_vendedor' : 'vendas_total';
 }
 

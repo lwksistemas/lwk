@@ -119,6 +119,17 @@ def gerar_relatorio(request):
                 data_fim_custom=data_fim_custom,
             )
             filename = f"relatorio_controle_qualidade_{periodo_label}.pdf"
+        elif tipo == "prestadoras":
+            from .relatorios_prestadoras_pdf import gerar_relatorio_prestadoras
+
+            pdf_buffer = gerar_relatorio_prestadoras(request, {
+                "periodo": periodo,
+                "data_inicio": data_inicio_custom,
+                "data_fim": data_fim_custom,
+                "vendedor_id": vendedor_id,
+                "empresa_prestadora_id": empresa_prestadora_id,
+            })
+            filename = f"relatorio_prestadoras_{periodo_label}.pdf"
         elif tipo == "vendas_leads":
             from .relatorios_vendas_leads_pdf import gerar_relatorio_vendas_leads
 
@@ -148,7 +159,10 @@ def gerar_relatorio(request):
             if not user_email:
                 return Response({"detail": "Usuário não possui email cadastrado."}, status=400)
 
-            assunto = "Notas fiscais emitidas" if tipo == "nfse_emitidas" else "Relatório de Vendas"
+            assunto = {
+                "nfse_emitidas": "Notas fiscais emitidas",
+                "prestadoras": "Relatório de prestadoras",
+            }.get(tipo, "Relatório de Vendas")
             email = create_email_message(
                 subject=f"{assunto} - {loja.nome}",
                 body=f"Segue em anexo o relatório solicitado.\n\nPeríodo: {periodo}\nTipo: {tipo}",

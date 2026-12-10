@@ -22,6 +22,7 @@ export interface NFSe {
   asaas_invoice_id?: string;
   erro?: string;
   pdf_url?: string;
+  tem_repasse?: boolean;
 }
 
 export type NfseLojaRowHandlers = {

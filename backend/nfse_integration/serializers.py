@@ -9,6 +9,7 @@ class NFSeSerializer(serializers.ModelSerializer):
     """Serializer para NFS-e."""
 
     valor_liquido = serializers.SerializerMethodField()
+    tem_repasse = serializers.SerializerMethodField()
     provedor_display = serializers.CharField(source="get_provedor_display", read_only=True)
     status_display = serializers.CharField(source="get_status_display", read_only=True)
 
@@ -22,6 +23,7 @@ class NFSeSerializer(serializers.ModelSerializer):
             "servico_codigo", "servico_descricao",
             "provedor", "provedor_display",
             "status", "status_display",
+            "tem_repasse",
             "pdf_url", "xml_url",
             "observacoes", "erro",
             "asaas_invoice_id", "asaas_payment_id",
@@ -38,6 +40,12 @@ class NFSeSerializer(serializers.ModelSerializer):
     def get_valor_liquido(self, obj):
         """Retorna valor líquido (valor - ISS)."""
         return float(obj.get_valor_liquido())
+
+    def get_tem_repasse(self, obj):
+        marcado = getattr(obj, "tem_repasse", None)
+        if marcado is not None and not callable(marcado):
+            return bool(marcado)
+        return False
 
 
 class EmitirNFSeSerializer(serializers.Serializer):

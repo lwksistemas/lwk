@@ -1,6 +1,6 @@
 'use client';
 
-import { Download, FileText, Link, Mail, MessageCircle, RefreshCw, Trash2, XCircle } from 'lucide-react';
+import { Download, FileText, Link, Mail, MessageCircle, Receipt, RefreshCw, Trash2, XCircle } from 'lucide-react';
 import { useState } from 'react';
 import apiClient from '@/lib/api-client';
 import { getCrmApiErrorDetail } from '@/lib/crm-utils';
@@ -9,6 +9,8 @@ import { formatDateTime } from '@/lib/financeiro-helpers';
 import { NfseProvedorBadge } from '@/components/nfse/NfseProvedorBadge';
 import { NfseStatusBadge } from '@/components/nfse/NfseStatusBadge';
 import {
+  blobFromApiData,
+  downloadBlobFile,
   downloadNfseXmlBlob,
   nfsePodeBaixar,
   nfsePodeCancelar,
@@ -176,6 +178,26 @@ function NfseLojaRow({
               >
                 <FileText size={16} />
               </button>
+              {nf.tem_repasse ? (
+                <button
+                  type="button"
+                  title="Baixar PDF do repasse"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    void apiClient.get(`/crm-vendas/repasses/nota/${nf.id}/pdf/`, { responseType: 'blob' })
+                      .then((res) => {
+                        const disposto = String(res.headers?.['content-disposition'] || '');
+                        const nome = /filename="([^"]+)"/.exec(disposto)?.[1] || `repasse_nf_${nf.numero_nf || nf.id}.pdf`;
+                        downloadBlobFile(blobFromApiData(res.data, 'application/pdf'), nome);
+                      })
+                      .catch(() => toast.error('PDF do repasse não disponível'));
+                  }}
+                  className="p-1.5 text-gray-600 hover:text-amber-700 hover:bg-amber-50 dark:hover:bg-amber-900/20 rounded"
+                >
+                  <Receipt size={16} />
+                </button>
+              ) : null}
               <button
                 type="button"
                 title="Baixar XML"

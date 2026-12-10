@@ -74,7 +74,15 @@ class NFSeViewSet(viewsets.ReadOnlyModelViewSet):
         if not loja_id:
             return NFSe.objects.none()
 
-        queryset = NFSe.objects.filter(loja_id=loja_id).order_by("-data_emissao")
+        from django.db.models import Exists, OuterRef
+
+        from crm_vendas.models import RepassePrestadora
+
+        queryset = NFSe.objects.filter(loja_id=loja_id).annotate(
+            tem_repasse=Exists(
+                RepassePrestadora.objects.filter(loja_id=loja_id, nfse_id=OuterRef("pk")),
+            ),
+        ).order_by("-data_emissao")
 
         status_filter = self.request.query_params.get("status")
         if status_filter:

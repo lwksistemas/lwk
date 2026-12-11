@@ -1,5 +1,4 @@
 """Datas do comprovante no fuso da clínica."""
-import re
 def _agora_recibo():
     """Momento atual (aware) para a data de emissão do recibo."""
     from django.utils import timezone as dj_tz

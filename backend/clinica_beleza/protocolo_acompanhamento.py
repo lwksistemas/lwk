@@ -18,11 +18,6 @@ _STATUS_ABERTO = (
 )
 
 
-def agendamentos_vivos(contrato) -> list:
-    return [
-        item for item in contrato.agendamentos.all()
-        if item.status not in _STATUS_IGNORADO
-    ]
 
 
 def contrato_tem_agendamento_vivo(contrato) -> bool:

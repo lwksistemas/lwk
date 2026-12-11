@@ -5,37 +5,11 @@ import html
 import re
 
 from .context import (
-    _linha_documento_loja,
-    _linha_tel_cep,
-    _linhas_descontos_recibo,
-    _linhas_taxa_consulta_recibo,
     _obter_dados_contexto,
-    aviso_exibido_recibo,
-    comprovante_sem_cobranca,
-    conta_com_saldo_recibo,
     cor_primaria_recibo,
-    custeado_pela_clinica,
-    formas_detalhadas_recibo,
-    linha_valor_com_desconto_recibo,
-    linha_vencimento_recibo,
-    linhas_local_convenio_recibo,
-    linhas_protocolo_informativo,
-    procedimentos_exibidos_recibo,
-    produtos_exibidos_recibo,
-    recebido_a_maior_recibo,
     reconciliar_conta_recibo,
-    rotulo_forma_recibo,
-    nota_documento_recibo,
-    rotulo_numero_recibo,
-    rotulo_situacao_recibo,
-    rotulo_subtotal_recibo,
-    rotulo_total_recibo,
-    rotulo_valor_conta_recibo,
     situacao_comprovante_recibo,
-    situacao_recibo,
-    texto_cadastro_recibo,
     tinta_recibo,
-    titulo_recibo,
 )
 from .cartao import CartaoRecibo, montar_cartao
 from .moeda import formatar_moeda_recibo

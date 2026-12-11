@@ -94,7 +94,6 @@ def serializar_nota(nota) -> dict:
 def guardar_xml(xml_content: bytes, *, loja_id: int | None, origem: str) -> dict:
     """Grava ou atualiza a nota como pendente. Recusa destinatário diferente e nota já importada."""
     from .estoque_xml_import_service import parse_nfe_xml
-    from .models import NotaEntradaNfe
 
     parsed = parse_nfe_xml(xml_content)
     chave = parsed.get("chave") or ""

@@ -26,7 +26,6 @@ from .termos_consentimento_service import (
     reativar_termo_template,
     resumo_biblioteca_termos,
     serializar_versao_template,
-    template_tem_documentos_atendimento,
     ultima_versao_template,
 )
 from .views_base import GetObjectMixin, resolve_loja_id_from_request

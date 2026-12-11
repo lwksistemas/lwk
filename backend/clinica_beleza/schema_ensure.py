@@ -2,7 +2,6 @@
 """
 import logging
 from collections.abc import Iterable
-from contextlib import suppress
 
 from django.db import connections
 

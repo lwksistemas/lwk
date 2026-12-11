@@ -14,7 +14,7 @@ import {
   toggleDiaIso,
   validateBloqueioForm,
   weekdaySegundaZero,
-} from "@/components/clinica-beleza/modal-bloqueio-horario/modal-bloqueio-horario-utils";
+} from "@/components/shared/agenda/modal-bloqueio-horario/modal-bloqueio-horario-utils";
 
 describe("resolveMotivoBloqueio", () => {
   it("usa tipo, outro ou fallback", () => {

@@ -44,9 +44,7 @@ def calcular_resultado_equipamentos(
 ) -> dict:
     from .models import (
         CategoriaProcedimento,
-        EquipamentoCategoria,
         EquipamentoClinica,
-        EquipamentoProcedimento,
         LocacaoEquipamento,
         Procedure,
         Professional,

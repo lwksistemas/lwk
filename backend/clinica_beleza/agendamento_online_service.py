@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import logging
 from datetime import datetime, timedelta, time
-from decimal import Decimal
 
 from django.db.models import F, Value
 from django.db.models.functions import Coalesce, Replace
@@ -25,7 +24,6 @@ from .agenda_service import (
 from .duracao_consulta import calcular_duracao_novo_agendamento, tempo_consulta_base_minutos
 from .models import (
     AgendamentoOnlineConfig,
-    AgendamentoOnlineHorario,
     AgendamentoOnlineProcedimento,
     AgendamentoOnlineProfissional,
     Appointment,
@@ -59,15 +57,6 @@ def config_publica_ativa(loja_id: int) -> AgendamentoOnlineConfig | None:
         return None
     cfg = AgendamentoOnlineConfig.objects.filter(loja_id=loja_id, ativo=True).first()
     return cfg
-
-
-def _hm(t: time) -> str:
-    return t.strftime("%H:%M")
-
-
-def _parse_hm(value: str) -> time:
-    h, m = (value or "00:00")[:5].split(":")
-    return time(int(h), int(m))
 
 
 def _digits_expr(field: str):

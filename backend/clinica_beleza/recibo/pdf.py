@@ -6,34 +6,10 @@ import logging
 from .context import (
     _linha_documento_loja,
     _linha_tel_cep,
-    _linhas_descontos_recibo,
-    _linhas_taxa_consulta_recibo,
-    aviso_exibido_recibo,
-    comprovante_sem_cobranca,
-    conta_com_saldo_recibo,
-    cor_primaria_recibo,
-    custeado_pela_clinica,
-    formas_detalhadas_recibo,
-    linha_valor_com_desconto_recibo,
-    linha_vencimento_recibo,
-    linhas_local_convenio_recibo,
-    linhas_protocolo_informativo,
-    procedimentos_exibidos_recibo,
-    produtos_exibidos_recibo,
-    recebido_a_maior_recibo,
     reconciliar_conta_recibo,
-    rotulo_forma_recibo,
-    nota_documento_recibo,
-    rotulo_numero_recibo,
-    rotulo_situacao_recibo,
-    rotulo_subtotal_recibo,
-    rotulo_total_recibo,
-    rotulo_valor_conta_recibo,
     situacao_comprovante_recibo,
-    situacao_recibo,
     texto_cadastro_recibo,
     tinta_recibo,
-    titulo_recibo,
 )
 from .cartao import montar_cartao, saldo_recibo
 from .moeda import formatar_moeda_recibo
@@ -360,7 +336,6 @@ def _cartao_recibo_pdf(ctx, col_w, mm_unit):
     s_th_r = estilo("thr", fontName="Helvetica-Bold", fontSize=8, leading=11, alignment=TA_RIGHT)
     s_td = estilo("td", fontSize=9, leading=11, spaceBefore=0, spaceAfter=0)
     s_td_r = estilo("tdr", fontSize=9, leading=11, alignment=TA_RIGHT, spaceBefore=0, spaceAfter=0)
-    s_esq = estilo("esq", alignment=TA_RIGHT, textColor=cinza)
     s_dir = estilo("dir", fontName="Helvetica-Bold", alignment=TA_RIGHT)
     s_rotulo = estilo("rotulo", fontName="Helvetica-Bold", fontSize=12, leading=15, textColor=cor)
     s_pill = estilo("pill", fontName="Helvetica-Bold", fontSize=13, leading=16, alignment=TA_CENTER, textColor=colors.white)
@@ -489,7 +464,6 @@ def _cartao_recibo_pdf(ctx, col_w, mm_unit):
     story.append(caixa([[linhas_cliente]], fundo, paddings=(6, 6, 10, 10)))
 
     situacao = c.situacao
-    custeio = c.custeio
     comprovante = c.comprovante
     produtos = c.produtos
     servicos = [(f"• {label}", valor, "1") for label, valor in c.taxas]

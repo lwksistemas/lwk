@@ -1,6 +1,5 @@
 """Conta e textos do comprovante. Os nomes antigos continuam neste módulo."""
 from .conta_recibo import (
-    _descontos_conhecidos_recibo,
     _linhas_descontos_recibo,
     linha_valor_com_desconto_recibo,
     linhas_protocolo_informativo,

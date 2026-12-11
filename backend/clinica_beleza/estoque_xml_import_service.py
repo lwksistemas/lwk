@@ -8,7 +8,6 @@ import logging
 from datetime import date
 from decimal import Decimal, InvalidOperation
 
-import defusedxml.ElementTree as ET
 
 from core.nfe.xml_parser import (  # noqa: F401
     NFE_NS,

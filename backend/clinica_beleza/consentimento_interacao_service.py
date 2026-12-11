@@ -14,8 +14,6 @@ from django.utils import timezone
 from .consentimento_service import sincronizar_status_consulta
 from .models import ConsultaTermoInteracao, ConsultaTermoProcedimento
 from .termos_consentimento_service import (
-    ACAO_DUVIDAS,
-    ACAO_RECUSA,
     DUVIDAS_MAX_LEN,
 )
 
@@ -191,5 +189,3 @@ def notificar_profissional_duvida(termo_proc, texto: str, loja_id: int) -> None:
         logger.warning("WhatsApp da dúvida do termo falhou: %s", err)
 
 
-def acao_para_status(acao: str) -> str:
-    return STATUS_DUVIDAS if acao == ACAO_DUVIDAS else STATUS_RECUSADO if acao == ACAO_RECUSA else ""

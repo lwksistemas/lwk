@@ -6,7 +6,6 @@ from dataclasses import dataclass
 from datetime import timedelta
 from urllib.parse import quote
 
-from django.conf import settings
 from django.core.signing import BadSignature, dumps, loads
 from django.utils import timezone
 

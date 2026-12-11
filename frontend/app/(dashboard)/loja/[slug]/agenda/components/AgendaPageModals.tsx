@@ -1,4 +1,4 @@
-import { ModalBloqueioHorario } from "@/components/clinica-beleza/modal-bloqueio-horario/ModalBloqueioHorario";
+import { ModalBloqueioHorario } from "@/components/shared/agenda/modal-bloqueio-horario/ModalBloqueioHorario";
 import { ModalConflitoAgenda } from "@/components/clinica-beleza/ModalConflitoAgenda";
 import { ModalCriarAgendamento } from "@/components/clinica-beleza/ModalCriarAgendamento";
 import type { AgendaEventData } from "@/lib/clinica-beleza-agenda-types";

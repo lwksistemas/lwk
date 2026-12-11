@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { deveReportarErroApiParaSuporte } from "./erro-api-suporte";
+import { deveReportarErroApiParaSuporte } from "@/lib/shared/api/erro-api-suporte";
 
 describe("deveReportarErroApiParaSuporte", () => {
   it("não reporta recusa de negócio 400/422", () => {

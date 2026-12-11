@@ -158,12 +158,6 @@ def _taxa_configurada_da_loja(loja_id):
     return taxa_avaliacao_configurada(loja_id)
 
 
-def _taxa_do_atendimento(local, nome_agenda, loja_id):
-    from ..retorno_service import resolver_taxa_atendimento
-
-    return resolver_taxa_atendimento(local, nome_agenda, _taxa_configurada_da_loja(loja_id))
-
-
 def _valor_consulta(appointment, consulta=None):
     """Valor padrão da taxa de consulta ao criar registro (procedimentos têm valores à parte)."""
     local = None

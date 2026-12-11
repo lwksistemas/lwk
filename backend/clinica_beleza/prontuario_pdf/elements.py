@@ -600,7 +600,6 @@ def _build_atendimento_resumo_chunks(consulta, styles) -> list[list]:
     (ficam na seção Evolução). Inclui notas, produtos de estoque, fotos e
     referências Memed — mesmos vínculos por consulta_id do PDF individual.
     """
-    from reportlab.platypus import KeepTogether
 
     from clinica_beleza.models import (
         ConsultaProdutoUtilizado,

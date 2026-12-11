@@ -148,7 +148,7 @@ def emitir_nfse_consulta_manual(consulta, payment, *, loja=None) -> dict[str, An
 
     try:
         return _emitir_nfse_consulta_com_config(consulta, payment, config, loja=loja)
-    except Exception as exc:
+    except Exception:
         from nfse_integration.mensagens_erro import ERR_NFSE_EMISSAO
 
         logger.exception("Falha ao emitir NFS-e manual da consulta %s", consulta.id)

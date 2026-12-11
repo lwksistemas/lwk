@@ -110,8 +110,6 @@ def _ciente(dt: datetime) -> datetime:
     return dt
 
 
-def _rotulo_quando(dt: datetime) -> str:
-    return timezone.localtime(dt).strftime("%d/%m/%Y %H:%M")
 
 
 def agenda_pede_protocolo(nome_agenda) -> bool:

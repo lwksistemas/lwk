@@ -215,7 +215,6 @@ def _build_pdf(
 
     vinho = colors.HexColor("#8B3D52")
     fundo = colors.HexColor("#f8eef1")
-    borda = colors.HexColor("#e5e7eb")
 
     buffer = io.BytesIO()
     top_margin = 3.2 * cm if com_timbrado else 1.2 * cm

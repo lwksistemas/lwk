@@ -391,15 +391,6 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
     return () => mq.removeEventListener("change", sync);
   }, []);
 
-  useEffect(() => {
-    const digits = apenasDigitos(cpf);
-    if (digits.length < 11) {
-      ultimaConsultaRef.current = "";
-      setPacienteEncontrado(false);
-      setStatusPaciente("");
-    }
-  }, [cpf]);
-
   const mostrarNovidadesLayout = novidadesAtivo && novidades.length > 0 && step < 7;
 
   useEffect(() => {
@@ -914,9 +905,6 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
     setEmail("");
     setNascimento("");
     setAceite(false);
-    setStatusPaciente("");
-    setPacienteEncontrado(false);
-    ultimaConsultaRef.current = "";
     confirmacaoTokenRef.current = "";
     setProtocoloCopiado(false);
     setBaixandoPdf(false);

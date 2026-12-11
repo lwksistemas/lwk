@@ -37,7 +37,7 @@ class ConsultaListView(APIView):
 
         qs = Consulta.objects.select_related(
             "patient", "professional", "procedure", "protocol", "appointment",
-            "appointment__nome_agenda",
+            "appointment__nome_agenda", "local_atendimento", "appointment__local_atendimento",
         ).prefetch_related(
             "appointment__appointment_procedures__procedure__termo_template",
             "appointment__payment_set",

@@ -7,13 +7,36 @@ from typing import Any
 logger = logging.getLogger(__name__)
 
 
+def carregar_contexto_retorno(loja_id: int) -> dict[str, Any] | None:
+    """Config e regras de retorno da loja, lidas uma vez para uma listagem inteira."""
+    try:
+        from clinica_beleza.models import RetornoProcedimentoRegra
+        from clinica_beleza.retorno_service import get_agenda_retorno_config
+
+        config = get_agenda_retorno_config(loja_id)
+        regras: dict[int, list] = {}
+        if config.retorno_procedimento_ativo:
+            for regra in RetornoProcedimentoRegra.objects.filter(
+                loja_id=loja_id, is_active=True,
+            ).select_related("procedure"):
+                regras.setdefault(int(regra.procedure_id), []).append(regra)
+        return {"config": config, "regras_por_procedimento": regras}
+    except Exception:
+        logger.exception("Erro ao carregar retorno da loja_id=%s", loja_id)
+        return None
+
+
 def montar_info_retorno_recibo(
     consulta,
     appointment=None,
     *,
     loja_id: int | None = None,
+    contexto_retorno: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Monta valor de tabela da consulta, prazo e texto de aviso para o recibo.
+
+    ``contexto_retorno`` (de ``carregar_contexto_retorno``) evita reler a config
+    e as regras a cada item de uma listagem.
 
     Retorno:
       retorno_gratuito, taxa_consulta_referencia, retorno_dias, retorno_tipo, retorno_aviso
@@ -61,6 +84,7 @@ def montar_info_retorno_recibo(
         retorno_gratuito=retorno_gratuito,
         retorno_tipo=retorno_tipo,
         taxa_referencia=info["taxa_consulta_referencia"],
+        contexto_retorno=contexto_retorno,
     )
     info["retorno_dias"] = dias
     info["retorno_aviso"] = aviso
@@ -89,6 +113,7 @@ def _resolver_prazo_e_aviso(
     retorno_gratuito: bool,
     retorno_tipo: str,
     taxa_referencia: float = 0.0,
+    contexto_retorno: dict[str, Any] | None = None,
 ) -> tuple[int | None, str]:
     del taxa_referencia  # a linha de desconto usa o valor lançado, não a tabela do local
     try:
@@ -102,11 +127,14 @@ def _resolver_prazo_e_aviso(
         logger.exception("Erro ao importar módulos de retorno para recibo")
         return None, ""
 
-    try:
-        config = get_agenda_retorno_config(loja_id)
-    except Exception:
-        logger.exception("Erro ao ler config de retorno loja_id=%s", loja_id)
-        return None, ""
+    if contexto_retorno is not None:
+        config = contexto_retorno["config"]
+    else:
+        try:
+            config = get_agenda_retorno_config(loja_id)
+        except Exception:
+            logger.exception("Erro ao ler config de retorno loja_id=%s", loja_id)
+            return None, ""
 
     proc_ids: set[int] = set()
     if appointment is not None:
@@ -116,13 +144,17 @@ def _resolver_prazo_e_aviso(
 
     regras = []
     if config.retorno_procedimento_ativo and proc_ids:
-        regras = list(
-            RetornoProcedimentoRegra.objects.filter(
-                loja_id=loja_id,
-                is_active=True,
-                procedure_id__in=proc_ids,
-            ).select_related("procedure"),
-        )
+        if contexto_retorno is not None:
+            por_proc = contexto_retorno["regras_por_procedimento"]
+            regras = [regra for pid in sorted(proc_ids) for regra in por_proc.get(pid, [])]
+        else:
+            regras = list(
+                RetornoProcedimentoRegra.objects.filter(
+                    loja_id=loja_id,
+                    is_active=True,
+                    procedure_id__in=proc_ids,
+                ).select_related("procedure"),
+            )
 
     dias_proc = max((int(r.dias_retorno) for r in regras), default=0) if regras else 0
     nomes_proc = [r.procedure.nome for r in regras if getattr(r, "procedure", None)]

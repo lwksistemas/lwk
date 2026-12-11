@@ -193,9 +193,21 @@ class ConsultaSerializer(TenantQuerysetMixin, serializers.ModelSerializer):
         cache = self.context.setdefault("_info_retorno_recibo", {})
         key = getattr(obj, "pk", None) or id(obj)
         if key not in cache:
-            from clinica_beleza.recibo.retorno_info import montar_info_retorno_recibo
+            from clinica_beleza.recibo.retorno_info import (
+                carregar_contexto_retorno,
+                montar_info_retorno_recibo,
+            )
 
-            cache[key] = montar_info_retorno_recibo(obj, getattr(obj, "appointment", None))
+            # Config e regras de retorno: uma leitura por loja na listagem inteira.
+            por_loja = self.context.setdefault("_contexto_retorno_por_loja", {})
+            loja_id = getattr(obj, "loja_id", None)
+            if loja_id and loja_id not in por_loja:
+                por_loja[loja_id] = carregar_contexto_retorno(loja_id)
+            cache[key] = montar_info_retorno_recibo(
+                obj,
+                getattr(obj, "appointment", None),
+                contexto_retorno=por_loja.get(loja_id),
+            )
         return cache[key]
 
     def get_retorno_dias_prazo(self, obj):

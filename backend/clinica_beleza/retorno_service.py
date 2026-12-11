@@ -150,7 +150,9 @@ def _procedure_ids_from_appointment(appointment) -> set[int]:
     if getattr(appointment, "procedure_id", None):
         ids.add(int(appointment.procedure_id))
     try:
-        for ap in appointment.appointment_procedures.select_related("procedure").all():
+        # Só o procedure_id importa; .all() puro aproveita o prefetch da listagem
+        # (select_related aqui criava uma query nova por agendamento).
+        for ap in appointment.appointment_procedures.all():
             ids.add(int(ap.procedure_id))
     except Exception:
         logger.exception("Erro ao ler procedimentos do agendamento %s", appointment.id)

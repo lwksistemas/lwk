@@ -5,7 +5,7 @@ from rest_framework.views import APIView
 
 from tenants.middleware import get_current_loja_id
 
-from .dominio_status_service import IP_DNS_LWK, checar_dns, status_host
+from .dominio_status_service import IP_DNS_LWK, checar_dns, status_host, status_host_invalido
 from .permissions import CLINICA_ADMIN
 
 MSG_UPGRADE = (
@@ -128,10 +128,8 @@ class DominioProprioStatusView(APIView):
             return Response({"error": "Contexto de loja não encontrado"}, status=status.HTTP_404_NOT_FOUND)
 
         data = request.data or {}
-        from core.loja_public_url import normalizar_host
-
-        app_h = normalizar_host(data.get("dominio_app") or getattr(loja, "dominio_app", "") or "")
-        pub_h = normalizar_host(
+        raw_app = data.get("dominio_app") or getattr(loja, "dominio_app", "") or ""
+        raw_pub = (
             data.get("dominio_publico")
             or data.get("dominio_customizado")
             or getattr(loja, "dominio_customizado", "")
@@ -140,10 +138,20 @@ class DominioProprioStatusView(APIView):
         return Response(
             {
                 "ip_dns": IP_DNS_LWK,
-                "app": status_host(app_h, tipo="app", ip_esperado=IP_DNS_LWK),
-                "publico": status_host(pub_h, tipo="publico", ip_esperado=IP_DNS_LWK),
+                "app": _status_validado(raw_app, loja=loja, campo="dominio_app", tipo="app"),
+                "publico": _status_validado(raw_pub, loja=loja, campo="dominio_customizado", tipo="publico"),
             }
         )
+
+
+def _status_validado(raw, *, loja, campo: str, tipo: str) -> dict:
+    """Mesma validação do salvamento antes de qualquer consulta de rede."""
+    from core.loja_public_url import normalizar_host
+
+    host, err = _validar_host_campo(raw, loja=loja, campo=campo)
+    if err:
+        return status_host_invalido(normalizar_host(str(raw)), tipo=tipo, mensagem=err)
+    return status_host(host or "", tipo=tipo, ip_esperado=IP_DNS_LWK)
 
 
 def _loja_atual():

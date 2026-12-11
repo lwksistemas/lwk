@@ -431,6 +431,26 @@ def planilha_resultado(resultado: dict) -> bytes:
         "" if totais.get("margem") is None else totais.get("margem"),
         "",
     ])
+    atendimentos = []
+    for grupo in resultado.get("grupos") or []:
+        for locacao in grupo["locacoes"]:
+            for item in locacao.get("atendimentos") or []:
+                atendimentos.append([
+                    locacao.get("nome") or "",
+                    item.get("data") or "",
+                    item.get("cliente") or "",
+                    item.get("profissional") or "",
+                    item.get("procedimento") or "",
+                    item.get("valor") or "",
+                    item.get("desconto") or "",
+                    item.get("recebido") or "",
+                    item.get("a_receber") or "",
+                ])
+    if atendimentos:
+        linhas.append([])
+        linhas.append(["Atendimentos"])
+        linhas.append(["Equipamento", "Data", "Cliente", "Profissional", "Procedimento", "Valor", "Desconto", "Recebido", "A receber"])
+        linhas.extend(atendimentos)
     pendencias = resultado.get("inconsistencias") or []
     if pendencias:
         resumo = resultado.get("pendencias") or {}

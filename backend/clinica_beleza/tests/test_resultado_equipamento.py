@@ -236,6 +236,8 @@ class ResultadoEquipamentoTests(TestCase):
             "Documento de uso interno",
             "Página 1",
             "Emitido em",
+            "Cliente teste",
+            "Atendimentos",
         ):
             self.assertIn(trecho, texto)
         self.assertNotIn("Harmonis", texto)
@@ -243,7 +245,7 @@ class ResultadoEquipamentoTests(TestCase):
         planilha = planilha_resultado(resultado)
         self.assertTrue(planilha.startswith(b"PK"))
         xml = _planilha_xml(planilha)
-        for trecho in ("24800.00", "9000.00", "15800.00", "63.71", "64.29", "62.96", "ULTRAFORMER", "ETERIA"):
+        for trecho in ("24800.00", "9000.00", "15800.00", "63.71", "64.29", "62.96", "ULTRAFORMER", "ETERIA", "Cliente teste"):
             self.assertIn(trecho, xml)
         folha = BytesIO()
         timbre = pdf_canvas.Canvas(folha, pagesize=A4)

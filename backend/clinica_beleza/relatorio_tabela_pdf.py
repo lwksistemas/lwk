@@ -1133,8 +1133,59 @@ def _resumo_pendencias(resultado: dict, largura: float, secao_style, styles) -> 
     return elementos
 
 
+def _data_br(valor) -> str:
+    texto = str(valor or "")[:10]
+    if len(texto) == 10 and texto[4] == "-" and texto[7] == "-":
+        return f"{texto[8:10]}/{texto[5:7]}/{texto[0:4]}"
+    return texto or "—"
+
+
+def _atendimentos_pdf(resultado: dict, largura: float, secao_style) -> list:
+    """Cada atendimento finalizado sai com o nome do cliente. O comprovante da locadora não usa esta lista."""
+    blocos = []
+    for grupo in resultado.get("grupos") or []:
+        for locacao in grupo.get("locacoes") or []:
+            atendimentos = locacao.get("atendimentos") or []
+            if not atendimentos:
+                continue
+            if not blocos:
+                blocos.append(Spacer(1, 3 * mm))
+                blocos.append(Paragraph("Atendimentos", secao_style))
+            blocos.append(Paragraph(
+                f'{locacao.get("nome") or "—"} · {locacao.get("periodo") or "—"}',
+                ParagraphStyle("ResEqAtTitulo", fontName="Helvetica-Bold", fontSize=8, leading=11, textColor=colors.HexColor("#111827")),
+            ))
+            cabecalhos = ["Data", "Cliente", "Profissional", "Procedimento", "Valor", "Desconto", "Recebido", "A receber"]
+            dados = [[_paragrafo(titulo, tamanho=6.5, negrito=True, cor=colors.HexColor("#4b5563")) for titulo in cabecalhos]]
+            for item in atendimentos:
+                dados.append([
+                    _paragrafo(_data_br(item.get("data")), tamanho=6.5),
+                    _paragrafo(item.get("cliente") or "—", tamanho=6.5, negrito=True),
+                    _paragrafo(item.get("profissional") or "—", tamanho=6.5),
+                    _paragrafo(item.get("procedimento") or "—", tamanho=6.5),
+                    _paragrafo(_fmt_moeda(item.get("valor")), tamanho=6.5, direita=True),
+                    _paragrafo(_fmt_moeda(item.get("desconto")), tamanho=6.5, direita=True),
+                    _paragrafo(_fmt_moeda(item.get("recebido")), tamanho=6.5, direita=True),
+                    _paragrafo(_fmt_moeda(item.get("a_receber")), tamanho=6.5, direita=True),
+                ])
+            pesos = [0.11, 0.20, 0.16, 0.17, 0.09, 0.09, 0.09, 0.09]
+            tabela = Table(dados, colWidths=[largura * peso for peso in pesos], repeatRows=1)
+            tabela.setStyle(TableStyle([
+                ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#f3f4f6")),
+                ("VALIGN", (0, 0), (-1, -1), "TOP"),
+                ("GRID", (0, 0), (-1, -1), 0.25, colors.HexColor("#e5e7eb")),
+                ("TOPPADDING", (0, 0), (-1, -1), 2),
+                ("BOTTOMPADDING", (0, 0), (-1, -1), 2),
+                ("LEFTPADDING", (0, 0), (-1, -1), 2),
+                ("RIGHTPADDING", (0, 0), (-1, -1), 2),
+            ]))
+            blocos.append(tabela)
+            blocos.append(Spacer(1, 2 * mm))
+    return blocos
+
+
 def gerar_pdf_resultado_equipamentos(*, resultado: dict, loja, data_inicio: date | None, data_fim: date | None) -> BytesIO:
-    """Resumo interno no papel timbrado da loja. Não leva paciente nem o resultado da clínica para o comprovante da locadora."""
+    """Relatório interno, com o nome do cliente em cada atendimento. O comprovante da locadora não leva essa lista."""
     tipo_cab, dados_cab = _resolver_cabecalho(loja.id)
     com_timbrado = tipo_cab == "timbrado"
     topo = get_top_margin(loja.id)
@@ -1198,6 +1249,7 @@ def gerar_pdf_resultado_equipamentos(*, resultado: dict, loja, data_inicio: date
         elements.append(Paragraph("Nenhuma locação no período selecionado.", styles["Normal"]))
     else:
         elements.append(_tabela_resultado_pdf(resultado, largura))
+    elements.extend(_atendimentos_pdf(resultado, largura, secao_style))
     elements.extend(_resumo_pendencias(resultado, largura, secao_style, styles))
     doc.build(
         elements,

@@ -868,11 +868,13 @@ def _quebrar_nome(nome: str, limite: int) -> list[str]:
 def _desenho_barras(itens: list, largura: float, altura: float) -> Drawing:
     desenho = Drawing(largura, altura)
     if not itens:
-        desenho.add(String(4, altura / 2, "Nenhuma locação finalizada no período.", fontSize=8, fillColor=colors.HexColor("#6b7280")))
+        desenho.add(String(4, altura / 2, "Nenhum faturamento de equipamento no período.", fontSize=8, fillColor=colors.HexColor("#6b7280")))
         return desenho
     valores = []
     for item in itens:
-        valores.extend([float(item["faturamento"]), float(item["custo"]), float(item["resultado"])])
+        for chave in ("faturamento", "custo", "resultado"):
+            if item.get(chave) is not None:
+                valores.append(float(item[chave]))
     topo = max(valores + [0])
     piso = min(valores + [0])
     if topo == piso:
@@ -895,6 +897,8 @@ def _desenho_barras(itens: list, largura: float, altura: float) -> Drawing:
     for indice, item in enumerate(itens):
         x0 = margem_esq + indice * grupo + (grupo - 3 * largura_barra - 4) / 2
         for serie_i, chave in enumerate(series):
+            if item.get(chave) is None:
+                continue
             valor = float(item[chave])
             if chave == "faturamento":
                 cor = _VERDE_BARRA

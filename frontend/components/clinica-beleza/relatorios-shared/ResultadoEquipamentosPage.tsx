@@ -89,7 +89,7 @@ interface Pendencia {
 
 interface Relatorio {
   indicadores: { faturamento: string; custo: string; resultado: string; margem: string | null };
-  grafico: { id: number; nome: string; faturamento: number; custo: number; resultado: number }[];
+  grafico: { id: number; nome: string; faturamento: number; custo: number | null; resultado: number | null }[];
   composicao: {
     modo: "percentual" | "absoluto";
     faturamento: number;
@@ -247,8 +247,8 @@ function DicaGrafico({ active, payload }: { active?: boolean; payload?: { payloa
     <div className="rounded-xl border border-gray-200 bg-white px-3 py-2 text-xs shadow-md dark:border-neutral-700 dark:bg-neutral-900">
       <p className="mb-1 font-medium text-gray-900 dark:text-gray-100">{item.nome}</p>
       <p className="text-emerald-700">Faturamento: {formatCurrency(item.faturamento)}</p>
-      <p className="text-pink-700">Custo da locação: {formatCurrency(item.custo)}</p>
-      <p className={item.resultado < 0 ? "text-red-600" : "text-violet-700"}>Resultado: {formatCurrency(item.resultado)}</p>
+      <p className="text-pink-700">Custo da locação: {item.custo == null ? "Aguardando finalização" : formatCurrency(item.custo)}</p>
+      <p className={item.resultado != null && item.resultado < 0 ? "text-red-600" : "text-violet-700"}>Resultado: {item.resultado == null ? "Provisório" : formatCurrency(item.resultado)}</p>
     </div>
   );
 }
@@ -276,9 +276,11 @@ export default function ResultadoEquipamentosPage() {
   const [conferenciaAberta, setConferenciaAberta] = useState(false);
   const [avisoVinculo, setAvisoVinculo] = useState("");
 
-  const consultar = useCallback(async () => {
-    setCarregando(true);
-    setErro("");
+  const consultar = useCallback(async (silencioso = false) => {
+    if (!silencioso) {
+      setCarregando(true);
+      setErro("");
+    }
     const qp = new URLSearchParams({ data_inicio: inicio, data_fim: fim });
     if (equipamento) qp.set("equipamento", equipamento);
     if (locacao) qp.set("locacao", locacao);
@@ -290,21 +292,39 @@ export default function ResultadoEquipamentosPage() {
     try {
       const res = await clinicaBelezaFetch(`/relatorios/resultado-equipamentos/?${qp.toString()}`);
       if (!res.ok) {
-        setErro("Não foi possível carregar o relatório.");
-        setRelatorio(null);
+        if (!silencioso) {
+          setErro("Não foi possível carregar o relatório.");
+          setRelatorio(null);
+        }
         return;
       }
       setRelatorio(await res.json());
     } catch {
-      setErro("Não foi possível carregar o relatório.");
-      setRelatorio(null);
+      if (!silencioso) {
+        setErro("Não foi possível carregar o relatório.");
+        setRelatorio(null);
+      }
     } finally {
-      setCarregando(false);
+      if (!silencioso) setCarregando(false);
     }
   }, [inicio, fim, equipamento, locacao, fornecedor, profissional, categoria, procedimento, situacao]);
 
   useEffect(() => {
     void consultar();
+  }, [consultar]);
+
+  useEffect(() => {
+    const atualizar = () => {
+      if (document.visibilityState === "visible") void consultar(true);
+    };
+    document.addEventListener("visibilitychange", atualizar);
+    window.addEventListener("focus", atualizar);
+    const timer = window.setInterval(atualizar, 15000);
+    return () => {
+      document.removeEventListener("visibilitychange", atualizar);
+      window.removeEventListener("focus", atualizar);
+      window.clearInterval(timer);
+    };
   }, [consultar]);
 
   const escolherPeriodo = (proximo: Preset) => {
@@ -366,8 +386,8 @@ export default function ResultadoEquipamentosPage() {
   const indicadores = relatorio?.indicadores;
   const composicao = relatorio?.composicao;
   const grafico = relatorio?.grafico || [];
-  const temResultadoPositivo = grafico.some((item) => item.resultado >= 0);
-  const temResultadoNegativo = grafico.some((item) => item.resultado < 0);
+  const temResultadoPositivo = grafico.some((item) => item.resultado != null && item.resultado >= 0);
+  const temResultadoNegativo = grafico.some((item) => item.resultado != null && item.resultado < 0);
   const alternarGrupo = (id: number) => {
     setAbertos((atual) => atual.includes(id) ? atual.filter((item) => item !== id) : [...atual, id]);
   };
@@ -477,13 +497,13 @@ export default function ResultadoEquipamentosPage() {
                       </Bar>
                       <Bar dataKey="custo" name="Custo da locação" fill={ROSA} radius={[4, 4, 0, 0]} />
                       <Bar dataKey="resultado" name="Resultado" radius={[4, 4, 0, 0]}>
-                        {grafico.map((item) => <Cell key={item.id} fill={item.resultado < 0 ? VERMELHO : ROXO} />)}
+                        {grafico.map((item) => <Cell key={item.id} fill={item.resultado != null && item.resultado < 0 ? VERMELHO : ROXO} />)}
                       </Bar>
                     </BarChart>
                   </ResponsiveContainer>
                 </div>
               </div>
-            ) : <p className="text-sm text-gray-500">{carregando ? "Carregando…" : "Nenhuma locação finalizada no período."}</p>}
+            ) : <p className="text-sm text-gray-500">{carregando ? "Carregando…" : "Nenhum faturamento de equipamento no período."}</p>}
             <div className="mt-2 flex shrink-0 flex-wrap gap-4 text-xs text-gray-600">
               <span><i className="inline-block w-3 h-3 rounded-sm mr-1 align-middle" style={{ background: VERDE }} />Faturamento</span>
               <span><i className="inline-block w-3 h-3 rounded-sm mr-1 align-middle" style={{ background: ROSA }} />Custo da locação</span>
@@ -658,7 +678,11 @@ function ComposicaoAbsoluta({ faturamento, custo, resultado }: { faturamento: nu
           </div>
         </div>
       ))}
-      <p className="text-xs text-gray-500">A composição percentual não se aplica quando não há faturamento ou o resultado é negativo.</p>
+      <p className="text-xs text-gray-500">
+        {faturamento > custo + resultado
+          ? "O faturamento de máquina sem custo fechado entra aqui e o resultado dela espera a finalização da locação."
+          : "A composição percentual não se aplica quando não há faturamento ou o resultado é negativo."}
+      </p>
     </div>
   );
 }

@@ -286,13 +286,9 @@ def calcular_resultado_equipamentos(
         if definitivas:
             total_fat += fat
             total_custo += custo
-            grafico.append({
-                "id": grupo["id"],
-                "nome": grupo["nome"],
-                "faturamento": float(fat),
-                "custo": float(custo),
-                "resultado": float(resultado),
-            })
+        ponto = _ponto_grafico(grupo)
+        if ponto is not None:
+            grafico.append(ponto)
     saida_grupos.sort(key=lambda item: item["nome"].lower())
     grafico.sort(key=lambda item: item["nome"].lower())
     total_resultado = _dinheiro(total_fat - total_custo)
@@ -306,7 +302,7 @@ def calcular_resultado_equipamentos(
         "periodo": {"inicio": data_inicio.isoformat(), "fim": data_fim.isoformat()},
         "indicadores": indicadores,
         "grafico": grafico,
-        "composicao": _composicao(total_fat, total_custo, total_resultado),
+        "composicao": _composicao_visivel(grafico),
         "grupos": saida_grupos,
         "inconsistencias": inconsistencias,
         "pendencias": {
@@ -727,6 +723,44 @@ def _margem(faturamento: Decimal, resultado: Decimal):
     if faturamento <= 0:
         return None
     return str((resultado / faturamento * Decimal(100)).quantize(CENTAVO, rounding=ROUND_HALF_UP))
+
+
+def _ponto_grafico(grupo: dict) -> dict | None:
+    """O gráfico acompanha o faturamento já realizado, mesmo com a locação aberta."""
+    faturamento = Decimal(0)
+    custo = Decimal(0)
+    resultado = Decimal(0)
+    custo_fechado = True
+    for linha in grupo["locacoes"]:
+        faturamento += _valor(linha["faturamento"])
+        if linha["custo"] is None or linha["resultado"] is None:
+            custo_fechado = False
+            continue
+        custo += _valor(linha["custo"])
+        resultado += _valor(linha["resultado"])
+    if faturamento <= 0 and not custo_fechado:
+        return None
+    return {
+        "id": grupo["id"],
+        "nome": grupo["nome"],
+        "faturamento": float(faturamento),
+        "custo": float(custo) if custo_fechado else None,
+        "resultado": float(resultado) if custo_fechado else None,
+    }
+
+
+def _composicao_visivel(grafico: list) -> dict:
+    faturamento = sum((Decimal(str(item["faturamento"])) for item in grafico), Decimal(0))
+    custo = sum((Decimal(str(item["custo"])) for item in grafico if item["custo"] is not None), Decimal(0))
+    resultado = sum((Decimal(str(item["resultado"])) for item in grafico if item["resultado"] is not None), Decimal(0))
+    if grafico and all(item["resultado"] is not None for item in grafico):
+        return _composicao(faturamento, custo, resultado)
+    return {
+        "modo": "absoluto",
+        "faturamento": float(faturamento),
+        "custo": float(custo),
+        "resultado": float(resultado),
+    }
 
 
 def _composicao(faturamento: Decimal, custo: Decimal, resultado: Decimal) -> dict:

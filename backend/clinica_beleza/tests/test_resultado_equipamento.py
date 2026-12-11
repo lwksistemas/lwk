@@ -591,6 +591,13 @@ class ResultadoEquipamentoTests(TestCase):
         self.assertEqual(Decimal(por_nome["Ultraformer"]["faturamento"]), Decimal("900.00"))
         self.assertEqual(por_nome["Ultraformer"]["atendimentos"][0]["procedimento"], "ULTRAFORMER PAPADA")
         self.assertEqual(Decimal(resultado["indicadores"]["faturamento"]), Decimal("0.00"))
+        por_grafico = {item["nome"]: item for item in resultado["grafico"]}
+        self.assertEqual(por_grafico["Etherea"]["faturamento"], 250.0)
+        self.assertIsNotNone(por_grafico["Etherea"]["resultado"])
+        self.assertEqual(por_grafico["Ultraformer"]["faturamento"], 900.0)
+        self.assertIsNone(por_grafico["Ultraformer"]["resultado"])
+        self.assertEqual(resultado["composicao"]["modo"], "absoluto")
+        self.assertEqual(resultado["composicao"]["faturamento"], 1150.0)
 
     def test_nao_liga_maquina_ambigua_futura_cancelada_nem_em_manutencao(self):
         from datetime import date, timedelta

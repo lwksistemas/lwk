@@ -19,7 +19,6 @@ from .agendamento_online_service import (
     AgendamentoOnlineError,
     acoes_cliente_online,
     categorias_com_procedimentos,
-    buscar_paciente_publico,
     cancelar_agendamento_online,
     config_publica_ativa,
     criar_agendamento_online,
@@ -495,7 +494,7 @@ def _resolver_appointment_por_token(loja, token: str):
     return appointment, None
 
 
-def _serializar_comprovante(loja, appointment, cfg, token: str, *, mensagem: str | None = None) -> dict:
+def _serializar_comprovante(loja, appointment, cfg, token: str, *, mensagem: str | None = None, nome_informado: str = "") -> dict:
     from django.utils.timezone import localtime
 
     from .agenda_confirmacao_service import (
@@ -531,7 +530,6 @@ def _serializar_comprovante(loja, appointment, cfg, token: str, *, mensagem: str
     elif not appointment.procedure_id:
         procedure_nome = "Avaliação"
 
-    patient = getattr(appointment, "patient", None)
     acoes = acoes_cliente_online(appointment, cfg)
     return {
         "id": appointment.id,
@@ -547,7 +545,7 @@ def _serializar_comprovante(loja, appointment, cfg, token: str, *, mensagem: str
         "professional_especialidade": getattr(appointment.professional, "especialidade", "") or "",
         "procedure_id": appointment.procedure_id,
         "procedure_nome": procedure_nome,
-        "patient_nome": getattr(patient, "nome", "") if patient else "",
+        "patient_nome": (nome_informado or "").strip(),
         "origem": appointment.origem,
         "confirmacao_token": token_out,
         "confirmacao_url": url_comprovante_agendamento_online(loja, token_out),
@@ -739,7 +737,7 @@ class AgendamentoOnlinePublicoCriarView(APIView):
             return Response({"error": "Não foi possível concluir o agendamento."}, status=500)
 
         return Response(
-            _serializar_comprovante(loja, appointment, cfg, "", mensagem=None),
+            _serializar_comprovante(loja, appointment, cfg, "", mensagem=None, nome_informado=nome),
             status=201,
         )
 
@@ -901,15 +899,4 @@ class AgendamentoOnlinePublicoPacienteLookupView(APIView):
         if not config_publica_ativa(loja.id):
             return Response({"error": "Agendamento online desativado."}, status=403)
 
-        data = request.data or {}
-        try:
-            return Response(
-                buscar_paciente_publico(
-                    cpf=(data.get("cpf") or "").strip(),
-                    nome=(data.get("nome") or "").strip(),
-                    telefone=(data.get("telefone") or data.get("celular") or "").strip(),
-                    email=(data.get("email") or "").strip(),
-                )
-            )
-        except AgendamentoOnlineError as exc:
-            return Response({"error": exc.message}, status=400)
+        return Response({"found": False})

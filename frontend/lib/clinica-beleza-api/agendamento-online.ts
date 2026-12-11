@@ -145,23 +145,6 @@ export type PublicoCriarPayload = {
   time: string;
 };
 
-export type PublicoPacienteLookupPayload = {
-  cpf?: string;
-  nome?: string;
-  telefone?: string;
-  email?: string;
-};
-
-export type PublicoPacienteLookup = {
-  found: boolean;
-  patient_id?: number;
-  cpf: string;
-  nome: string;
-  telefone: string;
-  email: string;
-  data_nascimento: string;
-};
-
 export type PublicoCriarResultado = {
   id: number;
   numero: number;
@@ -307,18 +290,6 @@ export const agendamentoOnlinePublicoApi = {
         : { professional, procedure, date }),
       ...(excludeAppointment ? { exclude_appointment: excludeAppointment } : {}),
     }),
-  buscarPaciente: async (slug: string, payload: string | PublicoPacienteLookupPayload) => {
-    const body = typeof payload === "string" ? { cpf: payload } : payload;
-    const { data } = await axios.post<PublicoPacienteLookup>(
-      `${publicBase(slug)}/paciente/lookup/`,
-      body,
-      {
-        timeout: 15000,
-        headers: { "Content-Type": "application/json" },
-      },
-    );
-    return data;
-  },
   criar: async (slug: string, payload: PublicoCriarPayload) => {
     const { data } = await axios.post<PublicoCriarResultado>(`${publicBase(slug)}/criar/`, payload, {
       timeout: 20000,

@@ -274,10 +274,6 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
   const [observacoes, setObservacoes] = useState("");
   const [aceite, setAceite] = useState(false);
   const [errosForm, setErrosForm] = useState<Record<string, string>>({});
-  const [buscandoPaciente, setBuscandoPaciente] = useState(false);
-  const [statusPaciente, setStatusPaciente] = useState("");
-  const [pacienteEncontrado, setPacienteEncontrado] = useState(false);
-  const ultimaConsultaRef = useRef("");
 
   const [enviando, setEnviando] = useState(false);
   const [erroEnvio, setErroEnvio] = useState("");
@@ -638,64 +634,6 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
       horariosRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
     });
   };
-
-  const buscarCadastroPaciente = useCallback(async (forcar = false) => {
-    const cpfDigits = apenasDigitos(cpf);
-    const telDigits = apenasDigitos(telefone);
-    const temCpf = cpfDigits.length === 11 && cpfValido(cpfDigits);
-    const temTel = telDigits.length >= 10;
-    const emailLimpo = email.trim();
-    // Busca principal por CPF; telefone/e-mail reforçam se o CPF ainda não estiver completo.
-    if (!temCpf && !temTel && !emailLimpo) return;
-
-    const chave = `${cpfDigits}|${telDigits}|${emailLimpo.toLowerCase()}`;
-    if (!forcar && ultimaConsultaRef.current === chave) return;
-
-    setBuscandoPaciente(true);
-    setStatusPaciente("");
-    try {
-      const paciente = await api.buscarPaciente(slug, {
-        ...(temCpf ? { cpf: cpfDigits } : {}),
-        ...(temTel ? { telefone: telefoneInternacionalBr(telefone) } : {}),
-        ...(emailLimpo ? { email: emailLimpo } : {}),
-      });
-      ultimaConsultaRef.current = chave;
-      if (paciente.found) {
-        setPacienteEncontrado(true);
-        if (paciente.cpf) setCpf(formatCpfCnpj(paciente.cpf));
-        if (paciente.nome) setNome(paciente.nome);
-        if (paciente.telefone) setTelefone(mascaraCelular(paciente.telefone));
-        if (paciente.email) setEmail(paciente.email);
-        if (paciente.data_nascimento) setNascimento(paciente.data_nascimento);
-        setStatusPaciente(
-          `Cadastro encontrado na clínica: ${paciente.nome || "paciente"}. Confira os dados antes de continuar.`,
-        );
-      } else {
-        setPacienteEncontrado(false);
-        setStatusPaciente(
-          temCpf
-            ? "Cadastro não encontrado com este CPF. Preencha todos os dados para continuar."
-            : "Cadastro não encontrado. Informe o CPF ou preencha todos os dados para continuar.",
-        );
-      }
-    } catch (err) {
-      setPacienteEncontrado(false);
-      setStatusPaciente(mensagemErroAgendamentoOnline(err, "Não foi possível consultar seu cadastro agora."));
-    } finally {
-      setBuscandoPaciente(false);
-    }
-  }, [cpf, email, slug, telefone]);
-
-  useEffect(() => {
-    const cpfDigits = apenasDigitos(cpf);
-    const temCpf = cpfDigits.length === 11 && cpfValido(cpfDigits);
-    if (!temCpf) return;
-    if (pacienteEncontrado) return;
-    const t = window.setTimeout(() => {
-      void buscarCadastroPaciente();
-    }, 400);
-    return () => window.clearTimeout(t);
-  }, [buscarCadastroPaciente, cpf, pacienteEncontrado]);
 
   const validarForm = () => {
     const e: Record<string, string> = {};
@@ -1539,11 +1477,7 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
                   <Campo label="CPF *" erro={errosForm.cpf}>
                     <input
                       value={cpf}
-                      onChange={(e) => {
-                        setPacienteEncontrado(false);
-                        setCpf(formatCpfCnpj(e.target.value));
-                      }}
-                      onBlur={() => void buscarCadastroPaciente(true)}
+                      onChange={(e) => setCpf(formatCpfCnpj(e.target.value))}
                       inputMode="numeric"
                       autoComplete="off"
                       className={inputCls}
@@ -1565,7 +1499,6 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
                       <input
                         value={nome}
                         onChange={(e) => setNome(e.target.value)}
-                        onBlur={() => void buscarCadastroPaciente()}
                         autoComplete="name"
                         className={inputCls}
                         placeholder="Maria Silva"
@@ -1576,7 +1509,6 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
                     <input
                       value={telefone}
                       onChange={(e) => setTelefone(mascaraCelular(e.target.value))}
-                      onBlur={() => void buscarCadastroPaciente()}
                       inputMode="tel"
                       autoComplete="tel"
                       className={inputCls}
@@ -1588,7 +1520,6 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
                       type="email"
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
-                      onBlur={() => void buscarCadastroPaciente()}
                       autoComplete="email"
                       className={inputCls}
                       placeholder="voce@email.com"
@@ -1596,23 +1527,8 @@ export function AgendamentoOnlineWizard({ slug }: { slug: string }) {
                   </Campo>
                   <div className="md:col-span-2">
                     <p className="text-xs text-gray-500">
-                      Informe o CPF para localizar seu cadastro na clínica. Todos os campos com * são
-                      obrigatórios para concluir o agendamento.
+                      Todos os campos com * são obrigatórios. Se você já é paciente, o horário entra na sua ficha.
                     </p>
-                    {buscandoPaciente ? (
-                      <p className="mt-1 text-xs text-gray-500">Consultando cadastro na clínica...</p>
-                    ) : null}
-                    {!buscandoPaciente && statusPaciente ? (
-                      <p
-                        className={`mt-1 text-xs ${
-                          statusPaciente.startsWith("Cadastro encontrado")
-                            ? "font-medium text-emerald-700"
-                            : "text-gray-600"
-                        }`}
-                      >
-                        {statusPaciente}
-                      </p>
-                    ) : null}
                   </div>
                   <div className="md:col-span-2">
                     <Campo label="Observações (opcional)">

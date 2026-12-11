@@ -85,30 +85,30 @@ def _telefone_digits_expr():
     return _digits_expr("telefone")
 
 
-def _serializar_paciente_publico(paciente: Patient | None, cpf_digits: str = "") -> dict:
-    if paciente:
-        cpf_out = somente_digitos_documento(getattr(paciente, "cpf", "") or "") or cpf_digits
-        return {
-            "found": True,
-            "patient_id": paciente.id,
-            "cpf": normalizar_cpf(cpf_out) if cpf_out else "",
-            "nome": getattr(paciente, "nome", "") or "",
-            "telefone": getattr(paciente, "telefone", "") or "",
-            "email": getattr(paciente, "email", "") or "",
-            "data_nascimento": (
-                paciente.data_nascimento.isoformat()
-                if getattr(paciente, "data_nascimento", None)
-                else ""
-            ),
-        }
-    return {
-        "found": False,
-        "cpf": normalizar_cpf(cpf_digits) if cpf_digits else "",
-        "nome": "",
-        "telefone": "",
-        "email": "",
-        "data_nascimento": "",
-    }
+def _nome_chave(nome: str) -> str:
+    """Nome comparável: minúsculo, sem acento e com espaços únicos."""
+    import unicodedata
+
+    texto = unicodedata.normalize("NFD", (nome or "").strip().lower())
+    texto = "".join(c for c in texto if unicodedata.category(c) != "Mn")
+    return " ".join(texto.split())
+
+
+def _reaproveita_sem_cpf(candidato, *, nome_chave: str, digits: str) -> bool:
+    """Ficha sem CPF entra só quando o nome e o telefone são os mesmos."""
+    if somente_digitos_documento(getattr(candidato, "cpf", "")):
+        return False
+    if not _telefone_igual(digits, getattr(candidato, "telefone", "")):
+        return False
+    return _nome_chave(getattr(candidato, "nome", "")) == nome_chave
+
+
+def _telefone_igual(digitado: str, ficha: str) -> bool:
+    a = "".join(c for c in (digitado or "") if c.isdigit())
+    b = "".join(c for c in (ficha or "") if c.isdigit())
+    if len(a) < 9 or len(b) < 9:
+        return False
+    return a[-9:] == b[-9:]
 
 
 def _validar_dados_paciente_obrigatorios(
@@ -590,7 +590,7 @@ def buscar_ou_criar_paciente_seguro(
     email: str = "",
     data_nascimento=None,
 ) -> Patient:
-    """Evita duplicata priorizando CPF e, como fallback, telefone/e-mail."""
+    """Reaproveita a ficha pelo CPF ou, sem CPF, pelo mesmo nome e telefone."""
     cpf_digits, nome_limpo, digits, email_limpo = _validar_dados_paciente_obrigatorios(
         cpf=cpf,
         nome=nome,
@@ -600,7 +600,6 @@ def buscar_ou_criar_paciente_seguro(
     )
     cpf_norm = normalizar_cpf(cpf_digits)
     telefone_limpo = (telefone or "").strip() or digits
-    sufixo = digits[-9:]
 
     existente = (
         Patient.objects.filter(is_active=True)
@@ -611,30 +610,16 @@ def buscar_ou_criar_paciente_seguro(
     )
 
     if existente is None:
+        chave_nome = _nome_chave(nome_limpo)
         for candidato in (
             Patient.objects.filter(is_active=True)
             .annotate(_tel_digits=_telefone_digits_expr())
-            .filter(_tel_digits__endswith=sufixo[-8:])
+            .filter(_tel_digits__endswith=digits[-8:])
             .order_by("id")[:20]
         ):
-            cand_digits = "".join(c for c in (candidato.telefone or "") if c.isdigit())
-            cand_cpf = somente_digitos_documento(getattr(candidato, "cpf", ""))
-            if cand_cpf and cand_cpf != cpf_digits:
-                continue
-            if cand_digits == digits or cand_digits[-9:] == digits[-9:]:
+            if _reaproveita_sem_cpf(candidato, nome_chave=chave_nome, digits=digits):
                 existente = candidato
                 break
-
-    if existente is None and email_limpo:
-        existente = (
-            Patient.objects.filter(is_active=True, email__iexact=email_limpo)
-            .order_by("id")
-            .first()
-        )
-        if existente:
-            cand_cpf = somente_digitos_documento(getattr(existente, "cpf", ""))
-            if cand_cpf and cand_cpf != cpf_digits:
-                existente = None
 
     if existente:
         mudou = False
@@ -665,73 +650,6 @@ def buscar_ou_criar_paciente_seguro(
         loja_id=loja_id,
         is_active=True,
     )
-
-
-def buscar_paciente_publico_por_cpf(cpf: str, telefone: str = "") -> dict:
-    """Compatibilidade: busca pública por CPF (telefone/e-mail são reforço)."""
-    return buscar_paciente_publico(cpf=cpf, telefone=telefone)
-
-
-def buscar_paciente_publico(
-    *,
-    cpf: str = "",
-    nome: str = "",
-    telefone: str = "",
-    email: str = "",
-) -> dict:
-    """Localiza paciente por CPF; se não achar, tenta telefone e e-mail."""
-    cpf_digits = somente_digitos_documento(cpf)
-    if cpf_digits:
-        if len(cpf_digits) != 11:
-            raise AgendamentoOnlineError("Informe um CPF válido.", "cpf")
-        try:
-            validate_cpf(cpf_digits)
-        except Exception:
-            raise AgendamentoOnlineError("Informe um CPF válido.", "cpf")
-        paciente = (
-            Patient.objects.filter(is_active=True)
-            .annotate(_cpf_digits=_cpf_digits_expr())
-            .filter(_cpf_digits=cpf_digits)
-            .order_by("id")
-            .first()
-        )
-        if paciente:
-            return _serializar_paciente_publico(paciente, cpf_digits)
-
-    tel_digits = "".join(c for c in (telefone or "") if c.isdigit())
-    if len(tel_digits) >= 10:
-        sufixo = tel_digits[-9:]
-        for candidato in (
-            Patient.objects.filter(is_active=True)
-            .annotate(_tel_digits=_telefone_digits_expr())
-            .filter(_tel_digits__endswith=sufixo[-8:])
-            .order_by("id")[:20]
-        ):
-            cand_digits = "".join(c for c in (candidato.telefone or "") if c.isdigit())
-            if cand_digits == tel_digits or cand_digits[-9:] == tel_digits[-9:]:
-                if cpf_digits:
-                    cand_cpf = somente_digitos_documento(getattr(candidato, "cpf", ""))
-                    if cand_cpf and cand_cpf != cpf_digits:
-                        continue
-                return _serializar_paciente_publico(candidato, cpf_digits)
-
-    email_limpo = (email or "").strip()
-    if email_limpo and "@" in email_limpo:
-        paciente = (
-            Patient.objects.filter(is_active=True, email__iexact=email_limpo)
-            .order_by("id")
-            .first()
-        )
-        if paciente:
-            if cpf_digits:
-                cand_cpf = somente_digitos_documento(getattr(paciente, "cpf", ""))
-                if cand_cpf and cand_cpf != cpf_digits:
-                    return _serializar_paciente_publico(None, cpf_digits)
-            return _serializar_paciente_publico(paciente, cpf_digits)
-
-    # Nome sozinho é ambíguo; não localiza cadastro.
-    _ = (nome or "").strip()
-    return _serializar_paciente_publico(None, cpf_digits)
 
 
 def criar_agendamento_online(

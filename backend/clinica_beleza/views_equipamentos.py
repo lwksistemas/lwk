@@ -16,6 +16,7 @@ from .estoque_equipamento_service import (
 )
 from .models import Despesa, EquipamentoAnexo, EquipamentoClinica, FechamentoLocacao
 from .permissions import CLINICA_ESTOQUE, CLINICA_PDV_SERVICO
+from .throttles import PublicPdfThrottle
 from .views_base import resolve_loja_id_from_request
 
 
@@ -543,15 +544,16 @@ class FechamentoPdfView(APIView):
 
 
 class FechamentoPdfPublicView(APIView):
+    """GET público temporário (Evolution baixa o comprovante para o WhatsApp)."""
+
     permission_classes = []
     authentication_classes = []
-    throttle_classes = []
+    # O DRF lê o atributo antes do get(); atribuir dentro do método não limitava nada.
+    throttle_classes = [PublicPdfThrottle]
 
     def get(self, request, pk, token):
         from .public_pdf import ler_pdf_publico
-        from .throttles import PublicPdfThrottle
 
-        self.throttle_classes = [PublicPdfThrottle]
         cached = ler_pdf_publico("locacao_pdf", token)
         if not cached or cached.get("fechamento_id") != pk:
             return Response({"error": "Comprovante expirado ou inválido."}, status=status.HTTP_404_NOT_FOUND)

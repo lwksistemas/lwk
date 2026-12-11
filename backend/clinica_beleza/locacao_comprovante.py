@@ -80,7 +80,7 @@ def _montar_pdf(fechamento: FechamentoLocacao, loja: dict, *, com_timbrado: bool
     from reportlab.lib.pagesizes import A4
     from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
     from reportlab.lib.units import cm
-    from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+    from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer
 
     locacao = fechamento.locacao
     equipamento = locacao.equipamento
@@ -123,23 +123,29 @@ def _montar_pdf(fechamento: FechamentoLocacao, loja: dict, *, com_timbrado: bool
     quando = timezone.localtime(fechamento.confirmado_em).strftime("%d/%m/%Y %H:%M") if fechamento.confirmado_em else ""
     revisao = f" · revisão {fechamento.revisao}" if fechamento.revisao > 1 else ""
 
+    # Paragraph interpreta marcação; texto digitado pela clínica entra escapado.
     story = [
-        Paragraph("<br/>".join(cabecalho), normal),
+        Paragraph("<br/>".join(_pdf_texto(linha) for linha in cabecalho), normal),
         Spacer(1, 12),
         Paragraph("COMPROVANTE DE FECHAMENTO DE LOCAÇÃO", titulo),
-        Paragraph(f"Comprovante {fechamento.numero_comprovante}{revisao} · emissão {quando}", miudo),
+        Paragraph(
+            f"Comprovante {_pdf_texto(fechamento.numero_comprovante)}{_pdf_texto(revisao)}"
+            f" · emissão {_pdf_texto(quando)}",
+            miudo,
+        ),
         Spacer(1, 10),
         _tabela(identificacao, cor),
         Spacer(1, 12),
         _tabela(demonstrativo, cor),
         Spacer(1, 8),
-        Paragraph(f"Valor total da locação: {_moeda(fechamento.valor_total)}", destaque),
+        Paragraph(f"Valor total da locação: {_pdf_texto(_moeda(fechamento.valor_total))}", destaque),
         Spacer(1, 12),
-        Paragraph(f"Responsável pelo fechamento: {fechamento.responsavel_nome or '—'}", normal),
-        Paragraph(f"Data e hora: {quando}", normal),
+        Paragraph(f"Responsável pelo fechamento: {_pdf_texto(fechamento.responsavel_nome or '—')}", normal),
+        Paragraph(f"Data e hora: {_pdf_texto(quando)}", normal),
     ]
     if (fechamento.observacoes or "").strip():
-        story.append(Paragraph(f"Observações: {fechamento.observacoes}", normal))
+        observacoes = _pdf_texto(fechamento.observacoes.strip()).replace("\n", "<br/>")
+        story.append(Paragraph(f"Observações: {observacoes}", normal))
     story.extend([
         Spacer(1, 28),
         Paragraph("Conferência da locadora", normal),
@@ -171,6 +177,13 @@ def _linhas_demonstrativo(fechamento: FechamentoLocacao) -> list[list[str]]:
         linhas.append([f"Quantidade de {unidade}s", str(fechamento.quantidade)])
     linhas.append(["Valor total da locação", _moeda(fechamento.valor_total)])
     return linhas
+
+
+def _pdf_texto(valor) -> str:
+    """Escapa & < > para o Paragraph do ReportLab não ler o texto como marcação."""
+    from xml.sax.saxutils import escape
+
+    return escape(str(valor or ""))
 
 
 def _tabela(linhas, cor):

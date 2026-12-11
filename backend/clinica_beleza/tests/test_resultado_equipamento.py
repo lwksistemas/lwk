@@ -400,17 +400,18 @@ class ResultadoEquipamentoTests(TestCase):
 
         posterior = self._locacao(ultra, date(2027, 1, 1), date(2027, 1, 10), Decimal("100"), numero=2)
         self._uso(ultra, None, proc_ultra, Decimal("250"), date(2026, 12, 9), na_linha=False)
-        pendente = calcular_resultado_equipamentos(data_inicio=date(2026, 12, 1), data_fim=date(2026, 12, 31))
-        self.assertEqual(Decimal(pendente["indicadores"]["faturamento"]), Decimal("24800.00"))
-        self.assertEqual(pendente["pendencias"]["quantidade"], 1)
-        self.assertEqual(Decimal(pendente["pendencias"]["faturamento"]), Decimal("250.00"))
-        item = pendente["inconsistencias"][0]
-        opcoes = [locacao["id"] for grupo in item["opcoes"] for locacao in grupo["locacoes"]]
-        self.assertIn(loc_ultra.id, opcoes)
-        self.assertNotIn(posterior.id, opcoes)
-        planilha = _planilha_xml(planilha_resultado(pendente))
-        self.assertIn("Estes valores não fazem parte do resultado calculado.", planilha)
-        self.assertIn("24800.00", planilha)
+        incluido = calcular_resultado_equipamentos(data_inicio=date(2026, 12, 1), data_fim=date(2026, 12, 31))
+        self.assertEqual(incluido["pendencias"]["quantidade"], 0)
+        self.assertEqual(Decimal(incluido["indicadores"]["faturamento"]), Decimal("25050.00"))
+        self.assertEqual(Decimal(incluido["indicadores"]["custo"]), Decimal("9000.00"))
+        por_nome = {grupo["nome"]: Decimal(grupo["faturamento"]) for grupo in incluido["grupos"]}
+        self.assertEqual(por_nome["Ultraformer"], Decimal("14250.00"))
+        self.assertEqual(por_nome["Eteria"], Decimal("10800.00"))
+        por_id = {locacao["id"]: locacao for grupo in incluido["grupos"] for locacao in grupo["locacoes"]}
+        self.assertNotIn(posterior.id, por_id)
+        planilha = _planilha_xml(planilha_resultado(incluido))
+        self.assertNotIn("Estes valores não fazem parte do resultado calculado.", planilha)
+        self.assertIn("25050.00", planilha)
         linha = AppointmentProcedure.objects.get(valor=Decimal("250.00"))
         with self.assertRaises(ValueError):
             vincular_atendimento_locacao(
@@ -551,6 +552,45 @@ class ResultadoEquipamentoTests(TestCase):
         self.assertIn("5.300,00", texto)
         self.assertIn("4.450,00", texto)
         self.assertIn("45,64%", texto)
+
+    def test_grupo_da_maquina_atualiza_o_relatorio_sem_uso_gravado(self):
+        from datetime import date
+
+        from clinica_beleza.models import CategoriaProcedimento, EquipamentoCategoria
+
+        dia = date(2026, 12, 11)
+        etherea = self._maquina("Etherea", "ET")
+        ultra = self._maquina("Ultraformer", "MPT")
+        cat_laser = CategoriaProcedimento.objects.create(
+            loja_id=self.loja.id, nome="Laser Etherea", slug="laser-etherea",
+        )
+        cat_ultra = CategoriaProcedimento.objects.create(
+            loja_id=self.loja.id, nome="ultraformer", slug="ultrassom-microfocado-ultraformer",
+        )
+        EquipamentoCategoria.objects.create(loja_id=self.loja.id, equipamento=etherea, categoria=cat_laser)
+        EquipamentoCategoria.objects.create(loja_id=self.loja.id, equipamento=ultra, categoria=cat_ultra)
+        self._locacao(etherea, dia, dia, Decimal("1100"), situacao="em_andamento")
+        self._locacao(ultra, dia, dia, Decimal("0"), situacao="em_andamento", disparos=1)
+        laser = self._procedimento("LASER ETHEREA", Decimal("400"))
+        laser.categoria = "laser-etherea"
+        laser.save(update_fields=["categoria"])
+        papada = self._procedimento("ULTRAFORMER PAPADA", Decimal("900"))
+        papada.categoria = "ultrassom-microfocado-ultraformer"
+        papada.save(update_fields=["categoria"])
+        facial = self._procedimento("ANÁLISE FACIAL", Decimal("100"))
+        facial.categoria = "facial"
+        facial.save(update_fields=["categoria"])
+        self._uso(etherea, None, laser, Decimal("400"), dia, na_linha=False, desconto=150, recebido=Decimal("250"))
+        self._uso(ultra, None, papada, Decimal("900"), dia, na_linha=False)
+        self._uso(etherea, None, facial, Decimal("100"), dia, na_linha=False)
+        resultado = calcular_resultado_equipamentos(data_inicio=dia, data_fim=dia)
+        self.assertEqual(resultado["pendencias"]["quantidade"], 0)
+        por_nome = {grupo["nome"]: grupo["locacoes"][0] for grupo in resultado["grupos"]}
+        self.assertEqual(Decimal(por_nome["Etherea"]["faturamento"]), Decimal("250.00"))
+        self.assertEqual(por_nome["Etherea"]["atendimentos"][0]["procedimento"], "LASER ETHEREA")
+        self.assertEqual(Decimal(por_nome["Ultraformer"]["faturamento"]), Decimal("900.00"))
+        self.assertEqual(por_nome["Ultraformer"]["atendimentos"][0]["procedimento"], "ULTRAFORMER PAPADA")
+        self.assertEqual(Decimal(resultado["indicadores"]["faturamento"]), Decimal("0.00"))
 
     def test_nao_liga_maquina_ambigua_futura_cancelada_nem_em_manutencao(self):
         from datetime import date, timedelta

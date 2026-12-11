@@ -1,8 +1,9 @@
 """Resultado após o custo da locação. Não grava equipamento, locação nem despesa.
 
-O faturamento sai do uso registrado no atendimento. O custo sai do fechamento
-histórico da locação, nunca das condições atuais da máquina e nunca somado
-de novo com a despesa financeira.
+O faturamento sai do procedimento finalizado do grupo ou do procedimento
+vinculado à máquina, na locação que cobre aquele dia. O custo sai do
+fechamento histórico da locação, nunca das condições atuais da máquina e
+nunca somado de novo com a despesa financeira.
 """
 from __future__ import annotations
 
@@ -135,7 +136,7 @@ def calcular_resultado_equipamentos(
                 continue
             if categoria and not _mesma_categoria(linha.procedure, categoria):
                 continue
-            destino = _destino(linha, usos_por_consulta.get(consulta.id, []), vinculos)
+            destino = _destino(linha, usos_por_consulta.get(consulta.id, []), vinculos, dia, locacoes)
             parte_desconto = (desconto * bruto / bruto_total) if bruto_total else Decimal(0)
             liquido = _dinheiro(bruto - parte_desconto)
             parte_recebida = Decimal(0)
@@ -513,7 +514,7 @@ def _vinculos() -> dict:
     return mapa
 
 
-def _destino(linha, usos, vinculos) -> dict:
+def _destino(linha, usos, vinculos, dia, locacoes) -> dict:
     if linha.equipamento_id:
         candidatos = [linha.equipamento_id]
     else:
@@ -523,13 +524,7 @@ def _destino(linha, usos, vinculos) -> dict:
                 if uso.equipamento_id not in candidatos:
                     candidatos.append(uso.equipamento_id)
     if not candidatos:
-        if _procedimento_ligado_a_algum(linha.procedure, vinculos):
-            ids = [
-                equipamento_id for equipamento_id in vinculos
-                if _procedimento_do_equipamento(equipamento_id, linha.procedure, vinculos)
-            ]
-            return {"locacao_id": None, "equipamento_nome": "", "equipamento_ids": ids, "motivo": "Sem máquina identificada no atendimento"}
-        return {"locacao_id": None, "equipamento_nome": "", "equipamento_ids": [], "motivo": ""}
+        return _destino_pelo_cadastro(linha.procedure, dia, locacoes, vinculos)
     if len(candidatos) > 1:
         return {"locacao_id": None, "equipamento_nome": "", "equipamento_ids": candidatos, "motivo": "Mais de uma máquina possível para o mesmo procedimento"}
     equipamento_id = candidatos[0]
@@ -538,6 +533,54 @@ def _destino(linha, usos, vinculos) -> dict:
     if uso is None or uso.locacao_id is None or (uso.locacao and uso.locacao.situacao == "cancelada"):
         return {"locacao_id": None, "equipamento_nome": nome, "equipamento_ids": [equipamento_id], "motivo": "Sem locação identificada para a máquina usada"}
     return {"locacao_id": uso.locacao_id, "equipamento_nome": nome, "equipamento_ids": [equipamento_id], "motivo": ""}
+
+
+def _destino_pelo_cadastro(procedure, dia, locacoes, vinculos) -> dict:
+    """Uma máquina só, pelo grupo ou pelo procedimento, na locação que cobre o dia."""
+    vazio = {"locacao_id": None, "equipamento_nome": "", "equipamento_ids": [], "motivo": ""}
+    if not _procedimento_ligado_a_algum(procedure, vinculos):
+        return vazio
+    ids = [
+        equipamento_id for equipamento_id in vinculos
+        if _procedimento_do_equipamento(equipamento_id, procedure, vinculos)
+    ]
+    unicos = []
+    for equipamento_id in ids:
+        cobertas = _locacoes_no_dia(equipamento_id, dia, locacoes)
+        if len(cobertas) == 1:
+            unicos.append(cobertas[0])
+    if len(unicos) == 1:
+        locacao = unicos[0]
+        return {
+            "locacao_id": locacao.id,
+            "equipamento_nome": locacao.equipamento.nome,
+            "equipamento_ids": [locacao.equipamento_id],
+            "motivo": "",
+        }
+    if len(unicos) > 1:
+        return {
+            "locacao_id": None,
+            "equipamento_nome": "",
+            "equipamento_ids": [locacao.equipamento_id for locacao in unicos],
+            "motivo": "Mais de uma máquina possível para o mesmo procedimento",
+        }
+    return {
+        "locacao_id": None,
+        "equipamento_nome": "",
+        "equipamento_ids": ids,
+        "motivo": "Sem máquina identificada no atendimento",
+    }
+
+
+def _locacoes_no_dia(equipamento_id, dia, locacoes) -> list:
+    cobertas = []
+    for locacao in locacoes:
+        if locacao.equipamento_id != equipamento_id or locacao.situacao == "cancelada":
+            continue
+        intervalo = _intervalo(locacao)
+        if intervalo and intervalo[0] <= dia <= intervalo[1]:
+            cobertas.append(locacao)
+    return cobertas
 
 
 def _opcoes_na_data(equipamento_ids, dia, locacoes) -> list:

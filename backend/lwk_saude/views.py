@@ -26,7 +26,7 @@ from .dispositivo_service import (
     receber_medicoes,
     revogar_dispositivo,
 )
-from .models import NOME_ALERTA, AlertaEnviado, ContatoAlerta, DestinoAlerta, Dispositivo, PessoaMonitorada
+from .models import NOME_ALERTA, AlertaEnviado, ContatoAlerta, DestinoAlerta, Dispositivo, Medicao, PessoaMonitorada
 from .permissions import IsSaudeDono, contexto_saude
 from .pessoa_service import aplicar_dados
 from .resumo_service import painel, pessoa_dict, resumo_pessoa
@@ -164,10 +164,49 @@ class PessoaMedicoesView(GetObjectMixin, _DonoView):
                 "origem": m.origem,
                 "recebido_em": m.recebido_em.isoformat(),
                 "importacao": m.importacao,
-                "fora_do_limite": fora_do_limite(pessoa, m.tipo, m.valor),
+                "fonte": m.fonte,
+                "observacao": m.observacao,
+                "pode_excluir": m.fonte == "manual" and not m.chave.endswith(":fc"),
+                "fora_do_limite": fora_do_limite(pessoa, m.tipo, m.valor, m.valor2),
             }
 
         return paginate_queryset(qs, request, to_representation=item)
+
+
+class PessoaPressaoView(GetObjectMixin, _DonoView):
+    """POST: registra uma pressão medida com aparelho comum (sistólica, diastólica, FC, data, observação)."""
+
+    model_class = PessoaMonitorada
+    not_found_message = "Pessoa não encontrada."
+
+    def post(self, request, pk):
+        from .pressao_service import registrar
+
+        pessoa, erro = self.object_or_404(pk)
+        if erro:
+            return erro
+        medicao, mensagem = registrar(pessoa, request.data, fonte="manual")
+        if mensagem:
+            return _erro(mensagem)
+        return Response({"id": medicao.id}, status=status.HTTP_201_CREATED)
+
+
+class MedicaoDetailView(GetObjectMixin, _DonoView):
+    """DELETE: apaga um registro manual (lançado errado)."""
+
+    model_class = Medicao
+    not_found_message = "Medição não encontrada."
+
+    def delete(self, request, pk):
+        from .pressao_service import excluir
+
+        medicao, erro = self.object_or_404(pk)
+        if erro:
+            return erro
+        mensagem = excluir(medicao)
+        if mensagem:
+            return _erro(mensagem)
+        return Response(status=status.HTTP_204_NO_CONTENT)
 
 
 class PessoaSincronizacaoView(GetObjectMixin, _DonoView):
@@ -416,6 +455,21 @@ class CelularStatusView(_CelularAutenticadoView):
     def get(self, request):
         def acao(dispositivo):
             return Response({"pessoa": dispositivo.pessoa.nome, "pareado_em": dispositivo.pareado_em.isoformat()})
+
+        return self.executar(request, acao)
+
+
+class CelularPressaoView(_CelularAutenticadoView):
+    """O app do celular registra a pressão do aparelho de braço."""
+
+    def post(self, request):
+        from .pressao_service import registrar
+
+        def acao(dispositivo):
+            medicao, mensagem = registrar(dispositivo.pessoa, request.data, fonte="manual", dispositivo=dispositivo)
+            if mensagem:
+                return _erro(mensagem)
+            return Response({"id": medicao.id}, status=status.HTTP_201_CREATED)
 
         return self.executar(request, acao)
 

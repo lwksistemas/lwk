@@ -10,6 +10,10 @@ export type PessoaSaude = {
   spo2_minima: number;
   bateria_minima: number;
   sem_medicao_horas: number;
+  pa_sistolica_max: number | null;
+  pa_sistolica_min: number | null;
+  pa_diastolica_max: number | null;
+  pa_diastolica_min: number | null;
   idade?: number | null;
   ativo: boolean;
 };
@@ -94,7 +98,26 @@ export type MedicaoDetalhe = {
   origem: string;
   recebido_em: string;
   importacao: boolean;
+  fonte: string;
+  observacao: string;
+  pode_excluir: boolean;
   fora_do_limite: boolean;
+};
+
+export type DadosPressao = {
+  sistolica: string;
+  diastolica: string;
+  frequencia_cardiaca: string;
+  medido_em: string;
+  observacao: string;
+};
+
+export const NOME_FONTE: Record<string, string> = {
+  health_connect: "Health Connect",
+  manual: "Registro manual",
+  healthkit: "Apple HealthKit",
+  bluetooth: "Aparelho Bluetooth",
+  outro: "Outro dispositivo",
 };
 
 export type DispositivoSaude = BateriaSaude & {
@@ -153,6 +176,11 @@ export const SaudeAPI = {
         params: { tipo, page, page_size: 50, ...paramsPeriodo(periodo) },
       })
     ).data,
+  registrarPressao: async (id: number, dados: DadosPressao) =>
+    (await apiClient.post<{ id: number }>(`${BASE}/pessoas/${id}/pressao/`, dados)).data,
+  excluirMedicao: async (id: number) => {
+    await apiClient.delete(`${BASE}/medicoes/${id}/`);
+  },
   dispositivos: async () =>
     (await apiClient.get<(DispositivoSaude & { pessoa_id: number; pessoa: string; bateria_minima: number; sem_medicao_horas: number; ultima_do_relogio: string | null })[]>(`${BASE}/dispositivos/`)).data,
   sincronizacao: async (id: number, dias = 7) =>

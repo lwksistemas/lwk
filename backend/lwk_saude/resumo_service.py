@@ -55,7 +55,19 @@ def _mediana(valores):
     return round(median(valores), 1) if valores else None
 
 
-def fora_do_limite(pessoa: PessoaMonitorada, tipo: str, valor: float) -> bool:
+def pressao_fora(pessoa: PessoaMonitorada, sistolica: float, diastolica: float | None) -> str | None:
+    """'pa_alta', 'pa_baixa' ou None, pelos limites que o responsável configurou."""
+    d = diastolica or 0
+    if (pessoa.pa_sistolica_max and sistolica > pessoa.pa_sistolica_max) or (pessoa.pa_diastolica_max and diastolica and d > pessoa.pa_diastolica_max):
+        return "pa_alta"
+    if (pessoa.pa_sistolica_min and sistolica < pessoa.pa_sistolica_min) or (pessoa.pa_diastolica_min and diastolica and d < pessoa.pa_diastolica_min):
+        return "pa_baixa"
+    return None
+
+
+def fora_do_limite(pessoa: PessoaMonitorada, tipo: str, valor: float, valor2: float | None = None) -> bool:
+    if tipo == "pressao":
+        return pressao_fora(pessoa, valor, valor2) is not None
     if tipo == "frequencia_cardiaca":
         return valor > pessoa.fc_maxima or valor < pessoa.fc_minima
     if tipo == "spo2":
@@ -96,7 +108,7 @@ def _resumo_tipo(pessoa, tipo, linhas) -> dict:
         "atraso_hc_mediano_min": _mediana(atraso_hc),
         "atraso_servidor_mediano_min": _mediana(atraso_servidor),
         "atraso_servidor_maximo_min": round(max(atraso_servidor), 1) if atraso_servidor else None,
-        "fora_do_limite": sum(1 for m in linhas if fora_do_limite(pessoa, tipo, m["valor"])),
+        "fora_do_limite": sum(1 for m in linhas if fora_do_limite(pessoa, tipo, m["valor"], m["valor2"])),
         "origens": [{"nome": nome, "registros": qtd} for nome, qtd in Counter(m["origem"] or "não informado" for m in linhas).most_common()],
     }
 
@@ -210,7 +222,7 @@ def _ultimos(pessoa) -> dict:
             "em": m["momento"].isoformat() if m["momento"] else None,
             "recebido_em": m["recebido_em"].isoformat(),
             "origem": m["origem"],
-            "fora_do_limite": fora_do_limite(pessoa, m["tipo"], m["valor"]),
+            "fora_do_limite": fora_do_limite(pessoa, m["tipo"], m["valor"], m["valor2"]),
         }
         for m in linhas
     }
@@ -345,6 +357,10 @@ def pessoa_dict(p: PessoaMonitorada) -> dict:
         "fc_minima": p.fc_minima,
         "spo2_minima": p.spo2_minima,
         "bateria_minima": p.bateria_minima,
+        "pa_sistolica_max": p.pa_sistolica_max,
+        "pa_sistolica_min": p.pa_sistolica_min,
+        "pa_diastolica_max": p.pa_diastolica_max,
+        "pa_diastolica_min": p.pa_diastolica_min,
         "sem_medicao_horas": p.sem_medicao_horas,
         "ativo": p.ativo,
     }

@@ -11,7 +11,7 @@ from datetime import timedelta
 from django.utils import timezone
 
 from .models import NOME_ALERTA, AlertaEnviado, DestinoAlerta, Dispositivo, Medicao, PessoaMonitorada
-from .resumo_service import formatar_valor
+from .resumo_service import formatar_valor, pressao_fora
 
 logger = logging.getLogger(__name__)
 
@@ -38,6 +38,10 @@ def montar_mensagem(pessoa: PessoaMonitorada, tipo: str, valor: str = "", medido
             f"O celular de {pessoa.nome} não envia dados desde {_hora(medido_em)}. "
             "Pode ser bateria, internet ou o app fechado."
         )
+    elif tipo == "pa_alta":
+        corpo = f"Pressão arterial de {pessoa.nome} em {valor} ({_hora(medido_em)}), acima do limite configurado."
+    elif tipo == "pa_baixa":
+        corpo = f"Pressão arterial de {pessoa.nome} em {valor} ({_hora(medido_em)}), abaixo do limite configurado."
     elif tipo == "bateria_relogio":
         corpo = f"O relógio de {pessoa.nome} está com {valor} de bateria. Lembre {pessoa.nome} de colocar para carregar."
     elif tipo == "bateria_celular":
@@ -49,7 +53,7 @@ def montar_mensagem(pessoa: PessoaMonitorada, tipo: str, valor: str = "", medido
         )
     else:
         corpo = f"Teste de alerta para {pessoa.nome}. Se você recebeu, este contato está configurado corretamente."
-    if medido_em and tipo in ("fc_alta", "fc_baixa", "spo2_baixa"):
+    if medido_em and tipo in ("fc_alta", "fc_baixa", "spo2_baixa", "pa_alta", "pa_baixa"):
         atraso = int((timezone.now() - medido_em).total_seconds() // 60)
         if atraso >= 15:
             corpo += f" A medição foi feita há {atraso} min e chegou com atraso."
@@ -130,7 +134,7 @@ def _pior(medicoes, chave, reverso=False):
     return sorted(medicoes, key=chave, reverse=reverso)[0] if medicoes else None
 
 
-REPETE_A_CADA_30_MIN = frozenset({"fc_alta", "fc_baixa", "spo2_baixa"})
+REPETE_A_CADA_30_MIN = frozenset({"fc_alta", "fc_baixa", "spo2_baixa", "pa_alta", "pa_baixa"})
 # Leitura de bateria mais velha que isso não dispara (o relógio pode ter morrido: quem avisa é "sem medir").
 BATERIA_VALIDA = timedelta(hours=1)
 # Volta a avisar só depois que a bateria subir esta margem acima do mínimo (evita aviso indo e voltando em 9-10%).
@@ -200,10 +204,10 @@ def verificar_pessoa(loja, pessoa: PessoaMonitorada, agora=None) -> list[AlertaE
     # a mensagem daria a entender que está acontecendo agora.
     novas = list(
         recebidas.filter(
-            tipo__in=("frequencia_cardiaca", "spo2"),
+            tipo__in=("frequencia_cardiaca", "spo2", "pressao"),
             importacao=False,
             momento__gte=agora - JANELA_ALERTA,
-        ).only("tipo", "valor", "momento", "recebido_em"),
+        ).only("tipo", "valor", "valor2", "momento", "recebido_em"),
     )
     recebidas.filter(verificado_em__isnull=True).update(verificado_em=agora)
     fc = [m for m in novas if m.tipo == "frequencia_cardiaca"]
@@ -218,6 +222,10 @@ def verificar_pessoa(loja, pessoa: PessoaMonitorada, agora=None) -> list[AlertaE
     oxi = _pior([m for m in spo2 if m.valor < pessoa.spo2_minima], lambda m: m.valor)
     if oxi:
         candidatos.append(("spo2_baixa", formatar_valor("spo2", oxi.valor), oxi.momento))
+    for m in sorted((m for m in novas if m.tipo == "pressao"), key=lambda m: m.valor, reverse=True):
+        tipo_pa = pressao_fora(pessoa, m.valor, m.valor2)
+        if tipo_pa and not any(c[0] == tipo_pa for c in candidatos):
+            candidatos.append((tipo_pa, formatar_valor("pressao", m.valor, m.valor2), m.momento))
 
     ultimo = (
         Dispositivo.objects.filter(pessoa=pessoa, revogado_em__isnull=True)

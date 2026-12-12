@@ -33,6 +33,10 @@ export function FormPessoa({ inicial, salvando, erro, aoSalvar, aoCancelar }: Pr
   const [spo2Minima, setSpo2Minima] = useState(String(inicial?.spo2_minima ?? 92));
   const [bateriaMinima, setBateriaMinima] = useState(String(inicial?.bateria_minima ?? 10));
   const [semMedicaoHoras, setSemMedicaoHoras] = useState(String(inicial?.sem_medicao_horas ?? 2));
+  const [paSisMax, setPaSisMax] = useState(inicial?.pa_sistolica_max?.toString() ?? "");
+  const [paSisMin, setPaSisMin] = useState(inicial?.pa_sistolica_min?.toString() ?? "");
+  const [paDiaMax, setPaDiaMax] = useState(inicial?.pa_diastolica_max?.toString() ?? "");
+  const [paDiaMin, setPaDiaMin] = useState(inicial?.pa_diastolica_min?.toString() ?? "");
   const [ativo, setAtivo] = useState(inicial?.ativo ?? true);
 
   function enviar(evento: React.FormEvent) {
@@ -46,6 +50,10 @@ export function FormPessoa({ inicial, salvando, erro, aoSalvar, aoCancelar }: Pr
       spo2_minima: Number(spo2Minima),
       bateria_minima: Number(bateriaMinima),
       sem_medicao_horas: Number(semMedicaoHoras),
+      pa_sistolica_max: paSisMax ? Number(paSisMax) : null,
+      pa_sistolica_min: paSisMin ? Number(paSisMin) : null,
+      pa_diastolica_max: paDiaMax ? Number(paDiaMax) : null,
+      pa_diastolica_min: paDiaMin ? Number(paDiaMin) : null,
       ...(inicial ? { ativo } : {}),
     });
   }
@@ -89,6 +97,16 @@ export function FormPessoa({ inicial, salvando, erro, aoSalvar, aoCancelar }: Pr
           <Campo rotulo="Relógio sem medir (horas)" dica="Sem frequência cardíaca por este tempo avisa (descarregado ou fora do pulso). 0 desliga.">
             <input type="number" min={0} max={24} className={ENTRADA} value={semMedicaoHoras} onChange={(e) => setSemMedicaoHoras(e.target.value)} required />
           </Campo>
+        </div>
+        <div>
+          <p className="text-sm font-medium text-gray-700">Pressão arterial (mmHg)</p>
+          <p className="text-xs text-gray-500">Opcional. Deixe vazio para não avisar. Defina os valores com o médico responsável.</p>
+          <div className="mt-2 grid gap-3 sm:grid-cols-4">
+            <Campo rotulo="Sistólica máx."><input type="number" min={80} max={250} className={ENTRADA} value={paSisMax} onChange={(e) => setPaSisMax(e.target.value)} /></Campo>
+            <Campo rotulo="Sistólica mín."><input type="number" min={60} max={200} className={ENTRADA} value={paSisMin} onChange={(e) => setPaSisMin(e.target.value)} /></Campo>
+            <Campo rotulo="Diastólica máx."><input type="number" min={40} max={150} className={ENTRADA} value={paDiaMax} onChange={(e) => setPaDiaMax(e.target.value)} /></Campo>
+            <Campo rotulo="Diastólica mín."><input type="number" min={30} max={120} className={ENTRADA} value={paDiaMin} onChange={(e) => setPaDiaMin(e.target.value)} /></Campo>
+          </div>
         </div>
         {inicial ? (
           <label className="flex items-center gap-2 text-sm">

@@ -39,6 +39,16 @@ UNIDADE_TIPO = {
 }
 
 
+# De onde veio a medição (independente do app que gravou no Health Connect).
+FONTES = (
+    ("health_connect", "Health Connect"),
+    ("manual", "Registro manual"),
+    ("healthkit", "Apple HealthKit"),
+    ("bluetooth", "Aparelho Bluetooth"),
+    ("outro", "Outro dispositivo"),
+)
+
+
 class PessoaMonitorada(LojaIsolationMixin, models.Model):
     """Quem usa o relógio. Não tem login; os limites valem para os alertas."""
 
@@ -57,6 +67,11 @@ class PessoaMonitorada(LojaIsolationMixin, models.Model):
     bateria_minima = models.PositiveSmallIntegerField(default=10)
     # Horas sem nenhuma frequência cardíaca do relógio para avisar (relógio descarregado ou fora do pulso). 0 desliga.
     sem_medicao_horas = models.PositiveSmallIntegerField(default=2)
+    # Limites de pressão (mmHg). Vazio = sem alerta: o responsável define com o médico.
+    pa_sistolica_max = models.PositiveSmallIntegerField(null=True, blank=True)
+    pa_sistolica_min = models.PositiveSmallIntegerField(null=True, blank=True)
+    pa_diastolica_max = models.PositiveSmallIntegerField(null=True, blank=True)
+    pa_diastolica_min = models.PositiveSmallIntegerField(null=True, blank=True)
 
     objects = LojaIsolationManager()
 
@@ -149,6 +164,8 @@ class Medicao(LojaIsolationMixin, models.Model):
     verificado_em = models.DateTimeField(null=True, blank=True)
     # Histórico importado no pareamento: não conta para a velocidade normal nem gera alerta.
     importacao = models.BooleanField(default=False)
+    fonte = models.CharField(max_length=20, choices=FONTES, default="health_connect")
+    observacao = models.CharField(max_length=300, blank=True, default="")
 
     objects = LojaIsolationManager()
 
@@ -171,6 +188,8 @@ TIPOS_ALERTA = (
     ("fc_baixa", "Frequência cardíaca baixa"),
     ("spo2_baixa", "Oxigenação baixa"),
     ("sem_sinal", "Celular sem enviar dados"),
+    ("pa_alta", "Pressão arterial alta"),
+    ("pa_baixa", "Pressão arterial baixa"),
     ("bateria_relogio", "Bateria do relógio baixa"),
     ("bateria_celular", "Bateria do celular baixa"),
     ("sem_medicao", "Relógio sem medir"),

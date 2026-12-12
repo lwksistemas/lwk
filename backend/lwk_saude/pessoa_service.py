@@ -15,6 +15,19 @@ LIMITES = {
     "bateria_minima": (0, 50),
     "sem_medicao_horas": (0, 24),
 }
+# Pressão: opcional (vazio = sem alerta), o responsável define com o médico.
+LIMITES_PA = {
+    "pa_sistolica_max": (80, 250),
+    "pa_sistolica_min": (60, 200),
+    "pa_diastolica_max": (40, 150),
+    "pa_diastolica_min": (30, 120),
+}
+ROTULO_PA = {
+    "pa_sistolica_max": "Sistólica máxima",
+    "pa_sistolica_min": "Sistólica mínima",
+    "pa_diastolica_max": "Diastólica máxima",
+    "pa_diastolica_min": "Diastólica mínima",
+}
 ROTULO_LIMITE = {
     "fc_maxima": "FC máxima",
     "fc_minima": "FC mínima",
@@ -71,6 +84,24 @@ def aplicar_dados(pessoa: PessoaMonitorada, dados, parcial: bool) -> str | None:
         if not minimo <= valor <= maximo:
             return f"{ROTULO_LIMITE[campo]} deve ficar entre {minimo} e {maximo}."
         setattr(pessoa, campo, valor)
+    for campo, (minimo, maximo) in LIMITES_PA.items():
+        if campo not in dados:
+            continue
+        bruto = dados.get(campo)
+        if bruto in (None, ""):
+            setattr(pessoa, campo, None)
+            continue
+        try:
+            valor = int(bruto)
+        except (TypeError, ValueError):
+            return "Os limites de pressão precisam ser números inteiros."
+        if not minimo <= valor <= maximo:
+            return f"{ROTULO_PA[campo]} deve ficar entre {minimo} e {maximo} mmHg."
+        setattr(pessoa, campo, valor)
+    for menor, maior, rotulo in (("pa_sistolica_min", "pa_sistolica_max", "sistólica"), ("pa_diastolica_min", "pa_diastolica_max", "diastólica")):
+        a, b = getattr(pessoa, menor), getattr(pessoa, maior)
+        if a is not None and b is not None and a >= b:
+            return f"A {rotulo} mínima precisa ser menor que a máxima."
     if pessoa.fc_minima >= pessoa.fc_maxima:
         return "A FC mínima precisa ser menor que a FC máxima."
     if "ativo" in dados:

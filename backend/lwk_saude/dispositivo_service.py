@@ -177,6 +177,23 @@ def _texto(valor, limite: int) -> str:
     return valor.replace("\x00", "").strip()[:limite]
 
 
+# Apps de aparelhos que gravam no Health Connect (o app do celular manda o pacote quando não conhece).
+APPS_CONHECIDOS = {
+    "jp.co.omron.healthcare.omron_connect": "OMRON connect",
+    "com.omronhealthcare.omronconnect": "OMRON connect",
+    "com.withings.wiscale2": "Withings",
+    "com.qardio.android": "Qardio",
+    "com.ihealthlabs.myvitalspro": "iHealth",
+    "com.viatom.checkmebp": "Checkme BP",
+}
+# Pressão vinda destes apps é de aparelho Bluetooth (não do relógio).
+APPS_APARELHO_PRESSAO = frozenset(APPS_CONHECIDOS.values())
+
+
+def _nome_origem(bruto: str) -> str:
+    return APPS_CONHECIDOS.get(bruto, bruto)
+
+
 def _medicao_valida(item, agora):
     """Devolve os campos limpos ou None se o item não presta."""
     if not isinstance(item, dict):
@@ -208,12 +225,13 @@ def _medicao_valida(item, agora):
         "valor": valor,
         "valor2": valor2,
         "detalhe": _texto(item.get("detalhe"), 120),
-        "origem": _texto(item.get("origem"), 80),
+        "origem": _nome_origem(_texto(item.get("origem"), 80)),
         "aparelho": _texto(item.get("aparelho"), 120),
         "gravado_no_hc": gravado,
         "momento": momento,
         "lido_em": lido if lido and lido <= agora + TOLERANCIA_FUTURO else None,
         "importacao": importacao,
+        "fonte": "bluetooth" if tipo == "pressao" and _nome_origem(_texto(item.get("origem"), 80)) in APPS_APARELHO_PRESSAO else "health_connect",
     }
 
 

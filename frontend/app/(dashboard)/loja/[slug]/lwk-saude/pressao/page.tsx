@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { Plus, Trash2 } from "lucide-react";
+import { AparelhosPressao } from "@/components/lwk-saude/AparelhosPressao";
 import { EscolherPessoa, usePessoas } from "@/components/lwk-saude/EscolherPessoa";
 import { GraficoPressao } from "@/components/lwk-saude/Graficos";
 import { FiltroPeriodo } from "@/components/lwk-saude/pessoa/FiltroPeriodo";
@@ -72,6 +73,7 @@ export default function PressaoSaudePage() {
           </div>
         }
       />
+      <div className="mb-4"><AparelhosPressao /></div>
       <div className="mb-4"><FiltroPeriodo valor={periodo} aoMudar={setPeriodo} /></div>
       {erro ? <p className="mb-4 rounded-xl bg-red-50 p-3 text-sm text-red-700">{erro}</p> : null}
       {pessoas?.length === 0 ? <Cartao><p className="text-sm text-gray-500">Cadastre uma pessoa monitorada primeiro.</p></Cartao> : null}
@@ -127,9 +129,6 @@ export default function PressaoSaudePage() {
               </tbody>
             </table>
           </div>
-          <p className="text-xs text-gray-500">
-            A integração automática com aparelhos de pressão Bluetooth entra numa próxima etapa; a origem de cada medição já fica registrada.
-          </p>
         </div>
       ) : escolhida ? <p className="text-sm text-gray-500">Carregando…</p> : null}
       {registrando && escolhida ? (

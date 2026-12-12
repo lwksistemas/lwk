@@ -4,8 +4,8 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { FileDown, Pencil, QrCode, RefreshCw, Smartphone, X } from "lucide-react";
-import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { DestinosPessoa } from "@/components/lwk-saude/DestinosPessoa";
+import { GraficoDias, GraficoLinha } from "@/components/lwk-saude/Graficos";
 import { BotaoPrimario, Cartao, ComoParear, COR_SAUDE, Titulo } from "@/components/lwk-saude/SaudeShell";
 import {
   dataHora,
@@ -156,7 +156,6 @@ export default function PessoaSaudePage() {
   const comDados = resumo.tipos.filter((t) => t.registros > 0);
   const semDados = resumo.tipos.filter((t) => t.registros === 0);
   const ativos = resumo.dispositivos.filter((d) => d.ativo);
-  const grafico = resumo.por_dia.map((d) => ({ dia: diaCurto(d.dia), minima: d.fc_min, media: d.fc_media, maxima: d.fc_max }));
 
   return (
     <>
@@ -194,27 +193,19 @@ export default function PessoaSaudePage() {
       </div>
 
       <div className="grid gap-4 lg:grid-cols-3 2xl:grid-cols-4">
-        <Cartao className="lg:col-span-2 2xl:col-span-3">
-          <h2 className="font-semibold">Frequência cardíaca por dia</h2>
-          <p className="text-xs text-gray-500">Mínima, média e máxima (bpm).</p>
-          <div className="mt-3 h-72">
-            {resumo.por_dia.some((d) => d.fc_media !== null) ? (
-              <ResponsiveContainer width="100%" height="100%">
-                <LineChart data={grafico} margin={{ top: 8, right: 8, bottom: 0, left: -16 }}>
-                  <CartesianGrid stroke="#E2E8EC" strokeDasharray="3 3" />
-                  <XAxis dataKey="dia" tick={{ fontSize: 12 }} />
-                  <YAxis tick={{ fontSize: 12 }} domain={["dataMin - 10", "dataMax + 10"]} />
-                  <Tooltip />
-                  <Line type="monotone" dataKey="maxima" name="Máxima" stroke="#B91C1C" strokeWidth={2} dot={false} connectNulls />
-                  <Line type="monotone" dataKey="media" name="Média" stroke={COR_SAUDE} strokeWidth={2.5} dot connectNulls />
-                  <Line type="monotone" dataKey="minima" name="Mínima" stroke="#2563EB" strokeWidth={2} dot={false} connectNulls />
-                </LineChart>
-              </ResponsiveContainer>
-            ) : (
-              <p className="grid h-full place-items-center text-sm text-gray-500">Sem frequência cardíaca no período.</p>
-            )}
-          </div>
-        </Cartao>
+        <div className="lg:col-span-2 2xl:col-span-3">
+          <GraficoLinha
+            titulo="Frequência cardíaca"
+            unidade="bpm"
+            serie={resumo.serie_fc}
+            desde={resumo.desde}
+            ate={resumo.ate}
+            dias={dias}
+            maximo={pessoa.fc_maxima}
+            minimo={pessoa.fc_minima}
+            vazio="Sem frequência cardíaca no período. No Galaxy Wearable, ligue a medição contínua da frequência cardíaca."
+          />
+        </div>
 
         <Cartao>
           <h2 className="flex items-center gap-2 font-semibold"><Smartphone size={18} /> Celular</h2>
@@ -243,7 +234,21 @@ export default function PessoaSaudePage() {
         </Cartao>
       </div>
 
-      <div className="mt-4">
+      <div className="mt-4 grid gap-4">
+        {resumo.serie_spo2.length ? (
+          <GraficoLinha
+            titulo="Oxigenação (SpO2)"
+            unidade="%"
+            serie={resumo.serie_spo2}
+            desde={resumo.desde}
+            ate={resumo.ate}
+            dias={dias}
+            minimo={pessoa.spo2_minima}
+            cor="#7C3AED"
+            vazio=""
+          />
+        ) : null}
+        <GraficoDias dias={resumo.por_dia} />
         <DestinosPessoa pessoaId={pessoa.id} />
       </div>
 

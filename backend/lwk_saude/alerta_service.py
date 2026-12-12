@@ -17,6 +17,8 @@ logger = logging.getLogger(__name__)
 
 SEM_SINAL = timedelta(hours=1)
 INTERVALO_REPETICAO = timedelta(minutes=30)
+# Só medições feitas na última hora geram alerta.
+JANELA_ALERTA = timedelta(hours=1)
 AVISO = "Este aviso é automático e não substitui atendimento médico. Em emergência, ligue 192 (SAMU)."
 
 
@@ -125,9 +127,15 @@ def verificar_pessoa(loja, pessoa: PessoaMonitorada, agora=None) -> list[AlertaE
         pessoa.save(update_fields=["alertas_verificados_ate"])
         return gerados
 
+    # Histórico que chega atrasado (ex.: os 7 dias enviados no pareamento) não vira alerta.
     novas = list(
-        Medicao.objects.filter(pessoa=pessoa, tipo__in=("frequencia_cardiaca", "spo2"), recebido_em__gt=desde, recebido_em__lte=agora)
-        .only("tipo", "valor", "fim"),
+        Medicao.objects.filter(
+            pessoa=pessoa,
+            tipo__in=("frequencia_cardiaca", "spo2"),
+            recebido_em__gt=desde,
+            recebido_em__lte=agora,
+            fim__gte=agora - JANELA_ALERTA,
+        ).only("tipo", "valor", "fim"),
     )
     fc = [m for m in novas if m.tipo == "frequencia_cardiaca"]
     spo2 = [m for m in novas if m.tipo == "spo2"]

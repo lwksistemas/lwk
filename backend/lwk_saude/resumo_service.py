@@ -128,6 +128,31 @@ def _dias(pessoa, por_tipo, desde, ate) -> list[dict]:
     return saida
 
 
+MAX_PONTOS = 400
+
+
+def _serie(linhas) -> list[dict]:
+    """Medições no tempo para o gráfico. Muitas amostras viram médias por faixa (com mín. e máx.)."""
+    linhas = sorted(linhas, key=lambda m: m["fim"])
+    if len(linhas) <= MAX_PONTOS:
+        return [{"em": m["fim"].isoformat(), "valor": round(m["valor"], 1), "min": round(m["valor"], 1), "max": round(m["valor"], 1)} for m in linhas]
+    inicio, fim = linhas[0]["fim"], linhas[-1]["fim"]
+    passo = (fim - inicio) / MAX_PONTOS or timedelta(minutes=1)
+    faixas = defaultdict(list)
+    for m in linhas:
+        faixas[min(MAX_PONTOS - 1, int((m["fim"] - inicio) / passo))].append(m["valor"])
+    saida = []
+    for i in sorted(faixas):
+        v = faixas[i]
+        saida.append({
+            "em": (inicio + passo * i + passo / 2).isoformat(),
+            "valor": round(sum(v) / len(v), 1),
+            "min": round(min(v), 1),
+            "max": round(max(v), 1),
+        })
+    return saida
+
+
 def resumo_pessoa(pessoa: PessoaMonitorada, dias: int = 7) -> dict:
     ate = timezone.now()
     desde = ate - timedelta(days=dias)
@@ -135,6 +160,8 @@ def resumo_pessoa(pessoa: PessoaMonitorada, dias: int = 7) -> dict:
     for linha in Medicao.objects.filter(pessoa=pessoa, fim__gte=desde).values(*CAMPOS).iterator(chunk_size=2000):
         por_tipo[linha["tipo"]].append(linha)
     tipos = [_resumo_tipo(pessoa, tipo, por_tipo.get(tipo, [])) for tipo, _ in TIPOS_MEDICAO]
+    serie_fc = _serie(por_tipo.get("frequencia_cardiaca", []))
+    serie_spo2 = _serie(por_tipo.get("spo2", []))
     dispositivos = list(Dispositivo.objects.filter(pessoa=pessoa).order_by("-pareado_em"))
     return {
         "desde": desde.isoformat(),
@@ -143,6 +170,8 @@ def resumo_pessoa(pessoa: PessoaMonitorada, dias: int = 7) -> dict:
         "tipos": tipos,
         "com_dados": sum(1 for t in tipos if t["registros"]),
         "por_dia": _dias(pessoa, por_tipo, desde, ate),
+        "serie_fc": serie_fc,
+        "serie_spo2": serie_spo2,
         "dispositivos": [dispositivo_dict(d) for d in dispositivos],
         "ultimo_contato": max((d.ultimo_contato_em for d in dispositivos if d.ultimo_contato_em and d.ativo), default=None),
     }

@@ -49,6 +49,8 @@ export type ResumoDia = {
   sono_min: number | null;
 };
 
+export type PontoSerie = { em: string; valor: number; min: number; max: number };
+
 export type DispositivoSaude = {
   id: number;
   nome: string;
@@ -67,6 +69,8 @@ export type ResumoPessoa = {
   tipos: ResumoTipo[];
   com_dados: number;
   por_dia: ResumoDia[];
+  serie_fc: PontoSerie[];
+  serie_spo2: PontoSerie[];
   dispositivos: DispositivoSaude[];
   ultimo_contato: string | null;
 };

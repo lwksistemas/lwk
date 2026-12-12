@@ -50,7 +50,7 @@ function FormContato({ inicial, aoSalvar, aoCancelar }: { inicial: ContatoAlerta
             <X size={18} />
           </button>
         </div>
-        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+        <div className="grid grid-cols-1 gap-4 [&>*]:min-w-0 sm:grid-cols-2 xl:grid-cols-4">
           <label className="block text-sm">
             <span className="font-medium text-gray-700">Nome</span>
             <input className={`${ENTRADA} mt-1`} name="nome" value={nome} onChange={(e) => setNome(e.target.value)} maxLength={120} required />
@@ -179,27 +179,45 @@ export default function ContatosSaudePage() {
           {filtrados.map((c) => {
             const teste = testes[c.id];
             return (
-              <div key={c.id} className="grid gap-2 py-3 md:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_minmax(0,1fr)_auto] md:items-center">
-                <div>
-                  <p className="font-medium text-gray-900">
+              <div key={c.id} className="flex flex-col gap-3 py-4 lg:flex-row lg:items-start">
+                <div className="min-w-0 lg:w-56">
+                  <p className="font-semibold text-gray-900">
                     {c.nome} {!c.ativo ? <span className="text-xs font-normal text-gray-500">(inativo)</span> : null}
                   </p>
-                  <p className="text-xs text-gray-500">{c.observacoes || " "}</p>
+                  {c.observacoes ? <p className="text-xs text-gray-500">{c.observacoes}</p> : null}
                 </div>
-                <div className="space-y-0.5 text-sm text-gray-700">
-                  {c.whatsapp ? <p className="flex items-center gap-1"><MessageCircle size={14} /> {telefoneBonito(c.whatsapp)}</p> : null}
-                  {c.email ? <p className="flex items-center gap-1"><Mail size={14} /> {c.email}</p> : null}
+                <div className="flex flex-wrap gap-2 text-xs lg:w-64 lg:flex-col">
+                  <span className={`inline-flex w-fit items-center gap-1 rounded-full px-2.5 py-1 ${c.whatsapp ? "bg-emerald-50 text-emerald-800" : "bg-gray-100 text-gray-400"}`}>
+                    <MessageCircle size={14} /> {c.whatsapp ? telefoneBonito(c.whatsapp) : "Sem WhatsApp"}
+                  </span>
+                  <span className={`inline-flex w-fit max-w-full items-center gap-1 truncate rounded-full px-2.5 py-1 ${c.email ? "bg-sky-50 text-sky-800" : "bg-gray-100 text-gray-400"}`}>
+                    <Mail size={14} /> {c.email || "Sem e-mail"}
+                  </span>
                 </div>
-                <div className="text-xs text-gray-600">
-                  {c.pessoas.length ? `Recebe alertas de: ${c.pessoas.join(", ")}` : <span className="text-amber-700">Ainda não ligado a nenhuma pessoa monitorada</span>}
-                  {teste && teste !== "enviando" ? <div className="mt-1"><ResultadoEnvios envios={teste} /></div> : null}
+                <div className="min-w-0 flex-1 text-xs">
+                  <p className="mb-1 font-medium text-gray-600">Recebe alertas de</p>
+                  {c.vinculos.length ? (
+                    <ul className="flex flex-wrap gap-2">
+                      {c.vinculos.map((v) => (
+                        <li key={v.pessoa_id} className="inline-flex items-center gap-2 rounded-xl bg-[#F3F6F8] px-2.5 py-1">
+                          <b>{v.pessoa}</b>
+                          <span className={v.whatsapp ? "text-emerald-700" : "text-gray-300"} title="WhatsApp"><MessageCircle size={13} /></span>
+                          <span className={v.email ? "text-sky-700" : "text-gray-300"} title="E-mail"><Mail size={13} /></span>
+                          <span className="text-gray-400">{v.ordem}º</span>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <span className="text-amber-700">Ainda não ligado a nenhuma pessoa (escolha na página da pessoa).</span>
+                  )}
+                  {teste && teste !== "enviando" ? <div className="mt-2"><ResultadoEnvios envios={teste} /></div> : null}
                 </div>
-                <div className="flex gap-1 md:justify-end">
-                  <button type="button" onClick={() => testar(c)} disabled={teste === "enviando" || !c.ativo} className="inline-flex items-center gap-1 rounded-lg border border-[#E2E8EC] px-2.5 py-1.5 text-xs disabled:opacity-50">
+                <div className="flex gap-2 lg:justify-end">
+                  <button type="button" onClick={() => testar(c)} disabled={teste === "enviando" || !c.ativo} className="inline-flex min-h-[44px] items-center gap-1 rounded-xl border border-[#E2E8EC] px-3 text-sm disabled:opacity-50">
                     <Send size={14} /> {teste === "enviando" ? "Enviando…" : "Testar"}
                   </button>
-                  <button type="button" onClick={() => setEditando(c)} aria-label="Editar" className="rounded-lg border border-[#E2E8EC] p-1.5"><Pencil size={14} /></button>
-                  <button type="button" onClick={() => excluir(c)} aria-label="Excluir" className="rounded-lg border border-[#E2E8EC] p-1.5 text-red-700"><Trash2 size={14} /></button>
+                  <button type="button" onClick={() => setEditando(c)} aria-label="Editar" className="grid h-11 w-11 place-items-center rounded-xl border border-[#E2E8EC]"><Pencil size={16} /></button>
+                  <button type="button" onClick={() => excluir(c)} aria-label="Excluir" className="grid h-11 w-11 place-items-center rounded-xl border border-[#E2E8EC] text-red-700"><Trash2 size={16} /></button>
                 </div>
               </div>
             );

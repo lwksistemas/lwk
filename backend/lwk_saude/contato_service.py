@@ -61,6 +61,16 @@ def contato_dict(c: ContatoAlerta) -> dict:
         "observacoes": c.observacoes,
         "ativo": c.ativo,
         "pessoas": [d.pessoa.nome for d in c.destinos.all()],
+        "vinculos": [
+            {
+                "pessoa_id": d.pessoa_id,
+                "pessoa": d.pessoa.nome,
+                "ordem": d.ordem,
+                "whatsapp": d.por_whatsapp and bool(c.whatsapp),
+                "email": d.por_email and bool(c.email),
+            }
+            for d in c.destinos.all()
+        ],
     }
 
 

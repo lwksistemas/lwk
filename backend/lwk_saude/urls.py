@@ -22,6 +22,7 @@ from .views import (
     PessoaPressaoView,
     PessoaResumoView,
     PessoaSincronizacaoView,
+    PessoaSonoView,
 )
 
 urlpatterns = [
@@ -38,6 +39,7 @@ urlpatterns = [
     path("contatos/<int:pk>/teste/", ContatoTesteView.as_view(), name="saude-contato-teste"),
     path("pessoas/<int:pk>/destinos/", PessoaDestinosView.as_view(), name="saude-pessoa-destinos"),
     path("pessoas/<int:pk>/medicoes/", PessoaMedicoesView.as_view(), name="saude-pessoa-medicoes"),
+    path("pessoas/<int:pk>/sono/", PessoaSonoView.as_view(), name="saude-pessoa-sono"),
     path("pessoas/<int:pk>/pressao/", PessoaPressaoView.as_view(), name="saude-pessoa-pressao"),
     path("medicoes/<int:pk>/", MedicaoDetailView.as_view(), name="saude-medicao"),
     path("pessoas/<int:pk>/sincronizacao/", PessoaSincronizacaoView.as_view(), name="saude-pessoa-sincronizacao"),

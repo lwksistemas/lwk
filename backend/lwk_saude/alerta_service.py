@@ -119,13 +119,15 @@ def _recente(pessoa, tipo, agora) -> bool:
     return AlertaEnviado.objects.filter(pessoa=pessoa, tipo=tipo, criado_em__gte=agora - INTERVALO_REPETICAO).exists()
 
 
-def disparar(loja, pessoa, tipo, valor="", medido_em=None, destinos=None) -> AlertaEnviado:
+def disparar(loja, pessoa, tipo, valor="", medido_em=None, destinos=None, recebido_em=None) -> AlertaEnviado:
     if destinos is None:
         destinos = list(DestinoAlerta.objects.filter(pessoa=pessoa).select_related("contato"))
     mensagem = montar_mensagem(pessoa, tipo, valor, medido_em, getattr(loja, "nome", ""))
     assunto = f"LWK Saúde — {NOME_ALERTA.get(tipo, 'Alerta')}: {pessoa.nome}"
     envios = entregar(loja, destinos, mensagem, assunto)
-    alerta = AlertaEnviado(pessoa=pessoa, tipo=tipo, valor=valor, medido_em=medido_em, mensagem=mensagem, envios=envios)
+    alerta = AlertaEnviado(
+        pessoa=pessoa, tipo=tipo, valor=valor, medido_em=medido_em, recebido_em=recebido_em, mensagem=mensagem, envios=envios,
+    )
     alerta.save()
     return alerta
 
@@ -215,17 +217,17 @@ def verificar_pessoa(loja, pessoa: PessoaMonitorada, agora=None) -> list[AlertaE
     candidatos = []
     alta = _pior([m for m in fc if m.valor > pessoa.fc_maxima], lambda m: m.valor, reverso=True)
     if alta:
-        candidatos.append(("fc_alta", formatar_valor("frequencia_cardiaca", alta.valor), alta.momento))
+        candidatos.append(("fc_alta", formatar_valor("frequencia_cardiaca", alta.valor), alta.momento, alta.recebido_em))
     baixa = _pior([m for m in fc if m.valor < pessoa.fc_minima], lambda m: m.valor)
     if baixa:
-        candidatos.append(("fc_baixa", formatar_valor("frequencia_cardiaca", baixa.valor), baixa.momento))
+        candidatos.append(("fc_baixa", formatar_valor("frequencia_cardiaca", baixa.valor), baixa.momento, baixa.recebido_em))
     oxi = _pior([m for m in spo2 if m.valor < pessoa.spo2_minima], lambda m: m.valor)
     if oxi:
-        candidatos.append(("spo2_baixa", formatar_valor("spo2", oxi.valor), oxi.momento))
+        candidatos.append(("spo2_baixa", formatar_valor("spo2", oxi.valor), oxi.momento, oxi.recebido_em))
     for m in sorted((m for m in novas if m.tipo == "pressao"), key=lambda m: m.valor, reverse=True):
         tipo_pa = pressao_fora(pessoa, m.valor, m.valor2)
         if tipo_pa and not any(c[0] == tipo_pa for c in candidatos):
-            candidatos.append((tipo_pa, formatar_valor("pressao", m.valor, m.valor2), m.momento))
+            candidatos.append((tipo_pa, formatar_valor("pressao", m.valor, m.valor2), m.momento, m.recebido_em))
 
     ultimo = (
         Dispositivo.objects.filter(pessoa=pessoa, revogado_em__isnull=True)
@@ -250,10 +252,10 @@ def verificar_pessoa(loja, pessoa: PessoaMonitorada, agora=None) -> list[AlertaE
 
     if candidatos:
         destinos = list(DestinoAlerta.objects.filter(pessoa=pessoa).select_related("contato"))
-        for tipo, valor, medido_em in candidatos:
+        for tipo, valor, medido_em, *resto in candidatos:
             if tipo in REPETE_A_CADA_30_MIN and _recente(pessoa, tipo, agora):
                 continue
-            gerados.append(disparar(loja, pessoa, tipo, valor, medido_em, destinos))
+            gerados.append(disparar(loja, pessoa, tipo, valor, medido_em, destinos, resto[0] if resto else None))
     for dispositivo, campos in dispositivos_salvar:
         dispositivo.save(update_fields=campos)
 

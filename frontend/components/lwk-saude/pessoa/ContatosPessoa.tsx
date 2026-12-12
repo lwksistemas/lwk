@@ -43,7 +43,7 @@ export function ContatosPessoa({ pessoaId }: { pessoaId: number }) {
   }
 
   return (
-    <div className="h-full overflow-hidden rounded-2xl border border-[#E2E8EC] bg-white">
+    <div className="h-full min-w-0 overflow-hidden rounded-2xl border border-[#E2E8EC] bg-white">
       <div className="flex items-center justify-between bg-[#0F766E] px-4 py-2.5 text-white">
         <h2 className="flex items-center gap-2 font-semibold"><Users size={18} /> Contatos de alerta</h2>
         <span className="flex items-center gap-3 text-xs">

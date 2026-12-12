@@ -28,11 +28,20 @@ export type BateriaSaude = {
   relogio_nome: string;
 };
 
+export type ValorPainel = { valor: string; em: string; origem: string };
+
+export type TotaisPainel = { pessoas: number; celulares_comunicando: number; parciais: number; alertas_24h: number };
+
 export type PessoaPainel = PessoaSaude & {
   pareado: boolean;
   ultimo_contato: string | null;
-  ultima_fc: { valor: string; em: string } | null;
-  ultima_spo2: { valor: string; em: string } | null;
+  ultima_fc: ValorPainel | null;
+  ultima_spo2: ValorPainel | null;
+  ultima_pressao: ValorPainel | null;
+  ultimo_sono: ValorPainel | null;
+  ultima_medicao: string | null;
+  ultima_do_relogio: string | null;
+  alertas_24h: number;
   bateria: BateriaSaude | null;
   fora_do_limite_24h: number;
 };
@@ -101,8 +110,23 @@ export type MedicaoDetalhe = {
   fonte: string;
   observacao: string;
   pode_excluir: boolean;
+  valor_numero: number;
+  valor2_numero: number | null;
+  editado: boolean;
   fora_do_limite: boolean;
 };
+
+export type NoiteSono = {
+  noite: string;
+  dormiu: string;
+  acordou: string;
+  total_min: number;
+  sessoes: { id: number; inicio: string; fim: string; min: number; detalhe: string; origem: string }[];
+  parcial: boolean;
+  fases: string;
+};
+
+export type SonoResumo = { desde: string; ate: string; dias: number; noites: NoiteSono[]; media_min: number | null; noites_com_dados: number };
 
 export type DadosPressao = {
   sistolica: string;
@@ -164,6 +188,7 @@ const BASE = "/lwk-saude";
 
 export const SaudeAPI = {
   painel: async () => (await apiClient.get<{ pessoas: PessoaPainel[] }>(`${BASE}/painel/`)).data.pessoas,
+  painelCompleto: async () => (await apiClient.get<{ pessoas: PessoaPainel[]; totais: TotaisPainel }>(`${BASE}/painel/`)).data,
   pessoa: async (id: number) => (await apiClient.get<PessoaSaude>(`${BASE}/pessoas/${id}/`)).data,
   criar: async (dados: DadosPessoa) => (await apiClient.post<PessoaSaude>(`${BASE}/pessoas/`, dados)).data,
   salvar: async (id: number, dados: DadosPessoa) =>
@@ -178,6 +203,13 @@ export const SaudeAPI = {
     ).data,
   registrarPressao: async (id: number, dados: DadosPressao) =>
     (await apiClient.post<{ id: number }>(`${BASE}/pessoas/${id}/pressao/`, dados)).data,
+  editarPressao: async (medicaoId: number, dados: DadosPressao) => {
+    await apiClient.patch(`${BASE}/medicoes/${medicaoId}/`, dados);
+  },
+  auditoria: async (medicaoId: number) =>
+    (await apiClient.get<{ auditoria: { acao: string; em: string; usuario: string; antes: Record<string, unknown>; depois: Record<string, unknown> }[] }>(`${BASE}/medicoes/${medicaoId}/`)).data.auditoria,
+  sono: async (id: number, periodo: Periodo) =>
+    (await apiClient.get<SonoResumo>(`${BASE}/pessoas/${id}/sono/`, { params: paramsPeriodo(periodo) })).data,
   excluirMedicao: async (id: number) => {
     await apiClient.delete(`${BASE}/medicoes/${id}/`);
   },
@@ -213,6 +245,7 @@ export type ContatoAlerta = {
   observacoes: string;
   ativo: boolean;
   pessoas: string[];
+  vinculos: { pessoa_id: number; pessoa: string; ordem: number; whatsapp: boolean; email: boolean }[];
 };
 
 export type DadosContato = Partial<Pick<ContatoAlerta, "nome" | "whatsapp" | "email" | "observacoes" | "ativo">>;
@@ -231,6 +264,9 @@ export type DestinoAlerta = {
 export type EnvioAlerta = { contato: string; canal: "whatsapp" | "email"; ok: boolean; erro: string };
 
 export type AlertaSaude = {
+  categoria: "saude" | "tecnico" | "teste";
+  situacao: "enviado" | "parcial" | "falhou" | "sem_destino";
+  recebido_em: string | null;
   id: number;
   pessoa_id: number;
   pessoa: string;
@@ -259,7 +295,7 @@ export const AlertasAPI = {
   destinos: async (pessoaId: number) => (await apiClient.get<DestinoAlerta[]>(`${BASE}/pessoas/${pessoaId}/destinos/`)).data,
   salvarDestinos: async (pessoaId: number, destinos: Pick<DestinoAlerta, "contato_id" | "por_whatsapp" | "por_email">[]) =>
     (await apiClient.put<DestinoAlerta[]>(`${BASE}/pessoas/${pessoaId}/destinos/`, { destinos })).data,
-  alertas: async (params: { pessoa?: number; page?: number } = {}) =>
+  alertas: async (params: Record<string, string | number | undefined> = {}) =>
     (await apiClient.get<Paginado<AlertaSaude>>(`${BASE}/alertas/`, { params: { page_size: 30, ...params } })).data,
   /** Mesma API de WhatsApp da clínica e do CRM. */
   whatsapp: async () => (await apiClient.get<ConexaoWhatsApp>("/whatsapp/config/connection/")).data,

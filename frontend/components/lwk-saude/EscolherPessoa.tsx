@@ -24,12 +24,20 @@ export function usePessoas() {
   return { pessoas, escolhida, escolher };
 }
 
+/** Com uma pessoa só, mostra o nome (já escolhida); com várias, um seletor. */
 export function EscolherPessoa({ pessoas, escolhida, aoEscolher }: { pessoas: PessoaPainel[]; escolhida: number | null; aoEscolher: (id: number) => void }) {
-  if (pessoas.length <= 1) return null;
+  if (pessoas.length === 0) return null;
+  if (pessoas.length === 1) {
+    return (
+      <span className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-white px-3 text-sm ring-1 ring-[#E2E8EC]">
+        <span className="text-gray-500">Pessoa</span> <b>{pessoas[0].nome}</b>
+      </span>
+    );
+  }
   return (
     <label className="flex items-center gap-2 text-sm">
       <span className="text-gray-600">Pessoa</span>
-      <select value={escolhida ?? ""} onChange={(e) => aoEscolher(Number(e.target.value))} className="rounded-xl border border-[#E2E8EC] bg-white px-3 py-2">
+      <select value={escolhida ?? ""} onChange={(e) => aoEscolher(Number(e.target.value))} className="min-h-[44px] w-full rounded-xl border border-[#E2E8EC] bg-white px-3 sm:w-auto">
         {pessoas.map((p) => (
           <option key={p.id} value={p.id}>{p.nome}</option>
         ))}

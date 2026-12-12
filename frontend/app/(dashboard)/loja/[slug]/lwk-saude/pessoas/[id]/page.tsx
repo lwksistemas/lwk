@@ -3,23 +3,20 @@
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
-import { FileDown, Pencil, QrCode, UserRound } from "lucide-react";
+import { FileDown, Pencil, QrCode } from "lucide-react";
+import { Avatar } from "@/components/lwk-saude/Comuns";
 import { GraficoLinha, GraficoPassos, GraficoPressao, GraficoSono } from "@/components/lwk-saude/Graficos";
 import { CardsIndicadores } from "@/components/lwk-saude/pessoa/CardsIndicadores";
 import { ContatosPessoa } from "@/components/lwk-saude/pessoa/ContatosPessoa";
-import { DispositivosVinculados, situacaoCelular } from "@/components/lwk-saude/pessoa/DispositivosVinculados";
+import { DispositivosVinculados } from "@/components/lwk-saude/pessoa/DispositivosVinculados";
 import { FiltroPeriodo } from "@/components/lwk-saude/pessoa/FiltroPeriodo";
 import { HistoricoIndicador } from "@/components/lwk-saude/pessoa/HistoricoIndicador";
 import { ModalPareamento } from "@/components/lwk-saude/pessoa/ModalPareamento";
 import { ResumoDiario } from "@/components/lwk-saude/pessoa/ResumoDiario";
-import { quando, SITUACAO } from "@/components/lwk-saude/pessoa/situacao";
+import { quando, situacaoMonitoramento, SITUACAO } from "@/components/lwk-saude/pessoa/situacao";
 import { BotaoPrimario } from "@/components/lwk-saude/SaudeShell";
 import { SincronizacaoPessoa } from "@/components/lwk-saude/SincronizacaoPessoa";
 import { mensagemErro, SaudeAPI, type Pareamento, type Periodo, type ResumoPessoa } from "@/lib/lwk-saude-api";
-
-function iniciais(nome: string) {
-  return nome.split(/\s+/).filter(Boolean).slice(0, 2).map((p) => p[0]?.toUpperCase()).join("");
-}
 
 export default function PessoaSaudePage() {
   const { slug, id } = useParams<{ slug: string; id: string }>();
@@ -93,11 +90,13 @@ export default function PessoaSaudePage() {
 
   const { pessoa } = resumo;
   const celular = resumo.dispositivos.find((d) => d.ativo);
-  const monitoramento = !pessoa.ativo
-    ? { texto: "Monitoramento desativado", tipo: "neutro" as const }
-    : celular
-      ? situacaoCelular(celular, pessoa.bateria_minima)
-      : { texto: "Celular não pareado", tipo: "atencao" as const };
+  const monitoramento = situacaoMonitoramento({
+    ativo: pessoa.ativo,
+    pareado: Boolean(celular),
+    ultimo_contato: resumo.ultimo_contato,
+    ultima_do_relogio: resumo.ultima_do_relogio,
+    sem_medicao_horas: pessoa.sem_medicao_horas,
+  });
   const sel = SITUACAO[monitoramento.tipo];
   const serieFc = resumo.series.frequencia_cardiaca ?? [];
   const serieSpo2 = resumo.series.spo2 ?? [];
@@ -116,29 +115,28 @@ export default function PessoaSaudePage() {
       {/* Cabeçalho da pessoa */}
       <div className="rounded-2xl border border-[#E2E8EC] bg-white p-4">
         <div className="flex flex-wrap items-start gap-4">
-          <span className="grid h-16 w-16 shrink-0 place-items-center rounded-full bg-[#CCFBF1] text-xl font-bold text-[#0F766E]" aria-hidden>
-            {iniciais(pessoa.nome) || <UserRound size={28} />}
-          </span>
+          <Avatar nome={pessoa.nome} tamanho={64} />
           <div className="min-w-0 flex-1">
-            <h1 className="text-2xl font-semibold text-gray-900">{pessoa.nome}</h1>
+            <h1 className="text-xl font-semibold text-gray-900 sm:text-2xl">{pessoa.nome}</h1>
             <p className="text-sm text-gray-600">
               {pessoa.idade != null ? `${pessoa.idade} anos · ` : ""}
               Limites: FC {pessoa.fc_minima}–{pessoa.fc_maxima} bpm · SpO2 ≥ {pessoa.spo2_minima}% · Bateria &lt; {pessoa.bateria_minima}%
             </p>
             <p className="mt-1 flex flex-wrap items-center gap-2 text-xs text-gray-600">
               <span className="rounded-full px-2.5 py-1 font-semibold" style={{ color: sel.cor, background: sel.fundo }}>{monitoramento.texto}</span>
+              <span className="text-gray-500">{monitoramento.detalhe}</span>
               <span>Última sincronização: {quando(resumo.ultimo_contato)}</span>
             </p>
           </div>
-          <div className="flex flex-wrap gap-2">
-            <Link href={`${base}/pessoas/${pessoa.id}/editar`} className="inline-flex items-center gap-2 rounded-xl border border-[#E2E8EC] bg-white px-4 py-2.5 text-sm">
+          <div className="grid w-full grid-cols-3 gap-2 sm:flex sm:w-auto sm:flex-wrap">
+            <Link href={`${base}/pessoas/${pessoa.id}/editar`} className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-[#E2E8EC] bg-white px-3 text-sm">
               <Pencil size={16} /> Editar
             </Link>
-            <button type="button" onClick={gerarQr} disabled={!pessoa.ativo} className="inline-flex items-center gap-2 rounded-xl border border-[#E2E8EC] bg-white px-4 py-2.5 text-sm disabled:opacity-50">
-              <QrCode size={16} /> Parear celular
+            <button type="button" onClick={gerarQr} disabled={!pessoa.ativo} className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-[#E2E8EC] bg-white px-3 text-sm disabled:opacity-50">
+              <QrCode size={16} /> <span className="hidden sm:inline">Parear</span> celular
             </button>
             <BotaoPrimario onClick={baixarPdf} disabled={baixando}>
-              <FileDown size={16} /> {baixando ? "Gerando PDF…" : "Baixar PDF"}
+              <FileDown size={16} /> {baixando ? "Gerando…" : "PDF"}
             </BotaoPrimario>
           </div>
         </div>
@@ -161,7 +159,7 @@ export default function PessoaSaudePage() {
         podeParear={pessoa.ativo}
       />
 
-      <div className="grid gap-4 xl:grid-cols-2">
+      <div className="grid grid-cols-1 gap-4 [&>*]:min-w-0 xl:grid-cols-2">
         <GraficoLinha
           titulo="Frequência cardíaca"
           unidade="bpm"
@@ -185,7 +183,7 @@ export default function PessoaSaudePage() {
         ))}
       </div>
 
-      <div className="grid gap-4 xl:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
+      <div className="grid grid-cols-1 gap-4 [&>*]:min-w-0 2xl:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
         <ContatosPessoa pessoaId={pessoa.id} />
         <ResumoDiario dias={resumo.por_dia} pessoaId={pessoa.id} />
       </div>

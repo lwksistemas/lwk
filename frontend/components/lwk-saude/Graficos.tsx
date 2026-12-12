@@ -4,6 +4,7 @@ import {
   Bar,
   BarChart,
   CartesianGrid,
+  Legend,
   Line,
   LineChart,
   ReferenceArea,
@@ -46,7 +47,9 @@ export function GraficoLinha({ titulo, unidade, serie, desde, ate, dias, maximo,
   const valores = dados.flatMap((d) => [d.min, d.max]);
   const limites = [maximo, minimo].filter((v): v is number => v !== undefined);
   const baixo = Math.floor(Math.min(...valores, ...limites) - 5);
-  const alto = Math.ceil(Math.max(...valores, ...limites) + 5);
+  const teto = Math.ceil(Math.max(...valores, ...limites) + 5);
+  // Porcentagem (SpO2) não passa de 100%.
+  const alto = unidade === "%" ? Math.min(teto, 100) : teto;
   const poucos = dados.length < 30;
   return (
     <Cartao>
@@ -110,7 +113,7 @@ export function GraficoPassos({ dias }: { dias: ResumoDia[] }) {
               <XAxis dataKey="dia" tick={{ fontSize: 11 }} />
               <YAxis tick={{ fontSize: 11 }} />
               <Tooltip formatter={(v) => [`${Number(v).toLocaleString("pt-BR")} passos`, "Passos"]} />
-              <Bar dataKey="passos" fill="#16A34A" radius={[6, 6, 0, 0]} isAnimationActive={false} />
+              <Bar dataKey="passos" fill="#16A34A" radius={[6, 6, 0, 0]} maxBarSize={48} isAnimationActive={false} />
             </BarChart>
           </ResponsiveContainer>
         ) : (
@@ -132,10 +135,10 @@ export function GraficoSono({ dias }: { dias: ResumoDia[] }) {
             <BarChart data={dadosDias(dias)} margin={{ top: 8, right: 8, bottom: 0, left: -8 }}>
               <CartesianGrid stroke="#E2E8EC" strokeDasharray="3 3" vertical={false} />
               <XAxis dataKey="dia" tick={{ fontSize: 11 }} />
-              <YAxis tick={{ fontSize: 11 }} unit="h" />
+              <YAxis tick={{ fontSize: 11 }} tickFormatter={(v) => `${v} h`} />
               <ReferenceLine y={7} stroke="#6B7280" strokeDasharray="4 4" label={{ value: "7 h", position: "insideTopRight", fontSize: 11, fill: "#6B7280" }} />
               <Tooltip formatter={(v) => [horasMinutos(Number(v) * 60), "Sono"]} />
-              <Bar dataKey="sono" fill="#6366F1" radius={[6, 6, 0, 0]} isAnimationActive={false} />
+              <Bar dataKey="sono" fill="#6366F1" radius={[6, 6, 0, 0]} maxBarSize={48} isAnimationActive={false} />
             </BarChart>
           </ResponsiveContainer>
         ) : (
@@ -155,15 +158,16 @@ export function GraficoPressao({ serie, desde, ate, dias }: { serie: PontoSerie[
         <h2 className="font-semibold">Pressão arterial</h2>
         <p className="text-xs text-gray-500">{dados.length} medições</p>
       </div>
-      <div className="mt-3 h-56">
+      <div className="mt-3 h-64">
         <ResponsiveContainer width="100%" height="100%">
           <LineChart data={dados} margin={{ top: 8, right: 16, bottom: 0, left: -12 }}>
             <CartesianGrid stroke="#E2E8EC" strokeDasharray="3 3" />
             <XAxis dataKey="t" type="number" scale="time" domain={[new Date(desde).getTime(), new Date(ate).getTime()]} tickFormatter={(v) => rotuloTempo(v, dias)} tick={{ fontSize: 11 }} minTickGap={40} />
             <YAxis tick={{ fontSize: 11 }} domain={["dataMin - 10", "dataMax + 10"]} />
             <Tooltip labelFormatter={(v) => new Date(Number(v)).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })} formatter={(v, n) => [`${v} mmHg`, n === "sistolica" ? "Sistólica" : "Diastólica"]} />
-            <Line type="monotone" dataKey="sistolica" stroke="#DC2626" strokeWidth={2} dot={{ r: 3 }} isAnimationActive={false} />
-            <Line type="monotone" dataKey="diastolica" stroke="#2563EB" strokeWidth={2} dot={{ r: 3 }} isAnimationActive={false} />
+            <Legend verticalAlign="top" height={28} formatter={(v) => (v === "sistolica" ? "Sistólica (máxima)" : "Diastólica (mínima)")} wrapperStyle={{ fontSize: 12 }} />
+            <Line type="monotone" dataKey="sistolica" name="sistolica" stroke="#DC2626" strokeWidth={2} dot={{ r: 4 }} isAnimationActive={false} />
+            <Line type="monotone" dataKey="diastolica" name="diastolica" stroke="#2563EB" strokeWidth={2} dot={{ r: 4 }} isAnimationActive={false} />
           </LineChart>
         </ResponsiveContainer>
       </div>
@@ -174,7 +178,7 @@ export function GraficoPressao({ serie, desde, ate, dias }: { serie: PontoSerie[
 /** Passos e sono por dia, em barras. */
 export function GraficoDias({ dias }: { dias: ResumoDia[] }) {
   return (
-    <div className="grid gap-4 lg:grid-cols-2">
+    <div className="grid grid-cols-1 gap-4 [&>*]:min-w-0 lg:grid-cols-2">
       <GraficoPassos dias={dias} />
       <GraficoSono dias={dias} />
     </div>

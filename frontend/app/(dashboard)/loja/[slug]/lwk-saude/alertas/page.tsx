@@ -2,93 +2,189 @@
 
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { useEffect, useState } from "react";
-import { AvisoWhatsApp, Cartao, COR_SAUDE, Titulo } from "@/components/lwk-saude/SaudeShell";
-import { AlertasAPI, dataHora, mensagemErro, type Paginado, type AlertaSaude } from "@/lib/lwk-saude-api";
+import { useEffect, useMemo, useState } from "react";
+import { HeartPulse, Wrench } from "lucide-react";
+import { usePessoas } from "@/components/lwk-saude/EscolherPessoa";
+import { FiltroPeriodo } from "@/components/lwk-saude/pessoa/FiltroPeriodo";
+import { quando } from "@/components/lwk-saude/pessoa/situacao";
+import { AvisoWhatsApp, Titulo } from "@/components/lwk-saude/SaudeShell";
+import { TabelaResponsiva, type Coluna } from "@/components/lwk-saude/TabelaResponsiva";
+import { AlertasAPI, mensagemErro, paramsPeriodo, type AlertaSaude, type Paginado, type Periodo } from "@/lib/lwk-saude-api";
 
-const CORES: Record<string, string> = {
-  fc_alta: "#B91C1C",
-  fc_baixa: "#2563EB",
-  spo2_baixa: "#7C3AED",
-  sem_sinal: "#B45309",
-  bateria_relogio: "#B45309",
-  bateria_celular: "#B45309",
-  sem_medicao: "#B45309",
-  teste: "#6B7280",
+const TIPOS = {
+  saude: [
+    ["fc_alta", "Frequência cardíaca alta"],
+    ["fc_baixa", "Frequência cardíaca baixa"],
+    ["spo2_baixa", "Oxigenação baixa"],
+    ["pa_alta", "Pressão arterial alta"],
+    ["pa_baixa", "Pressão arterial baixa"],
+  ],
+  tecnico: [
+    ["sem_sinal", "Celular sem enviar dados"],
+    ["sem_medicao", "Relógio sem medir"],
+    ["bateria_celular", "Bateria do celular baixa"],
+    ["bateria_relogio", "Bateria do relógio baixa"],
+  ],
+} as const;
+
+const SITUACOES: Record<AlertaSaude["situacao"], { nome: string; classe: string }> = {
+  enviado: { nome: "Enviado", classe: "bg-emerald-50 text-emerald-800" },
+  parcial: { nome: "Parcial", classe: "bg-amber-50 text-amber-800" },
+  falhou: { nome: "Falhou", classe: "bg-red-50 text-red-800" },
+  sem_destino: { nome: "Sem destinatário", classe: "bg-gray-100 text-gray-600" },
 };
+
+function atrasoMin(de: string | null, ate: string | null) {
+  if (!de || !ate) return null;
+  return Math.round((new Date(ate).getTime() - new Date(de).getTime()) / 60000);
+}
+
+const SELECT = "min-h-[44px] rounded-xl border border-[#E2E8EC] bg-white px-3 text-sm";
 
 export default function AlertasSaudePage() {
   const { slug } = useParams<{ slug: string }>();
+  const { pessoas, escolhida, escolher } = usePessoas();
+  const [todas, setTodas] = useState(true);
+  const [categoria, setCategoria] = useState<"saude" | "tecnico">("saude");
+  const [periodo, setPeriodo] = useState<Periodo>({ dias: 7 });
+  const [tipo, setTipo] = useState("");
+  const [canal, setCanal] = useState("");
+  const [situacao, setSituacao] = useState("");
   const [pagina, setPagina] = useState(1);
   const [dados, setDados] = useState<Paginado<AlertaSaude> | null>(null);
   const [erro, setErro] = useState("");
 
+  const filtros = useMemo(
+    () => ({
+      categoria,
+      ...paramsPeriodo(periodo),
+      pessoa: todas ? undefined : escolhida ?? undefined,
+      tipo: tipo || undefined,
+      canal: canal || undefined,
+      situacao: situacao || undefined,
+      page: pagina,
+    }),
+    [categoria, periodo, todas, escolhida, tipo, canal, situacao, pagina],
+  );
+
   useEffect(() => {
     let ativo = true;
     const carregar = () =>
-      AlertasAPI.alertas({ page: pagina })
+      AlertasAPI.alertas(filtros)
         .then((d) => ativo && setDados(d))
         .catch((e) => ativo && setErro(mensagemErro(e, "Não foi possível carregar os alertas.")));
+    setDados(null);
     carregar();
     const timer = window.setInterval(carregar, 60_000);
     return () => {
       ativo = false;
       window.clearInterval(timer);
     };
-  }, [pagina]);
+  }, [filtros]);
+
+  function mudar<T>(set: (v: T) => void) {
+    return (v: T) => {
+      setPagina(1);
+      set(v);
+    };
+  }
+
+  const colunas: Coluna<AlertaSaude>[] = [
+    {
+      titulo: "Alerta",
+      celular: "titulo",
+      render: (a) => (
+        <span className="flex flex-col">
+          <span className="font-semibold">{a.tipo_nome}</span>
+          <Link href={`/loja/${slug}/lwk-saude/pessoas/${a.pessoa_id}`} className="text-xs text-[#0F766E] hover:underline">{a.pessoa}</Link>
+        </span>
+      ),
+    },
+    { titulo: "Valor", render: (a) => a.valor || "—" },
+    {
+      titulo: categoria === "saude" ? "Medido em" : "Referência",
+      render: (a) => {
+        const atraso = atrasoMin(a.medido_em, a.recebido_em);
+        return (
+          <span className="flex flex-col">
+            <span>{quando(a.medido_em)}</span>
+            {atraso !== null && atraso >= 15 ? <span className="text-xs text-amber-700">chegou {atraso} min depois</span> : null}
+          </span>
+        );
+      },
+    },
+    { titulo: "Alerta gerado", render: (a) => quando(a.criado_em) },
+    {
+      titulo: "Envios",
+      render: (a) => (
+        <span className="flex flex-col items-end gap-1 md:items-start">
+          <span className={`w-fit rounded-full px-2 py-0.5 text-xs font-semibold ${SITUACOES[a.situacao].classe}`}>{SITUACOES[a.situacao].nome}</span>
+          {a.envios.map((e, i) => (
+            <span key={i} className="text-xs text-gray-600" title={e.erro}>
+              {e.contato} · {e.canal === "whatsapp" ? "WhatsApp" : "e-mail"} {e.ok ? "✓" : `✗ ${e.erro}`}
+            </span>
+          ))}
+        </span>
+      ),
+    },
+  ];
 
   return (
     <>
-      <Titulo titulo="Alertas enviados" subtitulo="O sistema confere as medições a cada 5 minutos. Atualiza sozinho a cada minuto." />
+      <Titulo titulo="Alertas" subtitulo="O sistema confere as medições a cada 5 minutos. Medições antigas que chegam atrasadas não geram alerta." />
       <AvisoWhatsApp />
+      <div className="mb-3 flex gap-1 rounded-xl bg-white p-1 ring-1 ring-[#E2E8EC] sm:w-fit">
+        {([["saude", "Alertas de saúde", HeartPulse], ["tecnico", "Alertas técnicos", Wrench]] as const).map(([chave, nome, Icone]) => (
+          <button
+            key={chave}
+            type="button"
+            onClick={() => {
+              mudar(setCategoria)(chave);
+              setTipo("");
+            }}
+            className={`inline-flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-lg px-4 text-sm ${categoria === chave ? "bg-[#0F766E] font-semibold text-white" : "text-gray-600 hover:bg-gray-100"}`}
+          >
+            <Icone size={16} /> {nome}
+          </button>
+        ))}
+      </div>
+      <div className="mb-4 flex flex-col gap-2 lg:flex-row lg:flex-wrap lg:items-center">
+        <FiltroPeriodo valor={periodo} aoMudar={mudar(setPeriodo)} />
+        <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
+          {pessoas && pessoas.length > 1 ? (
+            <select value={todas ? "" : String(escolhida ?? "")} onChange={(e) => { setPagina(1); if (e.target.value) { escolher(Number(e.target.value)); setTodas(false); } else setTodas(true); }} className={SELECT} aria-label="Pessoa">
+              <option value="">Todas as pessoas</option>
+              {pessoas.map((p) => <option key={p.id} value={p.id}>{p.nome}</option>)}
+            </select>
+          ) : null}
+          <select value={tipo} onChange={(e) => mudar(setTipo)(e.target.value)} className={SELECT} aria-label="Tipo">
+            <option value="">Todos os tipos</option>
+            {TIPOS[categoria].map(([v, n]) => <option key={v} value={v}>{n}</option>)}
+          </select>
+          <select value={canal} onChange={(e) => mudar(setCanal)(e.target.value)} className={SELECT} aria-label="Canal">
+            <option value="">Todos os canais</option>
+            <option value="whatsapp">WhatsApp</option>
+            <option value="email">E-mail</option>
+          </select>
+          <select value={situacao} onChange={(e) => mudar(setSituacao)(e.target.value)} className={SELECT} aria-label="Situação">
+            <option value="">Todas as situações</option>
+            <option value="enviado">Enviado</option>
+            <option value="parcial">Parcial</option>
+            <option value="falhou">Falhou</option>
+            <option value="sem_destino">Sem destinatário</option>
+          </select>
+        </div>
+      </div>
       {erro ? <p className="mb-4 rounded-xl bg-red-50 p-3 text-sm text-red-700">{erro}</p> : null}
-      <Cartao className="overflow-x-auto p-0">
-        <table className="w-full text-sm">
-          <thead className="text-left text-xs text-white" style={{ background: COR_SAUDE }}>
-            <tr>
-              <th className="px-4 py-2">Quando</th>
-              <th className="px-4 py-2">Pessoa</th>
-              <th className="px-4 py-2">Alerta</th>
-              <th className="px-4 py-2">Valor</th>
-              <th className="px-4 py-2">Envios</th>
-            </tr>
-          </thead>
-          <tbody>
-            {dados === null && !erro ? <tr><td colSpan={5} className="px-4 py-3 text-gray-500">Carregando…</td></tr> : null}
-            {dados?.results.length === 0 ? <tr><td colSpan={5} className="px-4 py-3 text-gray-500">Nenhum alerta até agora.</td></tr> : null}
-            {dados?.results.map((a) => (
-              <tr key={a.id} className="border-t border-[#E2E8EC] align-top">
-                <td className="whitespace-nowrap px-4 py-2">{dataHora(a.criado_em)}</td>
-                <td className="px-4 py-2">
-                  <Link href={`/loja/${slug}/lwk-saude/pessoas/${a.pessoa_id}`} className="font-medium hover:underline">{a.pessoa}</Link>
-                </td>
-                <td className="px-4 py-2">
-                  <span className="rounded-full px-2 py-0.5 text-xs font-medium" style={{ color: CORES[a.tipo] ?? "#374151", background: `${CORES[a.tipo] ?? "#374151"}1A` }}>{a.tipo_nome}</span>
-                </td>
-                <td className="whitespace-nowrap px-4 py-2">{a.valor || "—"}{a.medido_em ? <span className="block text-xs text-gray-500">medido {dataHora(a.medido_em)}</span> : null}</td>
-                <td className="px-4 py-2">
-                  {a.envios.length === 0 ? (
-                    <span className="text-xs text-amber-700">Ninguém configurado para receber</span>
-                  ) : (
-                    <span className="flex flex-wrap gap-1">
-                      {a.envios.map((e, i) => (
-                        <span key={i} title={e.erro} className={`rounded-full px-2 py-0.5 text-xs ${e.ok ? "bg-emerald-50 text-emerald-700" : "bg-red-50 text-red-700"}`}>
-                          {e.contato} · {e.canal === "whatsapp" ? "WhatsApp" : "e-mail"} {e.ok ? "✓" : "✗"}
-                        </span>
-                      ))}
-                    </span>
-                  )}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </Cartao>
+      <TabelaResponsiva colunas={colunas} itens={dados?.results ?? null} chave={(a) => a.id} vazio="Nenhum alerta com esses filtros." />
+      <p className="mt-2 text-xs text-gray-500">
+        “Enviado” = o WhatsApp e o e-mail aceitaram a mensagem. A confirmação de leitura pelo destinatário ainda não é verificada.
+      </p>
       {dados && dados.total_pages > 1 ? (
         <div className="mt-3 flex items-center justify-end gap-2 text-sm">
-          <button type="button" disabled={pagina <= 1} onClick={() => setPagina((p) => p - 1)} className="rounded-lg border border-[#E2E8EC] bg-white px-3 py-1.5 disabled:opacity-40">Anterior</button>
+          <button type="button" disabled={pagina <= 1} onClick={() => setPagina((p) => p - 1)} className="min-h-[44px] rounded-xl border border-[#E2E8EC] bg-white px-3 disabled:opacity-40">Anterior</button>
           <span>Página {dados.page} de {dados.total_pages}</span>
-          <button type="button" disabled={pagina >= dados.total_pages} onClick={() => setPagina((p) => p + 1)} className="rounded-lg border border-[#E2E8EC] bg-white px-3 py-1.5 disabled:opacity-40">Próxima</button>
+          <button type="button" disabled={pagina >= dados.total_pages} onClick={() => setPagina((p) => p + 1)} className="min-h-[44px] rounded-xl border border-[#E2E8EC] bg-white px-3 disabled:opacity-40">Próxima</button>
         </div>
       ) : null}
     </>

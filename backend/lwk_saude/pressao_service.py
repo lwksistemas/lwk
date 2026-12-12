@@ -6,7 +6,7 @@ from django.db import transaction
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 
-from .models import Medicao, PessoaMonitorada
+from .models import AuditoriaMedicao, Medicao, PessoaMonitorada
 
 FAIXAS = {
     "sistolica": (50, 260, "Pressão sistólica"),
@@ -48,11 +48,30 @@ def _momento(bruto, agora):
     return data, None
 
 
-def registrar(pessoa: PessoaMonitorada, dados, fonte: str = "manual", dispositivo=None):
-    """Grava a pressão (e a FC, se informada). Devolve (medicao_pressao, None) ou (None, mensagem)."""
-    if not isinstance(dados, dict):
-        return None, "Dados inválidos."
-    agora = timezone.now()
+def _foto(m: Medicao, fc: Medicao | None = None) -> dict:
+    return {
+        "sistolica": m.valor,
+        "diastolica": m.valor2,
+        "frequencia_cardiaca": fc.valor if fc else None,
+        "medido_em": m.momento.isoformat() if m.momento else None,
+        "observacao": m.observacao,
+    }
+
+
+def _auditar(medicao: Medicao, acao: str, antes: dict, depois: dict, usuario=None):
+    AuditoriaMedicao(
+        medicao_id=medicao.id,
+        pessoa_id=medicao.pessoa_id,
+        acao=acao,
+        antes=antes,
+        depois=depois,
+        usuario_id=getattr(usuario, "id", None),
+        usuario_nome=(getattr(usuario, "get_full_name", lambda: "")() or getattr(usuario, "username", "") or "celular")[:150],
+    ).save()
+
+
+def _validar(dados, agora):
+    """(sistolica, diastolica, fc, momento, observacao) ou mensagem de erro."""
     sistolica, erro = _inteiro(dados.get("sistolica"), "sistolica")
     if erro:
         return None, erro
@@ -68,6 +87,58 @@ def registrar(pessoa: PessoaMonitorada, dados, fonte: str = "manual", dispositiv
     if erro:
         return None, erro
     observacao = str(dados.get("observacao") or "").replace("\x00", "").strip()[:300]
+    return (sistolica, diastolica, frequencia, momento, observacao), None
+
+
+def editar(medicao: Medicao, dados, usuario=None) -> str | None:
+    """Corrige um registro manual e guarda o antes/depois na auditoria."""
+    if medicao.fonte != "manual" or medicao.tipo != "pressao":
+        return "Só registros manuais de pressão podem ser corrigidos."
+    if not isinstance(dados, dict):
+        return "Dados inválidos."
+    valores, erro = _validar(dados, timezone.now())
+    if erro:
+        return erro
+    sistolica, diastolica, frequencia, momento, observacao = valores
+    fc = Medicao.objects.filter(pessoa_id=medicao.pessoa_id, chave=f"{medicao.chave}:fc").first()
+    antes = _foto(medicao, fc)
+    with transaction.atomic(using=medicao._state.db):
+        medicao.valor, medicao.valor2 = sistolica, diastolica
+        medicao.inicio = medicao.fim = medicao.momento = momento
+        medicao.observacao = observacao
+        medicao.detalhe = f"FC {frequencia} bpm" if frequencia else ""
+        medicao.save(update_fields=["valor", "valor2", "inicio", "fim", "momento", "observacao", "detalhe"])
+        if frequencia and fc:
+            fc.valor = frequencia
+            fc.inicio = fc.fim = fc.momento = momento
+            fc.save(update_fields=["valor", "inicio", "fim", "momento"])
+        elif frequencia:
+            Medicao(
+                pessoa_id=medicao.pessoa_id, tipo="frequencia_cardiaca", chave=f"{medicao.chave}:fc", valor=frequencia,
+                inicio=momento, fim=momento, momento=momento, origem=medicao.origem, fonte="manual",
+                detalhe="medida junto com a pressão", loja_id=medicao.loja_id,
+            ).save()
+        elif fc:
+            fc.delete()
+        _auditar(medicao, "editado", antes, _foto(medicao, Medicao.objects.filter(pessoa_id=medicao.pessoa_id, chave=f"{medicao.chave}:fc").first()), usuario)
+    return None
+
+
+def auditoria(medicao: Medicao) -> list[dict]:
+    return [
+        {"acao": a.acao, "em": a.em.isoformat(), "usuario": a.usuario_nome, "antes": a.antes, "depois": a.depois}
+        for a in AuditoriaMedicao.objects.filter(medicao_id=medicao.id).order_by("-em")
+    ]
+
+
+def registrar(pessoa: PessoaMonitorada, dados, fonte: str = "manual", dispositivo=None, usuario=None):
+    """Grava a pressão (e a FC, se informada). Devolve (medicao_pressao, None) ou (None, mensagem)."""
+    if not isinstance(dados, dict):
+        return None, "Dados inválidos."
+    valores, erro = _validar(dados, timezone.now())
+    if erro:
+        return None, erro
+    sistolica, diastolica, frequencia, momento, observacao = valores
     origem = NOME_FONTE.get(fonte, "Registro manual")
     chave = f"{fonte}:{uuid.uuid4().hex}"
     comum = {
@@ -92,16 +163,22 @@ def registrar(pessoa: PessoaMonitorada, dados, fonte: str = "manual", dispositiv
             **comum,
         )
         pressao.save()
+        fc = None
         if frequencia:
-            Medicao(tipo="frequencia_cardiaca", chave=f"{chave}:fc", valor=frequencia, detalhe="medida junto com a pressão", **comum).save()
+            fc = Medicao(tipo="frequencia_cardiaca", chave=f"{chave}:fc", valor=frequencia, detalhe="medida junto com a pressão", **comum)
+            fc.save()
+        _auditar(pressao, "criado", {}, _foto(pressao, fc), usuario)
     return pressao, None
 
 
-def excluir(medicao: Medicao) -> str | None:
-    """Só registros manuais podem ser apagados (os do relógio vêm do Health Connect)."""
+def excluir(medicao: Medicao, usuario=None) -> str | None:
+    """Só registros manuais podem ser apagados (os do relógio vêm do Health Connect). Fica na auditoria."""
     if medicao.fonte != "manual":
         return "Só registros manuais podem ser excluídos."
+    fc = Medicao.objects.filter(pessoa_id=medicao.pessoa_id, chave=f"{medicao.chave}:fc").first()
     with transaction.atomic(using=medicao._state.db):
-        Medicao.objects.filter(pessoa_id=medicao.pessoa_id, chave=f"{medicao.chave}:fc").delete()
+        _auditar(medicao, "excluido", _foto(medicao, fc), {}, usuario)
+        if fc:
+            fc.delete()
         medicao.delete()
     return None

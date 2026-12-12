@@ -50,7 +50,7 @@ export default function DispositivosSaudePage() {
         {ativos.map((d) => (
           <div key={d.id} className="rounded-2xl border border-[#E2E8EC] bg-[#F8FAFB] p-4">
             <Link href={`/loja/${slug}/lwk-saude/pessoas/${d.pessoa_id}`} className="mb-3 inline-block font-semibold text-[#0F766E] hover:underline">{d.pessoa}</Link>
-            <div className="grid gap-3 md:grid-cols-2">
+            <div className="grid grid-cols-1 gap-3 [&>*]:min-w-0 md:grid-cols-2">
               <CardCelular d={d} minimo={d.bateria_minima} aoDesconectar={() => desconectar(d.id)} />
               <CardRelogio d={d} ultimaDoRelogio={d.ultima_do_relogio} minimo={d.bateria_minima} semMedirHoras={d.sem_medicao_horas} />
             </div>

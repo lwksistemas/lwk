@@ -66,3 +66,51 @@ export const SITUACAO = {
   erro: { cor: "#B91C1C", fundo: "#FEE2E2" },
   neutro: { cor: "#4B5563", fundo: "#F3F4F6" },
 };
+
+const HORA_MS = 60 * 60 * 1000;
+
+function idadeMs(iso: string | null | undefined) {
+  return iso ? Date.now() - new Date(iso).getTime() : Infinity;
+}
+
+export type EstadoSituacao = { texto: string; detalhe: string; tipo: keyof typeof SITUACAO };
+
+/**
+ * Situação geral da pessoa. Celular comunicando não quer dizer que o relógio esteja medindo:
+ * "Em dia" só quando os dois estão recentes.
+ */
+export function situacaoMonitoramento(p: {
+  ativo: boolean;
+  pareado: boolean;
+  ultimo_contato: string | null;
+  ultima_do_relogio: string | null;
+  sem_medicao_horas: number;
+}): EstadoSituacao {
+  if (!p.ativo) return { texto: "Desativado", detalhe: "Monitoramento desligado no cadastro.", tipo: "neutro" };
+  if (!p.pareado) return { texto: "Celular não pareado", detalhe: "Pareie o celular pelo QR code.", tipo: "atencao" };
+  if (idadeMs(p.ultimo_contato) > HORA_MS) return { texto: "Sem comunicação", detalhe: "O celular não fala com o servidor há mais de 1 hora.", tipo: "erro" };
+  const limite = (p.sem_medicao_horas || 2) * HORA_MS;
+  if (!p.ultima_do_relogio) return { texto: "Parcial", detalhe: "Celular comunicando, sem medições do relógio.", tipo: "atencao" };
+  if (idadeMs(p.ultima_do_relogio) > limite) return { texto: "Desatualizado", detalhe: "Celular comunicando, relógio sem medições recentes.", tipo: "atencao" };
+  return { texto: "Em dia", detalhe: "Celular comunicando e medições recentes do relógio.", tipo: "ok" };
+}
+
+export function situacaoCelularDispositivo(d: { ultimo_contato_em: string | null }): EstadoSituacao {
+  if (!d.ultimo_contato_em) return { texto: "Aguardando comunicação", detalhe: "Ainda não falou com o servidor.", tipo: "neutro" };
+  if (idadeMs(d.ultimo_contato_em) > HORA_MS) return { texto: "Sem comunicação", detalhe: "Mais de 1 hora sem falar com o servidor.", tipo: "erro" };
+  return { texto: "Comunicando", detalhe: "Falou com o servidor na última hora.", tipo: "ok" };
+}
+
+/** Relógio: separa comunicação direta (app LWK no relógio) de medições que chegam pelo Health Connect. */
+export function situacaoRelogioDispositivo(
+  d: { bateria_relogio: number | null; bateria_relogio_em: string | null } | undefined,
+  ultimaDoRelogio: string | null,
+  semMedirHoras: number,
+): EstadoSituacao {
+  const direta = Boolean(d?.bateria_relogio_em) && idadeMs(d?.bateria_relogio_em) <= HORA_MS;
+  const limite = (semMedirHoras || 2) * HORA_MS;
+  if (direta) return { texto: "Comunicação direta", detalhe: "O app LWK Saúde do relógio falou na última hora.", tipo: "ok" };
+  if (ultimaDoRelogio && idadeMs(ultimaDoRelogio) <= limite) return { texto: "Medições via Health Connect", detalhe: "Sem comunicação direta; as medições chegam pelo app do fabricante.", tipo: "ok" };
+  if (ultimaDoRelogio) return { texto: "Dados desatualizados", detalhe: "A última medição do relógio é antiga.", tipo: "atencao" };
+  return { texto: "Sem comunicação confirmada", detalhe: "Nenhuma medição do relógio e sem comunicação direta.", tipo: "neutro" };
+}

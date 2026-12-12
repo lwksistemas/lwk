@@ -3,7 +3,7 @@
 import { BatteryCharging, BatteryLow, BatteryMedium, QrCode, RefreshCw, Smartphone, Watch } from "lucide-react";
 import { BotaoPrimario } from "@/components/lwk-saude/SaudeShell";
 import type { DispositivoSaude } from "@/lib/lwk-saude-api";
-import { quando, SITUACAO } from "./situacao";
+import { quando, situacaoCelularDispositivo, situacaoRelogioDispositivo, SITUACAO } from "./situacao";
 
 const HORA = 60 * 60 * 1000;
 
@@ -13,11 +13,11 @@ function idadeMs(iso: string | null | undefined) {
 
 function Selo({ texto, tipo }: { texto: string; tipo: keyof typeof SITUACAO }) {
   const s = SITUACAO[tipo];
-  return <span className="rounded-full px-2.5 py-1 text-xs font-semibold" style={{ color: s.cor, background: s.fundo }}>{texto}</span>;
+  return <span className="shrink-0 whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-semibold" style={{ color: s.cor, background: s.fundo }}>{texto}</span>;
 }
 
 function Bateria({ nivel, carregando, minimo }: { nivel: number | null; carregando: boolean; minimo: number }) {
-  if (nivel === null) return <span className="text-gray-500">—</span>;
+  if (nivel === null) return <span className="text-gray-500">Indisponível</span>;
   const Icone = carregando ? BatteryCharging : nivel < 30 ? BatteryLow : BatteryMedium;
   const baixa = !carregando && nivel < minimo;
   return (
@@ -36,35 +36,23 @@ function Linha({ rotulo, children }: { rotulo: string; children: React.ReactNode
   );
 }
 
-export function situacaoCelular(d: DispositivoSaude, minimo: number) {
-  if (!d.ultimo_contato_em) return { texto: "Aguardando sincronização", tipo: "neutro" as const };
-  if (idadeMs(d.ultimo_contato_em) > HORA) return { texto: "Sem comunicação", tipo: "erro" as const };
-  if (d.bateria_celular !== null && !d.celular_carregando && d.bateria_celular < minimo) return { texto: "Bateria baixa", tipo: "atencao" as const };
-  return { texto: "Sincronizando", tipo: "ok" as const };
-}
-
-/** O celular falar com o servidor não quer dizer que o relógio esteja medindo: avaliados separadamente. */
-export function situacaoRelogio(d: DispositivoSaude | undefined, ultimaDoRelogio: string | null, minimo: number, semMedirHoras: number) {
-  const temBateria = d?.bateria_relogio !== null && d?.bateria_relogio !== undefined;
-  if (!temBateria && !ultimaDoRelogio) return { texto: "Aguardando conexão / sem dados", tipo: "neutro" as const };
-  if (temBateria && d && !d.relogio_carregando && (d.bateria_relogio ?? 100) < minimo) return { texto: "Bateria baixa", tipo: "atencao" as const };
-  if (semMedirHoras > 0 && idadeMs(ultimaDoRelogio) > semMedirHoras * HORA) return { texto: "Sem medições recentes", tipo: "atencao" as const };
-  if (temBateria && idadeMs(d?.bateria_relogio_em) > HORA) return { texto: "Sem comunicação", tipo: "erro" as const };
-  return { texto: "Medindo", tipo: "ok" as const };
+export function situacaoCelular(d: DispositivoSaude) {
+  return situacaoCelularDispositivo(d);
 }
 
 export function CardCelular({ d, minimo, aoDesconectar, aoParear }: { d: DispositivoSaude; minimo: number; aoDesconectar?: () => void; aoParear?: () => void }) {
-  const s = situacaoCelular(d, minimo);
+  const s = situacaoCelularDispositivo(d);
   return (
     <div className="flex h-full flex-col gap-3 rounded-2xl border border-[#E2E8EC] bg-white p-4">
-      <div className="flex items-start gap-3">
+      <div className="flex flex-wrap items-start gap-3">
         <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-[#CCFBF1] text-[#0F766E]"><Smartphone size={22} /></span>
-        <div className="min-w-0 flex-1">
+        <div className="min-w-[8rem] flex-1">
           <p className="text-xs text-gray-500">Celular</p>
           <p className="truncate font-semibold">{d.nome}</p>
         </div>
         <Selo texto={s.texto} tipo={s.tipo} />
       </div>
+      <p className="text-xs text-gray-500">{s.detalhe}</p>
       <div className="space-y-1">
         <Linha rotulo="App LWK Saúde">{d.versao_app ? `v${d.versao_app}` : "—"}</Linha>
         <Linha rotulo="Bateria"><Bateria nivel={d.bateria_celular} carregando={d.celular_carregando} minimo={minimo} /></Linha>
@@ -86,25 +74,26 @@ export function CardCelular({ d, minimo, aoDesconectar, aoParear }: { d: Disposi
 }
 
 export function CardRelogio({ d, ultimaDoRelogio, minimo, semMedirHoras }: { d?: DispositivoSaude; ultimaDoRelogio: string | null; minimo: number; semMedirHoras: number }) {
-  const s = situacaoRelogio(d, ultimaDoRelogio, minimo, semMedirHoras);
+  const s = situacaoRelogioDispositivo(d, ultimaDoRelogio, semMedirHoras);
   return (
     <div className="flex h-full flex-col gap-3 rounded-2xl border border-[#E2E8EC] bg-white p-4">
-      <div className="flex items-start gap-3">
+      <div className="flex flex-wrap items-start gap-3">
         <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-[#EEF2FF] text-[#4F46E5]"><Watch size={22} /></span>
-        <div className="min-w-0 flex-1">
+        <div className="min-w-[8rem] flex-1">
           <p className="text-xs text-gray-500">Smartwatch</p>
           <p className="truncate font-semibold">{d?.relogio_nome || "Relógio"}</p>
         </div>
         <Selo texto={s.texto} tipo={s.tipo} />
       </div>
+      <p className="text-xs text-gray-500">{s.detalhe}</p>
       <div className="space-y-1">
         <Linha rotulo="Bateria"><Bateria nivel={d?.bateria_relogio ?? null} carregando={Boolean(d?.relogio_carregando)} minimo={minimo} /></Linha>
-        <Linha rotulo="Última comunicação">{quando(d?.bateria_relogio_em)}</Linha>
-        <Linha rotulo="Última medição">{quando(ultimaDoRelogio)}</Linha>
+        <Linha rotulo="Comunicação direta">{d?.bateria_relogio_em ? quando(d.bateria_relogio_em) : "não confirmada"}</Linha>
+        <Linha rotulo="Última medição do relógio">{quando(ultimaDoRelogio)}</Linha>
       </div>
       {d?.bateria_relogio === null || !d ? (
         <p className="mt-auto rounded-xl bg-amber-50 p-2 text-xs text-amber-800">
-          A bateria do relógio aparece depois de instalar o app LWK Saúde no relógio.
+          A bateria e a comunicação direta do relógio aparecem com o app LWK Saúde instalado no relógio. As medições que chegam pelo app do fabricante continuam valendo.
         </p>
       ) : null}
     </div>
@@ -134,7 +123,7 @@ export function DispositivosVinculados({
   return (
     <div className="rounded-2xl border border-[#E2E8EC] bg-[#F8FAFB] p-4">
       <h2 className="mb-3 flex items-center gap-2 font-semibold text-[#0F766E]"><Smartphone size={18} /> Dispositivos vinculados</h2>
-      <div className="grid gap-3 md:grid-cols-2">
+      <div className="grid grid-cols-1 gap-3 [&>*]:min-w-0 lg:grid-cols-2">
         {principal ? (
           <CardCelular d={principal} minimo={minimo} aoDesconectar={() => aoDesconectar(principal.id)} aoParear={podeParear ? aoParear : undefined} />
         ) : (

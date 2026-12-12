@@ -59,7 +59,7 @@ export function FormPessoa({ inicial, salvando, erro, aoSalvar, aoCancelar }: Pr
   }
 
   return (
-    <form onSubmit={enviar} className="grid gap-4 lg:grid-cols-2">
+    <form onSubmit={enviar} className="grid grid-cols-1 gap-4 [&>*]:min-w-0 lg:grid-cols-2">
       <Cartao className="h-full space-y-4">
         <h2 className="font-semibold">Dados da pessoa</h2>
         <Campo rotulo="Nome">
@@ -79,7 +79,7 @@ export function FormPessoa({ inicial, salvando, erro, aoSalvar, aoCancelar }: Pr
             Medições fora destes limites aparecem em vermelho no painel e no PDF. Os avisos por WhatsApp e e-mail entram na próxima etapa.
           </p>
         </div>
-        <div className="grid gap-4 sm:grid-cols-3">
+        <div className="grid grid-cols-1 gap-4 [&>*]:min-w-0 sm:grid-cols-3">
           <Campo rotulo="FC máxima (bpm)" dica="Entre 60 e 220.">
             <input type="number" min={60} max={220} className={ENTRADA} value={fcMaxima} onChange={(e) => setFcMaxima(e.target.value)} required />
           </Campo>
@@ -90,7 +90,7 @@ export function FormPessoa({ inicial, salvando, erro, aoSalvar, aoCancelar }: Pr
             <input type="number" min={70} max={99} className={ENTRADA} value={spo2Minima} onChange={(e) => setSpo2Minima(e.target.value)} required />
           </Campo>
         </div>
-        <div className="grid gap-4 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-4 [&>*]:min-w-0 sm:grid-cols-2">
           <Campo rotulo="Bateria mínima (%)" dica="Relógio ou celular abaixo disto avisa os contatos. 0 desliga.">
             <input type="number" min={0} max={50} className={ENTRADA} value={bateriaMinima} onChange={(e) => setBateriaMinima(e.target.value)} required />
           </Campo>
@@ -101,7 +101,7 @@ export function FormPessoa({ inicial, salvando, erro, aoSalvar, aoCancelar }: Pr
         <div>
           <p className="text-sm font-medium text-gray-700">Pressão arterial (mmHg)</p>
           <p className="text-xs text-gray-500">Opcional. Deixe vazio para não avisar. Defina os valores com o médico responsável.</p>
-          <div className="mt-2 grid gap-3 sm:grid-cols-4">
+          <div className="mt-2 grid grid-cols-1 gap-3 [&>*]:min-w-0 sm:grid-cols-4">
             <Campo rotulo="Sistólica máx."><input type="number" min={80} max={250} className={ENTRADA} value={paSisMax} onChange={(e) => setPaSisMax(e.target.value)} /></Campo>
             <Campo rotulo="Sistólica mín."><input type="number" min={60} max={200} className={ENTRADA} value={paSisMin} onChange={(e) => setPaSisMin(e.target.value)} /></Campo>
             <Campo rotulo="Diastólica máx."><input type="number" min={40} max={150} className={ENTRADA} value={paDiaMax} onChange={(e) => setPaDiaMax(e.target.value)} /></Campo>

@@ -1,6 +1,6 @@
 """Resumo das medições: painel, tela da pessoa e PDF usam os mesmos números."""
 from collections import Counter, defaultdict
-from datetime import timedelta
+from datetime import datetime, timedelta
 from statistics import median
 
 from django.db.models import Max
@@ -73,6 +73,29 @@ def fora_do_limite(pessoa: PessoaMonitorada, tipo: str, valor: float, valor2: fl
     if tipo == "spo2":
         return valor < pessoa.spo2_minima
     return False
+
+
+def totais_painel(linhas: list[dict]) -> dict:
+    """Números do topo do painel. Comunicação = celular falou com o servidor na última hora."""
+    agora = timezone.now()
+    hora = timedelta(hours=1)
+    ativas = [p for p in linhas if p["ativo"]]
+
+    def recente(iso, limite):
+        return bool(iso) and agora - datetime.fromisoformat(iso) <= limite
+
+    parciais = 0
+    for p in ativas:
+        comunicando = recente(p["ultimo_contato"], hora)
+        relogio_ok = recente(p["ultima_do_relogio"], timedelta(hours=p["sem_medicao_horas"] or 2))
+        if not (comunicando and relogio_ok):
+            parciais += 1
+    return {
+        "pessoas": len(ativas),
+        "celulares_comunicando": sum(1 for p in ativas if recente(p["ultimo_contato"], hora)),
+        "parciais": parciais,
+        "alertas_24h": sum(p["alertas_24h"] for p in linhas),
+    }
 
 
 def _momento(m):
@@ -228,11 +251,14 @@ def _ultimos(pessoa) -> dict:
     }
 
 
+def _do_relogio(qs):
+    """Medições que vieram do relógio pelo Health Connect: tira o contador do celular, registro manual e aparelho de pressão."""
+    return qs.filter(fonte="health_connect").exclude(origem=ORIGEM_CELULAR)
+
+
 def _ultima_do_relogio(pessoa):
-    """Última medição que veio do relógio (pelo Samsung Health), não do contador de passos do celular."""
     return (
-        Medicao.objects.filter(pessoa=pessoa, momento__isnull=False)
-        .exclude(origem=ORIGEM_CELULAR)
+        _do_relogio(Medicao.objects.filter(pessoa=pessoa, momento__isnull=False))
         .order_by("-momento")
         .values_list("momento", flat=True)
         .first()
@@ -297,12 +323,18 @@ def bateria_dict(d: Dispositivo) -> dict:
 def _ultima(pessoa_ids, tipo):
     """Último valor de um tipo para cada pessoa (uma consulta)."""
     linhas = (
-        Medicao.objects.filter(pessoa_id__in=pessoa_ids, tipo=tipo)
+        Medicao.objects.filter(pessoa_id__in=pessoa_ids, tipo=tipo, momento__isnull=False)
         .order_by("pessoa_id", "-momento")
         .distinct("pessoa_id")
-        .values("pessoa_id", "valor", "momento")
+        .values("pessoa_id", "valor", "valor2", "momento", "origem")
     )
     return {m["pessoa_id"]: m for m in linhas}
+
+
+def _valor_painel(tipo, linha):
+    if not linha:
+        return None
+    return {"valor": formatar_valor(tipo, linha["valor"], linha["valor2"]), "em": linha["momento"].isoformat(), "origem": linha["origem"]}
 
 
 def painel(pessoas: list[PessoaMonitorada]) -> list[dict]:
@@ -320,6 +352,21 @@ def painel(pessoas: list[PessoaMonitorada]) -> list[dict]:
         baterias.setdefault(d.pessoa_id, bateria_dict(d))
     fc = _ultima(ids, "frequencia_cardiaca")
     spo2 = _ultima(ids, "spo2")
+    pressao = _ultima(ids, "pressao")
+    sono = _ultima(ids, "sono")
+    ultima_qualquer = dict(
+        Medicao.objects.filter(pessoa_id__in=ids, momento__isnull=False).values_list("pessoa_id").annotate(u=Max("momento")),
+    )
+    ultima_relogio = dict(
+        _do_relogio(Medicao.objects.filter(pessoa_id__in=ids, momento__isnull=False)).values_list("pessoa_id").annotate(u=Max("momento")),
+    )
+    from .models import AlertaEnviado
+
+    alertas_24h = Counter(
+        AlertaEnviado.objects.filter(pessoa_id__in=ids, criado_em__gte=timezone.now() - timedelta(hours=24))
+        .exclude(tipo="teste")
+        .values_list("pessoa_id", flat=True),
+    )
     desde = timezone.now() - timedelta(hours=24)
     recentes = defaultdict(list)
     for m in Medicao.objects.filter(pessoa_id__in=ids, tipo__in=("frequencia_cardiaca", "spo2"), momento__gte=desde).values("pessoa_id", "tipo", "valor"):
@@ -331,8 +378,13 @@ def painel(pessoas: list[PessoaMonitorada]) -> list[dict]:
             **pessoa_dict(p),
             "pareado": p.id in contato,
             "ultimo_contato": ultimo.isoformat() if ultimo else None,
-            "ultima_fc": {"valor": formatar_valor("frequencia_cardiaca", fc[p.id]["valor"]), "em": fc[p.id]["momento"].isoformat()} if p.id in fc else None,
-            "ultima_spo2": {"valor": formatar_valor("spo2", spo2[p.id]["valor"]), "em": spo2[p.id]["momento"].isoformat()} if p.id in spo2 else None,
+            "ultima_fc": _valor_painel("frequencia_cardiaca", fc.get(p.id)),
+            "ultima_spo2": _valor_painel("spo2", spo2.get(p.id)),
+            "ultima_pressao": _valor_painel("pressao", pressao.get(p.id)),
+            "ultimo_sono": _valor_painel("sono", sono.get(p.id)),
+            "ultima_medicao": ultima_qualquer[p.id].isoformat() if p.id in ultima_qualquer else None,
+            "ultima_do_relogio": ultima_relogio[p.id].isoformat() if p.id in ultima_relogio else None,
+            "alertas_24h": alertas_24h.get(p.id, 0),
             "bateria": baterias.get(p.id),
             "fora_do_limite_24h": sum(1 for m in recentes[p.id] if fora_do_limite(p, m["tipo"], m["valor"])),
         })
@@ -423,4 +475,49 @@ def sincronizacao(pessoa: PessoaMonitorada, dias: int = 7) -> dict:
         "etapas": [{"chave": c, "nome": n} for c, n, _, _ in ETAPAS],
         "tipos": tipos,
         "sem_dados": [nome for tipo, nome in TIPOS_MEDICAO if tipo not in por_tipo],
+    }
+
+
+# Noite com menos que isso de sono somado é marcada como parcial (sessão curta ou relógio tirado).
+SONO_PARCIAL_MIN = 180
+
+
+def noites_de_sono(pessoa: PessoaMonitorada, dias: int = 30, desde=None, ate=None) -> dict:
+    """Uma linha por noite: sessões da mesma madrugada juntas (pela data em que acordou)."""
+    ate = ate or timezone.now()
+    desde = desde or (ate - timedelta(days=dias))
+    fuso = timezone.get_current_timezone()
+    sessoes = list(
+        Medicao.objects.filter(pessoa=pessoa, tipo="sono", fim__gte=desde, fim__lte=ate + timedelta(hours=12))
+        .order_by("inicio")
+        .values("id", "inicio", "fim", "valor", "detalhe", "origem", "fonte"),
+    )
+    por_noite = defaultdict(list)
+    for s in sessoes:
+        por_noite[timezone.localtime(s["fim"], fuso).date()].append(s)
+    noites = []
+    for dia in sorted(por_noite, reverse=True):
+        lista = por_noite[dia]
+        total = sum(s["valor"] for s in lista)
+        fases = [s["detalhe"] for s in lista if s["detalhe"]]
+        noites.append({
+            "noite": dia.isoformat(),
+            "dormiu": lista[0]["inicio"].isoformat(),
+            "acordou": max(s["fim"] for s in lista).isoformat(),
+            "total_min": round(total),
+            "sessoes": [
+                {"id": s["id"], "inicio": s["inicio"].isoformat(), "fim": s["fim"].isoformat(), "min": round(s["valor"]), "detalhe": s["detalhe"], "origem": s["origem"]}
+                for s in lista
+            ],
+            "parcial": total < SONO_PARCIAL_MIN,
+            "fases": fases[0] if fases else "",
+        })
+    com_dados = [n["total_min"] for n in noites]
+    return {
+        "desde": desde.isoformat(),
+        "ate": ate.isoformat(),
+        "dias": dias,
+        "noites": noites,
+        "media_min": round(sum(com_dados) / len(com_dados)) if com_dados else None,
+        "noites_com_dados": len(noites),
     }

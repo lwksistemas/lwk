@@ -8,13 +8,13 @@ const MARCAS = [
     nome: "OMRON",
     app: "OMRON connect",
     modelos: "Medidores de braço com Bluetooth compatíveis com o app OMRON connect (confira “Bluetooth” e “OMRON connect” na caixa).",
-    observacao: "",
+    observacao: "O app OMRON connect exporta para o Health Connect desde 2024 (anúncio da OMRON). Ainda não testado pela LWK com um aparelho.",
   },
   {
     nome: "Withings",
     app: "Withings",
     modelos: "BPM Connect, BPM Core e BPM Vision.",
-    observacao: "Contas Withings criadas a partir de 13/10/2026 precisam da assinatura Withings+ para enviar ao Health Connect.",
+    observacao: "Contas Withings criadas a partir de 13/10/2026 precisam da assinatura Withings+ para enviar ao Health Connect. Ainda não testado pela LWK com um aparelho.",
   },
   {
     nome: "Galaxy Watch",
@@ -26,8 +26,9 @@ const MARCAS = [
 
 /** Aviso: quais aparelhos mandam a pressão sozinhos (via Health Connect) e como ligar. */
 export function AparelhosPressao() {
-  const [aberto, setAberto] = useState(true);
-  useEffect(() => setAberto(window.localStorage.getItem("saude-aparelhos-pressao") !== "fechado"), []);
+  // Fechado por padrão: a página prioriza resultados e histórico.
+  const [aberto, setAberto] = useState(false);
+  useEffect(() => setAberto(window.localStorage.getItem("saude-aparelhos-pressao") === "aberto"), []);
   function alternar() {
     setAberto((v) => {
       window.localStorage.setItem("saude-aparelhos-pressao", v ? "fechado" : "aberto");
@@ -36,7 +37,7 @@ export function AparelhosPressao() {
   }
   return (
     <div className="rounded-2xl border border-sky-200 bg-sky-50">
-      <button type="button" onClick={alternar} className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left">
+      <button type="button" onClick={alternar} aria-expanded={aberto} className="flex min-h-[44px] w-full items-center justify-between gap-3 px-4 py-3 text-left">
         <span className="flex items-center gap-2 font-semibold text-sky-900">
           <Bluetooth size={18} /> Medidores que enviam a pressão automaticamente
         </span>
@@ -48,7 +49,7 @@ export function AparelhosPressao() {
             Qualquer medidor com Bluetooth cujo app grave a pressão no <b>Health Connect</b> do celular aparece aqui sozinho, sem digitar.
             Os outros aparelhos (sem Bluetooth) continuam pelo botão <b>Registrar pressão arterial</b>.
           </p>
-          <div className="grid gap-2 md:grid-cols-3">
+          <div className="grid grid-cols-1 gap-2 [&>*]:min-w-0 md:grid-cols-3">
             {MARCAS.map((m) => (
               <div key={m.nome} className="rounded-xl bg-white p-3">
                 <p className="font-semibold">{m.nome}</p>
@@ -65,7 +66,7 @@ export function AparelhosPressao() {
             <li>Depois de cada medição, o valor chega ao painel em até cerca de 15 minutos, com a origem identificada.</li>
           </ol>
           <p className="text-xs text-gray-600">
-            A lista é uma referência: confirme no site do fabricante se o modelo e o app funcionam no Brasil antes de comprar.
+            A lista é uma referência baseada nas informações dos fabricantes, ainda sem teste da LWK com cada aparelho. Confirme no site do fabricante se o modelo e o app funcionam no Brasil antes de comprar.
           </p>
         </div>
       ) : null}

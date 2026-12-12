@@ -242,6 +242,8 @@ class AlertaEnviado(LojaIsolationMixin, models.Model):
     tipo = models.CharField(max_length=20, choices=TIPOS_ALERTA)
     valor = models.CharField(max_length=40, blank=True, default="")
     medido_em = models.DateTimeField(null=True, blank=True)
+    # Quando a medição que disparou chegou ao servidor (separa "medido" de "recebido" e de "alertado").
+    recebido_em = models.DateTimeField(null=True, blank=True)
     mensagem = models.TextField()
     # [{"contato": "Ana", "canal": "whatsapp", "ok": true, "erro": ""}, ...]
     envios = models.JSONField(default=list)
@@ -253,3 +255,22 @@ class AlertaEnviado(LojaIsolationMixin, models.Model):
         verbose_name = "Alerta enviado"
         ordering = ["-criado_em"]
         indexes = [models.Index(fields=["pessoa", "tipo", "criado_em"], name="saude_alerta_tipo_idx")]
+
+
+class AuditoriaMedicao(LojaIsolationMixin, models.Model):
+    """Histórico de correções e exclusões de registros manuais (quem, quando, antes e depois)."""
+
+    medicao_id = models.BigIntegerField(db_index=True)
+    pessoa = models.ForeignKey(PessoaMonitorada, on_delete=models.CASCADE, related_name="auditorias")
+    acao = models.CharField(max_length=20)  # criado, editado, excluido
+    antes = models.JSONField(default=dict)
+    depois = models.JSONField(default=dict)
+    usuario_id = models.IntegerField(null=True, blank=True)
+    usuario_nome = models.CharField(max_length=150, blank=True, default="")
+    em = models.DateTimeField(auto_now_add=True)
+
+    objects = LojaIsolationManager()
+
+    class Meta:
+        verbose_name = "Auditoria de medição"
+        ordering = ["-em"]

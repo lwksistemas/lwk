@@ -75,8 +75,11 @@ class _DonoView(APIView):
 
 class PainelView(_DonoView):
     def get(self, request):
+        from .resumo_service import totais_painel
+
         pessoas = list(PessoaMonitorada.objects.order_by("-ativo", "nome"))
-        return Response({"pessoas": painel(pessoas)})
+        linhas = painel(pessoas)
+        return Response({"pessoas": linhas, "totais": totais_painel(linhas)})
 
 
 class PessoaListCreateView(_DonoView):
@@ -152,6 +155,9 @@ class PessoaMedicoesView(GetObjectMixin, _DonoView):
         ate = ate or timezone.now()
         desde = desde or ate - timedelta(days=dias)
         qs = Medicao.objects.filter(pessoa=pessoa, tipo=tipo, momento__gte=desde, momento__lte=ate).order_by("-momento")
+        from .models import AuditoriaMedicao
+
+        editados = set(AuditoriaMedicao.objects.filter(pessoa=pessoa, acao="editado").values_list("medicao_id", flat=True))
 
         def item(m):
             return {
@@ -167,6 +173,9 @@ class PessoaMedicoesView(GetObjectMixin, _DonoView):
                 "fonte": m.fonte,
                 "observacao": m.observacao,
                 "pode_excluir": m.fonte == "manual" and not m.chave.endswith(":fc"),
+                "valor_numero": m.valor,
+                "valor2_numero": m.valor2,
+                "editado": m.id in editados,
                 "fora_do_limite": fora_do_limite(pessoa, m.tipo, m.valor, m.valor2),
             }
 
@@ -185,17 +194,36 @@ class PessoaPressaoView(GetObjectMixin, _DonoView):
         pessoa, erro = self.object_or_404(pk)
         if erro:
             return erro
-        medicao, mensagem = registrar(pessoa, request.data, fonte="manual")
+        medicao, mensagem = registrar(pessoa, request.data, fonte="manual", usuario=request.user)
         if mensagem:
             return _erro(mensagem)
         return Response({"id": medicao.id}, status=status.HTTP_201_CREATED)
 
 
 class MedicaoDetailView(GetObjectMixin, _DonoView):
-    """DELETE: apaga um registro manual (lançado errado)."""
+    """GET: auditoria · PATCH: corrige registro manual de pressão · DELETE: apaga registro manual."""
 
     model_class = Medicao
     not_found_message = "Medição não encontrada."
+
+    def get(self, request, pk):
+        from .pressao_service import auditoria
+
+        medicao, erro = self.object_or_404(pk)
+        if erro:
+            return erro
+        return Response({"auditoria": auditoria(medicao)})
+
+    def patch(self, request, pk):
+        from .pressao_service import editar
+
+        medicao, erro = self.object_or_404(pk)
+        if erro:
+            return erro
+        mensagem = editar(medicao, request.data, request.user)
+        if mensagem:
+            return _erro(mensagem)
+        return Response({"id": medicao.id})
 
     def delete(self, request, pk):
         from .pressao_service import excluir
@@ -203,10 +231,26 @@ class MedicaoDetailView(GetObjectMixin, _DonoView):
         medicao, erro = self.object_or_404(pk)
         if erro:
             return erro
-        mensagem = excluir(medicao)
+        mensagem = excluir(medicao, request.user)
         if mensagem:
             return _erro(mensagem)
         return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class PessoaSonoView(GetObjectMixin, _DonoView):
+    """Noites (sessões agrupadas pela data em que acordou), com sessões parciais marcadas."""
+
+    model_class = PessoaMonitorada
+    not_found_message = "Pessoa não encontrada."
+
+    def get(self, request, pk):
+        from .resumo_service import noites_de_sono
+
+        pessoa, erro = self.object_or_404(pk)
+        if erro:
+            return erro
+        dias, desde, ate = _periodo(request)
+        return Response(noites_de_sono(pessoa, dias, desde, ate))
 
 
 class PessoaSincronizacaoView(GetObjectMixin, _DonoView):
@@ -381,8 +425,23 @@ class PessoaDestinosView(GetObjectMixin, _DonoView):
         return Response(self._lista(pessoa))
 
 
+ALERTAS_SAUDE = ("fc_alta", "fc_baixa", "spo2_baixa", "pa_alta", "pa_baixa")
+
+
+def _situacao_alerta(envios) -> str:
+    if not envios:
+        return "sem_destino"
+    oks = {bool(e.get("ok")) for e in envios}
+    if oks == {True}:
+        return "enviado"
+    return "falhou" if oks == {False} else "parcial"
+
+
 def _alerta_dict(a: AlertaEnviado) -> dict:
     return {
+        "categoria": "teste" if a.tipo == "teste" else ("saude" if a.tipo in ALERTAS_SAUDE else "tecnico"),
+        "situacao": _situacao_alerta(a.envios),
+        "recebido_em": a.recebido_em.isoformat() if a.recebido_em else None,
         "id": a.id,
         "pessoa_id": a.pessoa_id,
         "pessoa": a.pessoa.nome,
@@ -396,11 +455,40 @@ def _alerta_dict(a: AlertaEnviado) -> dict:
 
 
 class AlertaListView(_DonoView):
+    """Filtros: pessoa, desde/ate ou dias, categoria (saude|tecnico), tipo, canal (whatsapp|email), situacao."""
+
     def get(self, request):
-        qs = AlertaEnviado.objects.select_related("pessoa").order_by("-criado_em")
-        pessoa_id = request.query_params.get("pessoa")
+        q = request.query_params
+        qs = AlertaEnviado.objects.select_related("pessoa").exclude(tipo="teste").order_by("-criado_em")
+        pessoa_id = q.get("pessoa")
         if pessoa_id and str(pessoa_id).isdigit():
             qs = qs.filter(pessoa_id=int(pessoa_id))
+        if q.get("dias") or q.get("desde"):
+            dias, desde, ate = _periodo(request)
+            from datetime import timedelta
+
+            ate = ate or timezone.now()
+            qs = qs.filter(criado_em__gte=desde or ate - timedelta(days=dias), criado_em__lte=ate)
+        categoria = q.get("categoria")
+        if categoria == "saude":
+            qs = qs.filter(tipo__in=ALERTAS_SAUDE)
+        elif categoria == "tecnico":
+            qs = qs.exclude(tipo__in=ALERTAS_SAUDE)
+        tipo = q.get("tipo")
+        if tipo and tipo in NOME_ALERTA:
+            qs = qs.filter(tipo=tipo)
+        canal = q.get("canal")
+        if canal in ("whatsapp", "email"):
+            qs = qs.filter(envios__contains=[{"canal": canal}])
+        situacao = q.get("situacao")
+        if situacao == "sem_destino":
+            qs = qs.filter(envios=[])
+        elif situacao == "enviado":
+            qs = qs.filter(envios__contains=[{"ok": True}]).exclude(envios__contains=[{"ok": False}])
+        elif situacao == "falhou":
+            qs = qs.filter(envios__contains=[{"ok": False}]).exclude(envios__contains=[{"ok": True}])
+        elif situacao == "parcial":
+            qs = qs.filter(envios__contains=[{"ok": False}]).filter(envios__contains=[{"ok": True}])
         return paginate_queryset(qs, request, to_representation=_alerta_dict)
 
 

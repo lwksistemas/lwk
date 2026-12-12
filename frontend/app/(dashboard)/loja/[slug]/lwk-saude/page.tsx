@@ -3,34 +3,89 @@
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
-import { AlertTriangle, Droplet, Heart, Plus, Smartphone, UserRound } from "lucide-react";
-import { BateriaTexto } from "@/components/lwk-saude/BateriaTexto";
-import { AvisoWhatsApp, Cartao, ComoParear, COR_SAUDE, LinkPrimario, Titulo } from "@/components/lwk-saude/SaudeShell";
-import { mensagemErro, relativo, SaudeAPI, type PessoaPainel } from "@/lib/lwk-saude-api";
+import { AlertTriangle, BellRing, ChevronRight, Droplet, Gauge, Heart, Moon, Plus, Smartphone, Users, Watch } from "lucide-react";
+import { Avatar, NivelBateria, SeloSituacao } from "@/components/lwk-saude/Comuns";
+import { frescor, quando, situacaoMonitoramento } from "@/components/lwk-saude/pessoa/situacao";
+import { AvisoWhatsApp, Cartao, ComoParear, LinkPrimario, Titulo } from "@/components/lwk-saude/SaudeShell";
+import { mensagemErro, SaudeAPI, type PessoaPainel, type TotaisPainel, type ValorPainel } from "@/lib/lwk-saude-api";
 
-/** Sem envio do celular há mais de 1 hora: algo parou (internet, bateria, permissão). */
-const UMA_HORA = 60 * 60 * 1000;
+function Indicador({ icone: Icone, rotulo, valor, cor }: { icone: typeof Users; rotulo: string; valor: number | string; cor: string }) {
+  return (
+    <Cartao className="flex flex-col items-start gap-2 p-3 sm:flex-row sm:items-center sm:gap-3 sm:p-4">
+      <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl sm:h-11 sm:w-11" style={{ background: `${cor}14`, color: cor }}><Icone size={20} /></span>
+      <span className="min-w-0">
+        <span className="block whitespace-nowrap text-xl font-bold leading-tight text-gray-900 sm:text-2xl">{valor}</span>
+        <span className="block text-xs text-gray-500">{rotulo}</span>
+      </span>
+    </Cartao>
+  );
+}
 
-function situacao(p: PessoaPainel): { texto: string; cor: string } {
-  if (!p.ativo) return { texto: "Desativada", cor: "#6B7280" };
-  if (!p.pareado) return { texto: "Celular não pareado", cor: "#B45309" };
-  if (!p.ultimo_contato || Date.now() - new Date(p.ultimo_contato).getTime() > UMA_HORA) {
-    return { texto: "Sem envio recente", cor: "#B45309" };
-  }
-  return { texto: "Recebendo dados", cor: COR_SAUDE };
+function Sinal({ icone: Icone, rotulo, tipo, dado, cor }: { icone: typeof Heart; rotulo: string; tipo: string; dado: ValorPainel | null; cor: string }) {
+  const antigo = dado && frescor(tipo, dado.em) === "antiga";
+  return (
+    <div className="min-w-0 rounded-xl bg-[#F3F6F8] p-2.5">
+      <p className="flex items-center gap-1 truncate text-[11px] text-gray-500"><Icone size={13} style={{ color: cor }} /> {rotulo}</p>
+      <p className={`truncate text-base font-bold ${dado ? (antigo ? "text-gray-400" : "text-gray-900") : "text-gray-300"}`}>{dado?.valor ?? "Sem dados"}</p>
+      <p className="truncate text-[11px] text-gray-500">{dado ? `${quando(dado.em)}${antigo ? " · antigo" : ""}` : " "}</p>
+    </div>
+  );
+}
+
+function CardPessoa({ p, base }: { p: PessoaPainel; base: string }) {
+  const estado = situacaoMonitoramento(p);
+  return (
+    <Cartao className="flex h-full flex-col gap-3 p-4">
+      <div className="flex items-start gap-3">
+        <Avatar nome={p.nome} />
+        <div className="min-w-0 flex-1">
+          <p className="truncate text-lg font-semibold text-gray-900">{p.nome}</p>
+          <SeloSituacao estado={estado} comDetalhe />
+        </div>
+      </div>
+      <div className="grid grid-cols-2 gap-2">
+        <Sinal icone={Heart} rotulo="Freq. cardíaca" tipo="frequencia_cardiaca" dado={p.ultima_fc} cor="#DC2626" />
+        <Sinal icone={Droplet} rotulo="Oxigenação" tipo="spo2" dado={p.ultima_spo2} cor="#0284C7" />
+        <Sinal icone={Gauge} rotulo="Pressão" tipo="pressao" dado={p.ultima_pressao} cor="#059669" />
+        <Sinal icone={Moon} rotulo="Sono" tipo="sono" dado={p.ultimo_sono} cor="#6366F1" />
+      </div>
+      <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-xs">
+        <dt className="flex items-center gap-1 text-gray-500"><Smartphone size={13} /> Celular</dt>
+        <dd className="text-right"><NivelBateria nivel={p.bateria?.bateria_celular} carregando={p.bateria?.celular_carregando} minimo={p.bateria_minima} /></dd>
+        <dt className="flex items-center gap-1 text-gray-500"><Watch size={13} /> Relógio</dt>
+        <dd className="text-right"><NivelBateria nivel={p.bateria?.bateria_relogio} carregando={p.bateria?.relogio_carregando} minimo={p.bateria_minima} /></dd>
+        <dt className="text-gray-500">Última medição</dt>
+        <dd className="text-right">{quando(p.ultima_medicao)}</dd>
+        <dt className="text-gray-500">Última comunicação</dt>
+        <dd className="text-right">{quando(p.ultimo_contato)}</dd>
+      </dl>
+      {p.alertas_24h ? (
+        <p className="flex items-center gap-1 text-xs font-semibold text-red-700"><AlertTriangle size={14} /> {p.alertas_24h} alerta(s) nas últimas 24 h</p>
+      ) : null}
+      <Link href={`${base}/pessoas/${p.id}`} className="mt-auto inline-flex min-h-[44px] items-center justify-center gap-1 rounded-xl border border-[#0F766E] text-sm font-semibold text-[#0F766E] hover:bg-[#F0FDFA]">
+        Ver acompanhamento <ChevronRight size={16} />
+      </Link>
+    </Cartao>
+  );
 }
 
 export default function PainelSaudePage() {
   const { slug } = useParams<{ slug: string }>();
   const base = `/loja/${slug}/lwk-saude`;
   const [pessoas, setPessoas] = useState<PessoaPainel[] | null>(null);
+  const [totais, setTotais] = useState<TotaisPainel | null>(null);
   const [erro, setErro] = useState("");
+  const semCelular = pessoas?.filter((p) => p.ativo && !p.pareado).length ?? 0;
 
   useEffect(() => {
     let ativo = true;
     const carregar = () =>
-      SaudeAPI.painel()
-        .then((dados) => ativo && setPessoas(dados))
+      SaudeAPI.painelCompleto()
+        .then((dados) => {
+          if (!ativo) return;
+          setPessoas(dados.pessoas);
+          setTotais(dados.totais);
+        })
         .catch((e) => ativo && setErro(mensagemErro(e, "Não foi possível carregar o painel.")));
     carregar();
     const timer = window.setInterval(carregar, 60_000);
@@ -47,70 +102,40 @@ export default function PainelSaudePage() {
         subtitulo="Atualiza sozinho a cada minuto."
         acao={
           <LinkPrimario href={`${base}/pessoas/nova`}>
-              <Plus size={16} /> Cadastrar pessoa
-            </LinkPrimario>
+            <Plus size={16} /> Cadastrar pessoa
+          </LinkPrimario>
         }
       />
       <AvisoWhatsApp />
       {erro ? <p className="mb-4 rounded-xl bg-red-50 p-3 text-sm text-red-700">{erro}</p> : null}
+      {totais ? (
+        <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
+          <Indicador icone={Users} rotulo="Pessoas monitoradas" valor={totais.pessoas} cor="#0F766E" />
+          <Indicador icone={Smartphone} rotulo="Celulares comunicando" valor={`${totais.celulares_comunicando} de ${totais.pessoas}`} cor="#0284C7" />
+          <Indicador icone={AlertTriangle} rotulo="Parcial ou desatualizado" valor={totais.parciais} cor="#B45309" />
+          <Indicador icone={BellRing} rotulo="Alertas nas últimas 24 h" valor={totais.alertas_24h} cor="#B91C1C" />
+        </div>
+      ) : null}
       {pessoas === null && !erro ? <p className="text-sm text-gray-500">Carregando…</p> : null}
       {pessoas?.length === 0 ? (
         <Cartao className="text-center">
-          <UserRound className="mx-auto mb-3 text-gray-400" size={40} />
           <p className="font-medium">Nenhuma pessoa monitorada ainda.</p>
-          <p className="mt-1 text-sm text-gray-500">
-            Cadastre quem vai usar o relógio e depois leia o QR code com o celular dela.
-          </p>
-          <div className="mt-4"><LinkPrimario href={`${base}/pessoas/nova`}>
-              <Plus size={16} /> Cadastrar pessoa
-            </LinkPrimario></div>
+          <p className="mt-1 text-sm text-gray-500">Cadastre quem vai usar o relógio e depois leia o QR code com o celular dela.</p>
+          <div className="mt-4"><LinkPrimario href={`${base}/pessoas/nova`}><Plus size={16} /> Cadastrar pessoa</LinkPrimario></div>
         </Cartao>
       ) : null}
-      {pessoas?.some((p) => p.ativo && !p.pareado) ? (
-        <Cartao className="mb-4">
-          <h2 className="mb-3 font-semibold">Como ligar o celular da pessoa ao painel</h2>
-          <ComoParear />
-        </Cartao>
+      {semCelular ? (
+        <details className="mb-4 rounded-2xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+          <summary className="flex min-h-[44px] cursor-pointer items-center gap-2 font-medium">
+            <Smartphone size={16} className="shrink-0" />
+            {semCelular === 1 ? "1 pessoa ainda sem celular pareado." : `${semCelular} pessoas ainda sem celular pareado.`}
+            <span className="ml-auto shrink-0 text-xs font-semibold underline">Como ligar</span>
+          </summary>
+          <div className="mt-2 rounded-xl bg-white p-3 text-gray-800"><ComoParear /></div>
+        </details>
       ) : null}
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5">
-        {pessoas?.map((p) => {
-          const s = situacao(p);
-          return (
-            <Link key={p.id} href={`${base}/pessoas/${p.id}`}>
-              <Cartao className="h-full transition hover:shadow-md">
-                <div className="flex items-start justify-between gap-2">
-                  <p className="text-lg font-semibold text-gray-900">{p.nome}</p>
-                  <span className="rounded-full px-2.5 py-1 text-xs font-medium" style={{ color: s.cor, background: `${s.cor}1A` }}>
-                    {s.texto}
-                  </span>
-                </div>
-                <div className="mt-4 grid grid-cols-2 gap-3">
-                  <div className="rounded-xl bg-[#F3F6F8] p-3">
-                    <p className="flex items-center gap-1 text-xs text-gray-500"><Heart size={14} /> Frequência cardíaca</p>
-                    <p className="mt-1 text-xl font-bold">{p.ultima_fc?.valor ?? "—"}</p>
-                    <p className="text-xs text-gray-500">{relativo(p.ultima_fc?.em)}</p>
-                  </div>
-                  <div className="rounded-xl bg-[#F3F6F8] p-3">
-                    <p className="flex items-center gap-1 text-xs text-gray-500"><Droplet size={14} /> SpO2</p>
-                    <p className="mt-1 text-xl font-bold">{p.ultima_spo2?.valor ?? "—"}</p>
-                    <p className="text-xs text-gray-500">{relativo(p.ultima_spo2?.em)}</p>
-                  </div>
-                </div>
-                <div className="mt-3">
-                  <BateriaTexto bateria={p.bateria} minimo={p.bateria_minima} />
-                </div>
-                <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-gray-500">
-                  <span className="flex items-center gap-1"><Smartphone size={14} /> Último envio {relativo(p.ultimo_contato)}</span>
-                  {p.fora_do_limite_24h ? (
-                    <span className="flex items-center gap-1 font-medium text-red-700">
-                      <AlertTriangle size={14} /> {p.fora_do_limite_24h} fora do limite em 24 h
-                    </span>
-                  ) : null}
-                </div>
-              </Cartao>
-            </Link>
-          );
-        })}
+      <div className="grid grid-cols-1 gap-4 [&>*]:min-w-0 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
+        {pessoas?.map((p) => <CardPessoa key={p.id} p={p} base={base} />)}
       </div>
     </>
   );

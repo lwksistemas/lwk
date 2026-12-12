@@ -111,6 +111,16 @@ def _linhas_dias(resumo) -> str:
     return "".join(linhas)
 
 
+def _bateria(pareados) -> str:
+    partes = []
+    for d in pareados[:1]:
+        if d.get("bateria_relogio") is not None:
+            partes.append(f"relógio {d['bateria_relogio']}%{' (carregando)' if d.get('relogio_carregando') else ''}")
+        if d.get("bateria_celular") is not None:
+            partes.append(f"celular {d['bateria_celular']}%{' (carregando)' if d.get('celular_carregando') else ''}")
+    return " · ".join(partes) or "—"
+
+
 def html_relatorio(loja, pessoa, resumo) -> str:
     com_dados = [t for t in resumo["tipos"] if t["registros"]]
     if com_dados:
@@ -139,7 +149,8 @@ def html_relatorio(loja, pessoa, resumo) -> str:
 <tr><td class="rot">Período</td><td class="val">{_e(periodo)}</td></tr>
 <tr><td class="rot">Celular pareado</td><td class="val">{_e(celular)}</td></tr>
 <tr><td class="rot">Último envio do celular</td><td class="val">{_e(_data_hora(resumo["ultimo_contato"].isoformat() if resumo["ultimo_contato"] else None))}</td></tr>
-<tr><td class="rot">Limites de alerta</td><td class="val">FC entre {pessoa.fc_minima} e {pessoa.fc_maxima} bpm · SpO2 a partir de {pessoa.spo2_minima}%</td></tr>
+<tr><td class="rot">Bateria</td><td class="val">{_e(_bateria(pareados))}</td></tr>
+<tr><td class="rot">Limites de alerta</td><td class="val">FC entre {pessoa.fc_minima} e {pessoa.fc_maxima} bpm · SpO2 a partir de {pessoa.spo2_minima}% · bateria abaixo de {pessoa.bateria_minima}%</td></tr>
 </table></div>
 {conclusao}
 <h2>Medições do período</h2>

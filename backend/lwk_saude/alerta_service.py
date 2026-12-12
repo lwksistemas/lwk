@@ -38,6 +38,15 @@ def montar_mensagem(pessoa: PessoaMonitorada, tipo: str, valor: str = "", medido
             f"O celular de {pessoa.nome} não envia dados desde {_hora(medido_em)}. "
             "Pode ser bateria, internet ou o app fechado."
         )
+    elif tipo == "bateria_relogio":
+        corpo = f"O relógio de {pessoa.nome} está com {valor} de bateria. Lembre {pessoa.nome} de colocar para carregar."
+    elif tipo == "bateria_celular":
+        corpo = f"O celular de {pessoa.nome} está com {valor} de bateria. Sem o celular ligado, os dados do relógio não chegam."
+    elif tipo == "sem_medicao":
+        corpo = (
+            f"O relógio de {pessoa.nome} não registra frequência cardíaca desde {_hora(medido_em)}. "
+            "Pode estar descarregado, fora do pulso ou longe do celular."
+        )
     else:
         corpo = f"Teste de alerta para {pessoa.nome}. Se você recebeu, este contato está configurado corretamente."
     titulo = f"⚠️ LWK Saúde — {NOME_ALERTA.get(tipo, 'Alerta')}"
@@ -117,6 +126,61 @@ def _pior(medicoes, chave, reverso=False):
     return sorted(medicoes, key=chave, reverse=reverso)[0] if medicoes else None
 
 
+REPETE_A_CADA_30_MIN = frozenset({"fc_alta", "fc_baixa", "spo2_baixa"})
+# Leitura de bateria mais velha que isso não dispara (o relógio pode ter morrido: quem avisa é "sem medir").
+BATERIA_VALIDA = timedelta(hours=1)
+# Volta a avisar só depois que a bateria subir esta margem acima do mínimo (evita aviso indo e voltando em 9-10%).
+MARGEM_BATERIA = 5
+
+
+def _alertas_bateria(pessoa, agora):
+    """Devolve ([(tipo, valor, em)], [(dispositivo, campos)]).
+
+    Um aviso por descarga: depois de avisar, só avisa de novo quando a bateria subir
+    MARGEM_BATERIA acima do mínimo ou o aparelho for para a tomada.
+    """
+    alertas, salvar = [], []
+    if not pessoa.bateria_minima:
+        return alertas, salvar
+    for d in Dispositivo.objects.filter(pessoa=pessoa, revogado_em__isnull=True):
+        mudou = []
+        for tipo, nivel, carregando, em, flag in (
+            ("bateria_relogio", d.bateria_relogio, d.relogio_carregando, d.bateria_relogio_em, "alerta_bateria_relogio_enviado"),
+            ("bateria_celular", d.bateria_celular, d.celular_carregando, d.bateria_celular_em, "alerta_bateria_celular_enviado"),
+        ):
+            if nivel is None or em is None:
+                continue
+            ja_avisou = getattr(d, flag)
+            if ja_avisou and (carregando or nivel >= pessoa.bateria_minima + MARGEM_BATERIA):
+                setattr(d, flag, False)
+                mudou.append(flag)
+            elif not ja_avisou and not carregando and nivel < pessoa.bateria_minima and agora - em <= BATERIA_VALIDA:
+                setattr(d, flag, True)
+                mudou.append(flag)
+                alertas.append((tipo, f"{nivel}%", em))
+        if mudou:
+            salvar.append((d, mudou))
+    return alertas, salvar
+
+
+def _relogio_sem_medir(pessoa, agora):
+    """("sem_medicao", "", última) se o relógio parou de medir há mais de sem_medicao_horas."""
+    if not pessoa.sem_medicao_horas:
+        return None
+    ultima = (
+        Medicao.objects.filter(pessoa=pessoa, tipo="frequencia_cardiaca", fim__lte=agora)
+        .order_by("-fim")
+        .values_list("fim", flat=True)
+        .first()
+    )
+    # Sem nenhuma medição ainda: o relógio nem começou; não incomoda os contatos.
+    if ultima is None or agora - ultima < timedelta(hours=pessoa.sem_medicao_horas):
+        return None
+    if AlertaEnviado.objects.filter(pessoa=pessoa, tipo="sem_medicao", criado_em__gte=ultima).exists():
+        return None
+    return ("sem_medicao", "", ultima)
+
+
 def verificar_pessoa(loja, pessoa: PessoaMonitorada, agora=None) -> list[AlertaEnviado]:
     agora = agora or timezone.now()
     desde = pessoa.alertas_verificados_ate
@@ -163,12 +227,22 @@ def verificar_pessoa(loja, pessoa: PessoaMonitorada, agora=None) -> list[AlertaE
         if not ja_avisado:
             candidatos.append(("sem_sinal", "", ultimo))
 
+    celular_vivo = bool(ultimo and agora - ultimo <= SEM_SINAL)
+    alertas_bateria, dispositivos_salvar = _alertas_bateria(pessoa, agora)
+    candidatos += alertas_bateria
+    if celular_vivo:
+        parado = _relogio_sem_medir(pessoa, agora)
+        if parado:
+            candidatos.append(parado)
+
     if candidatos:
         destinos = list(DestinoAlerta.objects.filter(pessoa=pessoa).select_related("contato"))
         for tipo, valor, medido_em in candidatos:
-            if tipo != "sem_sinal" and _recente(pessoa, tipo, agora):
+            if tipo in REPETE_A_CADA_30_MIN and _recente(pessoa, tipo, agora):
                 continue
             gerados.append(disparar(loja, pessoa, tipo, valor, medido_em, destinos))
+    for dispositivo, campos in dispositivos_salvar:
+        dispositivo.save(update_fields=campos)
 
     pessoa.alertas_verificados_ate = agora
     pessoa.save(update_fields=["alertas_verificados_ate"])

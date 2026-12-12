@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { AlertTriangle, Droplet, Heart, Plus, Smartphone, UserRound } from "lucide-react";
+import { BateriaTexto } from "@/components/lwk-saude/BateriaTexto";
 import { AvisoWhatsApp, Cartao, ComoParear, COR_SAUDE, LinkPrimario, Titulo } from "@/components/lwk-saude/SaudeShell";
 import { mensagemErro, relativo, SaudeAPI, type PessoaPainel } from "@/lib/lwk-saude-api";
 
@@ -95,7 +96,10 @@ export default function PainelSaudePage() {
                     <p className="text-xs text-gray-500">{relativo(p.ultima_spo2?.em)}</p>
                   </div>
                 </div>
-                <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-gray-500">
+                <div className="mt-3">
+                  <BateriaTexto bateria={p.bateria} minimo={p.bateria_minima} />
+                </div>
+                <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-gray-500">
                   <span className="flex items-center gap-1"><Smartphone size={14} /> Último envio {relativo(p.ultimo_contato)}</span>
                   {p.fora_do_limite_24h ? (
                     <span className="flex items-center gap-1 font-medium text-red-700">

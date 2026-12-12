@@ -321,6 +321,10 @@ class CelularMedicoesView(_CelularAutenticadoView):
         dados = request.data if isinstance(request.data, dict) else {}
 
         def acao(dispositivo):
-            return Response(receber_medicoes(dispositivo, dados.get("medicoes"), str(dados.get("versao_app") or "")))
+            return Response(
+                receber_medicoes(
+                    dispositivo, dados.get("medicoes"), str(dados.get("versao_app") or ""), dados.get("bateria"),
+                ),
+            )
 
         return self.executar(request, acao)

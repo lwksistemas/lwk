@@ -186,6 +186,22 @@ def dispositivo_dict(d: Dispositivo) -> dict:
         "ultimo_contato_em": d.ultimo_contato_em.isoformat() if d.ultimo_contato_em else None,
         "ultima_medicao_em": d.ultima_medicao_em.isoformat() if d.ultima_medicao_em else None,
         "ativo": d.ativo,
+        **bateria_dict(d),
+    }
+
+
+def bateria_dict(d: Dispositivo) -> dict:
+    def iso(v):
+        return v.isoformat() if v else None
+
+    return {
+        "bateria_celular": d.bateria_celular,
+        "celular_carregando": d.celular_carregando,
+        "bateria_celular_em": iso(d.bateria_celular_em),
+        "bateria_relogio": d.bateria_relogio,
+        "relogio_carregando": d.relogio_carregando,
+        "bateria_relogio_em": iso(d.bateria_relogio_em),
+        "relogio_nome": d.relogio_nome,
     }
 
 
@@ -210,6 +226,9 @@ def painel(pessoas: list[PessoaMonitorada]) -> list[dict]:
         .values_list("pessoa_id")
         .annotate(ultimo=Max("ultimo_contato_em")),
     )
+    baterias = {}
+    for d in Dispositivo.objects.filter(pessoa_id__in=ids, revogado_em__isnull=True).order_by("pessoa_id", "-ultimo_contato_em"):
+        baterias.setdefault(d.pessoa_id, bateria_dict(d))
     fc = _ultima(ids, "frequencia_cardiaca")
     spo2 = _ultima(ids, "spo2")
     desde = timezone.now() - timedelta(hours=24)
@@ -225,6 +244,7 @@ def painel(pessoas: list[PessoaMonitorada]) -> list[dict]:
             "ultimo_contato": ultimo.isoformat() if ultimo else None,
             "ultima_fc": {"valor": formatar_valor("frequencia_cardiaca", fc[p.id]["valor"]), "em": fc[p.id]["fim"].isoformat()} if p.id in fc else None,
             "ultima_spo2": {"valor": formatar_valor("spo2", spo2[p.id]["valor"]), "em": spo2[p.id]["fim"].isoformat()} if p.id in spo2 else None,
+            "bateria": baterias.get(p.id),
             "fora_do_limite_24h": sum(1 for m in recentes[p.id] if fora_do_limite(p, m["tipo"], m["valor"])),
         })
     return saida
@@ -239,5 +259,7 @@ def pessoa_dict(p: PessoaMonitorada) -> dict:
         "fc_maxima": p.fc_maxima,
         "fc_minima": p.fc_minima,
         "spo2_minima": p.spo2_minima,
+        "bateria_minima": p.bateria_minima,
+        "sem_medicao_horas": p.sem_medicao_horas,
         "ativo": p.ativo,
     }

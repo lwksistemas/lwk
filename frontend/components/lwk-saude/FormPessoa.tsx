@@ -31,6 +31,8 @@ export function FormPessoa({ inicial, salvando, erro, aoSalvar, aoCancelar }: Pr
   const [fcMaxima, setFcMaxima] = useState(String(inicial?.fc_maxima ?? 120));
   const [fcMinima, setFcMinima] = useState(String(inicial?.fc_minima ?? 45));
   const [spo2Minima, setSpo2Minima] = useState(String(inicial?.spo2_minima ?? 92));
+  const [bateriaMinima, setBateriaMinima] = useState(String(inicial?.bateria_minima ?? 10));
+  const [semMedicaoHoras, setSemMedicaoHoras] = useState(String(inicial?.sem_medicao_horas ?? 2));
   const [ativo, setAtivo] = useState(inicial?.ativo ?? true);
 
   function enviar(evento: React.FormEvent) {
@@ -42,6 +44,8 @@ export function FormPessoa({ inicial, salvando, erro, aoSalvar, aoCancelar }: Pr
       fc_maxima: Number(fcMaxima),
       fc_minima: Number(fcMinima),
       spo2_minima: Number(spo2Minima),
+      bateria_minima: Number(bateriaMinima),
+      sem_medicao_horas: Number(semMedicaoHoras),
       ...(inicial ? { ativo } : {}),
     });
   }
@@ -76,6 +80,14 @@ export function FormPessoa({ inicial, salvando, erro, aoSalvar, aoCancelar }: Pr
           </Campo>
           <Campo rotulo="SpO2 mínima (%)" dica="Entre 70 e 99.">
             <input type="number" min={70} max={99} className={ENTRADA} value={spo2Minima} onChange={(e) => setSpo2Minima(e.target.value)} required />
+          </Campo>
+        </div>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Campo rotulo="Bateria mínima (%)" dica="Relógio ou celular abaixo disto avisa os contatos. 0 desliga.">
+            <input type="number" min={0} max={50} className={ENTRADA} value={bateriaMinima} onChange={(e) => setBateriaMinima(e.target.value)} required />
+          </Campo>
+          <Campo rotulo="Relógio sem medir (horas)" dica="Sem frequência cardíaca por este tempo avisa (descarregado ou fora do pulso). 0 desliga.">
+            <input type="number" min={0} max={24} className={ENTRADA} value={semMedicaoHoras} onChange={(e) => setSemMedicaoHoras(e.target.value)} required />
           </Campo>
         </div>
         {inicial ? (

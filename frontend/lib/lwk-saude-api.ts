@@ -8,7 +8,19 @@ export type PessoaSaude = {
   fc_maxima: number;
   fc_minima: number;
   spo2_minima: number;
+  bateria_minima: number;
+  sem_medicao_horas: number;
   ativo: boolean;
+};
+
+export type BateriaSaude = {
+  bateria_celular: number | null;
+  celular_carregando: boolean;
+  bateria_celular_em: string | null;
+  bateria_relogio: number | null;
+  relogio_carregando: boolean;
+  bateria_relogio_em: string | null;
+  relogio_nome: string;
 };
 
 export type PessoaPainel = PessoaSaude & {
@@ -16,6 +28,7 @@ export type PessoaPainel = PessoaSaude & {
   ultimo_contato: string | null;
   ultima_fc: { valor: string; em: string } | null;
   ultima_spo2: { valor: string; em: string } | null;
+  bateria: BateriaSaude | null;
   fora_do_limite_24h: number;
 };
 
@@ -51,7 +64,7 @@ export type ResumoDia = {
 
 export type PontoSerie = { em: string; valor: number; min: number; max: number };
 
-export type DispositivoSaude = {
+export type DispositivoSaude = BateriaSaude & {
   id: number;
   nome: string;
   versao_app: string;

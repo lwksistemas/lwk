@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { FileDown, Pencil, QrCode, RefreshCw, Smartphone, X } from "lucide-react";
+import { BateriaTexto } from "@/components/lwk-saude/BateriaTexto";
 import { DestinosPessoa } from "@/components/lwk-saude/DestinosPessoa";
 import { GraficoDias, GraficoLinha } from "@/components/lwk-saude/Graficos";
 import { BotaoPrimario, Cartao, ComoParear, COR_SAUDE, Titulo } from "@/components/lwk-saude/SaudeShell";
@@ -161,7 +162,7 @@ export default function PessoaSaudePage() {
     <>
       <Titulo
         titulo={pessoa.nome}
-        subtitulo={`Limites: FC ${pessoa.fc_minima}–${pessoa.fc_maxima} bpm · SpO2 a partir de ${pessoa.spo2_minima}%${pessoa.ativo ? "" : " · desativada"}`}
+        subtitulo={`Limites: FC ${pessoa.fc_minima}–${pessoa.fc_maxima} bpm · SpO2 a partir de ${pessoa.spo2_minima}% · bateria ${pessoa.bateria_minima}%${pessoa.ativo ? "" : " · desativada"}`}
         acao={
           <div className="flex flex-wrap gap-2">
             <Link href={`${base}/pessoas/${pessoa.id}/editar`} className="inline-flex items-center gap-2 rounded-xl border border-[#E2E8EC] bg-white px-4 py-2.5 text-sm">
@@ -224,6 +225,8 @@ export default function PessoaSaudePage() {
                   <p className="text-xs text-gray-500">App {d.versao_app || "?"} · pareado em {dataHora(d.pareado_em)}</p>
                   <p className="mt-1 text-xs text-gray-600">Último envio {relativo(d.ultimo_contato_em)}</p>
                   <p className="text-xs text-gray-600">Medição mais recente {relativo(d.ultima_medicao_em)}</p>
+                  <div className="mt-1"><BateriaTexto bateria={d} minimo={pessoa.bateria_minima} /></div>
+                  {d.bateria_relogio === null ? <p className="mt-1 text-xs text-amber-700">Bateria do relógio: instale o app LWK Saúde no relógio.</p> : null}
                   <button type="button" onClick={() => revogar(d.id)} className="mt-2 text-xs font-medium text-red-700 hover:underline">
                     Desconectar
                   </button>

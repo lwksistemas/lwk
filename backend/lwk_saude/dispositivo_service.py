@@ -204,7 +204,39 @@ def _medicao_valida(item, agora):
     }
 
 
-def receber_medicoes(dispositivo: Dispositivo, itens, versao_app: str = "") -> dict:
+def _nivel(valor):
+    numero = _numero(valor)
+    if numero is None or not 0 <= numero <= 100:
+        return None
+    return int(round(numero))
+
+
+def aplicar_bateria(dispositivo: Dispositivo, dados, agora) -> list[str]:
+    """Grava a bateria do celular e do relógio. dados: {"celular": {nivel, carregando}, "relogio": {nivel, carregando, em, nome}}."""
+    if not isinstance(dados, dict):
+        return []
+    campos = []
+    celular = dados.get("celular")
+    if isinstance(celular, dict) and _nivel(celular.get("nivel")) is not None:
+        dispositivo.bateria_celular = _nivel(celular.get("nivel"))
+        dispositivo.celular_carregando = celular.get("carregando") is True
+        dispositivo.bateria_celular_em = agora
+        campos += ["bateria_celular", "celular_carregando", "bateria_celular_em"]
+    relogio = dados.get("relogio")
+    if isinstance(relogio, dict) and _nivel(relogio.get("nivel")) is not None:
+        em = _data(relogio.get("em")) or agora
+        if em <= agora + TOLERANCIA_FUTURO and (dispositivo.bateria_relogio_em is None or em >= dispositivo.bateria_relogio_em):
+            dispositivo.bateria_relogio = _nivel(relogio.get("nivel"))
+            dispositivo.relogio_carregando = relogio.get("carregando") is True
+            dispositivo.bateria_relogio_em = min(em, agora)
+            nome = _texto(relogio.get("nome"), 80)
+            if nome:
+                dispositivo.relogio_nome = nome
+            campos += ["bateria_relogio", "relogio_carregando", "bateria_relogio_em", "relogio_nome"]
+    return campos
+
+
+def receber_medicoes(dispositivo: Dispositivo, itens, versao_app: str = "", bateria=None) -> dict:
     """Grava as medições novas. Repetidas (mesma pessoa, tipo e chave) são ignoradas."""
     if not isinstance(itens, list):
         raise ErroPareamento("Formato inválido.")
@@ -258,6 +290,7 @@ def receber_medicoes(dispositivo: Dispositivo, itens, versao_app: str = "") -> d
         if dispositivo.ultima_medicao_em is None or mais_recente > dispositivo.ultima_medicao_em:
             dispositivo.ultima_medicao_em = mais_recente
             campos_update.append("ultima_medicao_em")
+    campos_update += aplicar_bateria(dispositivo, bateria, agora)
     versao = _texto(versao_app, 20)
     if versao and versao != dispositivo.versao_app:
         dispositivo.versao_app = versao

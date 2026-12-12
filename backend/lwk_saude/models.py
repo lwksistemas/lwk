@@ -53,6 +53,10 @@ class PessoaMonitorada(LojaIsolationMixin, models.Model):
     atualizado_em = models.DateTimeField(auto_now=True)
     # Até onde (recebido_em das medições) a verificação de alertas já olhou.
     alertas_verificados_ate = models.DateTimeField(null=True, blank=True)
+    # Bateria (celular e relógio) abaixo disto avisa os contatos. 0 desliga.
+    bateria_minima = models.PositiveSmallIntegerField(default=10)
+    # Horas sem nenhuma frequência cardíaca do relógio para avisar (relógio descarregado ou fora do pulso). 0 desliga.
+    sem_medicao_horas = models.PositiveSmallIntegerField(default=2)
 
     objects = LojaIsolationManager()
 
@@ -76,6 +80,17 @@ class Dispositivo(LojaIsolationMixin, models.Model):
     ultimo_contato_em = models.DateTimeField(null=True, blank=True)
     ultima_medicao_em = models.DateTimeField(null=True, blank=True)
     revogado_em = models.DateTimeField(null=True, blank=True)
+    # Bateria enviada pelo app (celular) e pelo app do relógio (via celular).
+    bateria_celular = models.PositiveSmallIntegerField(null=True, blank=True)
+    celular_carregando = models.BooleanField(default=False)
+    bateria_celular_em = models.DateTimeField(null=True, blank=True)
+    bateria_relogio = models.PositiveSmallIntegerField(null=True, blank=True)
+    relogio_carregando = models.BooleanField(default=False)
+    bateria_relogio_em = models.DateTimeField(null=True, blank=True)
+    relogio_nome = models.CharField(max_length=80, blank=True, default="")
+    # Um aviso por descarga: volta a valer quando a bateria sobe ou começa a carregar.
+    alerta_bateria_celular_enviado = models.BooleanField(default=False)
+    alerta_bateria_relogio_enviado = models.BooleanField(default=False)
 
     objects = LojaIsolationManager()
 
@@ -141,6 +156,9 @@ TIPOS_ALERTA = (
     ("fc_baixa", "Frequência cardíaca baixa"),
     ("spo2_baixa", "Oxigenação baixa"),
     ("sem_sinal", "Celular sem enviar dados"),
+    ("bateria_relogio", "Bateria do relógio baixa"),
+    ("bateria_celular", "Bateria do celular baixa"),
+    ("sem_medicao", "Relógio sem medir"),
     ("teste", "Alerta de teste"),
 )
 NOME_ALERTA = dict(TIPOS_ALERTA)

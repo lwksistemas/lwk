@@ -11,6 +11,9 @@ const CORES: Record<string, string> = {
   fc_baixa: "#2563EB",
   spo2_baixa: "#7C3AED",
   sem_sinal: "#B45309",
+  bateria_relogio: "#B45309",
+  bateria_celular: "#B45309",
+  sem_medicao: "#B45309",
   teste: "#6B7280",
 };
 

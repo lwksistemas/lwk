@@ -12,8 +12,16 @@ LIMITES = {
     "fc_maxima": (60, 220),
     "fc_minima": (25, 100),
     "spo2_minima": (70, 99),
+    "bateria_minima": (0, 50),
+    "sem_medicao_horas": (0, 24),
 }
-ROTULO_LIMITE = {"fc_maxima": "FC máxima", "fc_minima": "FC mínima", "spo2_minima": "SpO2 mínima"}
+ROTULO_LIMITE = {
+    "fc_maxima": "FC máxima",
+    "fc_minima": "FC mínima",
+    "spo2_minima": "SpO2 mínima",
+    "bateria_minima": "Bateria mínima",
+    "sem_medicao_horas": "Horas sem medir",
+}
 
 
 def _nome(dados) -> tuple[str | None, str | None]:

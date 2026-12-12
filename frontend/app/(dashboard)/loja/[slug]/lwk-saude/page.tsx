@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { AlertTriangle, Droplet, Heart, Plus, Smartphone, UserRound } from "lucide-react";
-import { Cartao, COR_SAUDE, LinkPrimario, Titulo } from "@/components/lwk-saude/SaudeShell";
+import { Cartao, ComoParear, COR_SAUDE, LinkPrimario, Titulo } from "@/components/lwk-saude/SaudeShell";
 import { mensagemErro, relativo, SaudeAPI, type PessoaPainel } from "@/lib/lwk-saude-api";
 
 /** Sem envio do celular há mais de 1 hora: algo parou (internet, bateria, permissão). */
@@ -64,7 +64,13 @@ export default function PainelSaudePage() {
             </LinkPrimario></div>
         </Cartao>
       ) : null}
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+      {pessoas?.some((p) => p.ativo && !p.pareado) ? (
+        <Cartao className="mb-4">
+          <h2 className="mb-3 font-semibold">Como ligar o celular da pessoa ao painel</h2>
+          <ComoParear />
+        </Cartao>
+      ) : null}
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5">
         {pessoas?.map((p) => {
           const s = situacao(p);
           return (

@@ -26,7 +26,7 @@ export default function NovaPessoaPage() {
   }
 
   return (
-    <div className="mx-auto max-w-2xl">
+    <div className="w-full">
       <Titulo titulo="Cadastrar pessoa monitorada" subtitulo="Depois de salvar, aparece o QR code para parear o celular dela." />
       <FormPessoa salvando={salvando} erro={erro} aoSalvar={salvar} aoCancelar={() => router.push(`${base}/pessoas`)} />
     </div>

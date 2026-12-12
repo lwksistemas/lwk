@@ -34,7 +34,7 @@ export function SaudeShell({ children }: { children: React.ReactNode }) {
         className="sticky top-0 z-20 text-white shadow"
         style={{ background: `linear-gradient(90deg, ${COR_SAUDE}, ${COR_SAUDE_CLARA})` }}
       >
-        <div className="mx-auto flex max-w-6xl items-center gap-4 px-4 py-3">
+        <div className="flex w-full items-center gap-4 px-4 py-3 sm:px-6 lg:px-8">
           <Link href={base} className="flex items-center gap-2 font-semibold">
             <span className="grid h-9 w-9 place-items-center rounded-full bg-white/20">
               <HeartPulse size={20} />
@@ -67,7 +67,7 @@ export function SaudeShell({ children }: { children: React.ReactNode }) {
           </button>
         </div>
       </header>
-      <main className="mx-auto max-w-6xl px-4 py-6">{children}</main>
+      <main className="w-full px-4 py-6 sm:px-6 lg:px-8">{children}</main>
     </div>
   );
 }
@@ -85,6 +85,43 @@ export function Titulo({ titulo, subtitulo, acao }: { titulo: string; subtitulo?
       </div>
       {acao}
     </div>
+  );
+}
+
+/** Passo a passo do pareamento: o app LWK Saúde lê o Samsung Health e envia para cá. */
+export function ComoParear({ compacto = false }: { compacto?: boolean }) {
+  const passos = [
+    {
+      titulo: "Instale o app LWK Saúde no celular da pessoa",
+      texto: "É o app da LWK (não o Samsung Health). Nesta fase de teste, a instalação é feita pela equipe LWK.",
+    },
+    {
+      titulo: "Libere o Samsung Health",
+      texto: "No Samsung Health: ⋮ › Configurações › Health Connect, ative todos os dados. No app LWK Saúde, toque em “Liberar” nas permissões.",
+    },
+    {
+      titulo: "Leia o QR code desta tela",
+      texto: "No app LWK Saúde, toque em “Ler QR code” e aponte a câmera para o QR. O QR vale 10 minutos e funciona uma vez.",
+    },
+    {
+      titulo: "Pronto",
+      texto: "O celular manda os últimos 7 dias na hora e, depois, as medições novas a cada 15 minutos.",
+    },
+  ];
+  return (
+    <ol className={`grid gap-3 ${compacto ? "" : "sm:grid-cols-2 xl:grid-cols-4"}`}>
+      {passos.map((p, i) => (
+        <li key={p.titulo} className="flex gap-3 rounded-xl bg-[#F3F6F8] p-3 text-left">
+          <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full text-sm font-bold text-white" style={{ background: COR_SAUDE }}>
+            {i + 1}
+          </span>
+          <span>
+            <span className="block text-sm font-semibold text-gray-900">{p.titulo}</span>
+            <span className="block text-xs text-gray-600">{p.texto}</span>
+          </span>
+        </li>
+      ))}
+    </ol>
   );
 }
 

@@ -33,7 +33,7 @@ export default function EditarPessoaPage() {
   }
 
   return (
-    <div className="mx-auto max-w-2xl">
+    <div className="w-full">
       <Titulo titulo="Editar pessoa monitorada" />
       {pessoa ? (
         <FormPessoa inicial={pessoa} salvando={salvando} erro={erro} aoSalvar={salvar} aoCancelar={() => router.push(voltar)} />

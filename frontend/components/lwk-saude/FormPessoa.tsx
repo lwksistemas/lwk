@@ -47,8 +47,8 @@ export function FormPessoa({ inicial, salvando, erro, aoSalvar, aoCancelar }: Pr
   }
 
   return (
-    <form onSubmit={enviar} className="space-y-4">
-      <Cartao className="space-y-4">
+    <form onSubmit={enviar} className="grid gap-4 lg:grid-cols-2">
+      <Cartao className="h-full space-y-4">
         <h2 className="font-semibold">Dados da pessoa</h2>
         <Campo rotulo="Nome">
           <input className={ENTRADA} value={nome} onChange={(e) => setNome(e.target.value)} maxLength={120} required />
@@ -60,7 +60,7 @@ export function FormPessoa({ inicial, salvando, erro, aoSalvar, aoCancelar }: Pr
           <textarea className={`${ENTRADA} min-h-24`} value={observacoes} onChange={(e) => setObservacoes(e.target.value)} maxLength={2000} />
         </Campo>
       </Cartao>
-      <Cartao className="space-y-4">
+      <Cartao className="h-full space-y-4">
         <div>
           <h2 className="font-semibold">Limites de alerta</h2>
           <p className="text-sm text-gray-500">
@@ -85,8 +85,8 @@ export function FormPessoa({ inicial, salvando, erro, aoSalvar, aoCancelar }: Pr
           </label>
         ) : null}
       </Cartao>
-      {erro ? <p className="rounded-xl bg-red-50 p-3 text-sm text-red-700">{erro}</p> : null}
-      <div className="flex justify-end gap-2">
+      {erro ? <p className="rounded-xl bg-red-50 p-3 text-sm text-red-700 lg:col-span-2">{erro}</p> : null}
+      <div className="flex justify-end gap-2 lg:col-span-2">
         <button type="button" onClick={aoCancelar} className="rounded-xl px-4 py-2.5 text-sm text-gray-600 hover:bg-gray-100">
           Cancelar
         </button>

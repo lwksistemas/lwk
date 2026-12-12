@@ -5,7 +5,7 @@ import { useParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { FileDown, Pencil, QrCode, RefreshCw, Smartphone, X } from "lucide-react";
 import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { BotaoPrimario, Cartao, COR_SAUDE, Titulo } from "@/components/lwk-saude/SaudeShell";
+import { BotaoPrimario, Cartao, ComoParear, COR_SAUDE, Titulo } from "@/components/lwk-saude/SaudeShell";
 import {
   dataHora,
   duracao,
@@ -40,15 +40,16 @@ function ModalPareamento({ pessoa, dados, aoFechar, aoGerar }: { pessoa: string;
   const vencido = dados !== null && restante === 0;
   return (
     <div className="fixed inset-0 z-50 grid place-items-center bg-black/40 p-4" role="dialog" aria-modal="true">
-      <div className="w-full max-w-sm rounded-2xl bg-white p-5 text-center shadow-xl">
+      <div className="w-full max-w-4xl rounded-2xl bg-white p-6 shadow-xl">
         <div className="flex items-center justify-between">
-          <h2 className="font-semibold">Parear o celular de {pessoa}</h2>
+          <h2 className="text-lg font-semibold">Parear o celular de {pessoa}</h2>
           <button type="button" onClick={aoFechar} aria-label="Fechar" className="rounded-lg p-1 hover:bg-gray-100">
             <X size={18} />
           </button>
         </div>
-        <p className="mt-2 text-sm text-gray-500">No celular da pessoa, abra o app LWK Saúde e toque em “Ler QR code”.</p>
-        <div className="mx-auto mt-4 grid aspect-square w-60 place-items-center rounded-xl border border-[#E2E8EC]">
+        <div className="mt-4 grid items-start gap-6 md:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]">
+        <div className="text-center">
+        <div className="mx-auto grid aspect-square w-full max-w-72 place-items-center rounded-xl border border-[#E2E8EC]">
           {dados && !vencido ? (
             // eslint-disable-next-line @next/next/no-img-element
             <img src={dados.qr} alt="QR code de pareamento" className="h-full w-full p-2" />
@@ -66,6 +67,9 @@ function ModalPareamento({ pessoa, dados, aoFechar, aoGerar }: { pessoa: string;
             <RefreshCw size={16} /> Gerar outro QR
           </BotaoPrimario>
         ) : null}
+        </div>
+        <ComoParear compacto />
+        </div>
       </div>
     </div>
   );
@@ -188,11 +192,11 @@ export default function PessoaSaudePage() {
         ))}
       </div>
 
-      <div className="grid gap-4 lg:grid-cols-3">
-        <Cartao className="lg:col-span-2">
+      <div className="grid gap-4 lg:grid-cols-3 2xl:grid-cols-4">
+        <Cartao className="lg:col-span-2 2xl:col-span-3">
           <h2 className="font-semibold">Frequência cardíaca por dia</h2>
           <p className="text-xs text-gray-500">Mínima, média e máxima (bpm).</p>
-          <div className="mt-3 h-64">
+          <div className="mt-3 h-72">
             {resumo.por_dia.some((d) => d.fc_media !== null) ? (
               <ResponsiveContainer width="100%" height="100%">
                 <LineChart data={grafico} margin={{ top: 8, right: 8, bottom: 0, left: -16 }}>
@@ -215,9 +219,9 @@ export default function PessoaSaudePage() {
           <h2 className="flex items-center gap-2 font-semibold"><Smartphone size={18} /> Celular</h2>
           {ativos.length === 0 ? (
             <div className="mt-3 text-sm text-gray-600">
-              <p>Nenhum celular pareado.</p>
+              <p>Nenhum celular pareado. As medições chegam pelo app LWK Saúde instalado no celular da pessoa, que lê o Samsung Health.</p>
               <BotaoPrimario className="mt-3" onClick={gerarQr} disabled={!pessoa.ativo}>
-                <QrCode size={16} /> Parear agora
+                <QrCode size={16} /> Mostrar QR code
               </BotaoPrimario>
             </div>
           ) : (
@@ -242,7 +246,7 @@ export default function PessoaSaudePage() {
       {comDados.length === 0 ? (
         <Cartao><p className="text-sm text-gray-500">Nenhuma medição no período.</p></Cartao>
       ) : (
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-6">
           {comDados.map((t) => (
             <Cartao key={t.tipo}>
               <p className="text-sm text-gray-500">{t.nome}</p>

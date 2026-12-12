@@ -92,50 +92,91 @@ export function GraficoLinha({ titulo, unidade, serie, desde, ate, dias, maximo,
   );
 }
 
+function dadosDias(dias: ResumoDia[]) {
+  // Dia sem dado fica sem barra (null), e não com zero.
+  return dias.map((d) => ({ dia: diaCurto(d.dia), passos: d.passos, sono: d.sono_min ? Math.round((d.sono_min / 60) * 10) / 10 : null }));
+}
+
+export function GraficoPassos({ dias }: { dias: ResumoDia[] }) {
+  const tem = dias.some((d) => d.passos);
+  return (
+    <Cartao className="h-full">
+      <h2 className="font-semibold">Passos por dia</h2>
+      <div className="mt-3 h-56">
+        {tem ? (
+          <ResponsiveContainer width="100%" height="100%">
+            <BarChart data={dadosDias(dias)} margin={{ top: 8, right: 8, bottom: 0, left: -8 }}>
+              <CartesianGrid stroke="#E2E8EC" strokeDasharray="3 3" vertical={false} />
+              <XAxis dataKey="dia" tick={{ fontSize: 11 }} />
+              <YAxis tick={{ fontSize: 11 }} />
+              <Tooltip formatter={(v) => [`${Number(v).toLocaleString("pt-BR")} passos`, "Passos"]} />
+              <Bar dataKey="passos" fill="#16A34A" radius={[6, 6, 0, 0]} isAnimationActive={false} />
+            </BarChart>
+          </ResponsiveContainer>
+        ) : (
+          <p className="grid h-full place-items-center text-sm text-gray-500">Sem passos no período.</p>
+        )}
+      </div>
+    </Cartao>
+  );
+}
+
+export function GraficoSono({ dias }: { dias: ResumoDia[] }) {
+  const tem = dias.some((d) => d.sono_min);
+  return (
+    <Cartao className="h-full">
+      <h2 className="font-semibold">Sono por noite</h2>
+      <div className="mt-3 h-56">
+        {tem ? (
+          <ResponsiveContainer width="100%" height="100%">
+            <BarChart data={dadosDias(dias)} margin={{ top: 8, right: 8, bottom: 0, left: -8 }}>
+              <CartesianGrid stroke="#E2E8EC" strokeDasharray="3 3" vertical={false} />
+              <XAxis dataKey="dia" tick={{ fontSize: 11 }} />
+              <YAxis tick={{ fontSize: 11 }} unit="h" />
+              <ReferenceLine y={7} stroke="#6B7280" strokeDasharray="4 4" label={{ value: "7 h", position: "insideTopRight", fontSize: 11, fill: "#6B7280" }} />
+              <Tooltip formatter={(v) => [horasMinutos(Number(v) * 60), "Sono"]} />
+              <Bar dataKey="sono" fill="#6366F1" radius={[6, 6, 0, 0]} isAnimationActive={false} />
+            </BarChart>
+          </ResponsiveContainer>
+        ) : (
+          <p className="grid h-full place-items-center text-sm text-gray-500">Sem sono no período.</p>
+        )}
+      </div>
+    </Cartao>
+  );
+}
+
+/** Sistólica e diastólica no tempo. */
+export function GraficoPressao({ serie, desde, ate, dias }: { serie: PontoSerie[]; desde: string; ate: string; dias: number }) {
+  const dados = serie.map((p) => ({ t: new Date(p.em).getTime(), sistolica: p.valor, diastolica: p.valor2 ?? null }));
+  return (
+    <Cartao className="h-full">
+      <div className="flex items-baseline justify-between">
+        <h2 className="font-semibold">Pressão arterial</h2>
+        <p className="text-xs text-gray-500">{dados.length} medições</p>
+      </div>
+      <div className="mt-3 h-56">
+        <ResponsiveContainer width="100%" height="100%">
+          <LineChart data={dados} margin={{ top: 8, right: 16, bottom: 0, left: -12 }}>
+            <CartesianGrid stroke="#E2E8EC" strokeDasharray="3 3" />
+            <XAxis dataKey="t" type="number" scale="time" domain={[new Date(desde).getTime(), new Date(ate).getTime()]} tickFormatter={(v) => rotuloTempo(v, dias)} tick={{ fontSize: 11 }} minTickGap={40} />
+            <YAxis tick={{ fontSize: 11 }} domain={["dataMin - 10", "dataMax + 10"]} />
+            <Tooltip labelFormatter={(v) => new Date(Number(v)).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })} formatter={(v, n) => [`${v} mmHg`, n === "sistolica" ? "Sistólica" : "Diastólica"]} />
+            <Line type="monotone" dataKey="sistolica" stroke="#DC2626" strokeWidth={2} dot={{ r: 3 }} isAnimationActive={false} />
+            <Line type="monotone" dataKey="diastolica" stroke="#2563EB" strokeWidth={2} dot={{ r: 3 }} isAnimationActive={false} />
+          </LineChart>
+        </ResponsiveContainer>
+      </div>
+    </Cartao>
+  );
+}
+
 /** Passos e sono por dia, em barras. */
 export function GraficoDias({ dias }: { dias: ResumoDia[] }) {
-  const dados = dias.map((d) => ({ dia: diaCurto(d.dia), passos: d.passos ?? 0, sono: d.sono_min ? Math.round((d.sono_min / 60) * 10) / 10 : 0 }));
-  const temPassos = dias.some((d) => d.passos);
-  const temSono = dias.some((d) => d.sono_min);
   return (
     <div className="grid gap-4 lg:grid-cols-2">
-      <Cartao>
-        <h2 className="font-semibold">Passos por dia</h2>
-        <div className="mt-3 h-56">
-          {temPassos ? (
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={dados} margin={{ top: 8, right: 8, bottom: 0, left: -8 }}>
-                <CartesianGrid stroke="#E2E8EC" strokeDasharray="3 3" vertical={false} />
-                <XAxis dataKey="dia" tick={{ fontSize: 11 }} />
-                <YAxis tick={{ fontSize: 11 }} />
-                <Tooltip formatter={(v) => [`${Number(v).toLocaleString("pt-BR")} passos`, "Passos"]} />
-                <Bar dataKey="passos" fill={COR_SAUDE} radius={[6, 6, 0, 0]} isAnimationActive={false} />
-              </BarChart>
-            </ResponsiveContainer>
-          ) : (
-            <p className="grid h-full place-items-center text-sm text-gray-500">Sem passos no período.</p>
-          )}
-        </div>
-      </Cartao>
-      <Cartao>
-        <h2 className="font-semibold">Sono por noite</h2>
-        <div className="mt-3 h-56">
-          {temSono ? (
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={dados} margin={{ top: 8, right: 8, bottom: 0, left: -8 }}>
-                <CartesianGrid stroke="#E2E8EC" strokeDasharray="3 3" vertical={false} />
-                <XAxis dataKey="dia" tick={{ fontSize: 11 }} />
-                <YAxis tick={{ fontSize: 11 }} unit="h" />
-                <ReferenceLine y={7} stroke="#6B7280" strokeDasharray="4 4" label={{ value: "7 h", position: "insideTopRight", fontSize: 11, fill: "#6B7280" }} />
-                <Tooltip formatter={(v) => [horasMinutos(Number(v) * 60), "Sono"]} />
-                <Bar dataKey="sono" fill="#6366F1" radius={[6, 6, 0, 0]} isAnimationActive={false} />
-              </BarChart>
-            </ResponsiveContainer>
-          ) : (
-            <p className="grid h-full place-items-center text-sm text-gray-500">Sem sono no período.</p>
-          )}
-        </div>
-      </Cartao>
+      <GraficoPassos dias={dias} />
+      <GraficoSono dias={dias} />
     </div>
   );
 }

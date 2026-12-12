@@ -101,7 +101,16 @@ def _resumo_tipo(pessoa, tipo, linhas) -> dict:
     }
 
 
-def _dias(pessoa, por_tipo, desde, ate) -> list[dict]:
+def _alertas_por_dia(pessoa, desde, ate) -> dict:
+    from .models import AlertaEnviado
+
+    contagem = Counter()
+    for criado in AlertaEnviado.objects.filter(pessoa=pessoa, criado_em__gte=desde, criado_em__lte=ate).exclude(tipo="teste").values_list("criado_em", flat=True):
+        contagem[timezone.localtime(criado).date()] += 1
+    return contagem
+
+
+def _dias(pessoa, por_tipo, desde, ate, alertas=None, quantidade=None) -> list[dict]:
     """Uma linha por dia (fuso local): FC, SpO2, passos e sono."""
     fuso = timezone.get_current_timezone()
     dia_de = lambda instante: timezone.localtime(instante, fuso).date()  # noqa: E731
@@ -118,11 +127,15 @@ def _dias(pessoa, por_tipo, desde, ate) -> list[dict]:
     sono = defaultdict(float)
     for m in por_tipo.get("sono", []):
         sono[dia_de(m["fim"])] += m["valor"]
+    pressao = defaultdict(list)
+    for m in por_tipo.get("pressao", []):
+        pressao[dia_de(_momento(m))].append((m["valor"], m["valor2"] or 0))
+    alertas = alertas or {}
 
     saida = []
     ultimo = dia_de(ate)
     # "7 dias" = hoje e os 6 anteriores (antes saíam 8 datas).
-    dia = ultimo - timedelta(days=max(1, (ate - desde).days) - 1)
+    dia = ultimo - timedelta(days=(quantidade or max(1, (ate - desde).days)) - 1)
     while dia <= ultimo:
         f, s = fc.get(dia, []), spo2.get(dia, [])
         saida.append({
@@ -135,6 +148,11 @@ def _dias(pessoa, por_tipo, desde, ate) -> list[dict]:
             "spo2_media": round(sum(s) / len(s)) if s else None,
             "passos": round(max(passos[dia].values())) if dia in passos else None,
             "sono_min": round(sono[dia]) if dia in sono else None,
+            "pressao": (
+                f"{round(sum(a for a, _ in pressao[dia]) / len(pressao[dia]))}/{round(sum(b for _, b in pressao[dia]) / len(pressao[dia]))}"
+                if dia in pressao else None
+            ),
+            "alertas": alertas.get(dia, 0),
         })
         dia += timedelta(days=1)
     return saida
@@ -147,7 +165,16 @@ def _serie(linhas) -> list[dict]:
     """Medições no tempo para o gráfico. Muitas amostras viram médias por faixa (com mín. e máx.)."""
     linhas = sorted(linhas, key=_momento)
     if len(linhas) <= MAX_PONTOS:
-        return [{"em": _momento(m).isoformat(), "valor": round(m["valor"], 1), "min": round(m["valor"], 1), "max": round(m["valor"], 1)} for m in linhas]
+        return [
+            {
+                "em": _momento(m).isoformat(),
+                "valor": round(m["valor"], 1),
+                "min": round(m["valor"], 1),
+                "max": round(m["valor"], 1),
+                **({"valor2": round(m["valor2"], 1)} if m.get("valor2") is not None else {}),
+            }
+            for m in linhas
+        ]
     inicio, fim = _momento(linhas[0]), _momento(linhas[-1])
     passo = (fim - inicio) / MAX_PONTOS or timedelta(minutes=1)
     faixas = defaultdict(list)
@@ -165,11 +192,46 @@ def _serie(linhas) -> list[dict]:
     return saida
 
 
-def resumo_pessoa(pessoa: PessoaMonitorada, dias: int = 7) -> dict:
-    ate = timezone.now()
-    desde = ate - timedelta(days=dias)
+# Indicadores com valor numérico (vão para gráfico de linha).
+TIPOS_SERIE = ("frequencia_cardiaca", "spo2", "pressao", "respiracao", "hrv", "fc_repouso", "temp_pele", "temp_corporal")
+ORIGEM_CELULAR = "Android (contador do celular)"
+
+
+def _ultimos(pessoa) -> dict:
+    """Última medição de cada tipo, mesmo fora do período (o card mostra e marca como antiga)."""
+    campos = ("tipo", "valor", "valor2", "momento", "recebido_em", "origem", "importacao")
+    base = Medicao.objects.filter(pessoa=pessoa, momento__isnull=False).order_by("-momento")
+    linhas = [m for m in (base.filter(tipo=t).values(*campos).first() for t, _ in TIPOS_MEDICAO) if m]
+    return {
+        m["tipo"]: {
+            "valor": formatar_valor(m["tipo"], m["valor"], m["valor2"]),
+            "numero": m["valor"],
+            "numero2": m["valor2"],
+            "em": m["momento"].isoformat() if m["momento"] else None,
+            "recebido_em": m["recebido_em"].isoformat(),
+            "origem": m["origem"],
+            "fora_do_limite": fora_do_limite(pessoa, m["tipo"], m["valor"]),
+        }
+        for m in linhas
+    }
+
+
+def _ultima_do_relogio(pessoa):
+    """Última medição que veio do relógio (pelo Samsung Health), não do contador de passos do celular."""
+    return (
+        Medicao.objects.filter(pessoa=pessoa, momento__isnull=False)
+        .exclude(origem=ORIGEM_CELULAR)
+        .order_by("-momento")
+        .values_list("momento", flat=True)
+        .first()
+    )
+
+
+def resumo_pessoa(pessoa: PessoaMonitorada, dias: int = 7, desde=None, ate=None) -> dict:
+    ate = ate or timezone.now()
+    desde = desde or (ate - timedelta(days=dias))
     por_tipo = defaultdict(list)
-    for linha in Medicao.objects.filter(pessoa=pessoa, momento__gte=desde).values(*CAMPOS).iterator(chunk_size=2000):
+    for linha in Medicao.objects.filter(pessoa=pessoa, momento__gte=desde, momento__lte=ate).values(*CAMPOS).iterator(chunk_size=2000):
         por_tipo[linha["tipo"]].append(linha)
     tipos = [_resumo_tipo(pessoa, tipo, por_tipo.get(tipo, [])) for tipo, _ in TIPOS_MEDICAO]
     serie_fc = _serie(por_tipo.get("frequencia_cardiaca", []))
@@ -181,9 +243,12 @@ def resumo_pessoa(pessoa: PessoaMonitorada, dias: int = 7) -> dict:
         "dias": dias,
         "tipos": tipos,
         "com_dados": sum(1 for t in tipos if t["registros"]),
-        "por_dia": _dias(pessoa, por_tipo, desde, ate),
+        "por_dia": _dias(pessoa, por_tipo, desde, ate, _alertas_por_dia(pessoa, desde, ate), dias),
         "serie_fc": serie_fc,
         "serie_spo2": serie_spo2,
+        "series": {t: _serie(por_tipo[t]) for t in TIPOS_SERIE if por_tipo.get(t)},
+        "ultimos": _ultimos(pessoa),
+        "ultima_do_relogio": (lambda u: u.isoformat() if u else None)(_ultima_do_relogio(pessoa)),
         "dispositivos": [dispositivo_dict(d) for d in dispositivos],
         "ultimo_contato": max((d.ultimo_contato_em for d in dispositivos if d.ultimo_contato_em and d.ativo), default=None),
     }
@@ -262,11 +327,19 @@ def painel(pessoas: list[PessoaMonitorada]) -> list[dict]:
     return saida
 
 
+def _idade(nascimento):
+    if not nascimento:
+        return None
+    hoje = timezone.localdate()
+    return hoje.year - nascimento.year - ((hoje.month, hoje.day) < (nascimento.month, nascimento.day))
+
+
 def pessoa_dict(p: PessoaMonitorada) -> dict:
     return {
         "id": p.id,
         "nome": p.nome,
         "nascimento": p.nascimento.isoformat() if p.nascimento else None,
+        "idade": _idade(p.nascimento),
         "observacoes": p.observacoes,
         "fc_maxima": p.fc_maxima,
         "fc_minima": p.fc_minima,

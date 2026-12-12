@@ -38,6 +38,30 @@ def _erro(mensagem, codigo=status.HTTP_400_BAD_REQUEST):
     return Response({"error": mensagem}, status=codigo)
 
 
+MAX_DIAS_PERIODO = 92
+
+
+def _periodo(request):
+    """(dias, desde, ate). ?desde=AAAA-MM-DD&ate=AAAA-MM-DD (dias inteiros no fuso local) ou ?dias=N."""
+    from datetime import date, datetime, time, timedelta
+
+    bruto_desde = (request.query_params.get("desde") or "").strip()
+    bruto_ate = (request.query_params.get("ate") or "").strip()
+    if bruto_desde and bruto_ate:
+        try:
+            d1, d2 = date.fromisoformat(bruto_desde), date.fromisoformat(bruto_ate)
+        except ValueError:
+            return _dias(request), None, None
+        if d1 > d2:
+            d1, d2 = d2, d1
+        d1 = max(d1, d2 - timedelta(days=MAX_DIAS_PERIODO - 1))
+        fuso = timezone.get_current_timezone()
+        desde = timezone.make_aware(datetime.combine(d1, time.min), fuso)
+        ate = min(timezone.make_aware(datetime.combine(d2, time.max), fuso), timezone.now())
+        return (d2 - d1).days + 1, desde, ate
+    return _dias(request), None, None
+
+
 def _dias(request, padrao=7) -> int:
     try:
         return min(31, max(1, int(request.query_params.get("dias") or padrao)))
@@ -99,10 +123,51 @@ class PessoaResumoView(GetObjectMixin, _DonoView):
         pessoa, erro = self.object_or_404(pk)
         if erro:
             return erro
-        resumo = resumo_pessoa(pessoa, _dias(request))
+        dias, desde, ate = _periodo(request)
+        resumo = resumo_pessoa(pessoa, dias, desde, ate)
         ultimo = resumo["ultimo_contato"]
         resumo["ultimo_contato"] = ultimo.isoformat() if ultimo else None
         return Response({"pessoa": pessoa_dict(pessoa), **resumo})
+
+
+class PessoaMedicoesView(GetObjectMixin, _DonoView):
+    """Histórico detalhado de um indicador (?tipo=frequencia_cardiaca), do mais recente para o mais antigo."""
+
+    model_class = PessoaMonitorada
+    not_found_message = "Pessoa não encontrada."
+
+    def get(self, request, pk):
+        from datetime import timedelta
+
+        from .models import CHAVES_TIPO, Medicao
+        from .resumo_service import fora_do_limite, formatar_valor
+
+        pessoa, erro = self.object_or_404(pk)
+        if erro:
+            return erro
+        tipo = request.query_params.get("tipo") or ""
+        if tipo not in CHAVES_TIPO:
+            return _erro("Indicador inválido.")
+        dias, desde, ate = _periodo(request)
+        ate = ate or timezone.now()
+        desde = desde or ate - timedelta(days=dias)
+        qs = Medicao.objects.filter(pessoa=pessoa, tipo=tipo, momento__gte=desde, momento__lte=ate).order_by("-momento")
+
+        def item(m):
+            return {
+                "id": m.id,
+                "em": m.momento.isoformat() if m.momento else m.fim.isoformat(),
+                "inicio": m.inicio.isoformat(),
+                "fim": m.fim.isoformat(),
+                "valor": formatar_valor(m.tipo, m.valor, m.valor2),
+                "detalhe": m.detalhe,
+                "origem": m.origem,
+                "recebido_em": m.recebido_em.isoformat(),
+                "importacao": m.importacao,
+                "fora_do_limite": fora_do_limite(pessoa, m.tipo, m.valor),
+            }
+
+        return paginate_queryset(qs, request, to_representation=item)
 
 
 class PessoaSincronizacaoView(GetObjectMixin, _DonoView):
@@ -131,7 +196,8 @@ class PessoaPdfView(GetObjectMixin, _DonoView):
         if erro:
             return erro
         try:
-            pdf = gerar_pdf(contexto_saude(request), pessoa, resumo_pessoa(pessoa, _dias(request)))
+            dias, desde, ate = _periodo(request)
+            pdf = gerar_pdf(contexto_saude(request), pessoa, resumo_pessoa(pessoa, dias, desde, ate))
         except Exception as exc:
             return resposta_erro_interno(logger, "PDF LWK Saúde", exc, error=MSG_ERRO_PDF)
         nome = f"relatorio_lwk_saude_{pessoa.id}_{timezone.localtime():%Y%m%d_%H%M}.pdf"
@@ -152,6 +218,29 @@ class PessoaPareamentoView(GetObjectMixin, _DonoView):
         if not pessoa.ativo:
             return _erro("Reative a pessoa antes de parear um celular.")
         return Response(gerar_codigo_pareamento(contexto_saude(request), pessoa))
+
+
+class DispositivoListView(_DonoView):
+    """Todos os celulares pareados da conta, com a pessoa de cada um."""
+
+    def get(self, request):
+        from .resumo_service import _ultima_do_relogio, dispositivo_dict
+
+        saida = []
+        ultimas = {}
+        for d in Dispositivo.objects.select_related("pessoa").order_by("-revogado_em", "pessoa__nome", "-pareado_em"):
+            if d.pessoa_id not in ultimas:
+                u = _ultima_do_relogio(d.pessoa)
+                ultimas[d.pessoa_id] = u.isoformat() if u else None
+            saida.append({
+                **dispositivo_dict(d),
+                "pessoa_id": d.pessoa_id,
+                "pessoa": d.pessoa.nome,
+                "bateria_minima": d.pessoa.bateria_minima,
+                "sem_medicao_horas": d.pessoa.sem_medicao_horas,
+                "ultima_do_relogio": ultimas[d.pessoa_id],
+            })
+        return Response(saida)
 
 
 class DispositivoRevogarView(GetObjectMixin, _DonoView):

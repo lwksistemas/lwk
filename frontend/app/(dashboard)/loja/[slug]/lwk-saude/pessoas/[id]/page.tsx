@@ -3,100 +3,44 @@
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
-import { FileDown, Pencil, QrCode, RefreshCw, Smartphone, X } from "lucide-react";
-import { BateriaTexto } from "@/components/lwk-saude/BateriaTexto";
+import { FileDown, Pencil, QrCode, UserRound } from "lucide-react";
+import { GraficoLinha, GraficoPassos, GraficoPressao, GraficoSono } from "@/components/lwk-saude/Graficos";
+import { CardsIndicadores } from "@/components/lwk-saude/pessoa/CardsIndicadores";
+import { ContatosPessoa } from "@/components/lwk-saude/pessoa/ContatosPessoa";
+import { DispositivosVinculados, situacaoCelular } from "@/components/lwk-saude/pessoa/DispositivosVinculados";
+import { FiltroPeriodo } from "@/components/lwk-saude/pessoa/FiltroPeriodo";
+import { HistoricoIndicador } from "@/components/lwk-saude/pessoa/HistoricoIndicador";
+import { ModalPareamento } from "@/components/lwk-saude/pessoa/ModalPareamento";
+import { ResumoDiario } from "@/components/lwk-saude/pessoa/ResumoDiario";
+import { quando, SITUACAO } from "@/components/lwk-saude/pessoa/situacao";
+import { BotaoPrimario } from "@/components/lwk-saude/SaudeShell";
 import { SincronizacaoPessoa } from "@/components/lwk-saude/SincronizacaoPessoa";
-import { DestinosPessoa } from "@/components/lwk-saude/DestinosPessoa";
-import { GraficoDias, GraficoLinha } from "@/components/lwk-saude/Graficos";
-import { BotaoPrimario, Cartao, ComoParear, COR_SAUDE, Titulo } from "@/components/lwk-saude/SaudeShell";
-import {
-  dataHora,
-  duracao,
-  horasMinutos,
-  mensagemErro,
-  relativo,
-  SaudeAPI,
-  type Pareamento,
-  type ResumoPessoa,
-} from "@/lib/lwk-saude-api";
+import { mensagemErro, SaudeAPI, type Pareamento, type Periodo, type ResumoPessoa } from "@/lib/lwk-saude-api";
 
-const PERIODOS = [
-  { dias: 1, nome: "24 h" },
-  { dias: 7, nome: "7 dias" },
-  { dias: 30, nome: "30 dias" },
-];
-
-function diaCurto(iso: string) {
-  const [, mes, dia] = iso.split("-");
-  return `${dia}/${mes}`;
-}
-
-function ModalPareamento({ pessoa, dados, aoFechar, aoGerar }: { pessoa: string; dados: Pareamento | null; aoFechar: () => void; aoGerar: () => void }) {
-  const [restante, setRestante] = useState(0);
-  useEffect(() => {
-    if (!dados) return;
-    const atualizar = () => setRestante(Math.max(0, Math.round((new Date(dados.expira_em).getTime() - Date.now()) / 1000)));
-    atualizar();
-    const timer = window.setInterval(atualizar, 1000);
-    return () => window.clearInterval(timer);
-  }, [dados]);
-  const vencido = dados !== null && restante === 0;
-  return (
-    <div className="fixed inset-0 z-50 grid place-items-center bg-black/40 p-4" role="dialog" aria-modal="true">
-      <div className="w-full max-w-4xl rounded-2xl bg-white p-6 shadow-xl">
-        <div className="flex items-center justify-between">
-          <h2 className="text-lg font-semibold">Parear o celular de {pessoa}</h2>
-          <button type="button" onClick={aoFechar} aria-label="Fechar" className="rounded-lg p-1 hover:bg-gray-100">
-            <X size={18} />
-          </button>
-        </div>
-        <div className="mt-4 grid items-start gap-6 md:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]">
-        <div className="text-center">
-        <div className="mx-auto grid aspect-square w-full max-w-72 place-items-center rounded-xl border border-[#E2E8EC]">
-          {dados && !vencido ? (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img src={dados.qr} alt="QR code de pareamento" className="h-full w-full p-2" />
-          ) : (
-            <p className="px-4 text-sm text-gray-500">{dados ? "Este QR venceu." : "Gerando…"}</p>
-          )}
-        </div>
-        {dados && !vencido ? (
-          <p className="mt-3 text-sm text-gray-600">
-            Vale por {Math.floor(restante / 60)}:{String(restante % 60).padStart(2, "0")} e funciona uma vez só.
-          </p>
-        ) : null}
-        {vencido ? (
-          <BotaoPrimario className="mt-3" onClick={aoGerar}>
-            <RefreshCw size={16} /> Gerar outro QR
-          </BotaoPrimario>
-        ) : null}
-        </div>
-        <ComoParear compacto />
-        </div>
-      </div>
-    </div>
-  );
+function iniciais(nome: string) {
+  return nome.split(/\s+/).filter(Boolean).slice(0, 2).map((p) => p[0]?.toUpperCase()).join("");
 }
 
 export default function PessoaSaudePage() {
   const { slug, id } = useParams<{ slug: string; id: string }>();
   const base = `/loja/${slug}/lwk-saude`;
   const pessoaId = Number(id);
-  const [dias, setDias] = useState(7);
+  const [periodo, setPeriodo] = useState<Periodo>({ dias: 7 });
   const [resumo, setResumo] = useState<ResumoPessoa | null>(null);
   const [erro, setErro] = useState("");
   const [pareamento, setPareamento] = useState<Pareamento | null>(null);
   const [modal, setModal] = useState(false);
   const [baixando, setBaixando] = useState(false);
+  const [historico, setHistorico] = useState<string | null>(null);
 
   const carregar = useCallback(() => {
-    SaudeAPI.resumo(pessoaId, dias)
+    SaudeAPI.resumo(pessoaId, periodo)
       .then((dados) => {
         setResumo(dados);
         setErro("");
       })
       .catch((e) => setErro(mensagemErro(e, "Não foi possível carregar a pessoa.")));
-  }, [pessoaId, dias]);
+  }, [pessoaId, periodo]);
 
   useEffect(() => {
     carregar();
@@ -124,15 +68,10 @@ export default function PessoaSaudePage() {
     gerarQr();
   }, [gerarQr]);
 
-  function fecharModal() {
-    setModal(false);
-    carregar();
-  }
-
   async function baixarPdf() {
     setBaixando(true);
     try {
-      await SaudeAPI.baixarPdf(pessoaId, dias);
+      await SaudeAPI.baixarPdf(pessoaId, periodo);
     } catch (e) {
       setErro(mensagemErro(e, "Não foi possível gerar o PDF."));
     } finally {
@@ -150,21 +89,47 @@ export default function PessoaSaudePage() {
     }
   }
 
-  if (!resumo) {
-    return <p className="text-sm text-gray-500">{erro || "Carregando…"}</p>;
-  }
+  if (!resumo) return <p className="text-sm text-gray-500">{erro || "Carregando…"}</p>;
 
   const { pessoa } = resumo;
-  const comDados = resumo.tipos.filter((t) => t.registros > 0);
-  const semDados = resumo.tipos.filter((t) => t.registros === 0);
-  const ativos = resumo.dispositivos.filter((d) => d.ativo);
+  const celular = resumo.dispositivos.find((d) => d.ativo);
+  const monitoramento = !pessoa.ativo
+    ? { texto: "Monitoramento desativado", tipo: "neutro" as const }
+    : celular
+      ? situacaoCelular(celular, pessoa.bateria_minima)
+      : { texto: "Celular não pareado", tipo: "atencao" as const };
+  const sel = SITUACAO[monitoramento.tipo];
+  const serieFc = resumo.series.frequencia_cardiaca ?? [];
+  const serieSpo2 = resumo.series.spo2 ?? [];
+  const seriePressao = resumo.series.pressao ?? [];
+  const outrasSeries = (["respiracao", "hrv", "fc_repouso", "temp_pele", "temp_corporal"] as const).filter((t) => resumo.series[t]?.length);
+  const nomes: Record<string, [string, string]> = {
+    respiracao: ["Frequência respiratória", "rpm"],
+    hrv: ["Variabilidade da FC (HRV)", "ms"],
+    fc_repouso: ["FC em repouso", "bpm"],
+    temp_pele: ["Temperatura da pele", "°C"],
+    temp_corporal: ["Temperatura corporal", "°C"],
+  };
 
   return (
-    <>
-      <Titulo
-        titulo={pessoa.nome}
-        subtitulo={`Limites: FC ${pessoa.fc_minima}–${pessoa.fc_maxima} bpm · SpO2 a partir de ${pessoa.spo2_minima}% · bateria ${pessoa.bateria_minima}%${pessoa.ativo ? "" : " · desativada"}`}
-        acao={
+    <div className="space-y-4">
+      {/* Cabeçalho da pessoa */}
+      <div className="rounded-2xl border border-[#E2E8EC] bg-white p-4">
+        <div className="flex flex-wrap items-start gap-4">
+          <span className="grid h-16 w-16 shrink-0 place-items-center rounded-full bg-[#CCFBF1] text-xl font-bold text-[#0F766E]" aria-hidden>
+            {iniciais(pessoa.nome) || <UserRound size={28} />}
+          </span>
+          <div className="min-w-0 flex-1">
+            <h1 className="text-2xl font-semibold text-gray-900">{pessoa.nome}</h1>
+            <p className="text-sm text-gray-600">
+              {pessoa.idade != null ? `${pessoa.idade} anos · ` : ""}
+              Limites: FC {pessoa.fc_minima}–{pessoa.fc_maxima} bpm · SpO2 ≥ {pessoa.spo2_minima}% · Bateria &lt; {pessoa.bateria_minima}%
+            </p>
+            <p className="mt-1 flex flex-wrap items-center gap-2 text-xs text-gray-600">
+              <span className="rounded-full px-2.5 py-1 font-semibold" style={{ color: sel.cor, background: sel.fundo }}>{monitoramento.texto}</span>
+              <span>Última sincronização: {quando(resumo.ultimo_contato)}</span>
+            </p>
+          </div>
           <div className="flex flex-wrap gap-2">
             <Link href={`${base}/pessoas/${pessoa.id}/editar`} className="inline-flex items-center gap-2 rounded-xl border border-[#E2E8EC] bg-white px-4 py-2.5 text-sm">
               <Pencil size={16} /> Editar
@@ -176,140 +141,59 @@ export default function PessoaSaudePage() {
               <FileDown size={16} /> {baixando ? "Gerando PDF…" : "Baixar PDF"}
             </BotaoPrimario>
           </div>
-        }
-      />
-      {erro ? <p className="mb-4 rounded-xl bg-red-50 p-3 text-sm text-red-700">{erro}</p> : null}
+        </div>
+        <div className="mt-4">
+          <FiltroPeriodo valor={periodo} aoMudar={setPeriodo} />
+        </div>
+      </div>
 
-      <div className="mb-4 flex gap-1 rounded-xl bg-white p-1 text-sm shadow-sm ring-1 ring-[#E2E8EC]" style={{ width: "fit-content" }}>
-        {PERIODOS.map((p) => (
-          <button
-            key={p.dias}
-            type="button"
-            onClick={() => setDias(p.dias)}
-            className={`rounded-lg px-3 py-1.5 ${dias === p.dias ? "font-semibold text-white" : "text-gray-600 hover:bg-gray-100"}`}
-            style={dias === p.dias ? { background: COR_SAUDE } : undefined}
-          >
-            {p.nome}
-          </button>
+      {erro ? <p className="rounded-xl bg-red-50 p-3 text-sm text-red-700">{erro}</p> : null}
+
+      <CardsIndicadores resumo={resumo} aoAbrir={setHistorico} />
+
+      <DispositivosVinculados
+        dispositivos={resumo.dispositivos}
+        ultimaDoRelogio={resumo.ultima_do_relogio}
+        minimo={pessoa.bateria_minima}
+        semMedirHoras={pessoa.sem_medicao_horas}
+        aoDesconectar={revogar}
+        aoParear={gerarQr}
+        podeParear={pessoa.ativo}
+      />
+
+      <div className="grid gap-4 xl:grid-cols-2">
+        <GraficoLinha
+          titulo="Frequência cardíaca"
+          unidade="bpm"
+          serie={serieFc}
+          desde={resumo.desde}
+          ate={resumo.ate}
+          dias={resumo.dias}
+          maximo={pessoa.fc_maxima}
+          minimo={pessoa.fc_minima}
+          cor="#DC2626"
+          vazio="Sem frequência cardíaca no período. No Galaxy Wearable, ligue a medição contínua."
+        />
+        <GraficoSono dias={resumo.por_dia} />
+        {serieSpo2.length ? (
+          <GraficoLinha titulo="Oxigenação (SpO2)" unidade="%" serie={serieSpo2} desde={resumo.desde} ate={resumo.ate} dias={resumo.dias} minimo={pessoa.spo2_minima} cor="#0284C7" vazio="" />
+        ) : null}
+        {seriePressao.length ? <GraficoPressao serie={seriePressao} desde={resumo.desde} ate={resumo.ate} dias={resumo.dias} /> : null}
+        <GraficoPassos dias={resumo.por_dia} />
+        {outrasSeries.map((t) => (
+          <GraficoLinha key={t} titulo={nomes[t][0]} unidade={nomes[t][1]} serie={resumo.series[t]} desde={resumo.desde} ate={resumo.ate} dias={resumo.dias} vazio="" />
         ))}
       </div>
 
-      <div className="grid gap-4 lg:grid-cols-3 2xl:grid-cols-4">
-        <div className="lg:col-span-2 2xl:col-span-3">
-          <GraficoLinha
-            titulo="Frequência cardíaca"
-            unidade="bpm"
-            serie={resumo.serie_fc}
-            desde={resumo.desde}
-            ate={resumo.ate}
-            dias={dias}
-            maximo={pessoa.fc_maxima}
-            minimo={pessoa.fc_minima}
-            vazio="Sem frequência cardíaca no período. No Galaxy Wearable, ligue a medição contínua da frequência cardíaca."
-          />
-        </div>
-
-        <Cartao>
-          <h2 className="flex items-center gap-2 font-semibold"><Smartphone size={18} /> Celular</h2>
-          {ativos.length === 0 ? (
-            <div className="mt-3 text-sm text-gray-600">
-              <p>Nenhum celular pareado. As medições chegam pelo app LWK Saúde instalado no celular da pessoa, que lê o Samsung Health.</p>
-              <BotaoPrimario className="mt-3" onClick={gerarQr} disabled={!pessoa.ativo}>
-                <QrCode size={16} /> Mostrar QR code
-              </BotaoPrimario>
-            </div>
-          ) : (
-            <ul className="mt-3 space-y-3 text-sm">
-              {ativos.map((d) => (
-                <li key={d.id} className="rounded-xl bg-[#F3F6F8] p-3">
-                  <p className="font-medium">{d.nome}</p>
-                  <p className="text-xs text-gray-500">App {d.versao_app || "?"} · pareado em {dataHora(d.pareado_em)}</p>
-                  <p className="mt-1 text-xs text-gray-600">Último envio {relativo(d.ultimo_contato_em)}</p>
-                  <p className="text-xs text-gray-600">Medição mais recente {relativo(d.ultima_medicao_em)}</p>
-                  <div className="mt-1"><BateriaTexto bateria={d} minimo={pessoa.bateria_minima} /></div>
-                  {d.bateria_relogio === null ? <p className="mt-1 text-xs text-amber-700">Bateria do relógio: instale o app LWK Saúde no relógio.</p> : null}
-                  <button type="button" onClick={() => revogar(d.id)} className="mt-2 text-xs font-medium text-red-700 hover:underline">
-                    Desconectar
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
-        </Cartao>
+      <div className="grid gap-4 xl:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
+        <ContatosPessoa pessoaId={pessoa.id} />
+        <ResumoDiario dias={resumo.por_dia} pessoaId={pessoa.id} />
       </div>
 
-      <div className="mt-4 grid gap-4">
-        {resumo.serie_spo2.length ? (
-          <GraficoLinha
-            titulo="Oxigenação (SpO2)"
-            unidade="%"
-            serie={resumo.serie_spo2}
-            desde={resumo.desde}
-            ate={resumo.ate}
-            dias={dias}
-            minimo={pessoa.spo2_minima}
-            cor="#7C3AED"
-            vazio=""
-          />
-        ) : null}
-        <GraficoDias dias={resumo.por_dia} />
-        <DestinosPessoa pessoaId={pessoa.id} />
-        <SincronizacaoPessoa pessoaId={pessoa.id} dias={dias} />
-      </div>
+      <SincronizacaoPessoa pessoaId={pessoa.id} dias={"dias" in periodo ? periodo.dias : 30} />
 
-      <h2 className="mb-3 mt-6 font-semibold">Medições recebidas ({comDados.length} de {resumo.tipos.length})</h2>
-      {comDados.length === 0 ? (
-        <Cartao><p className="text-sm text-gray-500">Nenhuma medição no período.</p></Cartao>
-      ) : (
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-6">
-          {comDados.map((t) => (
-            <Cartao key={t.tipo}>
-              <p className="text-sm text-gray-500">{t.nome}</p>
-              <p className="mt-1 text-2xl font-bold">{t.ultimo_valor}</p>
-              <p className="text-xs text-gray-500">{relativo(t.ultima)} · {t.registros} {t.registros === 1 ? "registro" : "registros"}</p>
-              {t.minimo && t.maximo ? <p className="mt-2 text-xs text-gray-600">Mín. {t.minimo} · máx. {t.maximo}</p> : null}
-              <p className="text-xs text-gray-600">
-                A cada {duracao(t.intervalo_mediano_min)} · chega em {duracao(t.atraso_servidor_mediano_min)}
-              </p>
-              {t.fora_do_limite ? <p className="mt-1 text-xs font-semibold text-red-700">{t.fora_do_limite} fora do limite</p> : null}
-            </Cartao>
-          ))}
-        </div>
-      )}
-      {semDados.length ? (
-        <p className="mt-3 text-xs text-gray-500">Sem dados no período: {semDados.map((t) => t.nome).join(", ")}.</p>
-      ) : null}
-
-      <h2 className="mb-3 mt-6 font-semibold">Resumo por dia</h2>
-      <Cartao className="overflow-x-auto p-0">
-        <table className="w-full text-sm">
-          <thead className="text-left text-xs text-white" style={{ background: COR_SAUDE }}>
-            <tr>
-              <th className="px-4 py-2">Dia</th>
-              <th className="px-4 py-2">FC mín. / média / máx.</th>
-              <th className="px-4 py-2">SpO2 mín. / média</th>
-              <th className="px-4 py-2">Passos</th>
-              <th className="px-4 py-2">Sono</th>
-            </tr>
-          </thead>
-          <tbody>
-            {[...resumo.por_dia].reverse().map((d) => (
-              <tr key={d.dia} className="border-t border-[#E2E8EC]">
-                <td className="px-4 py-2 font-medium">{diaCurto(d.dia)}</td>
-                <td className="px-4 py-2">
-                  {d.fc_media === null ? "—" : `${d.fc_min} / ${d.fc_media} / ${d.fc_max}`}
-                  {d.fc_fora ? <span className="ml-1 font-semibold text-red-700">({d.fc_fora})</span> : null}
-                </td>
-                <td className="px-4 py-2">{d.spo2_media === null ? "—" : `${d.spo2_min}% / ${d.spo2_media}%`}</td>
-                <td className="px-4 py-2">{d.passos === null ? "—" : d.passos.toLocaleString("pt-BR")}</td>
-                <td className="px-4 py-2">{horasMinutos(d.sono_min)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </Cartao>
-
-      {modal ? <ModalPareamento pessoa={pessoa.nome} dados={pareamento} aoFechar={fecharModal} aoGerar={gerarQr} /> : null}
-    </>
+      {modal ? <ModalPareamento pessoa={pessoa.nome} dados={pareamento} aoFechar={() => { setModal(false); carregar(); }} aoGerar={gerarQr} /> : null}
+      {historico ? <HistoricoIndicador tipo={historico} pessoa={pessoa} resumo={resumo} periodo={periodo} aoFechar={() => setHistorico(null)} /> : null}
+    </div>
   );
 }

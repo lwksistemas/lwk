@@ -10,6 +10,7 @@ export type PessoaSaude = {
   spo2_minima: number;
   bateria_minima: number;
   sem_medicao_horas: number;
+  idade?: number | null;
   ativo: boolean;
 };
 
@@ -60,9 +61,41 @@ export type ResumoDia = {
   spo2_media: number | null;
   passos: number | null;
   sono_min: number | null;
+  pressao: string | null;
+  alertas: number;
 };
 
-export type PontoSerie = { em: string; valor: number; min: number; max: number };
+export type PontoSerie = { em: string; valor: number; min: number; max: number; valor2?: number };
+
+/** Período da consulta: últimos N dias ou intervalo de datas (AAAA-MM-DD, inclusivo). */
+export type Periodo = { dias: number } | { desde: string; ate: string };
+
+export function paramsPeriodo(p: Periodo): Record<string, string | number> {
+  return "dias" in p ? { dias: p.dias } : { desde: p.desde, ate: p.ate };
+}
+
+export type UltimoValor = {
+  valor: string;
+  numero: number;
+  numero2: number | null;
+  em: string | null;
+  recebido_em: string;
+  origem: string;
+  fora_do_limite: boolean;
+};
+
+export type MedicaoDetalhe = {
+  id: number;
+  em: string;
+  inicio: string;
+  fim: string;
+  valor: string;
+  detalhe: string;
+  origem: string;
+  recebido_em: string;
+  importacao: boolean;
+  fora_do_limite: boolean;
+};
 
 export type DispositivoSaude = BateriaSaude & {
   id: number;
@@ -84,6 +117,9 @@ export type ResumoPessoa = {
   por_dia: ResumoDia[];
   serie_fc: PontoSerie[];
   serie_spo2: PontoSerie[];
+  series: Record<string, PontoSerie[]>;
+  ultimos: Record<string, UltimoValor>;
+  ultima_do_relogio: string | null;
   dispositivos: DispositivoSaude[];
   ultimo_contato: string | null;
 };
@@ -109,17 +145,25 @@ export const SaudeAPI = {
   criar: async (dados: DadosPessoa) => (await apiClient.post<PessoaSaude>(`${BASE}/pessoas/`, dados)).data,
   salvar: async (id: number, dados: DadosPessoa) =>
     (await apiClient.patch<PessoaSaude>(`${BASE}/pessoas/${id}/`, dados)).data,
-  resumo: async (id: number, dias = 7) =>
-    (await apiClient.get<ResumoPessoa>(`${BASE}/pessoas/${id}/resumo/`, { params: { dias } })).data,
+  resumo: async (id: number, periodo: Periodo = { dias: 7 }) =>
+    (await apiClient.get<ResumoPessoa>(`${BASE}/pessoas/${id}/resumo/`, { params: paramsPeriodo(periodo) })).data,
+  medicoes: async (id: number, tipo: string, periodo: Periodo, page = 1) =>
+    (
+      await apiClient.get<Paginado<MedicaoDetalhe>>(`${BASE}/pessoas/${id}/medicoes/`, {
+        params: { tipo, page, page_size: 50, ...paramsPeriodo(periodo) },
+      })
+    ).data,
+  dispositivos: async () =>
+    (await apiClient.get<(DispositivoSaude & { pessoa_id: number; pessoa: string; bateria_minima: number; sem_medicao_horas: number; ultima_do_relogio: string | null })[]>(`${BASE}/dispositivos/`)).data,
   sincronizacao: async (id: number, dias = 7) =>
     (await apiClient.get<Sincronizacao>(`${BASE}/pessoas/${id}/sincronizacao/`, { params: { dias } })).data,
   parear: async (id: number) => (await apiClient.post<Pareamento>(`${BASE}/pessoas/${id}/pareamento/`)).data,
   revogar: async (dispositivoId: number) => {
     await apiClient.delete(`${BASE}/dispositivos/${dispositivoId}/`);
   },
-  baixarPdf: async (id: number, dias = 7) => {
+  baixarPdf: async (id: number, periodo: Periodo = { dias: 7 }) => {
     const resposta = await apiClient.get<Blob>(`${BASE}/pessoas/${id}/relatorio-pdf/`, {
-      params: { dias },
+      params: paramsPeriodo(periodo),
       responseType: "blob",
     });
     const url = URL.createObjectURL(resposta.data);

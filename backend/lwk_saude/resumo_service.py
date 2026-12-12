@@ -296,6 +296,7 @@ def dispositivo_dict(d: Dispositivo) -> dict:
     return {
         "id": d.id,
         "nome": d.nome or "Celular",
+        "modelo": d.modelo if d.modelo and d.modelo != d.nome else "",
         "versao_app": d.versao_app,
         "pareado_em": d.pareado_em.isoformat(),
         "ultimo_contato_em": d.ultimo_contato_em.isoformat() if d.ultimo_contato_em else None,

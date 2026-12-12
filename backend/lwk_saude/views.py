@@ -515,6 +515,7 @@ class CelularParearView(_CelularView):
                     str(dados.get("codigo") or ""),
                     str(dados.get("aparelho") or ""),
                     str(dados.get("versao_app") or ""),
+                    str(dados.get("modelo") or ""),
                 )
         except ErroPareamento as exc:
             return _erro(str(exc))
@@ -574,6 +575,8 @@ class CelularMedicoesView(_CelularAutenticadoView):
                     str(dados.get("versao_app") or ""),
                     dados.get("bateria"),
                     dados.get("enviado_em"),
+                    aparelho=dados.get("aparelho"),
+                    modelo=dados.get("modelo"),
                 ),
             )
 

@@ -147,6 +147,8 @@ export const NOME_FONTE: Record<string, string> = {
 export type DispositivoSaude = BateriaSaude & {
   id: number;
   nome: string;
+  /** Modelo técnico (ex.: "Samsung SM-S948B"); vazio quando igual ao nome. */
+  modelo?: string;
   versao_app: string;
   pareado_em: string;
   ultimo_contato_em: string | null;

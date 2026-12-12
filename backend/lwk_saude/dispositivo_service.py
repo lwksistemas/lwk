@@ -113,7 +113,7 @@ def loja_saude_por_slug(slug: str):
     return loja
 
 
-def parear(loja, codigo: str, nome_aparelho: str, versao_app: str) -> tuple[str, PessoaMonitorada]:
+def parear(loja, codigo: str, nome_aparelho: str, versao_app: str, modelo: str = "") -> tuple[str, PessoaMonitorada]:
     """Troca o código do QR por um token do celular. Chamar dentro de contexto_da_loja."""
     codigo = (codigo or "").strip()
     if not codigo or len(codigo) > 64:
@@ -135,7 +135,8 @@ def parear(loja, codigo: str, nome_aparelho: str, versao_app: str) -> tuple[str,
         token = secrets.token_urlsafe(32)
         Dispositivo(
             pessoa=registro.pessoa,
-            nome=(nome_aparelho or "")[:120],
+            nome=_texto(nome_aparelho, 120),
+            modelo=_texto(modelo, 60),
             versao_app=(versao_app or "")[:20],
             token_hash=_hash(token),
             ultimo_contato_em=agora,
@@ -267,7 +268,9 @@ def aplicar_bateria(dispositivo: Dispositivo, dados, agora) -> list[str]:
     return campos
 
 
-def receber_medicoes(dispositivo: Dispositivo, itens, versao_app: str = "", bateria=None, enviado_em=None) -> dict:
+def receber_medicoes(
+    dispositivo: Dispositivo, itens, versao_app: str = "", bateria=None, enviado_em=None, aparelho=None, modelo=None
+) -> dict:
     """Grava as medições novas. Repetidas (mesma pessoa, tipo e chave) são ignoradas."""
     if not isinstance(itens, list):
         raise ErroPareamento("Formato inválido.")
@@ -330,6 +333,12 @@ def receber_medicoes(dispositivo: Dispositivo, itens, versao_app: str = "", bate
     if versao and versao != dispositivo.versao_app:
         dispositivo.versao_app = versao
         campos_update.append("versao_app")
+    # O nome do aparelho pode mudar no celular (Configurações > Sobre o telefone).
+    for campo, valor, limite in (("nome", aparelho, 120), ("modelo", modelo, 60)):
+        texto = _texto(valor, limite)
+        if texto and texto != getattr(dispositivo, campo):
+            setattr(dispositivo, campo, texto)
+            campos_update.append(campo)
     dispositivo.save(update_fields=campos_update)
     return {"recebidas": len(itens), "validas": len(limpas), "novas": novas, "atualizadas": atualizadas}
 

@@ -88,7 +88,9 @@ class Dispositivo(LojaIsolationMixin, models.Model):
     """Celular pareado. O token só existe no celular; aqui fica o SHA-256."""
 
     pessoa = models.ForeignKey(PessoaMonitorada, on_delete=models.CASCADE, related_name="dispositivos")
+    # Nome do aparelho definido no celular (ex.: "Galaxy S26 Ultra"); o modelo técnico fica à parte.
     nome = models.CharField(max_length=120, blank=True, default="")
+    modelo = models.CharField(max_length=60, blank=True, default="")
     versao_app = models.CharField(max_length=20, blank=True, default="")
     token_hash = models.CharField(max_length=64, unique=True)
     pareado_em = models.DateTimeField(auto_now_add=True)

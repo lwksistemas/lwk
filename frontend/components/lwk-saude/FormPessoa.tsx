@@ -1,0 +1,99 @@
+"use client";
+
+import { useState } from "react";
+import { BotaoPrimario, Cartao } from "@/components/lwk-saude/SaudeShell";
+import type { DadosPessoa, PessoaSaude } from "@/lib/lwk-saude-api";
+
+type Props = {
+  inicial?: PessoaSaude;
+  salvando: boolean;
+  erro: string;
+  aoSalvar: (dados: DadosPessoa) => void;
+  aoCancelar: () => void;
+};
+
+function Campo({ rotulo, dica, children }: { rotulo: string; dica?: string; children: React.ReactNode }) {
+  return (
+    <label className="block">
+      <span className="text-sm font-medium text-gray-700">{rotulo}</span>
+      <div className="mt-1">{children}</div>
+      {dica ? <span className="mt-1 block text-xs text-gray-500">{dica}</span> : null}
+    </label>
+  );
+}
+
+const ENTRADA = "w-full rounded-xl border border-[#E2E8EC] px-3 py-2 text-sm outline-none focus:border-[#0F766E]";
+
+export function FormPessoa({ inicial, salvando, erro, aoSalvar, aoCancelar }: Props) {
+  const [nome, setNome] = useState(inicial?.nome ?? "");
+  const [nascimento, setNascimento] = useState(inicial?.nascimento ?? "");
+  const [observacoes, setObservacoes] = useState(inicial?.observacoes ?? "");
+  const [fcMaxima, setFcMaxima] = useState(String(inicial?.fc_maxima ?? 120));
+  const [fcMinima, setFcMinima] = useState(String(inicial?.fc_minima ?? 45));
+  const [spo2Minima, setSpo2Minima] = useState(String(inicial?.spo2_minima ?? 92));
+  const [ativo, setAtivo] = useState(inicial?.ativo ?? true);
+
+  function enviar(evento: React.FormEvent) {
+    evento.preventDefault();
+    aoSalvar({
+      nome,
+      nascimento: nascimento || null,
+      observacoes,
+      fc_maxima: Number(fcMaxima),
+      fc_minima: Number(fcMinima),
+      spo2_minima: Number(spo2Minima),
+      ...(inicial ? { ativo } : {}),
+    });
+  }
+
+  return (
+    <form onSubmit={enviar} className="space-y-4">
+      <Cartao className="space-y-4">
+        <h2 className="font-semibold">Dados da pessoa</h2>
+        <Campo rotulo="Nome">
+          <input className={ENTRADA} value={nome} onChange={(e) => setNome(e.target.value)} maxLength={120} required />
+        </Campo>
+        <Campo rotulo="Data de nascimento" dica="Opcional.">
+          <input type="date" className={ENTRADA} value={nascimento} onChange={(e) => setNascimento(e.target.value)} />
+        </Campo>
+        <Campo rotulo="Observações" dica="Ex.: medicamentos de uso contínuo, contato do médico.">
+          <textarea className={`${ENTRADA} min-h-24`} value={observacoes} onChange={(e) => setObservacoes(e.target.value)} maxLength={2000} />
+        </Campo>
+      </Cartao>
+      <Cartao className="space-y-4">
+        <div>
+          <h2 className="font-semibold">Limites de alerta</h2>
+          <p className="text-sm text-gray-500">
+            Medições fora destes limites aparecem em vermelho no painel e no PDF. Os avisos por WhatsApp e e-mail entram na próxima etapa.
+          </p>
+        </div>
+        <div className="grid gap-4 sm:grid-cols-3">
+          <Campo rotulo="FC máxima (bpm)" dica="Entre 60 e 220.">
+            <input type="number" min={60} max={220} className={ENTRADA} value={fcMaxima} onChange={(e) => setFcMaxima(e.target.value)} required />
+          </Campo>
+          <Campo rotulo="FC mínima (bpm)" dica="Entre 25 e 100.">
+            <input type="number" min={25} max={100} className={ENTRADA} value={fcMinima} onChange={(e) => setFcMinima(e.target.value)} required />
+          </Campo>
+          <Campo rotulo="SpO2 mínima (%)" dica="Entre 70 e 99.">
+            <input type="number" min={70} max={99} className={ENTRADA} value={spo2Minima} onChange={(e) => setSpo2Minima(e.target.value)} required />
+          </Campo>
+        </div>
+        {inicial ? (
+          <label className="flex items-center gap-2 text-sm">
+            <input type="checkbox" checked={ativo} onChange={(e) => setAtivo(e.target.checked)} />
+            Pessoa ativa (desativada, o celular dela para de ser aceito)
+          </label>
+        ) : null}
+      </Cartao>
+      {erro ? <p className="rounded-xl bg-red-50 p-3 text-sm text-red-700">{erro}</p> : null}
+      <div className="flex justify-end gap-2">
+        <button type="button" onClick={aoCancelar} className="rounded-xl px-4 py-2.5 text-sm text-gray-600 hover:bg-gray-100">
+          Cancelar
+        </button>
+        <BotaoPrimario type="submit" disabled={salvando}>
+          {salvando ? "Salvando…" : "Salvar"}
+        </BotaoPrimario>
+      </div>
+    </form>
+  );
+}

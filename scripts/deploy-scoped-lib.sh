@@ -10,11 +10,12 @@ Uso: TARGET [app ...]
   frontend crm_vendas   só a tela do CRM
   frontend clinica_beleza  só a tela da clínica da beleza
   frontend salao_cabeleireiro  só a tela do salão de cabeleireiro
+  frontend lwk_saude    só a tela do LWK Saúde
   backend [app ...]     API + worker; migrate/ensure só desse app e só nas lojas desse tipo
   all [app ...]         frontend + backend + worker (sem Evolution/mídia)
   infra                 Evolution e mídia
 
-Apps: clinica_beleza  crm_vendas  salao_cabeleireiro  whatsapp  nfse_integration
+Apps: clinica_beleza  crm_vendas  salao_cabeleireiro  lwk_saude  whatsapp  nfse_integration
 
 Exemplos:
   bash scripts/deploy-beta-isolated.sh frontend
@@ -143,6 +144,7 @@ lwk_deploy_target() {
         crm_vendas|crm-vendas) fe_svc="frontend-crm" ;;
         clinica_beleza|clinica-beleza) fe_svc="frontend-clinica" ;;
         salao_cabeleireiro|salao-cabeleireiro) fe_svc="frontend-salao" ;;
+        lwk_saude|lwk-saude) fe_svc="frontend-saude" ;;
       esac
       echo "=== Rebuild só ${fe_svc} ==="
       lwk_compose_up_build "$compose_file" "$fe_svc"

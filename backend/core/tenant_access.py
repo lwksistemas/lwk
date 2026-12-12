@@ -112,10 +112,13 @@ def is_store_api_path(path: str) -> bool:
     store_routes = (
         "/api/clinica-beleza/",
         "/api/crm-vendas/",
+        "/api/lwk-saude/",
         "/api/stores/",
         "/api/products/",
     )
     if not any(path.startswith(route) for route in store_routes):
+        return False
+    if path.startswith("/api/lwk-saude/celular/"):
         return False
     if path.startswith("/api/crm-vendas/"):
         public = (

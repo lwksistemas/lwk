@@ -74,6 +74,7 @@ export async function middleware(request: NextRequest) {
         lojaSlug,
         request.cookies.get('loja_usa_crm')?.value === '1',
         request.cookies.get('loja_usa_salao')?.value === '1',
+        request.cookies.get('loja_usa_saude')?.value === '1',
       );
       return NextResponse.redirect(new URL(destino, request.url));
     }
@@ -231,6 +232,9 @@ function getRedirectUrl(userType: string, lojaSlug?: string, request?: NextReque
       }
       if (request?.cookies.get('loja_usa_salao')?.value === '1') {
         return `/loja/${lojaSlug}/salao-cabeleireiro`;
+      }
+      if (request?.cookies.get('loja_usa_saude')?.value === '1') {
+        return `/loja/${lojaSlug}/lwk-saude`;
       }
       return `/loja/${lojaSlug}/dashboard`;
     default:

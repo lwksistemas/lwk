@@ -54,6 +54,7 @@ def api_root(request):
             "asaas": "/api/asaas/",
             "clinica_beleza": "/api/clinica-beleza/",
             "salao_cabeleireiro": "/api/salao-cabeleireiro/",
+            "lwk_saude": "/api/lwk-saude/",
             "notificacoes": "/api/notificacoes/",
             "push": "/api/push/",
             "crm_vendas": "/api/crm-vendas/",
@@ -91,6 +92,7 @@ urlpatterns = [
     # APIs dos tipos de app
     path("api/clinica-beleza/", include("clinica_beleza.urls")),
     path("api/salao-cabeleireiro/", include("salao_cabeleireiro.urls")),
+    path("api/lwk-saude/", include("lwk_saude.urls")),
     path("api/whatsapp/", include("whatsapp.urls")),
     path("api/notificacoes/", include("notificacoes.urls")),
     path("api/push/", include("push.urls")),

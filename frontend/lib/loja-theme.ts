@@ -4,6 +4,7 @@ import {
   homePathForTipo,
   isTipoCRMVendas,
   isTipoClinicaBeleza,
+  isTipoLwkSaude,
   isTipoSalaoCabeleireiro,
 } from '@/lib/loja-tipo';
 
@@ -44,6 +45,7 @@ function defaultColorsForTipo(tipoLojaNome: string): { primary: string; secondar
   if (isTipoCRMVendas(tipoLojaNome)) return { primary: '#3B82F6', secondary: '#2563EB' };
   if (isTipoClinicaBeleza(tipoLojaNome)) return { primary: '#EC4899', secondary: '#DB2777' };
   if (isTipoSalaoCabeleireiro(tipoLojaNome)) return { primary: '#7A3044', secondary: '#642838' };
+  if (isTipoLwkSaude(tipoLojaNome)) return { primary: '#0F766E', secondary: '#14B8A6' };
   return { primary: DEFAULT_PRIMARY, secondary: DEFAULT_SECONDARY };
 }
 
@@ -82,5 +84,6 @@ export function themeLabelForTipo(tipoLojaNome: string): string {
   if (isTipoCRMVendas(tipoLojaNome)) return 'CRM Vendas';
   if (isTipoClinicaBeleza(tipoLojaNome)) return 'Clínica da Beleza';
   if (isTipoSalaoCabeleireiro(tipoLojaNome)) return 'Salão de Cabeleireiro';
+  if (isTipoLwkSaude(tipoLojaNome)) return 'LWK Saúde';
   return 'Dashboard';
 }

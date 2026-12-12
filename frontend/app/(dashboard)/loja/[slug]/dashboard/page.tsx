@@ -5,7 +5,7 @@ import dynamic from 'next/dynamic';
 import { useRouter, useParams } from 'next/navigation';
 import apiClient from '@/lib/api-client';
 import { useLojaAuth } from '@/hooks/useLojaAuth';
-import { aplicarCookieAppLoja, isTipoClinicaBeleza, isTipoCRMVendas, isTipoSalaoCabeleireiro } from '@/lib/loja-tipo';
+import { aplicarCookieAppLoja, isTipoClinicaBeleza, isTipoCRMVendas, isTipoLwkSaude, isTipoSalaoCabeleireiro } from '@/lib/loja-tipo';
 import {
   readLojaInfoPublicaCache,
   writeLojaInfoPublicaCache,
@@ -188,6 +188,17 @@ export default function LojaDashboardDinamicoPage() {
     );
   }
 
+  if (isTipoLwkSaude(lojaInfo.tipo_loja_nome)) {
+    if (typeof window !== 'undefined') {
+      aplicarCookieAppLoja(lojaInfo.tipo_loja_nome);
+      window.location.replace(`/loja/${lojaInfo.slug}/lwk-saude`);
+    }
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-gray-50 dark:bg-gray-900">
+        <p className="text-gray-600 dark:text-gray-400">Abrindo o LWK Saúde...</p>
+      </div>
+    );
+  }
   const isClinicaBeleza = isTipoClinicaBeleza(lojaInfo.tipo_loja_nome);
   const isFullWidth = isClinicaBeleza;
 

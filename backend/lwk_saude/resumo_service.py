@@ -1,0 +1,214 @@
+"""Resumo das medições: painel, tela da pessoa e PDF usam os mesmos números."""
+from collections import Counter, defaultdict
+from datetime import timedelta
+from statistics import median
+
+from django.db.models import Max
+from django.utils import timezone
+
+from .models import NOME_TIPO, TIPOS_MEDICAO, UNIDADE_TIPO, Dispositivo, Medicao, PessoaMonitorada
+
+CAMPOS = ("tipo", "inicio", "fim", "valor", "valor2", "detalhe", "origem", "aparelho", "gravado_no_hc", "recebido_em")
+
+
+def _num(valor: float, casas: int = 0) -> str:
+    texto = f"{valor:.{casas}f}"
+    return texto.replace(".", ",")
+
+
+def horas_minutos(minutos: float) -> str:
+    total = int(round(minutos))
+    h, m = divmod(total, 60)
+    if h == 0:
+        return f"{m} min"
+    return f"{h} h" if m == 0 else f"{h} h {m} min"
+
+
+def formatar_valor(tipo: str, valor: float, valor2: float | None = None) -> str:
+    if tipo in ("frequencia_cardiaca", "fc_repouso"):
+        return f"{_num(valor)} bpm"
+    if tipo == "spo2":
+        return f"{_num(valor)}%"
+    if tipo == "pressao":
+        return f"{_num(valor)}/{_num(valor2 or 0)} mmHg"
+    if tipo == "respiracao":
+        return f"{_num(valor, 1)} rpm"
+    if tipo == "hrv":
+        return f"{_num(valor)} ms"
+    if tipo in ("temp_pele", "temp_corporal"):
+        return f"{_num(valor, 1)} °C"
+    if tipo == "passos":
+        return f"{_num(valor)} passos"
+    if tipo in ("sono", "exercicio"):
+        return horas_minutos(valor)
+    return _num(valor, 1)
+
+
+def _minutos(delta) -> float:
+    return delta.total_seconds() / 60.0
+
+
+def _mediana(valores):
+    return round(median(valores), 1) if valores else None
+
+
+def fora_do_limite(pessoa: PessoaMonitorada, tipo: str, valor: float) -> bool:
+    if tipo == "frequencia_cardiaca":
+        return valor > pessoa.fc_maxima or valor < pessoa.fc_minima
+    if tipo == "spo2":
+        return valor < pessoa.spo2_minima
+    return False
+
+
+def _resumo_tipo(pessoa, tipo, linhas) -> dict:
+    base = {"tipo": tipo, "nome": NOME_TIPO[tipo], "unidade": UNIDADE_TIPO.get(tipo, "")}
+    if not linhas:
+        return {**base, "registros": 0}
+    linhas = sorted(linhas, key=lambda m: m["fim"])
+    ultima = linhas[-1]
+    intervalos = [
+        _minutos(b["fim"] - a["fim"]) for a, b in zip(linhas, linhas[1:], strict=False) if b["fim"] > a["fim"]
+    ]
+    atraso_hc = [_minutos(m["gravado_no_hc"] - m["fim"]) for m in linhas if m["gravado_no_hc"] and m["gravado_no_hc"] >= m["fim"]]
+    atraso_servidor = [_minutos(m["recebido_em"] - m["fim"]) for m in linhas if m["recebido_em"] >= m["fim"]]
+    valores = [m["valor"] for m in linhas]
+    numerico = tipo not in ("sono", "exercicio", "passos")
+    return {
+        **base,
+        "registros": len(linhas),
+        "primeira": linhas[0]["inicio"].isoformat(),
+        "ultima": ultima["fim"].isoformat(),
+        "ultimo_valor": formatar_valor(tipo, ultima["valor"], ultima["valor2"]),
+        "minimo": formatar_valor(tipo, min(valores)) if numerico and tipo != "pressao" else None,
+        "maximo": formatar_valor(tipo, max(valores)) if numerico and tipo != "pressao" else None,
+        "intervalo_mediano_min": _mediana(intervalos),
+        "atraso_hc_mediano_min": _mediana(atraso_hc),
+        "atraso_servidor_mediano_min": _mediana(atraso_servidor),
+        "atraso_servidor_maximo_min": round(max(atraso_servidor), 1) if atraso_servidor else None,
+        "fora_do_limite": sum(1 for m in linhas if fora_do_limite(pessoa, tipo, m["valor"])),
+        "origens": [{"nome": nome, "registros": qtd} for nome, qtd in Counter(m["origem"] or "não informado" for m in linhas).most_common()],
+    }
+
+
+def _dias(pessoa, por_tipo, desde, ate) -> list[dict]:
+    """Uma linha por dia (fuso local): FC, SpO2, passos e sono."""
+    fuso = timezone.get_current_timezone()
+    dia_de = lambda instante: timezone.localtime(instante, fuso).date()  # noqa: E731
+    fc = defaultdict(list)
+    for m in por_tipo.get("frequencia_cardiaca", []):
+        fc[dia_de(m["fim"])].append(m["valor"])
+    spo2 = defaultdict(list)
+    for m in por_tipo.get("spo2", []):
+        spo2[dia_de(m["fim"])].append(m["valor"])
+    # Celular e Samsung Health podem contar os mesmos passos: vale a maior soma entre as origens.
+    passos = defaultdict(lambda: defaultdict(float))
+    for m in por_tipo.get("passos", []):
+        passos[dia_de(m["fim"])][m["origem"]] += m["valor"]
+    sono = defaultdict(float)
+    for m in por_tipo.get("sono", []):
+        sono[dia_de(m["fim"])] += m["valor"]
+
+    saida = []
+    dia = dia_de(desde)
+    ultimo = dia_de(ate)
+    while dia <= ultimo:
+        f, s = fc.get(dia, []), spo2.get(dia, [])
+        saida.append({
+            "dia": dia.isoformat(),
+            "fc_min": round(min(f)) if f else None,
+            "fc_media": round(sum(f) / len(f)) if f else None,
+            "fc_max": round(max(f)) if f else None,
+            "fc_fora": sum(1 for v in f if fora_do_limite(pessoa, "frequencia_cardiaca", v)),
+            "spo2_min": round(min(s)) if s else None,
+            "spo2_media": round(sum(s) / len(s)) if s else None,
+            "passos": round(max(passos[dia].values())) if dia in passos else None,
+            "sono_min": round(sono[dia]) if dia in sono else None,
+        })
+        dia += timedelta(days=1)
+    return saida
+
+
+def resumo_pessoa(pessoa: PessoaMonitorada, dias: int = 7) -> dict:
+    ate = timezone.now()
+    desde = ate - timedelta(days=dias)
+    por_tipo = defaultdict(list)
+    for linha in Medicao.objects.filter(pessoa=pessoa, fim__gte=desde).values(*CAMPOS).iterator(chunk_size=2000):
+        por_tipo[linha["tipo"]].append(linha)
+    tipos = [_resumo_tipo(pessoa, tipo, por_tipo.get(tipo, [])) for tipo, _ in TIPOS_MEDICAO]
+    dispositivos = list(Dispositivo.objects.filter(pessoa=pessoa).order_by("-pareado_em"))
+    return {
+        "desde": desde.isoformat(),
+        "ate": ate.isoformat(),
+        "dias": dias,
+        "tipos": tipos,
+        "com_dados": sum(1 for t in tipos if t["registros"]),
+        "por_dia": _dias(pessoa, por_tipo, desde, ate),
+        "dispositivos": [dispositivo_dict(d) for d in dispositivos],
+        "ultimo_contato": max((d.ultimo_contato_em for d in dispositivos if d.ultimo_contato_em and d.ativo), default=None),
+    }
+
+
+def dispositivo_dict(d: Dispositivo) -> dict:
+    return {
+        "id": d.id,
+        "nome": d.nome or "Celular",
+        "versao_app": d.versao_app,
+        "pareado_em": d.pareado_em.isoformat(),
+        "ultimo_contato_em": d.ultimo_contato_em.isoformat() if d.ultimo_contato_em else None,
+        "ultima_medicao_em": d.ultima_medicao_em.isoformat() if d.ultima_medicao_em else None,
+        "ativo": d.ativo,
+    }
+
+
+def _ultima(pessoa_ids, tipo):
+    """Último valor de um tipo para cada pessoa (uma consulta)."""
+    linhas = (
+        Medicao.objects.filter(pessoa_id__in=pessoa_ids, tipo=tipo)
+        .order_by("pessoa_id", "-fim")
+        .distinct("pessoa_id")
+        .values("pessoa_id", "valor", "fim")
+    )
+    return {m["pessoa_id"]: m for m in linhas}
+
+
+def painel(pessoas: list[PessoaMonitorada]) -> list[dict]:
+    """Uma linha por pessoa: celular, último contato, última FC/SpO2 e valores fora do limite em 24 h."""
+    ids = [p.id for p in pessoas]
+    if not ids:
+        return []
+    contato = dict(
+        Dispositivo.objects.filter(pessoa_id__in=ids, revogado_em__isnull=True)
+        .values_list("pessoa_id")
+        .annotate(ultimo=Max("ultimo_contato_em")),
+    )
+    fc = _ultima(ids, "frequencia_cardiaca")
+    spo2 = _ultima(ids, "spo2")
+    desde = timezone.now() - timedelta(hours=24)
+    recentes = defaultdict(list)
+    for m in Medicao.objects.filter(pessoa_id__in=ids, tipo__in=("frequencia_cardiaca", "spo2"), fim__gte=desde).values("pessoa_id", "tipo", "valor"):
+        recentes[m["pessoa_id"]].append(m)
+    saida = []
+    for p in pessoas:
+        ultimo = contato.get(p.id)
+        saida.append({
+            **pessoa_dict(p),
+            "pareado": p.id in contato,
+            "ultimo_contato": ultimo.isoformat() if ultimo else None,
+            "ultima_fc": {"valor": formatar_valor("frequencia_cardiaca", fc[p.id]["valor"]), "em": fc[p.id]["fim"].isoformat()} if p.id in fc else None,
+            "ultima_spo2": {"valor": formatar_valor("spo2", spo2[p.id]["valor"]), "em": spo2[p.id]["fim"].isoformat()} if p.id in spo2 else None,
+            "fora_do_limite_24h": sum(1 for m in recentes[p.id] if fora_do_limite(p, m["tipo"], m["valor"])),
+        })
+    return saida
+
+
+def pessoa_dict(p: PessoaMonitorada) -> dict:
+    return {
+        "id": p.id,
+        "nome": p.nome,
+        "nascimento": p.nascimento.isoformat() if p.nascimento else None,
+        "observacoes": p.observacoes,
+        "fc_maxima": p.fc_maxima,
+        "fc_minima": p.fc_minima,
+        "spo2_minima": p.spo2_minima,
+        "ativo": p.ativo,
+    }

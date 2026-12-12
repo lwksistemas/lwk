@@ -34,20 +34,31 @@ export function isTipoSalaoCabeleireiro(tipoLojaNome: string): boolean {
   return s.includes('cabeleireiro') || s.includes('cabelereiro') || s.includes('salao');
 }
 
+/** LWK Saúde: monitoramento familiar pelo relógio. Tela própria (frontend-saude). */
+export function isTipoLwkSaude(tipoLojaNome: string): boolean {
+  const s = normalizarTipo(tipoLojaNome);
+  if (s.includes('clinica')) return false;
+  return s.includes('saude');
+}
+
 export function aplicarCookieAppLoja(tipoLojaNome: string): void {
   if (typeof document === 'undefined') return;
   document.cookie = 'loja_usa_crm=; path=/; max-age=0';
   document.cookie = 'loja_usa_salao=; path=/; max-age=0';
+  document.cookie = 'loja_usa_saude=; path=/; max-age=0';
   if (isTipoCRMVendas(tipoLojaNome)) {
     document.cookie = 'loja_usa_crm=1; path=/; max-age=86400; SameSite=Lax';
   } else if (isTipoSalaoCabeleireiro(tipoLojaNome)) {
     document.cookie = 'loja_usa_salao=1; path=/; max-age=86400; SameSite=Lax';
+  } else if (isTipoLwkSaude(tipoLojaNome)) {
+    document.cookie = 'loja_usa_saude=1; path=/; max-age=86400; SameSite=Lax';
   }
 }
 
-export function homePathFromAppCookie(slug: string, crm: boolean, salao: boolean): string {
+export function homePathFromAppCookie(slug: string, crm: boolean, salao: boolean, saude = false): string {
   if (crm) return `/loja/${slug}/crm-vendas`;
   if (salao) return `/loja/${slug}/salao-cabeleireiro`;
+  if (saude) return `/loja/${slug}/lwk-saude`;
   return `/loja/${slug}/dashboard`;
 }
 
@@ -56,6 +67,7 @@ export function configuracoesPathForTipo(slug: string, tipoLojaNome: string): st
   if (isTipoClinicaBeleza(tipoLojaNome)) return `/loja/${slug}/clinica-beleza/configuracoes`;
   if (isTipoCRMVendas(tipoLojaNome)) return `/loja/${slug}/crm-vendas/configuracoes`;
   if (isTipoSalaoCabeleireiro(tipoLojaNome)) return `/loja/${slug}/salao-cabeleireiro/configuracoes`;
+  if (isTipoLwkSaude(tipoLojaNome)) return `/loja/${slug}/lwk-saude`;
   return `/loja/${slug}/dashboard`;
 }
 
@@ -63,6 +75,7 @@ export function configuracoesPathForTipo(slug: string, tipoLojaNome: string): st
 export function homePathForTipo(slug: string, tipoLojaNome: string): string {
   if (isTipoCRMVendas(tipoLojaNome)) return `/loja/${slug}/crm-vendas`;
   if (isTipoSalaoCabeleireiro(tipoLojaNome)) return `/loja/${slug}/salao-cabeleireiro`;
+  if (isTipoLwkSaude(tipoLojaNome)) return `/loja/${slug}/lwk-saude`;
   if (isTipoClinicaBeleza(tipoLojaNome)) return `/loja/${slug}/dashboard`;
   return `/loja/${slug}/dashboard`;
 }

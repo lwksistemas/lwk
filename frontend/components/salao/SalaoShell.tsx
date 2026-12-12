@@ -47,6 +47,7 @@ export function SalaoShell({ children }: { children: React.ReactNode }) {
     setOculto(window.localStorage.getItem("salao-menu") === "oculto");
     document.cookie = "loja_usa_salao=1; path=/; max-age=86400; SameSite=Lax";
     document.cookie = "loja_usa_crm=; path=/; max-age=0";
+    document.cookie = "loja_usa_saude=; path=/; max-age=0";
     SalaoAPI.config().then((dados) => {
       setPainel(dados.painel);
       setCores({ menu: dados.cor_primaria || "", fundo: dados.cor_fundo_pagina || "" });

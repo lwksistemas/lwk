@@ -70,6 +70,7 @@ class MultiTenantRouter:
         (
             "clinica_beleza",
             "crm_vendas",
+            "lwk_saude",
             "nfse_integration",
             "products",
             "salao_cabeleireiro",

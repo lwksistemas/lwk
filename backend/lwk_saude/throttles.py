@@ -1,0 +1,28 @@
+"""Limites das rotas usadas pelo celular (sem JWT)."""
+import hashlib
+
+from rest_framework.throttling import SimpleRateThrottle
+
+from clinica_beleza.throttles import _get_client_ip
+
+
+class PareamentoThrottle(SimpleRateThrottle):
+    """10 tentativas por hora por IP: o código do QR não pode ser adivinhado aos poucos."""
+
+    scope = "saude_pareamento"
+    rate = "10/hour"
+
+    def get_cache_key(self, request, view):
+        return self.cache_format % {"scope": self.scope, "ident": _get_client_ip(request)}
+
+
+class DispositivoThrottle(SimpleRateThrottle):
+    """Envio de medições: o app manda a cada 15 min; 120/h cobre reenvios e o histórico inicial."""
+
+    scope = "saude_dispositivo"
+    rate = "120/hour"
+
+    def get_cache_key(self, request, view):
+        token = (request.headers.get("X-Dispositivo-Token") or "").strip()
+        ident = hashlib.sha256(token.encode()).hexdigest()[:32] if token else _get_client_ip(request)
+        return self.cache_format % {"scope": self.scope, "ident": ident}

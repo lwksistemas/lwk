@@ -12,6 +12,7 @@ function getLojaDashboardPath(lojaSlug: string): string {
     lojaSlug,
     document.cookie.includes('loja_usa_crm=1'),
     document.cookie.includes('loja_usa_salao=1'),
+    document.cookie.includes('loja_usa_saude=1'),
   );
 }
 

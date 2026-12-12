@@ -69,6 +69,10 @@ _SALAO_CABELEIREIRO_PUBLIC_PREFIXES = (
     "/api/salao-cabeleireiro/recibos/",
 )
 
+# Celular pareado do LWK Saúde: sem JWT; a view exige o token do aparelho.
+_LWK_SAUDE_PUBLIC_PREFIXES = (
+    "/api/lwk-saude/celular/",
+)
 _NFSE_PUBLIC_PREFIXES = (
     "/api/nfse/documento-pdf/",
 )
@@ -226,6 +230,8 @@ class SecurityIsolationMiddleware:
             return None
         if self._is_salao_cabeleireiro_public_path(path):
             return None
+        if self._is_lwk_saude_public_path(path):
+            return None
         if self._is_nfse_public_path(path):
             return None
         if self._is_whatsapp_public_path(path):
@@ -373,6 +379,10 @@ class SecurityIsolationMiddleware:
         return any(path.startswith(prefix) for prefix in _SALAO_CABELEIREIRO_PUBLIC_PREFIXES)
 
     @staticmethod
+    def _is_lwk_saude_public_path(path):
+        return any(path.startswith(prefix) for prefix in _LWK_SAUDE_PUBLIC_PREFIXES)
+
+    @staticmethod
     def _is_nfse_public_path(path):
         return any(path.startswith(prefix) for prefix in _NFSE_PUBLIC_PREFIXES)
 
@@ -424,6 +434,7 @@ class SecurityIsolationMiddleware:
             "/api/clinica-beleza/",
             "/api/crm-vendas/",
             "/api/salao-cabeleireiro/",
+            "/api/lwk-saude/",
             "/api/stores/",
             "/api/products/",
         )
@@ -442,6 +453,7 @@ class SecurityIsolationMiddleware:
                 path.startswith("/api/salao-cabeleireiro/")
                 and SecurityIsolationMiddleware._is_salao_cabeleireiro_public_path(path)
             )
+            or SecurityIsolationMiddleware._is_lwk_saude_public_path(path)
         )
         return not rota_publica
 

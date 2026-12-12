@@ -95,6 +95,7 @@ export function CrmVendasShell({ children }: { children: ReactNode }) {
         if (data?.slug) sessionStorage.setItem('loja_slug', data.slug);
         document.cookie = 'loja_usa_crm=1; path=/; max-age=86400; SameSite=Lax';
         document.cookie = 'loja_usa_salao=; path=/; max-age=0';
+        document.cookie = 'loja_usa_saude=; path=/; max-age=0';
       }
       await fetchCrmMe();
     } catch (err: unknown) {

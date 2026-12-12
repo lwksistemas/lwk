@@ -1,0 +1,272 @@
+"""Pareamento do celular por QR code e recebimento das medições.
+
+O QR leva só o endereço da API, a conta e um código de uso único (10 minutos).
+Ao parear, o celular recebe um token que nunca é salvo em texto: no banco fica o SHA-256.
+"""
+import base64
+import hashlib
+import io
+import json
+import logging
+import math
+import secrets
+from contextlib import contextmanager
+from datetime import timedelta
+
+from django.conf import settings
+from django.db import transaction
+from django.utils import timezone
+from django.utils.dateparse import parse_datetime
+
+from .models import CHAVES_TIPO, CodigoPareamento, Dispositivo, Medicao, PessoaMonitorada
+
+logger = logging.getLogger(__name__)
+
+VALIDADE_CODIGO = timedelta(minutes=10)
+MAX_MEDICOES_POR_ENVIO = 2000
+# Medição com data no futuro além disso é recusada (relógio do celular errado).
+TOLERANCIA_FUTURO = timedelta(minutes=10)
+# O Samsung Health grava os passos do dia com fim às 23:59: intervalos podem terminar no futuro.
+TIPOS_INTERVALO = frozenset({"passos", "sono", "exercicio", "temp_pele"})
+TOLERANCIA_FUTURO_INTERVALO = timedelta(hours=24)
+# O app manda no máximo 30 dias de histórico no primeiro envio.
+JANELA_PASSADO = timedelta(days=31)
+CAMPOS_ATUALIZAVEIS = ["inicio", "fim", "valor", "valor2", "detalhe", "gravado_no_hc"]
+
+
+class ErroPareamento(Exception):
+    """Mensagem segura para devolver ao celular."""
+
+
+def _hash(valor: str) -> str:
+    return hashlib.sha256(valor.encode()).hexdigest()
+
+
+def _api_base() -> str:
+    return (getattr(settings, "API_BASE_URL", "") or "https://api.lwksistemas.com.br").rstrip("/")
+
+
+def qr_svg_base64(conteudo: str) -> str:
+    """QR em SVG (data URL) para a tela mostrar sem biblioteca no navegador."""
+    import qrcode
+    import qrcode.image.svg
+
+    imagem = qrcode.make(conteudo, image_factory=qrcode.image.svg.SvgPathImage, box_size=10, border=2)
+    saida = io.BytesIO()
+    imagem.save(saida)
+    return "data:image/svg+xml;base64," + base64.b64encode(saida.getvalue()).decode()
+
+
+def gerar_codigo_pareamento(loja, pessoa: PessoaMonitorada) -> dict:
+    """Cria um código novo e invalida os anteriores ainda não usados desta pessoa."""
+    agora = timezone.now()
+    CodigoPareamento.objects.filter(pessoa=pessoa, usado_em__isnull=True).update(usado_em=agora)
+    codigo = secrets.token_urlsafe(18)
+    registro = CodigoPareamento(
+        pessoa=pessoa,
+        codigo_hash=_hash(codigo),
+        expira_em=agora + VALIDADE_CODIGO,
+    )
+    registro.save()
+    # O app só aceita API em *.lwksistemas.com.br (um QR falso não desvia os dados).
+    conteudo = json.dumps(
+        {"lwksaude": 1, "api": _api_base(), "loja": loja.slug, "codigo": codigo},
+        separators=(",", ":"),
+    )
+    return {
+        "expira_em": registro.expira_em.isoformat(),
+        "validade_minutos": int(VALIDADE_CODIGO.total_seconds() // 60),
+        "qr": qr_svg_base64(conteudo),
+    }
+
+
+@contextmanager
+def contexto_da_loja(loja):
+    """Rotas do celular não têm JWT: entra no schema da conta só durante a chamada."""
+    from core.db_config import ensure_loja_database_config
+    from tenants.middleware import set_current_loja_id, set_current_tenant_db
+
+    if not ensure_loja_database_config(loja.database_name, conn_max_age=0):
+        raise ErroPareamento("Conta indisponível no momento.")
+    set_current_loja_id(loja.id)
+    set_current_tenant_db(loja.database_name)
+    try:
+        yield
+    finally:
+        set_current_loja_id(None)
+        set_current_tenant_db("default")
+
+
+def loja_saude_por_slug(slug: str):
+    from superadmin.models import Loja
+
+    from .permissions import loja_e_saude
+
+    slug = (slug or "").strip()
+    if not slug or len(slug) > 60:
+        return None
+    loja = Loja.objects.using("default").select_related("tipo_loja").filter(slug=slug, is_active=True).first()
+    if loja is None or not loja.database_created or not loja_e_saude(loja):
+        return None
+    return loja
+
+
+def parear(loja, codigo: str, nome_aparelho: str, versao_app: str) -> tuple[str, PessoaMonitorada]:
+    """Troca o código do QR por um token do celular. Chamar dentro de contexto_da_loja."""
+    codigo = (codigo or "").strip()
+    if not codigo or len(codigo) > 64:
+        raise ErroPareamento("Código inválido. Gere um QR novo no painel.")
+    agora = timezone.now()
+    with transaction.atomic(using=loja.database_name):
+        registro = (
+            CodigoPareamento.objects.select_for_update()
+            .select_related("pessoa")
+            .filter(codigo_hash=_hash(codigo))
+            .first()
+        )
+        if registro is None or registro.usado_em is not None or registro.expira_em < agora:
+            raise ErroPareamento("Código vencido ou já usado. Gere um QR novo no painel.")
+        if not registro.pessoa.ativo:
+            raise ErroPareamento("Esta pessoa está desativada no painel.")
+        registro.usado_em = agora
+        registro.save(update_fields=["usado_em"])
+        token = secrets.token_urlsafe(32)
+        Dispositivo(
+            pessoa=registro.pessoa,
+            nome=(nome_aparelho or "")[:120],
+            versao_app=(versao_app or "")[:20],
+            token_hash=_hash(token),
+            ultimo_contato_em=agora,
+        ).save()
+    return token, registro.pessoa
+
+
+def dispositivo_pelo_token(token: str):
+    """Celular ativo dono do token. Chamar dentro de contexto_da_loja."""
+    token = (token or "").strip()
+    if not token or len(token) > 128:
+        return None
+    return (
+        Dispositivo.objects.select_related("pessoa")
+        .filter(token_hash=_hash(token), revogado_em__isnull=True, pessoa__ativo=True)
+        .first()
+    )
+
+
+def _data(valor):
+    if not isinstance(valor, str) or len(valor) > 40:
+        return None
+    data = parse_datetime(valor)
+    if data is None or timezone.is_naive(data):
+        return None
+    return data
+
+
+def _numero(valor):
+    if isinstance(valor, bool) or not isinstance(valor, (int, float)):
+        return None
+    numero = float(valor)
+    return numero if math.isfinite(numero) else None
+
+
+def _texto(valor, limite: int) -> str:
+    if not isinstance(valor, str):
+        return ""
+    return valor.replace("\x00", "").strip()[:limite]
+
+
+def _medicao_valida(item, agora):
+    """Devolve os campos limpos ou None se o item não presta."""
+    if not isinstance(item, dict):
+        return None
+    tipo = item.get("tipo")
+    chave = _texto(item.get("chave"), 160)
+    inicio = _data(item.get("inicio"))
+    fim = _data(item.get("fim"))
+    valor = _numero(item.get("valor"))
+    if tipo not in CHAVES_TIPO or not chave or inicio is None or fim is None or valor is None:
+        return None
+    tolerancia = TOLERANCIA_FUTURO_INTERVALO if tipo in TIPOS_INTERVALO else TOLERANCIA_FUTURO
+    if fim < inicio or inicio > agora + TOLERANCIA_FUTURO or fim > agora + tolerancia or fim < agora - JANELA_PASSADO:
+        return None
+    valor2 = _numero(item.get("valor2")) if item.get("valor2") is not None else None
+    return {
+        "tipo": tipo,
+        "chave": chave,
+        "inicio": inicio,
+        "fim": fim,
+        "valor": valor,
+        "valor2": valor2,
+        "detalhe": _texto(item.get("detalhe"), 120),
+        "origem": _texto(item.get("origem"), 80),
+        "aparelho": _texto(item.get("aparelho"), 120),
+        "gravado_no_hc": _data(item.get("gravado_no_hc")),
+    }
+
+
+def receber_medicoes(dispositivo: Dispositivo, itens, versao_app: str = "") -> dict:
+    """Grava as medições novas. Repetidas (mesma pessoa, tipo e chave) são ignoradas."""
+    if not isinstance(itens, list):
+        raise ErroPareamento("Formato inválido.")
+    if len(itens) > MAX_MEDICOES_POR_ENVIO:
+        raise ErroPareamento(f"Envie no máximo {MAX_MEDICOES_POR_ENVIO} medições por vez.")
+    agora = timezone.now()
+    limpas = []
+    vistas = set()
+    for item in itens:
+        campos = _medicao_valida(item, agora)
+        if campos is None:
+            continue
+        chave_unica = (campos["tipo"], campos["chave"])
+        if chave_unica in vistas:
+            continue
+        vistas.add(chave_unica)
+        limpas.append(campos)
+
+    pessoa = dispositivo.pessoa
+    novas = 0
+    atualizadas = 0
+    if limpas:
+        existentes = {
+            (m.tipo, m.chave): m
+            for m in Medicao.objects.filter(pessoa=pessoa, chave__in=[c["chave"] for c in limpas])
+        }
+        objetos = []
+        mudadas = []
+        for campos in limpas:
+            atual = existentes.get((campos["tipo"], campos["chave"]))
+            if atual is None:
+                objetos.append(Medicao(pessoa=pessoa, dispositivo=dispositivo, loja_id=dispositivo.loja_id, **campos))
+                continue
+            # Mesmo registro regravado no Health Connect (ex.: passos do dia somando ao longo do dia).
+            novo_hc = campos["gravado_no_hc"]
+            if novo_hc and (atual.gravado_no_hc is None or novo_hc > atual.gravado_no_hc):
+                for campo in CAMPOS_ATUALIZAVEIS:
+                    setattr(atual, campo, campos[campo])
+                mudadas.append(atual)
+        if objetos:
+            Medicao.objects.bulk_create(objetos, ignore_conflicts=True, batch_size=500)
+            novas = len(objetos)
+        if mudadas:
+            Medicao.objects.bulk_update(mudadas, CAMPOS_ATUALIZAVEIS, batch_size=500)
+            atualizadas = len(mudadas)
+
+    campos_update = ["ultimo_contato_em"]
+    dispositivo.ultimo_contato_em = agora
+    if novas or atualizadas:
+        mais_recente = min(max(c["fim"] for c in limpas), agora)
+        if dispositivo.ultima_medicao_em is None or mais_recente > dispositivo.ultima_medicao_em:
+            dispositivo.ultima_medicao_em = mais_recente
+            campos_update.append("ultima_medicao_em")
+    versao = _texto(versao_app, 20)
+    if versao and versao != dispositivo.versao_app:
+        dispositivo.versao_app = versao
+        campos_update.append("versao_app")
+    dispositivo.save(update_fields=campos_update)
+    return {"recebidas": len(itens), "validas": len(limpas), "novas": novas, "atualizadas": atualizadas}
+
+
+def revogar_dispositivo(dispositivo: Dispositivo) -> None:
+    if dispositivo.revogado_em is None:
+        dispositivo.revogado_em = timezone.now()
+        dispositivo.save(update_fields=["revogado_em"])

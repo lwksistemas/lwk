@@ -79,6 +79,7 @@ export async function clearSessionAndRedirect(loginUrl: string, message?: string
   document.cookie = 'loja_slug=; path=/; max-age=0';
   document.cookie = 'loja_usa_crm=; path=/; max-age=0';
   document.cookie = 'loja_usa_salao=; path=/; max-age=0';
+  document.cookie = 'loja_usa_saude=; path=/; max-age=0';
   if (message && typeof window !== 'undefined') alert(message);
   if (typeof window !== 'undefined') window.location.href = loginUrl;
 }

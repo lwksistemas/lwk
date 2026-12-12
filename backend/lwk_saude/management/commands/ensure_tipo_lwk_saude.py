@@ -39,4 +39,9 @@ class Command(BaseCommand):
             },
         )
         plano.tipos_loja.add(tipo)
+        # Alertas por WhatsApp: o envio é bloqueado em plano sem a integração.
+        if not plano.tem_whatsapp_integration:
+            plano.tem_whatsapp_integration = True
+            plano.save(update_fields=["tem_whatsapp_integration"])
+            self.stdout.write("Plano de teste: integração WhatsApp ligada")
         self.stdout.write(f"Plano de teste {'criado (inativo)' if criado else 'já existe'}: id={plano.id}")

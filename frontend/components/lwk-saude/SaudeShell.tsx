@@ -3,9 +3,11 @@
 import Link from "next/link";
 import { useParams, usePathname } from "next/navigation";
 import { useEffect } from "react";
-import { HeartPulse, LayoutDashboard, LogOut, Users } from "lucide-react";
+import { useState } from "react";
+import { BellRing, Contact, HeartPulse, LayoutDashboard, LogOut, MessageCircle, Users } from "lucide-react";
 import { useLojaAuth } from "@/hooks/useLojaAuth";
 import { aplicarCookieAppLoja } from "@/lib/loja-tipo";
+import { AlertasAPI, whatsappConectado } from "@/lib/lwk-saude-api";
 
 /** Cor temática do LWK Saúde (mesma do app Android e do PDF). */
 export const COR_SAUDE = "#0F766E";
@@ -14,6 +16,8 @@ export const COR_SAUDE_CLARA = "#14B8A6";
 const ITENS = [
   { caminho: "", nome: "Painel", icone: LayoutDashboard },
   { caminho: "/pessoas", nome: "Pessoas monitoradas", icone: Users },
+  { caminho: "/contatos", nome: "Contatos de alerta", icone: Contact },
+  { caminho: "/alertas", nome: "Alertas", icone: BellRing },
 ] as const;
 
 export function SaudeShell({ children }: { children: React.ReactNode }) {
@@ -57,6 +61,13 @@ export function SaudeShell({ children }: { children: React.ReactNode }) {
               );
             })}
           </nav>
+          <Link
+            href={`/loja/${slug}/configuracoes/whatsapp`}
+            className="flex items-center gap-2 whitespace-nowrap rounded-lg px-3 py-2 text-sm hover:bg-white/10"
+          >
+            <MessageCircle size={16} />
+            <span className="hidden sm:inline">WhatsApp</span>
+          </Link>
           <button
             type="button"
             onClick={handleLogout}
@@ -68,6 +79,28 @@ export function SaudeShell({ children }: { children: React.ReactNode }) {
         </div>
       </header>
       <main className="w-full px-4 py-6 sm:px-6 lg:px-8">{children}</main>
+    </div>
+  );
+}
+
+/** Faixa de aviso quando o WhatsApp da conta não está conectado (alertas só saem por e-mail). */
+export function AvisoWhatsApp() {
+  const { slug } = useParams<{ slug: string }>();
+  const [estado, setEstado] = useState<"carregando" | "ok" | "desconectado">("carregando");
+  useEffect(() => {
+    AlertasAPI.whatsapp()
+      .then((c) => setEstado(whatsappConectado(c) ? "ok" : "desconectado"))
+      .catch(() => setEstado("desconectado"));
+  }, []);
+  if (estado !== "desconectado") return null;
+  return (
+    <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">
+      <span>
+        <b>WhatsApp não conectado.</b> Enquanto isso, os alertas saem só por e-mail.
+      </span>
+      <Link href={`/loja/${slug}/configuracoes/whatsapp`} className="rounded-xl bg-amber-700 px-4 py-2 font-semibold text-white">
+        Conectar WhatsApp
+      </Link>
     </div>
   );
 }

@@ -1,0 +1,202 @@
+"use client";
+
+import { useEffect, useMemo, useState } from "react";
+import { Mail, MessageCircle, Pencil, Plus, Search, Send, Trash2, X } from "lucide-react";
+import { AvisoWhatsApp, BotaoPrimario, Cartao, Titulo } from "@/components/lwk-saude/SaudeShell";
+import {
+  AlertasAPI,
+  mensagemErro,
+  telefoneBonito,
+  type ContatoAlerta,
+  type DadosContato,
+  type EnvioAlerta,
+} from "@/lib/lwk-saude-api";
+
+const ENTRADA = "w-full rounded-xl border border-[#E2E8EC] px-3 py-2 text-sm outline-none focus:border-[#0F766E]";
+
+function FormContato({ inicial, aoSalvar, aoCancelar }: { inicial: ContatoAlerta | null; aoSalvar: (d: DadosContato) => Promise<string | null>; aoCancelar: () => void }) {
+  const [nome, setNome] = useState(inicial?.nome ?? "");
+  const [whatsapp, setWhatsapp] = useState(inicial ? telefoneBonito(inicial.whatsapp) : "");
+  const [email, setEmail] = useState(inicial?.email ?? "");
+  const [observacoes, setObservacoes] = useState(inicial?.observacoes ?? "");
+  const [ativo, setAtivo] = useState(inicial?.ativo ?? true);
+  const [salvando, setSalvando] = useState(false);
+  const [erro, setErro] = useState("");
+
+  async function enviar(e: React.FormEvent) {
+    e.preventDefault();
+    setSalvando(true);
+    setErro("");
+    const falha = await aoSalvar({ nome, whatsapp, email, observacoes, ...(inicial ? { ativo } : {}) });
+    if (falha) setErro(falha);
+    setSalvando(false);
+  }
+
+  return (
+    <form onSubmit={enviar}>
+      <Cartao className="space-y-4">
+        <div className="flex items-center justify-between">
+          <h2 className="font-semibold">{inicial ? "Editar contato" : "Novo contato"}</h2>
+          <button type="button" onClick={aoCancelar} aria-label="Fechar" className="rounded-lg p-1 hover:bg-gray-100">
+            <X size={18} />
+          </button>
+        </div>
+        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+          <label className="block text-sm">
+            <span className="font-medium text-gray-700">Nome</span>
+            <input className={`${ENTRADA} mt-1`} value={nome} onChange={(e) => setNome(e.target.value)} maxLength={120} required />
+          </label>
+          <label className="block text-sm">
+            <span className="font-medium text-gray-700">WhatsApp</span>
+            <input className={`${ENTRADA} mt-1`} value={whatsapp} onChange={(e) => setWhatsapp(e.target.value)} placeholder="(16) 98140-2966" inputMode="tel" />
+          </label>
+          <label className="block text-sm">
+            <span className="font-medium text-gray-700">E-mail</span>
+            <input type="email" className={`${ENTRADA} mt-1`} value={email} onChange={(e) => setEmail(e.target.value)} />
+          </label>
+          <label className="block text-sm">
+            <span className="font-medium text-gray-700">Observação</span>
+            <input className={`${ENTRADA} mt-1`} value={observacoes} onChange={(e) => setObservacoes(e.target.value)} maxLength={200} placeholder="Ex.: filha, vizinho" />
+          </label>
+        </div>
+        <p className="text-xs text-gray-500">Informe pelo menos o WhatsApp ou o e-mail. Depois escolha, em cada pessoa monitorada, quem recebe os alertas dela.</p>
+        {inicial ? (
+          <label className="flex items-center gap-2 text-sm">
+            <input type="checkbox" checked={ativo} onChange={(e) => setAtivo(e.target.checked)} /> Contato ativo
+          </label>
+        ) : null}
+        {erro ? <p className="rounded-xl bg-red-50 p-3 text-sm text-red-700">{erro}</p> : null}
+        <div className="flex justify-end gap-2">
+          <button type="button" onClick={aoCancelar} className="rounded-xl px-4 py-2.5 text-sm text-gray-600 hover:bg-gray-100">Cancelar</button>
+          <BotaoPrimario type="submit" disabled={salvando}>{salvando ? "Salvando…" : "Salvar"}</BotaoPrimario>
+        </div>
+      </Cartao>
+    </form>
+  );
+}
+
+function ResultadoEnvios({ envios }: { envios: EnvioAlerta[] }) {
+  if (!envios.length) return <span className="text-xs text-gray-500">Nada enviado (sem canal ativo).</span>;
+  return (
+    <span className="flex flex-wrap gap-2">
+      {envios.map((e, i) => (
+        <span key={i} className={`rounded-full px-2 py-0.5 text-xs ${e.ok ? "bg-emerald-50 text-emerald-700" : "bg-red-50 text-red-700"}`} title={e.erro}>
+          {e.canal === "whatsapp" ? "WhatsApp" : "E-mail"}: {e.ok ? "enviado" : e.erro || "falhou"}
+        </span>
+      ))}
+    </span>
+  );
+}
+
+export default function ContatosSaudePage() {
+  const [contatos, setContatos] = useState<ContatoAlerta[] | null>(null);
+  const [erro, setErro] = useState("");
+  const [busca, setBusca] = useState("");
+  const [editando, setEditando] = useState<ContatoAlerta | "novo" | null>(null);
+  const [testes, setTestes] = useState<Record<number, EnvioAlerta[] | "enviando">>({});
+
+  const carregar = () =>
+    AlertasAPI.contatos()
+      .then(setContatos)
+      .catch((e) => setErro(mensagemErro(e, "Não foi possível carregar os contatos.")));
+
+  useEffect(() => {
+    carregar();
+  }, []);
+
+  const filtrados = useMemo(() => {
+    const t = busca.trim().toLowerCase();
+    return (contatos ?? []).filter((c) => !t || c.nome.toLowerCase().includes(t) || c.email.includes(t) || c.whatsapp.includes(t.replace(/\D/g, "") || "§"));
+  }, [contatos, busca]);
+
+  async function salvar(dados: DadosContato): Promise<string | null> {
+    try {
+      if (editando === "novo") await AlertasAPI.criarContato(dados);
+      else if (editando) await AlertasAPI.salvarContato(editando.id, dados);
+      setEditando(null);
+      await carregar();
+      return null;
+    } catch (e) {
+      return mensagemErro(e);
+    }
+  }
+
+  async function excluir(c: ContatoAlerta) {
+    if (!window.confirm(`Excluir ${c.nome}? Ele deixa de receber os alertas de todas as pessoas.`)) return;
+    try {
+      await AlertasAPI.excluirContato(c.id);
+      carregar();
+    } catch (e) {
+      setErro(mensagemErro(e));
+    }
+  }
+
+  async function testar(c: ContatoAlerta) {
+    setTestes((t) => ({ ...t, [c.id]: "enviando" }));
+    try {
+      const envios = await AlertasAPI.testarContato(c.id);
+      setTestes((t) => ({ ...t, [c.id]: envios }));
+    } catch (e) {
+      setTestes((t) => ({ ...t, [c.id]: [{ contato: c.nome, canal: "whatsapp", ok: false, erro: mensagemErro(e) }] }));
+    }
+  }
+
+  return (
+    <>
+      <Titulo
+        titulo="Contatos de alerta"
+        subtitulo="Familiares e amigos que recebem os alertas por WhatsApp e e-mail. Eles não têm acesso ao painel."
+        acao={
+          <BotaoPrimario onClick={() => setEditando("novo")}>
+            <Plus size={16} /> Cadastrar contato
+          </BotaoPrimario>
+        }
+      />
+      <AvisoWhatsApp />
+      {erro ? <p className="mb-4 rounded-xl bg-red-50 p-3 text-sm text-red-700">{erro}</p> : null}
+      {editando ? (
+        <div className="mb-4">
+          <FormContato key={editando === "novo" ? "novo" : editando.id} inicial={editando === "novo" ? null : editando} aoSalvar={salvar} aoCancelar={() => setEditando(null)} />
+        </div>
+      ) : null}
+      <Cartao>
+        <label className="flex items-center gap-2 rounded-xl border border-[#E2E8EC] px-3 py-2">
+          <Search size={16} className="text-gray-400" />
+          <input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar por nome, telefone ou e-mail" className="w-full bg-transparent text-sm outline-none" />
+        </label>
+        <div className="mt-2 divide-y divide-[#E2E8EC]">
+          {contatos === null && !erro ? <p className="py-3 text-sm text-gray-500">Carregando…</p> : null}
+          {contatos !== null && filtrados.length === 0 ? <p className="py-3 text-sm text-gray-500">Nenhum contato cadastrado.</p> : null}
+          {filtrados.map((c) => {
+            const teste = testes[c.id];
+            return (
+              <div key={c.id} className="grid gap-2 py-3 md:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_minmax(0,1fr)_auto] md:items-center">
+                <div>
+                  <p className="font-medium text-gray-900">
+                    {c.nome} {!c.ativo ? <span className="text-xs font-normal text-gray-500">(inativo)</span> : null}
+                  </p>
+                  <p className="text-xs text-gray-500">{c.observacoes || " "}</p>
+                </div>
+                <div className="space-y-0.5 text-sm text-gray-700">
+                  {c.whatsapp ? <p className="flex items-center gap-1"><MessageCircle size={14} /> {telefoneBonito(c.whatsapp)}</p> : null}
+                  {c.email ? <p className="flex items-center gap-1"><Mail size={14} /> {c.email}</p> : null}
+                </div>
+                <div className="text-xs text-gray-600">
+                  {c.pessoas.length ? `Recebe alertas de: ${c.pessoas.join(", ")}` : <span className="text-amber-700">Ainda não ligado a nenhuma pessoa monitorada</span>}
+                  {teste && teste !== "enviando" ? <div className="mt-1"><ResultadoEnvios envios={teste} /></div> : null}
+                </div>
+                <div className="flex gap-1 md:justify-end">
+                  <button type="button" onClick={() => testar(c)} disabled={teste === "enviando" || !c.ativo} className="inline-flex items-center gap-1 rounded-lg border border-[#E2E8EC] px-2.5 py-1.5 text-xs disabled:opacity-50">
+                    <Send size={14} /> {teste === "enviando" ? "Enviando…" : "Testar"}
+                  </button>
+                  <button type="button" onClick={() => setEditando(c)} aria-label="Editar" className="rounded-lg border border-[#E2E8EC] p-1.5"><Pencil size={14} /></button>
+                  <button type="button" onClick={() => excluir(c)} aria-label="Excluir" className="rounded-lg border border-[#E2E8EC] p-1.5 text-red-700"><Trash2 size={14} /></button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </Cartao>
+    </>
+  );
+}

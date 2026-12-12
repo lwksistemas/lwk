@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { AlertTriangle, Droplet, Heart, Plus, Smartphone, UserRound } from "lucide-react";
-import { Cartao, ComoParear, COR_SAUDE, LinkPrimario, Titulo } from "@/components/lwk-saude/SaudeShell";
+import { AvisoWhatsApp, Cartao, ComoParear, COR_SAUDE, LinkPrimario, Titulo } from "@/components/lwk-saude/SaudeShell";
 import { mensagemErro, relativo, SaudeAPI, type PessoaPainel } from "@/lib/lwk-saude-api";
 
 /** Sem envio do celular há mais de 1 hora: algo parou (internet, bateria, permissão). */
@@ -50,6 +50,7 @@ export default function PainelSaudePage() {
             </LinkPrimario>
         }
       />
+      <AvisoWhatsApp />
       {erro ? <p className="mb-4 rounded-xl bg-red-50 p-3 text-sm text-red-700">{erro}</p> : null}
       {pessoas === null && !erro ? <p className="text-sm text-gray-500">Carregando…</p> : null}
       {pessoas?.length === 0 ? (

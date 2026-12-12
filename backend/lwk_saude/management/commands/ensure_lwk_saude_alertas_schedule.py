@@ -1,0 +1,18 @@
+from django.core.management.base import BaseCommand
+from django_q.models import Schedule
+
+
+class Command(BaseCommand):
+    help = "Agenda a verificação de alertas do LWK Saúde (a cada 5 minutos)."
+
+    def handle(self, *args, **options):
+        _, criado = Schedule.objects.update_or_create(
+            name="lwk_saude_alertas",
+            defaults={
+                "func": "lwk_saude.alerta_service.verificar_todas",
+                "schedule_type": Schedule.MINUTES,
+                "minutes": 5,
+                "repeats": -1,
+            },
+        )
+        self.stdout.write(self.style.SUCCESS(f"Schedule lwk_saude_alertas {'criado' if criado else 'atualizado'} (5 min)"))

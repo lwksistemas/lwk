@@ -69,6 +69,7 @@ ENSURES = [
     ("ensure_salao_fiscal_config", {}),
     ("ensure_salao_lembrete_schedule", {}),
     ("ensure_tipo_lwk_saude", {}),
+    ("ensure_lwk_saude_alertas_schedule", {}),
     ("ensure_suporte_schema", {}),
     ("verificar_storage_lojas", {}),
     ("setup_security_schedules", {}),

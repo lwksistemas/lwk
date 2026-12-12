@@ -1,11 +1,16 @@
 from django.urls import path
 
 from .views import (
+    AlertaListView,
     CelularMedicoesView,
     CelularParearView,
     CelularStatusView,
+    ContatoDetailView,
+    ContatoListCreateView,
+    ContatoTesteView,
     DispositivoRevogarView,
     PainelView,
+    PessoaDestinosView,
     PessoaDetailView,
     PessoaListCreateView,
     PessoaPareamentoView,
@@ -21,6 +26,11 @@ urlpatterns = [
     path("pessoas/<int:pk>/relatorio-pdf/", PessoaPdfView.as_view(), name="saude-pessoa-pdf"),
     path("pessoas/<int:pk>/pareamento/", PessoaPareamentoView.as_view(), name="saude-pessoa-pareamento"),
     path("dispositivos/<int:pk>/", DispositivoRevogarView.as_view(), name="saude-dispositivo"),
+    path("contatos/", ContatoListCreateView.as_view(), name="saude-contatos"),
+    path("contatos/<int:pk>/", ContatoDetailView.as_view(), name="saude-contato"),
+    path("contatos/<int:pk>/teste/", ContatoTesteView.as_view(), name="saude-contato-teste"),
+    path("pessoas/<int:pk>/destinos/", PessoaDestinosView.as_view(), name="saude-pessoa-destinos"),
+    path("alertas/", AlertaListView.as_view(), name="saude-alertas"),
     # Celular (sem JWT). Prefixo público no SecurityIsolationMiddleware.
     path("celular/parear/", CelularParearView.as_view(), name="saude-celular-parear"),
     path("celular/status/", CelularStatusView.as_view(), name="saude-celular-status"),

@@ -12,8 +12,10 @@ from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from clinica_beleza.pagination import paginate_queryset
 from clinica_beleza.views_base import MSG_ERRO_PDF, GetObjectMixin, resposta_erro_interno
 
+from .contato_service import aplicar_contato, contato_dict, destino_dict, salvar_destinos
 from .dispositivo_service import (
     ErroPareamento,
     contexto_da_loja,
@@ -24,7 +26,7 @@ from .dispositivo_service import (
     receber_medicoes,
     revogar_dispositivo,
 )
-from .models import Dispositivo, PessoaMonitorada
+from .models import NOME_ALERTA, AlertaEnviado, ContatoAlerta, DestinoAlerta, Dispositivo, PessoaMonitorada
 from .permissions import IsSaudeDono, contexto_saude
 from .pessoa_service import aplicar_dados
 from .resumo_service import painel, pessoa_dict, resumo_pessoa
@@ -147,6 +149,116 @@ class DispositivoRevogarView(GetObjectMixin, _DonoView):
             return erro
         revogar_dispositivo(dispositivo)
         return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+# ---------- contatos e alertas ----------
+
+
+def _contatos_qs():
+    return ContatoAlerta.objects.prefetch_related("destinos__pessoa").order_by("-ativo", "nome")
+
+
+class ContatoListCreateView(_DonoView):
+    def get(self, request):
+        return Response([contato_dict(c) for c in _contatos_qs()])
+
+    def post(self, request):
+        contato = ContatoAlerta()
+        erro = aplicar_contato(contato, request.data, parcial=False)
+        if erro:
+            return _erro(erro)
+        contato.save()
+        return Response(contato_dict(_contatos_qs().get(pk=contato.pk)), status=status.HTTP_201_CREATED)
+
+
+class ContatoDetailView(GetObjectMixin, _DonoView):
+    model_class = ContatoAlerta
+    not_found_message = "Contato não encontrado."
+
+    def patch(self, request, pk):
+        contato, erro = self.object_or_404(pk)
+        if erro:
+            return erro
+        mensagem = aplicar_contato(contato, request.data, parcial=True)
+        if mensagem:
+            return _erro(mensagem)
+        contato.save()
+        return Response(contato_dict(_contatos_qs().get(pk=contato.pk)))
+
+    def delete(self, request, pk):
+        contato, erro = self.object_or_404(pk)
+        if erro:
+            return erro
+        contato.delete()
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class ContatoTesteView(GetObjectMixin, _DonoView):
+    """Manda um alerta de teste só para este contato, pelos canais que ele tem."""
+
+    model_class = ContatoAlerta
+    not_found_message = "Contato não encontrado."
+
+    def post(self, request, pk):
+        from .alerta_service import entregar, montar_mensagem
+
+        contato, erro = self.object_or_404(pk)
+        if erro:
+            return erro
+        if not contato.ativo:
+            return _erro("Reative o contato antes de testar.")
+        pessoa = PessoaMonitorada.objects.filter(ativo=True).first() or PessoaMonitorada(nome="pessoa monitorada")
+        destino = DestinoAlerta(contato=contato, por_whatsapp=bool(contato.whatsapp), por_email=bool(contato.email))
+        loja = contexto_saude(request)
+        envios = entregar(loja, [destino], montar_mensagem(pessoa, "teste", conta=loja.nome), "LWK Saúde — alerta de teste")
+        return Response({"envios": envios})
+
+
+class PessoaDestinosView(GetObjectMixin, _DonoView):
+    model_class = PessoaMonitorada
+    not_found_message = "Pessoa não encontrada."
+
+    def _lista(self, pessoa):
+        return [destino_dict(d) for d in DestinoAlerta.objects.filter(pessoa=pessoa).select_related("contato")]
+
+    def get(self, request, pk):
+        pessoa, erro = self.object_or_404(pk)
+        if erro:
+            return erro
+        return Response(self._lista(pessoa))
+
+    def put(self, request, pk):
+        pessoa, erro = self.object_or_404(pk)
+        if erro:
+            return erro
+        dados = request.data if isinstance(request.data, dict) else {}
+        mensagem = salvar_destinos(pessoa, dados.get("destinos"))
+        if mensagem:
+            return _erro(mensagem)
+        return Response(self._lista(pessoa))
+
+
+def _alerta_dict(a: AlertaEnviado) -> dict:
+    return {
+        "id": a.id,
+        "pessoa_id": a.pessoa_id,
+        "pessoa": a.pessoa.nome,
+        "tipo": a.tipo,
+        "tipo_nome": NOME_ALERTA.get(a.tipo, a.tipo),
+        "valor": a.valor,
+        "medido_em": a.medido_em.isoformat() if a.medido_em else None,
+        "criado_em": a.criado_em.isoformat(),
+        "envios": a.envios,
+    }
+
+
+class AlertaListView(_DonoView):
+    def get(self, request):
+        qs = AlertaEnviado.objects.select_related("pessoa").order_by("-criado_em")
+        pessoa_id = request.query_params.get("pessoa")
+        if pessoa_id and str(pessoa_id).isdigit():
+            qs = qs.filter(pessoa_id=int(pessoa_id))
+        return paginate_queryset(qs, request, to_representation=_alerta_dict)
 
 
 # ---------- rotas do celular (sem JWT) ----------

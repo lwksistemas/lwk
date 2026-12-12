@@ -105,6 +105,77 @@ export const SaudeAPI = {
   },
 };
 
+export type ContatoAlerta = {
+  id: number;
+  nome: string;
+  whatsapp: string;
+  email: string;
+  observacoes: string;
+  ativo: boolean;
+  pessoas: string[];
+};
+
+export type DadosContato = Partial<Pick<ContatoAlerta, "nome" | "whatsapp" | "email" | "observacoes" | "ativo">>;
+
+export type DestinoAlerta = {
+  contato_id: number;
+  nome: string;
+  whatsapp: string;
+  email: string;
+  ativo: boolean;
+  ordem: number;
+  por_whatsapp: boolean;
+  por_email: boolean;
+};
+
+export type EnvioAlerta = { contato: string; canal: "whatsapp" | "email"; ok: boolean; erro: string };
+
+export type AlertaSaude = {
+  id: number;
+  pessoa_id: number;
+  pessoa: string;
+  tipo: string;
+  tipo_nome: string;
+  valor: string;
+  medido_em: string | null;
+  criado_em: string;
+  envios: EnvioAlerta[];
+};
+
+export type Paginado<T> = { count: number; page: number; page_size: number; total_pages: number; results: T[] };
+
+export type ConexaoWhatsApp = { connection_status?: string; whatsapp_connection_status?: string; connected_phone?: string };
+
+export const AlertasAPI = {
+  contatos: async () => (await apiClient.get<ContatoAlerta[]>(`${BASE}/contatos/`)).data,
+  criarContato: async (dados: DadosContato) => (await apiClient.post<ContatoAlerta>(`${BASE}/contatos/`, dados)).data,
+  salvarContato: async (id: number, dados: DadosContato) =>
+    (await apiClient.patch<ContatoAlerta>(`${BASE}/contatos/${id}/`, dados)).data,
+  excluirContato: async (id: number) => {
+    await apiClient.delete(`${BASE}/contatos/${id}/`);
+  },
+  testarContato: async (id: number) =>
+    (await apiClient.post<{ envios: EnvioAlerta[] }>(`${BASE}/contatos/${id}/teste/`)).data.envios,
+  destinos: async (pessoaId: number) => (await apiClient.get<DestinoAlerta[]>(`${BASE}/pessoas/${pessoaId}/destinos/`)).data,
+  salvarDestinos: async (pessoaId: number, destinos: Pick<DestinoAlerta, "contato_id" | "por_whatsapp" | "por_email">[]) =>
+    (await apiClient.put<DestinoAlerta[]>(`${BASE}/pessoas/${pessoaId}/destinos/`, { destinos })).data,
+  alertas: async (params: { pessoa?: number; page?: number } = {}) =>
+    (await apiClient.get<Paginado<AlertaSaude>>(`${BASE}/alertas/`, { params: { page_size: 30, ...params } })).data,
+  /** Mesma API de WhatsApp da clínica e do CRM. */
+  whatsapp: async () => (await apiClient.get<ConexaoWhatsApp>("/whatsapp/config/connection/")).data,
+};
+
+export function whatsappConectado(c: ConexaoWhatsApp | null): boolean {
+  return (c?.connection_status || c?.whatsapp_connection_status) === "connected";
+}
+
+export function telefoneBonito(digitos: string): string {
+  const d = digitos.startsWith("55") ? digitos.slice(2) : digitos;
+  if (d.length === 11) return `(${d.slice(0, 2)}) ${d.slice(2, 7)}-${d.slice(7)}`;
+  if (d.length === 10) return `(${d.slice(0, 2)}) ${d.slice(2, 6)}-${d.slice(6)}`;
+  return digitos;
+}
+
 export function mensagemErro(erro: unknown, padrao = "Não foi possível concluir. Tente novamente."): string {
   const dados = (erro as { response?: { data?: { error?: string } } })?.response?.data;
   return dados?.error || padrao;

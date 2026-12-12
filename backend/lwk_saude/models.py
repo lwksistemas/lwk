@@ -51,6 +51,8 @@ class PessoaMonitorada(LojaIsolationMixin, models.Model):
     ativo = models.BooleanField(default=True)
     criado_em = models.DateTimeField(auto_now_add=True)
     atualizado_em = models.DateTimeField(auto_now=True)
+    # Até onde (recebido_em das medições) a verificação de alertas já olhou.
+    alertas_verificados_ate = models.DateTimeField(null=True, blank=True)
 
     objects = LojaIsolationManager()
 
@@ -132,3 +134,70 @@ class Medicao(LojaIsolationMixin, models.Model):
             models.UniqueConstraint(fields=["pessoa", "tipo", "chave"], name="saude_medicao_unica"),
         ]
         indexes = [models.Index(fields=["pessoa", "tipo", "fim"], name="saude_medicao_tipo_fim_idx")]
+
+
+TIPOS_ALERTA = (
+    ("fc_alta", "Frequência cardíaca alta"),
+    ("fc_baixa", "Frequência cardíaca baixa"),
+    ("spo2_baixa", "Oxigenação baixa"),
+    ("sem_sinal", "Celular sem enviar dados"),
+    ("teste", "Alerta de teste"),
+)
+NOME_ALERTA = dict(TIPOS_ALERTA)
+
+
+class ContatoAlerta(LojaIsolationMixin, models.Model):
+    """Quem recebe alertas. Não tem login; cadastrado pelo dono da conta."""
+
+    nome = models.CharField(max_length=120)
+    whatsapp = models.CharField(max_length=20, blank=True, default="")
+    email = models.EmailField(blank=True, default="")
+    observacoes = models.CharField(max_length=200, blank=True, default="")
+    ativo = models.BooleanField(default=True)
+    criado_em = models.DateTimeField(auto_now_add=True)
+
+    objects = LojaIsolationManager()
+
+    class Meta:
+        verbose_name = "Contato de alerta"
+        ordering = ["nome"]
+
+    def __str__(self):
+        return self.nome
+
+
+class DestinoAlerta(LojaIsolationMixin, models.Model):
+    """Contato X pessoa monitorada: canais e ordem de aviso."""
+
+    pessoa = models.ForeignKey(PessoaMonitorada, on_delete=models.CASCADE, related_name="destinos")
+    contato = models.ForeignKey(ContatoAlerta, on_delete=models.CASCADE, related_name="destinos")
+    ordem = models.PositiveSmallIntegerField(default=1)
+    por_whatsapp = models.BooleanField(default=True)
+    por_email = models.BooleanField(default=True)
+
+    objects = LojaIsolationManager()
+
+    class Meta:
+        verbose_name = "Destino de alerta"
+        ordering = ["ordem", "id"]
+        constraints = [models.UniqueConstraint(fields=["pessoa", "contato"], name="saude_destino_unico")]
+
+
+class AlertaEnviado(LojaIsolationMixin, models.Model):
+    """Histórico: o que disparou e como foi cada envio."""
+
+    pessoa = models.ForeignKey(PessoaMonitorada, on_delete=models.CASCADE, related_name="alertas")
+    tipo = models.CharField(max_length=20, choices=TIPOS_ALERTA)
+    valor = models.CharField(max_length=40, blank=True, default="")
+    medido_em = models.DateTimeField(null=True, blank=True)
+    mensagem = models.TextField()
+    # [{"contato": "Ana", "canal": "whatsapp", "ok": true, "erro": ""}, ...]
+    envios = models.JSONField(default=list)
+    criado_em = models.DateTimeField(auto_now_add=True)
+
+    objects = LojaIsolationManager()
+
+    class Meta:
+        verbose_name = "Alerta enviado"
+        ordering = ["-criado_em"]
+        indexes = [models.Index(fields=["pessoa", "tipo", "criado_em"], name="saude_alerta_tipo_idx")]

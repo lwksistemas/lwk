@@ -88,6 +88,15 @@ export type ResumoPessoa = {
   ultimo_contato: string | null;
 };
 
+export type EstatEtapa = { n: number; mediana_min: number; p90_min: number; max_min: number } | null;
+
+export type Sincronizacao = {
+  dias: number;
+  etapas: { chave: string; nome: string }[];
+  tipos: { tipo: string; nome: string; ao_vivo: number; importadas: number; origens: string[]; etapas: Record<string, EstatEtapa> }[];
+  sem_dados: string[];
+};
+
 export type Pareamento = { qr: string; expira_em: string; validade_minutos: number };
 
 export type DadosPessoa = Partial<Omit<PessoaSaude, "id">>;
@@ -102,6 +111,8 @@ export const SaudeAPI = {
     (await apiClient.patch<PessoaSaude>(`${BASE}/pessoas/${id}/`, dados)).data,
   resumo: async (id: number, dias = 7) =>
     (await apiClient.get<ResumoPessoa>(`${BASE}/pessoas/${id}/resumo/`, { params: { dias } })).data,
+  sincronizacao: async (id: number, dias = 7) =>
+    (await apiClient.get<Sincronizacao>(`${BASE}/pessoas/${id}/sincronizacao/`, { params: { dias } })).data,
   parear: async (id: number) => (await apiClient.post<Pareamento>(`${BASE}/pessoas/${id}/pareamento/`)).data,
   revogar: async (dispositivoId: number) => {
     await apiClient.delete(`${BASE}/dispositivos/${dispositivoId}/`);

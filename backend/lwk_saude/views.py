@@ -105,6 +105,21 @@ class PessoaResumoView(GetObjectMixin, _DonoView):
         return Response({"pessoa": pessoa_dict(pessoa), **resumo})
 
 
+class PessoaSincronizacaoView(GetObjectMixin, _DonoView):
+    """Atraso de cada etapa (relógio → Health Connect → app → servidor → alertas), por tipo."""
+
+    model_class = PessoaMonitorada
+    not_found_message = "Pessoa não encontrada."
+
+    def get(self, request, pk):
+        from .resumo_service import sincronizacao
+
+        pessoa, erro = self.object_or_404(pk)
+        if erro:
+            return erro
+        return Response(sincronizacao(pessoa, _dias(request)))
+
+
 class PessoaPdfView(GetObjectMixin, _DonoView):
     model_class = PessoaMonitorada
     not_found_message = "Pessoa não encontrada."
@@ -323,7 +338,11 @@ class CelularMedicoesView(_CelularAutenticadoView):
         def acao(dispositivo):
             return Response(
                 receber_medicoes(
-                    dispositivo, dados.get("medicoes"), str(dados.get("versao_app") or ""), dados.get("bateria"),
+                    dispositivo,
+                    dados.get("medicoes"),
+                    str(dados.get("versao_app") or ""),
+                    dados.get("bateria"),
+                    dados.get("enviado_em"),
                 ),
             )
 

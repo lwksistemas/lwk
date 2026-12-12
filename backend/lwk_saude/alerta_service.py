@@ -49,6 +49,10 @@ def montar_mensagem(pessoa: PessoaMonitorada, tipo: str, valor: str = "", medido
         )
     else:
         corpo = f"Teste de alerta para {pessoa.nome}. Se você recebeu, este contato está configurado corretamente."
+    if medido_em and tipo in ("fc_alta", "fc_baixa", "spo2_baixa"):
+        atraso = int((timezone.now() - medido_em).total_seconds() // 60)
+        if atraso >= 15:
+            corpo += f" A medição foi feita há {atraso} min e chegou com atraso."
     titulo = f"⚠️ LWK Saúde — {NOME_ALERTA.get(tipo, 'Alerta')}"
     rodape = f"Conta: {conta}\n{AVISO}" if conta else AVISO
     return f"{titulo}\n\n{corpo}\n\n{rodape}"
@@ -168,9 +172,9 @@ def _relogio_sem_medir(pessoa, agora):
     if not pessoa.sem_medicao_horas:
         return None
     ultima = (
-        Medicao.objects.filter(pessoa=pessoa, tipo="frequencia_cardiaca", fim__lte=agora)
-        .order_by("-fim")
-        .values_list("fim", flat=True)
+        Medicao.objects.filter(pessoa=pessoa, tipo="frequencia_cardiaca", momento__lte=agora)
+        .order_by("-momento")
+        .values_list("momento", flat=True)
         .first()
     )
     # Sem nenhuma medição ainda: o relógio nem começou; não incomoda os contatos.
@@ -191,28 +195,29 @@ def verificar_pessoa(loja, pessoa: PessoaMonitorada, agora=None) -> list[AlertaE
         pessoa.save(update_fields=["alertas_verificados_ate"])
         return gerados
 
-    # Histórico que chega atrasado (ex.: os 7 dias enviados no pareamento) não vira alerta.
+    recebidas = Medicao.objects.filter(pessoa=pessoa, recebido_em__gt=desde, recebido_em__lte=agora)
+    # Histórico importado no pareamento ou medição antiga que chegou atrasada não vira alerta:
+    # a mensagem daria a entender que está acontecendo agora.
     novas = list(
-        Medicao.objects.filter(
-            pessoa=pessoa,
+        recebidas.filter(
             tipo__in=("frequencia_cardiaca", "spo2"),
-            recebido_em__gt=desde,
-            recebido_em__lte=agora,
-            fim__gte=agora - JANELA_ALERTA,
-        ).only("tipo", "valor", "fim"),
+            importacao=False,
+            momento__gte=agora - JANELA_ALERTA,
+        ).only("tipo", "valor", "momento", "recebido_em"),
     )
+    recebidas.filter(verificado_em__isnull=True).update(verificado_em=agora)
     fc = [m for m in novas if m.tipo == "frequencia_cardiaca"]
     spo2 = [m for m in novas if m.tipo == "spo2"]
     candidatos = []
     alta = _pior([m for m in fc if m.valor > pessoa.fc_maxima], lambda m: m.valor, reverso=True)
     if alta:
-        candidatos.append(("fc_alta", formatar_valor("frequencia_cardiaca", alta.valor), alta.fim))
+        candidatos.append(("fc_alta", formatar_valor("frequencia_cardiaca", alta.valor), alta.momento))
     baixa = _pior([m for m in fc if m.valor < pessoa.fc_minima], lambda m: m.valor)
     if baixa:
-        candidatos.append(("fc_baixa", formatar_valor("frequencia_cardiaca", baixa.valor), baixa.fim))
+        candidatos.append(("fc_baixa", formatar_valor("frequencia_cardiaca", baixa.valor), baixa.momento))
     oxi = _pior([m for m in spo2 if m.valor < pessoa.spo2_minima], lambda m: m.valor)
     if oxi:
-        candidatos.append(("spo2_baixa", formatar_valor("spo2", oxi.valor), oxi.fim))
+        candidatos.append(("spo2_baixa", formatar_valor("spo2", oxi.valor), oxi.momento))
 
     ultimo = (
         Dispositivo.objects.filter(pessoa=pessoa, revogado_em__isnull=True)

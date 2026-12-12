@@ -5,6 +5,7 @@ import { useParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { FileDown, Pencil, QrCode, RefreshCw, Smartphone, X } from "lucide-react";
 import { BateriaTexto } from "@/components/lwk-saude/BateriaTexto";
+import { SincronizacaoPessoa } from "@/components/lwk-saude/SincronizacaoPessoa";
 import { DestinosPessoa } from "@/components/lwk-saude/DestinosPessoa";
 import { GraficoDias, GraficoLinha } from "@/components/lwk-saude/Graficos";
 import { BotaoPrimario, Cartao, ComoParear, COR_SAUDE, Titulo } from "@/components/lwk-saude/SaudeShell";
@@ -253,6 +254,7 @@ export default function PessoaSaudePage() {
         ) : null}
         <GraficoDias dias={resumo.por_dia} />
         <DestinosPessoa pessoaId={pessoa.id} />
+        <SincronizacaoPessoa pessoaId={pessoa.id} dias={dias} />
       </div>
 
       <h2 className="mb-3 mt-6 font-semibold">Medições recebidas ({comDados.length} de {resumo.tipos.length})</h2>

@@ -31,7 +31,9 @@ TIPOS_INTERVALO = frozenset({"passos", "sono", "exercicio", "temp_pele"})
 TOLERANCIA_FUTURO_INTERVALO = timedelta(hours=24)
 # O app manda no máximo 30 dias de histórico no primeiro envio.
 JANELA_PASSADO = timedelta(days=31)
-CAMPOS_ATUALIZAVEIS = ["inicio", "fim", "valor", "valor2", "detalhe", "gravado_no_hc"]
+CAMPOS_ATUALIZAVEIS = ["inicio", "fim", "momento", "valor", "valor2", "detalhe", "gravado_no_hc", "lido_em", "enviado_em"]
+# App antigo não marca a importação: chegou mais de 1 h depois de ir ao Health Connect = histórico.
+LIMITE_IMPORTACAO = timedelta(hours=1)
 
 
 class ErroPareamento(Exception):
@@ -190,6 +192,14 @@ def _medicao_valida(item, agora):
     if fim < inicio or inicio > agora + TOLERANCIA_FUTURO or fim > agora + tolerancia or fim < agora - JANELA_PASSADO:
         return None
     valor2 = _numero(item.get("valor2")) if item.get("valor2") is not None else None
+    gravado = _data(item.get("gravado_no_hc"))
+    referencia = gravado or agora
+    momento = min(fim, referencia)
+    # Importação = dado antigo. Um registro recém-gravado que veio no reenvio do histórico conta como novo.
+    antigo = agora - (gravado or momento) > LIMITE_IMPORTACAO
+    marcado = item.get("importacao")
+    importacao = antigo if not isinstance(marcado, bool) else (marcado and antigo)
+    lido = _data(item.get("lido_em"))
     return {
         "tipo": tipo,
         "chave": chave,
@@ -200,7 +210,10 @@ def _medicao_valida(item, agora):
         "detalhe": _texto(item.get("detalhe"), 120),
         "origem": _texto(item.get("origem"), 80),
         "aparelho": _texto(item.get("aparelho"), 120),
-        "gravado_no_hc": _data(item.get("gravado_no_hc")),
+        "gravado_no_hc": gravado,
+        "momento": momento,
+        "lido_em": lido if lido and lido <= agora + TOLERANCIA_FUTURO else None,
+        "importacao": importacao,
     }
 
 
@@ -236,19 +249,23 @@ def aplicar_bateria(dispositivo: Dispositivo, dados, agora) -> list[str]:
     return campos
 
 
-def receber_medicoes(dispositivo: Dispositivo, itens, versao_app: str = "", bateria=None) -> dict:
+def receber_medicoes(dispositivo: Dispositivo, itens, versao_app: str = "", bateria=None, enviado_em=None) -> dict:
     """Grava as medições novas. Repetidas (mesma pessoa, tipo e chave) são ignoradas."""
     if not isinstance(itens, list):
         raise ErroPareamento("Formato inválido.")
     if len(itens) > MAX_MEDICOES_POR_ENVIO:
         raise ErroPareamento(f"Envie no máximo {MAX_MEDICOES_POR_ENVIO} medições por vez.")
     agora = timezone.now()
+    enviado = _data(enviado_em)
+    if enviado is not None and (enviado > agora + TOLERANCIA_FUTURO or enviado < agora - JANELA_PASSADO):
+        enviado = None
     limpas = []
     vistas = set()
     for item in itens:
         campos = _medicao_valida(item, agora)
         if campos is None:
             continue
+        campos["enviado_em"] = enviado
         chave_unica = (campos["tipo"], campos["chave"])
         if chave_unica in vistas:
             continue
@@ -286,7 +303,7 @@ def receber_medicoes(dispositivo: Dispositivo, itens, versao_app: str = "", bate
     campos_update = ["ultimo_contato_em"]
     dispositivo.ultimo_contato_em = agora
     if novas or atualizadas:
-        mais_recente = min(max(c["fim"] for c in limpas), agora)
+        mais_recente = min(max(c["momento"] for c in limpas), agora)
         if dispositivo.ultima_medicao_em is None or mais_recente > dispositivo.ultima_medicao_em:
             dispositivo.ultima_medicao_em = mais_recente
             campos_update.append("ultima_medicao_em")

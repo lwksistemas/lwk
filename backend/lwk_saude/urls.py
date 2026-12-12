@@ -16,6 +16,7 @@ from .views import (
     PessoaPareamentoView,
     PessoaPdfView,
     PessoaResumoView,
+    PessoaSincronizacaoView,
 )
 
 urlpatterns = [
@@ -30,6 +31,7 @@ urlpatterns = [
     path("contatos/<int:pk>/", ContatoDetailView.as_view(), name="saude-contato"),
     path("contatos/<int:pk>/teste/", ContatoTesteView.as_view(), name="saude-contato-teste"),
     path("pessoas/<int:pk>/destinos/", PessoaDestinosView.as_view(), name="saude-pessoa-destinos"),
+    path("pessoas/<int:pk>/sincronizacao/", PessoaSincronizacaoView.as_view(), name="saude-pessoa-sincronizacao"),
     path("alertas/", AlertaListView.as_view(), name="saude-alertas"),
     # Celular (sem JWT). Prefixo público no SecurityIsolationMiddleware.
     path("celular/parear/", CelularParearView.as_view(), name="saude-celular-parear"),

@@ -8,7 +8,10 @@ from django.utils import timezone
 
 from .models import NOME_TIPO, TIPOS_MEDICAO, UNIDADE_TIPO, Dispositivo, Medicao, PessoaMonitorada
 
-CAMPOS = ("tipo", "inicio", "fim", "valor", "valor2", "detalhe", "origem", "aparelho", "gravado_no_hc", "recebido_em")
+CAMPOS = (
+    "tipo", "inicio", "fim", "momento", "valor", "valor2", "detalhe", "origem", "aparelho",
+    "gravado_no_hc", "lido_em", "enviado_em", "recebido_em", "verificado_em", "importacao",
+)
 
 
 def _num(valor: float, casas: int = 0) -> str:
@@ -60,24 +63,32 @@ def fora_do_limite(pessoa: PessoaMonitorada, tipo: str, valor: float) -> bool:
     return False
 
 
+def _momento(m):
+    return m["momento"] or m["fim"]
+
+
 def _resumo_tipo(pessoa, tipo, linhas) -> dict:
     base = {"tipo": tipo, "nome": NOME_TIPO[tipo], "unidade": UNIDADE_TIPO.get(tipo, "")}
     if not linhas:
         return {**base, "registros": 0}
-    linhas = sorted(linhas, key=lambda m: m["fim"])
+    linhas = sorted(linhas, key=_momento)
     ultima = linhas[-1]
     intervalos = [
-        _minutos(b["fim"] - a["fim"]) for a, b in zip(linhas, linhas[1:], strict=False) if b["fim"] > a["fim"]
+        _minutos(_momento(b) - _momento(a)) for a, b in zip(linhas, linhas[1:], strict=False) if _momento(b) > _momento(a)
     ]
-    atraso_hc = [_minutos(m["gravado_no_hc"] - m["fim"]) for m in linhas if m["gravado_no_hc"] and m["gravado_no_hc"] >= m["fim"]]
-    atraso_servidor = [_minutos(m["recebido_em"] - m["fim"]) for m in linhas if m["recebido_em"] >= m["fim"]]
+    # Velocidade normal: só o que chegou depois do pareamento (a importação inicial distorce).
+    ao_vivo = [m for m in linhas if not m["importacao"]]
+    atraso_hc = [_minutos(m["gravado_no_hc"] - _momento(m)) for m in ao_vivo if m["gravado_no_hc"] and m["gravado_no_hc"] >= _momento(m)]
+    atraso_servidor = [_minutos(m["recebido_em"] - _momento(m)) for m in ao_vivo if m["recebido_em"] >= _momento(m)]
     valores = [m["valor"] for m in linhas]
     numerico = tipo not in ("sono", "exercicio", "passos")
     return {
         **base,
         "registros": len(linhas),
         "primeira": linhas[0]["inicio"].isoformat(),
-        "ultima": ultima["fim"].isoformat(),
+        "ultima": _momento(ultima).isoformat(),
+        "ao_vivo": len(ao_vivo),
+        "importadas": len(linhas) - len(ao_vivo),
         "ultimo_valor": formatar_valor(tipo, ultima["valor"], ultima["valor2"]),
         "minimo": formatar_valor(tipo, min(valores)) if numerico and tipo != "pressao" else None,
         "maximo": formatar_valor(tipo, max(valores)) if numerico and tipo != "pressao" else None,
@@ -96,21 +107,22 @@ def _dias(pessoa, por_tipo, desde, ate) -> list[dict]:
     dia_de = lambda instante: timezone.localtime(instante, fuso).date()  # noqa: E731
     fc = defaultdict(list)
     for m in por_tipo.get("frequencia_cardiaca", []):
-        fc[dia_de(m["fim"])].append(m["valor"])
+        fc[dia_de(_momento(m))].append(m["valor"])
     spo2 = defaultdict(list)
     for m in por_tipo.get("spo2", []):
-        spo2[dia_de(m["fim"])].append(m["valor"])
+        spo2[dia_de(_momento(m))].append(m["valor"])
     # Celular e Samsung Health podem contar os mesmos passos: vale a maior soma entre as origens.
     passos = defaultdict(lambda: defaultdict(float))
     for m in por_tipo.get("passos", []):
-        passos[dia_de(m["fim"])][m["origem"]] += m["valor"]
+        passos[dia_de(_momento(m))][m["origem"]] += m["valor"]
     sono = defaultdict(float)
     for m in por_tipo.get("sono", []):
         sono[dia_de(m["fim"])] += m["valor"]
 
     saida = []
-    dia = dia_de(desde)
     ultimo = dia_de(ate)
+    # "7 dias" = hoje e os 6 anteriores (antes saíam 8 datas).
+    dia = ultimo - timedelta(days=max(1, (ate - desde).days) - 1)
     while dia <= ultimo:
         f, s = fc.get(dia, []), spo2.get(dia, [])
         saida.append({
@@ -133,14 +145,14 @@ MAX_PONTOS = 400
 
 def _serie(linhas) -> list[dict]:
     """Medições no tempo para o gráfico. Muitas amostras viram médias por faixa (com mín. e máx.)."""
-    linhas = sorted(linhas, key=lambda m: m["fim"])
+    linhas = sorted(linhas, key=_momento)
     if len(linhas) <= MAX_PONTOS:
-        return [{"em": m["fim"].isoformat(), "valor": round(m["valor"], 1), "min": round(m["valor"], 1), "max": round(m["valor"], 1)} for m in linhas]
-    inicio, fim = linhas[0]["fim"], linhas[-1]["fim"]
+        return [{"em": _momento(m).isoformat(), "valor": round(m["valor"], 1), "min": round(m["valor"], 1), "max": round(m["valor"], 1)} for m in linhas]
+    inicio, fim = _momento(linhas[0]), _momento(linhas[-1])
     passo = (fim - inicio) / MAX_PONTOS or timedelta(minutes=1)
     faixas = defaultdict(list)
     for m in linhas:
-        faixas[min(MAX_PONTOS - 1, int((m["fim"] - inicio) / passo))].append(m["valor"])
+        faixas[min(MAX_PONTOS - 1, int((_momento(m) - inicio) / passo))].append(m["valor"])
     saida = []
     for i in sorted(faixas):
         v = faixas[i]
@@ -157,7 +169,7 @@ def resumo_pessoa(pessoa: PessoaMonitorada, dias: int = 7) -> dict:
     ate = timezone.now()
     desde = ate - timedelta(days=dias)
     por_tipo = defaultdict(list)
-    for linha in Medicao.objects.filter(pessoa=pessoa, fim__gte=desde).values(*CAMPOS).iterator(chunk_size=2000):
+    for linha in Medicao.objects.filter(pessoa=pessoa, momento__gte=desde).values(*CAMPOS).iterator(chunk_size=2000):
         por_tipo[linha["tipo"]].append(linha)
     tipos = [_resumo_tipo(pessoa, tipo, por_tipo.get(tipo, [])) for tipo, _ in TIPOS_MEDICAO]
     serie_fc = _serie(por_tipo.get("frequencia_cardiaca", []))
@@ -209,9 +221,9 @@ def _ultima(pessoa_ids, tipo):
     """Último valor de um tipo para cada pessoa (uma consulta)."""
     linhas = (
         Medicao.objects.filter(pessoa_id__in=pessoa_ids, tipo=tipo)
-        .order_by("pessoa_id", "-fim")
+        .order_by("pessoa_id", "-momento")
         .distinct("pessoa_id")
-        .values("pessoa_id", "valor", "fim")
+        .values("pessoa_id", "valor", "momento")
     )
     return {m["pessoa_id"]: m for m in linhas}
 
@@ -233,7 +245,7 @@ def painel(pessoas: list[PessoaMonitorada]) -> list[dict]:
     spo2 = _ultima(ids, "spo2")
     desde = timezone.now() - timedelta(hours=24)
     recentes = defaultdict(list)
-    for m in Medicao.objects.filter(pessoa_id__in=ids, tipo__in=("frequencia_cardiaca", "spo2"), fim__gte=desde).values("pessoa_id", "tipo", "valor"):
+    for m in Medicao.objects.filter(pessoa_id__in=ids, tipo__in=("frequencia_cardiaca", "spo2"), momento__gte=desde).values("pessoa_id", "tipo", "valor"):
         recentes[m["pessoa_id"]].append(m)
     saida = []
     for p in pessoas:
@@ -242,8 +254,8 @@ def painel(pessoas: list[PessoaMonitorada]) -> list[dict]:
             **pessoa_dict(p),
             "pareado": p.id in contato,
             "ultimo_contato": ultimo.isoformat() if ultimo else None,
-            "ultima_fc": {"valor": formatar_valor("frequencia_cardiaca", fc[p.id]["valor"]), "em": fc[p.id]["fim"].isoformat()} if p.id in fc else None,
-            "ultima_spo2": {"valor": formatar_valor("spo2", spo2[p.id]["valor"]), "em": spo2[p.id]["fim"].isoformat()} if p.id in spo2 else None,
+            "ultima_fc": {"valor": formatar_valor("frequencia_cardiaca", fc[p.id]["valor"]), "em": fc[p.id]["momento"].isoformat()} if p.id in fc else None,
+            "ultima_spo2": {"valor": formatar_valor("spo2", spo2[p.id]["valor"]), "em": spo2[p.id]["momento"].isoformat()} if p.id in spo2 else None,
             "bateria": baterias.get(p.id),
             "fora_do_limite_24h": sum(1 for m in recentes[p.id] if fora_do_limite(p, m["tipo"], m["valor"])),
         })
@@ -262,4 +274,64 @@ def pessoa_dict(p: PessoaMonitorada) -> dict:
         "bateria_minima": p.bateria_minima,
         "sem_medicao_horas": p.sem_medicao_horas,
         "ativo": p.ativo,
+    }
+
+
+ETAPAS = (
+    ("relogio_ate_hc", "Medição → Health Connect", "momento", "gravado_no_hc"),
+    ("hc_ate_app", "Health Connect → leitura do app", "gravado_no_hc", "lido_em"),
+    ("app_ate_envio", "Leitura → envio do celular", "lido_em", "enviado_em"),
+    ("envio_ate_servidor", "Envio → servidor LWK", "enviado_em", "recebido_em"),
+    ("servidor_ate_alerta", "Servidor → verificação de alertas", "recebido_em", "verificado_em"),
+    ("total", "Medição → servidor (total)", "momento", "recebido_em"),
+)
+
+
+def _estatistica(valores: list[float]) -> dict | None:
+    if not valores:
+        return None
+    s = sorted(valores)
+    return {
+        "n": len(s),
+        "mediana_min": round(median(s), 1),
+        "p90_min": round(s[min(len(s) - 1, int(len(s) * 0.9))], 1),
+        "max_min": round(s[-1], 1),
+    }
+
+
+def sincronizacao(pessoa: PessoaMonitorada, dias: int = 7) -> dict:
+    """Atraso de cada etapa do caminho relógio → servidor, por tipo. Só medições novas (sem a importação)."""
+    desde = timezone.now() - timedelta(days=dias)
+    linhas = list(Medicao.objects.filter(pessoa=pessoa, recebido_em__gte=desde).values(*CAMPOS))
+    por_tipo = defaultdict(list)
+    for m in linhas:
+        por_tipo[m["tipo"]].append(m)
+    tipos = []
+    for tipo, nome in TIPOS_MEDICAO:
+        todas = por_tipo.get(tipo, [])
+        if not todas:
+            continue
+        ao_vivo = [m for m in todas if not m["importacao"]]
+        etapas = {}
+        for chave, _rotulo, de, ate in ETAPAS:
+            valores = []
+            for m in ao_vivo:
+                a = _momento(m) if de == "momento" else m[de]
+                b = m[ate]
+                if a and b and b >= a:
+                    valores.append(_minutos(b - a))
+            etapas[chave] = _estatistica(valores)
+        tipos.append({
+            "tipo": tipo,
+            "nome": nome,
+            "ao_vivo": len(ao_vivo),
+            "importadas": len(todas) - len(ao_vivo),
+            "origens": sorted({m["origem"] or "não informado" for m in todas}),
+            "etapas": etapas,
+        })
+    return {
+        "dias": dias,
+        "etapas": [{"chave": c, "nome": n} for c, n, _, _ in ETAPAS],
+        "tipos": tipos,
+        "sem_dados": [nome for tipo, nome in TIPOS_MEDICAO if tipo not in por_tipo],
     }

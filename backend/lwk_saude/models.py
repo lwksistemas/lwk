@@ -139,7 +139,16 @@ class Medicao(LojaIsolationMixin, models.Model):
     origem = models.CharField(max_length=80, blank=True, default="")
     aparelho = models.CharField(max_length=120, blank=True, default="")
     gravado_no_hc = models.DateTimeField(null=True, blank=True)
+    # Momento real da medição: para intervalos agregados (passos do dia termina 23:59)
+    # é o menor entre o fim e a gravação no Health Connect. Usado em "última medição" e alertas.
+    momento = models.DateTimeField(null=True, blank=True, db_index=True)
+    # Linha do tempo da sincronização (cada etapa, quando o app informa).
+    lido_em = models.DateTimeField(null=True, blank=True)
+    enviado_em = models.DateTimeField(null=True, blank=True)
     recebido_em = models.DateTimeField(auto_now_add=True)
+    verificado_em = models.DateTimeField(null=True, blank=True)
+    # Histórico importado no pareamento: não conta para a velocidade normal nem gera alerta.
+    importacao = models.BooleanField(default=False)
 
     objects = LojaIsolationManager()
 
@@ -149,6 +158,12 @@ class Medicao(LojaIsolationMixin, models.Model):
             models.UniqueConstraint(fields=["pessoa", "tipo", "chave"], name="saude_medicao_unica"),
         ]
         indexes = [models.Index(fields=["pessoa", "tipo", "fim"], name="saude_medicao_tipo_fim_idx")]
+
+    def save(self, *args, **kwargs):
+        if self.momento is None and self.fim is not None:
+            referencia = self.gravado_no_hc
+            self.momento = min(self.fim, referencia) if referencia else self.fim
+        super().save(*args, **kwargs)
 
 
 TIPOS_ALERTA = (

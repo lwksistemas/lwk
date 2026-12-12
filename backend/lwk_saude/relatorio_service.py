@@ -126,12 +126,12 @@ def html_relatorio(loja, pessoa, resumo) -> str:
     if com_dados:
         conclusao = (
             '<div class="conclusao ok"><b>'
-            f'{len(com_dados)} de {len(resumo["tipos"])} medições recebidas no período</b>'
+            f'{len(com_dados)} de {len(resumo["tipos"])} indicadores com dados no período</b>'
             f'Recebidas: {_e(", ".join(t["nome"] for t in com_dados))}.</div>'
         )
     else:
         conclusao = (
-            '<div class="conclusao aviso"><b>Nenhuma medição recebida no período</b>'
+            '<div class="conclusao aviso"><b>Nenhum indicador com dados no período</b>'
             "Confira se o celular está pareado, com internet e com o Samsung Health sincronizando "
             "com o Health Connect.</div>"
         )

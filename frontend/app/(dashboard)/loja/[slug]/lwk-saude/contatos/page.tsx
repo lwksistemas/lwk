@@ -27,7 +27,16 @@ function FormContato({ inicial, aoSalvar, aoCancelar }: { inicial: ContatoAlerta
     e.preventDefault();
     setSalvando(true);
     setErro("");
-    const falha = await aoSalvar({ nome, whatsapp, email, observacoes, ...(inicial ? { ativo } : {}) });
+    // Lê direto dos campos: o preenchimento automático do navegador nem sempre avisa o React.
+    const f = new FormData(e.currentTarget as HTMLFormElement);
+    const campo = (n: string) => String(f.get(n) ?? "");
+    const falha = await aoSalvar({
+      nome: campo("nome"),
+      whatsapp: campo("whatsapp"),
+      email: campo("email"),
+      observacoes: campo("observacoes"),
+      ...(inicial ? { ativo } : {}),
+    });
     if (falha) setErro(falha);
     setSalvando(false);
   }
@@ -44,19 +53,19 @@ function FormContato({ inicial, aoSalvar, aoCancelar }: { inicial: ContatoAlerta
         <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
           <label className="block text-sm">
             <span className="font-medium text-gray-700">Nome</span>
-            <input className={`${ENTRADA} mt-1`} value={nome} onChange={(e) => setNome(e.target.value)} maxLength={120} required />
+            <input className={`${ENTRADA} mt-1`} name="nome" value={nome} onChange={(e) => setNome(e.target.value)} maxLength={120} required />
           </label>
           <label className="block text-sm">
             <span className="font-medium text-gray-700">WhatsApp</span>
-            <input className={`${ENTRADA} mt-1`} value={whatsapp} onChange={(e) => setWhatsapp(e.target.value)} placeholder="(16) 98140-2966" inputMode="tel" />
+            <input className={`${ENTRADA} mt-1`} name="whatsapp" value={whatsapp} onChange={(e) => setWhatsapp(e.target.value)} placeholder="(16) 98140-2966" inputMode="tel" />
           </label>
           <label className="block text-sm">
             <span className="font-medium text-gray-700">E-mail</span>
-            <input type="email" className={`${ENTRADA} mt-1`} value={email} onChange={(e) => setEmail(e.target.value)} />
+            <input type="email" className={`${ENTRADA} mt-1`} name="email" value={email} onChange={(e) => setEmail(e.target.value)} />
           </label>
           <label className="block text-sm">
             <span className="font-medium text-gray-700">Observação</span>
-            <input className={`${ENTRADA} mt-1`} value={observacoes} onChange={(e) => setObservacoes(e.target.value)} maxLength={200} placeholder="Ex.: filha, vizinho" />
+            <input className={`${ENTRADA} mt-1`} name="observacoes" value={observacoes} onChange={(e) => setObservacoes(e.target.value)} maxLength={200} placeholder="Ex.: filha, vizinho" />
           </label>
         </div>
         <p className="text-xs text-gray-500">Informe pelo menos o WhatsApp ou o e-mail. Depois escolha, em cada pessoa monitorada, quem recebe os alertas dela.</p>

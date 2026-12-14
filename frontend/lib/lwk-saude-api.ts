@@ -26,6 +26,8 @@ export type BateriaSaude = {
   relogio_carregando: boolean;
   bateria_relogio_em: string | null;
   relogio_nome: string;
+  /** Código técnico do relógio (ex.: "SM-L340") quando o nome comercial é conhecido. */
+  relogio_modelo?: string;
 };
 
 export type ValorPainel = { valor: string; em: string; origem: string };

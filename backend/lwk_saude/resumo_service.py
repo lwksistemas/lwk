@@ -317,8 +317,19 @@ def bateria_dict(d: Dispositivo) -> dict:
         "bateria_relogio": d.bateria_relogio,
         "relogio_carregando": d.relogio_carregando,
         "bateria_relogio_em": iso(d.bateria_relogio_em),
-        "relogio_nome": d.relogio_nome,
+        "relogio_nome": nome_relogio(d.relogio_nome),
+        "relogio_modelo": d.relogio_nome if nome_relogio(d.relogio_nome) != d.relogio_nome else "",
     }
+
+
+# O relógio informa só o código do modelo (ex.: "SM-L340"); o painel mostra o nome comercial.
+# Só modelos confirmados no aparelho real; os demais aparecem com o código.
+NOMES_RELOGIO = {"SM-L340": "Galaxy Watch9"}
+
+
+def nome_relogio(codigo: str) -> str:
+    codigo = (codigo or "").strip()
+    return NOMES_RELOGIO.get(codigo.upper(), codigo)
 
 
 def _ultima(pessoa_ids, tipo):

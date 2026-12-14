@@ -83,6 +83,7 @@ export function CardRelogio({ d, ultimaDoRelogio, minimo, semMedirHoras }: { d?:
         <div className="min-w-[8rem] flex-1">
           <p className="text-xs text-gray-500">Smartwatch</p>
           <p className="truncate font-semibold">{d?.relogio_nome || "Relógio"}</p>
+          {d?.relogio_modelo ? <p className="truncate text-xs text-gray-500">{d.relogio_modelo}</p> : null}
         </div>
         <Selo texto={s.texto} tipo={s.tipo} />
       </div>

@@ -194,11 +194,28 @@ def _dias(pessoa, por_tipo, desde, ate, alertas=None, quantidade=None) -> list[d
 
 
 MAX_PONTOS = 400
+# Com o período conhecido, as faixas têm largura fixa: 24 h = 5 min, 7 dias = 35 min, 30 dias = 2 h 30.
+FAIXAS_PERIODO = 288
 
 
-def _serie(linhas) -> list[dict]:
+def _serie(linhas, desde=None, ate=None) -> list[dict]:
     """Medições no tempo para o gráfico. Muitas amostras viram médias por faixa (com mín. e máx.)."""
     linhas = sorted(linhas, key=_momento)
+    if desde is not None and ate is not None and len(linhas) > FAIXAS_PERIODO:
+        # O relógio manda uma leitura a cada poucos segundos: sem isto a linha vira um borrão.
+        passo = (ate - desde) / FAIXAS_PERIODO
+        faixas = defaultdict(list)
+        for m in linhas:
+            faixas[max(0, min(FAIXAS_PERIODO - 1, int((_momento(m) - desde) / passo)))].append(m["valor"])
+        return [
+            {
+                "em": (desde + passo * i + passo / 2).isoformat(),
+                "valor": round(sum(v) / len(v), 1),
+                "min": round(min(v), 1),
+                "max": round(max(v), 1),
+            }
+            for i, v in sorted(faixas.items())
+        ]
     if len(linhas) <= MAX_PONTOS:
         return [
             {
@@ -275,8 +292,8 @@ def resumo_pessoa(pessoa: PessoaMonitorada, dias: int = 7, desde=None, ate=None)
     for linha in Medicao.objects.filter(pessoa=pessoa, momento__gte=desde, momento__lte=ate).values(*CAMPOS).iterator(chunk_size=2000):
         por_tipo[linha["tipo"]].append(linha)
     tipos = [_resumo_tipo(pessoa, tipo, por_tipo.get(tipo, [])) for tipo, _ in TIPOS_MEDICAO]
-    serie_fc = _serie(por_tipo.get("frequencia_cardiaca", []))
-    serie_spo2 = _serie(por_tipo.get("spo2", []))
+    serie_fc = _serie(por_tipo.get("frequencia_cardiaca", []), desde, ate)
+    serie_spo2 = _serie(por_tipo.get("spo2", []), desde, ate)
     dispositivos = list(Dispositivo.objects.filter(pessoa=pessoa).order_by("-pareado_em"))
     return {
         "desde": desde.isoformat(),
@@ -287,7 +304,7 @@ def resumo_pessoa(pessoa: PessoaMonitorada, dias: int = 7, desde=None, ate=None)
         "por_dia": _dias(pessoa, por_tipo, desde, ate, _alertas_por_dia(pessoa, desde, ate), dias),
         "serie_fc": serie_fc,
         "serie_spo2": serie_spo2,
-        "series": {t: _serie(por_tipo[t]) for t in TIPOS_SERIE if por_tipo.get(t)},
+        "series": {t: _serie(por_tipo[t], None if t == "pressao" else desde, None if t == "pressao" else ate) for t in TIPOS_SERIE if por_tipo.get(t)},
         "ultimos": _ultimos(pessoa),
         "ultima_do_relogio": (lambda u: u.isoformat() if u else None)(_ultima_do_relogio(pessoa)),
         "dispositivos": [dispositivo_dict(d) for d in dispositivos],

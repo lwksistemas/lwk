@@ -1,8 +1,10 @@
 "use client";
 
 import {
+  Area,
   Bar,
   BarChart,
+  ComposedChart,
   CartesianGrid,
   Legend,
   Line,
@@ -23,6 +25,17 @@ function rotuloTempo(ms: number, dias: number) {
   return d.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" }) + (dias <= 7 ? ` ${String(d.getHours()).padStart(2, "0")}h` : "");
 }
 
+/** Marcas do eixo em horas cheias: 24 h = a cada 3 h, 7 dias = 1 por dia, 30 dias = a cada 5 dias. */
+function marcas(desde: number, ate: number, dias: number): number[] {
+  const passoH = dias <= 1 ? 3 : dias <= 7 ? 24 : 24 * 5;
+  const inicio = new Date(desde);
+  if (passoH >= 24) inicio.setHours(0, 0, 0, 0);
+  else inicio.setHours(Math.ceil(inicio.getHours() / passoH) * passoH, 0, 0, 0);
+  const saida: number[] = [];
+  for (let t = inicio.getTime(); t <= ate; t += passoH * 3_600_000) if (t >= desde) saida.push(t);
+  return saida;
+}
+
 function diaCurto(iso: string) {
   const [, mes, dia] = iso.split("-");
   return `${dia}/${mes}`;
@@ -39,11 +52,18 @@ type PropsLinha = {
   minimo?: number;
   cor?: string;
   vazio: string;
+  /** Quantidade real de medições (o gráfico junta as do relógio em médias). */
+  total?: number;
 };
 
 /** Medições no tempo, com a faixa permitida em verde e os limites tracejados. */
-export function GraficoLinha({ titulo, unidade, serie, desde, ate, dias, maximo, minimo, cor = COR_SAUDE, vazio }: PropsLinha) {
-  const dados = serie.map((p) => ({ t: new Date(p.em).getTime(), valor: p.valor, min: p.min, max: p.max }));
+export function GraficoLinha({ titulo, unidade, serie, desde, ate, dias, maximo, minimo, cor = COR_SAUDE, vazio, total }: PropsLinha) {
+  const dados = serie.map((p) => ({ t: new Date(p.em).getTime(), valor: p.valor, min: p.min, max: p.max, faixa: [p.min, p.max] as [number, number] }));
+  const juntou = dados.some((d) => d.min !== d.max);
+  const qtd = total ?? dados.length;
+  const inicio = new Date(desde).getTime();
+  const fim = new Date(ate).getTime();
+  const largura = dias <= 1 ? "5 min" : dias <= 7 ? "35 min" : "2 h 30";
   const valores = dados.flatMap((d) => [d.min, d.max]);
   const limites = [maximo, minimo].filter((v): v is number => v !== undefined);
   const baixo = Math.floor(Math.min(...valores, ...limites) - 5);
@@ -56,8 +76,9 @@ export function GraficoLinha({ titulo, unidade, serie, desde, ate, dias, maximo,
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <h2 className="font-semibold">{titulo}</h2>
         <p className="text-xs text-gray-500">
-          {dados.length} {dados.length === 1 ? "medição" : "medições"} no período
-          {limites.length ? " · faixa verde = dentro do limite" : ""}
+          {qtd.toLocaleString("pt-BR")} {qtd === 1 ? "medição" : "medições"} no período
+          {juntou ? ` · linha = média a cada ${largura}, sombra = mín. e máx.` : ""}
+          {limites.length ? " · verde = dentro do limite" : ""}
         </p>
       </div>
       <div className="mt-3 h-72">
@@ -65,16 +86,16 @@ export function GraficoLinha({ titulo, unidade, serie, desde, ate, dias, maximo,
           <p className="grid h-full place-items-center text-center text-sm text-gray-500">{vazio}</p>
         ) : (
           <ResponsiveContainer width="100%" height="100%">
-            <LineChart data={dados} margin={{ top: 8, right: 16, bottom: 0, left: -12 }}>
+            <ComposedChart data={dados} margin={{ top: 8, right: 16, bottom: 0, left: -12 }}>
               <CartesianGrid stroke="#E2E8EC" strokeDasharray="3 3" />
               <XAxis
                 dataKey="t"
                 type="number"
                 scale="time"
-                domain={[new Date(desde).getTime(), new Date(ate).getTime()]}
+                domain={[inicio, fim]}
+                ticks={marcas(inicio, fim, dias)}
                 tickFormatter={(v) => rotuloTempo(v, dias)}
                 tick={{ fontSize: 11 }}
-                minTickGap={40}
               />
               <YAxis domain={[baixo, alto]} tick={{ fontSize: 11 }} unit={unidade === "%" ? "%" : ""} />
               {minimo !== undefined && maximo !== undefined ? (
@@ -84,10 +105,13 @@ export function GraficoLinha({ titulo, unidade, serie, desde, ate, dias, maximo,
               {minimo !== undefined ? <ReferenceLine y={minimo} stroke="#2563EB" strokeDasharray="4 4" label={{ value: `mín ${minimo}`, position: "insideBottomRight", fontSize: 11, fill: "#2563EB" }} /> : null}
               <Tooltip
                 labelFormatter={(v) => new Date(Number(v)).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}
-                formatter={(v) => [`${v} ${unidade}`, titulo]}
+                formatter={(v, nome) =>
+                  nome === "faixa" && Array.isArray(v) ? [`${v[0]} a ${v[1]} ${unidade}`, "Mín. e máx."] : [`${v} ${unidade}`, juntou ? "Média" : titulo]
+                }
               />
-              <Line type="monotone" dataKey="valor" stroke={cor} strokeWidth={2} dot={poucos ? { r: 4 } : false} activeDot={{ r: 5 }} isAnimationActive={false} />
-            </LineChart>
+              {juntou ? <Area type="monotone" dataKey="faixa" name="faixa" stroke="none" fill={cor} fillOpacity={0.15} isAnimationActive={false} /> : null}
+              <Line type="monotone" dataKey="valor" stroke={cor} strokeWidth={2} dot={poucos ? { r: 4 } : false} activeDot={{ r: 5 }} isAnimationActive={false} connectNulls={false} />
+            </ComposedChart>
           </ResponsiveContainer>
         )}
       </div>

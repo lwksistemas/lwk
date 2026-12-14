@@ -23,7 +23,8 @@ export default function PessoaSaudePage() {
   const { slug, id } = useParams<{ slug: string; id: string }>();
   const base = `/loja/${slug}/lwk-saude`;
   const pessoaId = Number(id);
-  const [periodo, setPeriodo] = useState<Periodo>({ dias: 7 });
+  // Padrão: últimas 24 h (o que importa no acompanhamento do dia).
+  const [periodo, setPeriodo] = useState<Periodo>({ dias: 1 });
   const [resumo, setResumo] = useState<ResumoPessoa | null>(null);
   const [erro, setErro] = useState("");
   const [pareamento, setPareamento] = useState<Pareamento | null>(null);
@@ -182,11 +183,12 @@ export default function PessoaSaudePage() {
           maximo={pessoa.fc_maxima}
           minimo={pessoa.fc_minima}
           cor="#DC2626"
+          total={resumo.tipos.find((t) => t.tipo === "frequencia_cardiaca")?.registros}
           vazio="Sem frequência cardíaca no período. No Galaxy Wearable, ligue a medição contínua."
         />
         <GraficoSono dias={resumo.por_dia} />
         {serieSpo2.length ? (
-          <GraficoLinha titulo="Oxigenação (SpO2)" unidade="%" serie={serieSpo2} desde={resumo.desde} ate={resumo.ate} dias={resumo.dias} minimo={pessoa.spo2_minima} cor="#0284C7" vazio="" />
+          <GraficoLinha titulo="Oxigenação (SpO2)" unidade="%" total={resumo.tipos.find((t) => t.tipo === "spo2")?.registros} serie={serieSpo2} desde={resumo.desde} ate={resumo.ate} dias={resumo.dias} minimo={pessoa.spo2_minima} cor="#0284C7" vazio="" />
         ) : null}
         {seriePressao.length ? <GraficoPressao serie={seriePressao} desde={resumo.desde} ate={resumo.ate} dias={resumo.dias} /> : null}
         <GraficoPassos dias={resumo.por_dia} />

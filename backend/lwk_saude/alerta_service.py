@@ -1,6 +1,6 @@
 """Alertas do LWK Saúde: verifica as medições novas e avisa os contatos por WhatsApp e e-mail.
 
-Roda no worker a cada 5 minutos (ensure_lwk_saude_alertas_schedule), só nas contas LWK Saúde.
+Roda no worker a cada minuto (ensure_lwk_saude_alertas_schedule), só nas contas LWK Saúde.
 - FC fora do limite e SpO2 abaixo do mínimo: olha só as medições que chegaram desde a última verificação.
 - Sem sinal: celular pareado sem enviar nada há mais de SEM_SINAL.
 O mesmo tipo de alerta da mesma pessoa repete no máximo uma vez a cada INTERVALO_REPETICAO.
@@ -117,18 +117,20 @@ def _enviar_email(email: str, assunto: str, mensagem: str) -> tuple[bool, str]:
 
 
 def entregar(loja, destinos, mensagem: str, assunto: str) -> list[dict]:
-    """Manda a mensagem para cada destino, em ordem. Devolve o resultado de cada envio."""
+    """Manda a mensagem para cada destino, em ordem. Devolve o resultado de cada envio.
+    WhatsApp de todos primeiro (chega na hora); o e-mail é mais lento e vai depois."""
+    ativos = [d for d in destinos if d.contato.ativo]
     config = None
     envios = []
-    for destino in destinos:
+    for destino in ativos:
         contato = destino.contato
-        if not contato.ativo:
-            continue
         if destino.por_whatsapp and contato.whatsapp:
             if config is None:
                 config = _config_whatsapp(loja) or False
             ok, erro = _enviar_whatsapp(config or None, contato.whatsapp, mensagem)
             envios.append({"contato": contato.nome, "canal": "whatsapp", "ok": ok, "erro": erro})
+    for destino in ativos:
+        contato = destino.contato
         if destino.por_email and contato.email:
             ok, erro = _enviar_email(contato.email, assunto, mensagem)
             envios.append({"contato": contato.nome, "canal": "email", "ok": ok, "erro": erro})
@@ -346,7 +348,7 @@ TRAVA_SEGUNDOS = 120
 
 @contextmanager
 def _trava_pessoa(loja_id: int, pessoa_id: int, esperar: float = 0):
-    """Uma verificação por pessoa de cada vez: a imediata e a rodada de 5 min não podem enviar o mesmo alerta duas vezes.
+    """Uma verificação por pessoa de cada vez: a imediata e a rodada de 1 min não podem enviar o mesmo alerta duas vezes.
     Entrega True se pegou a trava."""
     chave = f"lwk_saude:verificando:{loja_id}:{pessoa_id}"
     limite = time.monotonic() + esperar
@@ -374,7 +376,7 @@ def verificar_pessoa_agora(loja_id: int, pessoa_id: int) -> int:
         pessoa = PessoaMonitorada.objects.filter(id=pessoa_id, ativo=True).first()
         if pessoa is None:
             return 0
-        # Se a rodada de 5 min está verificando esta pessoa, espera ela acabar e verifica de novo.
+        # Se a rodada de 1 min está verificando esta pessoa, espera ela acabar e verifica de novo.
         with _trava_pessoa(loja_id, pessoa_id, esperar=60) as livre:
             if not livre:
                 logger.warning("LWK Saúde: verificação imediata sem trava loja=%s pessoa=%s", loja_id, pessoa_id)
@@ -383,7 +385,7 @@ def verificar_pessoa_agora(loja_id: int, pessoa_id: int) -> int:
 
 
 def agendar_verificacao(pessoa: PessoaMonitorada) -> None:
-    """Chama ao gravar medição: não espera a rodada de 5 min para avisar os contatos."""
+    """Chama ao gravar medição: não espera a rodada de 1 min para avisar os contatos."""
     from core.task_queue import enqueue_task
 
     try:
@@ -394,5 +396,5 @@ def agendar_verificacao(pessoa: PessoaMonitorada) -> None:
             pessoa.id,
         )
     except Exception:
-        # A rodada de 5 min continua cobrindo; a medição já está gravada.
+        # A rodada de 1 min continua cobrindo; a medição já está gravada.
         logger.exception("LWK Saúde: não enfileirou verificação imediata pessoa=%s", pessoa.id)

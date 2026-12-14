@@ -352,6 +352,8 @@ def receber_medicoes(
         "atualizadas": atualizadas,
         # O relógio só coleta posição quando o responsável autorizou no painel.
         "localizacao": bool(pessoa.localizacao_ativa),
+        # O relógio confere cada leitura e, fora destes limites, envia na hora (sem esperar os 15 min).
+        "limites": {"fc_maxima": pessoa.fc_maxima, "fc_minima": pessoa.fc_minima, "spo2_minima": pessoa.spo2_minima},
     }
 
 

@@ -3,7 +3,7 @@ from django_q.models import Schedule
 
 
 class Command(BaseCommand):
-    help = "Agenda a verificação de alertas do LWK Saúde (a cada 5 minutos)."
+    help = "Agenda a verificação de alertas do LWK Saúde (a cada minuto: sem sinal, relógio parado e bateria saem na hora)."
 
     def handle(self, *args, **options):
         _, criado = Schedule.objects.update_or_create(
@@ -11,8 +11,8 @@ class Command(BaseCommand):
             defaults={
                 "func": "lwk_saude.alerta_service.verificar_todas",
                 "schedule_type": Schedule.MINUTES,
-                "minutes": 5,
+                "minutes": 1,
                 "repeats": -1,
             },
         )
-        self.stdout.write(self.style.SUCCESS(f"Schedule lwk_saude_alertas {'criado' if criado else 'atualizado'} (5 min)"))
+        self.stdout.write(self.style.SUCCESS(f"Schedule lwk_saude_alertas {'criado' if criado else 'atualizado'} (1 min)"))

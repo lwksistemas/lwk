@@ -206,6 +206,9 @@ class PessoaPressaoView(GetObjectMixin, _DonoView):
         medicao, mensagem = registrar(pessoa, request.data, fonte="manual", usuario=request.user)
         if mensagem:
             return _erro(mensagem)
+        from .alerta_service import agendar_verificacao
+
+        agendar_verificacao(pessoa)
         return Response({"id": medicao.id}, status=status.HTTP_201_CREATED)
 
 
@@ -578,6 +581,9 @@ class CelularPressaoView(_CelularAutenticadoView):
             medicao, mensagem = registrar(dispositivo.pessoa, request.data, fonte="manual", dispositivo=dispositivo)
             if mensagem:
                 return _erro(mensagem)
+            from .alerta_service import agendar_verificacao
+
+            agendar_verificacao(dispositivo.pessoa)
             return Response({"id": medicao.id}, status=status.HTTP_201_CREATED)
 
         return self.executar(request, acao)
@@ -605,6 +611,9 @@ class CelularMedicoesView(_CelularAutenticadoView):
             if isinstance(permitida, bool) and dispositivo.localizacao_permitida is not permitida:
                 dispositivo.localizacao_permitida = permitida
                 dispositivo.save(update_fields=["localizacao_permitida"])
+            from .alerta_service import agendar_verificacao
+
+            agendar_verificacao(dispositivo.pessoa)
             return Response(resultado)
 
         return self.executar(request, acao)

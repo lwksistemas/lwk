@@ -6,8 +6,11 @@ Roda no worker a cada 5 minutos (ensure_lwk_saude_alertas_schedule), só nas con
 O mesmo tipo de alerta da mesma pessoa repete no máximo uma vez a cada INTERVALO_REPETICAO.
 """
 import logging
+import time
+from contextlib import contextmanager
 from datetime import timedelta
 
+from django.core.cache import cache
 from django.utils import timezone
 
 from .models import NOME_ALERTA, AlertaEnviado, DestinoAlerta, Dispositivo, Medicao, PessoaMonitorada
@@ -307,7 +310,9 @@ def verificar_loja(loja) -> int:
         logger.exception("LWK Saúde: limpeza de localizações falhou loja=%s", loja.id)
     for pessoa in PessoaMonitorada.objects.filter(ativo=True):
         try:
-            total += len(verificar_pessoa(loja, pessoa))
+            with _trava_pessoa(loja.id, pessoa.id) as livre:
+                if livre:
+                    total += len(verificar_pessoa(loja, pessoa))
         except Exception:
             logger.exception("LWK Saúde: verificação de alertas falhou loja=%s pessoa=%s", loja.id, pessoa.id)
     return total
@@ -332,3 +337,62 @@ def verificar_todas() -> int:
     if total:
         logger.info("LWK Saúde: %d alerta(s) enviados", total)
     return total
+
+
+# --- Verificação imediata (medição nova) -----------------------------------------------
+
+TRAVA_SEGUNDOS = 120
+
+
+@contextmanager
+def _trava_pessoa(loja_id: int, pessoa_id: int, esperar: float = 0):
+    """Uma verificação por pessoa de cada vez: a imediata e a rodada de 5 min não podem enviar o mesmo alerta duas vezes.
+    Entrega True se pegou a trava."""
+    chave = f"lwk_saude:verificando:{loja_id}:{pessoa_id}"
+    limite = time.monotonic() + esperar
+    pegou = cache.add(chave, 1, TRAVA_SEGUNDOS)
+    while not pegou and time.monotonic() < limite:
+        time.sleep(0.5)
+        pegou = cache.add(chave, 1, TRAVA_SEGUNDOS)
+    try:
+        yield pegou
+    finally:
+        if pegou:
+            cache.delete(chave)
+
+
+def verificar_pessoa_agora(loja_id: int, pessoa_id: int) -> int:
+    """Tarefa da fila: verifica uma pessoa logo após chegar medição (pressão manual, relógio, celular)."""
+    from superadmin.models import Loja
+
+    from .dispositivo_service import contexto_da_loja
+
+    loja = Loja.objects.filter(id=loja_id).first()
+    if loja is None:
+        return 0
+    with contexto_da_loja(loja):
+        pessoa = PessoaMonitorada.objects.filter(id=pessoa_id, ativo=True).first()
+        if pessoa is None:
+            return 0
+        # Se a rodada de 5 min está verificando esta pessoa, espera ela acabar e verifica de novo.
+        with _trava_pessoa(loja_id, pessoa_id, esperar=60) as livre:
+            if not livre:
+                logger.warning("LWK Saúde: verificação imediata sem trava loja=%s pessoa=%s", loja_id, pessoa_id)
+                return 0
+            return len(verificar_pessoa(loja, pessoa))
+
+
+def agendar_verificacao(pessoa: PessoaMonitorada) -> None:
+    """Chama ao gravar medição: não espera a rodada de 5 min para avisar os contatos."""
+    from core.task_queue import enqueue_task
+
+    try:
+        enqueue_task(
+            f"lwk-saude-alerta-{pessoa.loja_id}-{pessoa.id}",
+            "lwk_saude.alerta_service.verificar_pessoa_agora",
+            pessoa.loja_id,
+            pessoa.id,
+        )
+    except Exception:
+        # A rodada de 5 min continua cobrindo; a medição já está gravada.
+        logger.exception("LWK Saúde: não enfileirou verificação imediata pessoa=%s", pessoa.id)

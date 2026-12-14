@@ -124,6 +124,9 @@ class Dispositivo(LojaIsolationMixin, models.Model):
     # Um aviso por descarga: volta a valer quando a bateria sobe ou começa a carregar.
     alerta_bateria_celular_enviado = models.BooleanField(default=False)
     alerta_bateria_relogio_enviado = models.BooleanField(default=False)
+    # Um aviso de "sem comunicação" por parada; volta a valer quando o aparelho fala de novo.
+    alerta_sem_sinal_enviado = models.BooleanField(default=False)
+    sem_sinal_desde = models.DateTimeField(null=True, blank=True)
 
     objects = LojaIsolationManager()
 
@@ -202,19 +205,29 @@ class Medicao(LojaIsolationMixin, models.Model):
 
 
 TIPOS_ALERTA = (
+    # Saúde e segurança
+    ("queda", "Possível queda"),
     ("fc_alta", "Frequência cardíaca alta"),
     ("fc_baixa", "Frequência cardíaca baixa"),
-    ("spo2_baixa", "Oxigenação baixa"),
-    ("sem_sinal", "Celular sem enviar dados"),
+    ("spo2_baixa", "Oxigenação abaixo do limite"),
     ("pa_alta", "Pressão arterial alta"),
     ("pa_baixa", "Pressão arterial baixa"),
-    ("bateria_relogio", "Bateria do relógio baixa"),
-    ("bateria_celular", "Bateria do celular baixa"),
-    ("sem_medicao", "Relógio sem medir"),
-    ("queda", "Possível queda"),
-    ("fora_area", "Saiu da área segura"),
-    ("voltou_area", "Voltou para a área segura"),
-    ("teste", "Alerta de teste"),
+    # Técnicos
+    ("celular_sem_sinal", "Celular sem comunicação"),
+    ("relogio_sem_sinal", "Relógio sem comunicação"),
+    ("sem_comunicacao", "Monitoramento sem comunicação"),
+    ("sem_sinal", "Sem comunicação"),  # alertas antigos (antes de separar celular e relógio)
+    ("sem_medicao", "Relógio sem medições"),
+    ("bateria_celular", "Bateria baixa do celular"),
+    ("bateria_relogio", "Bateria baixa do relógio"),
+    # Localização
+    ("fora_area", "Saída da área segura"),
+    ("voltou_area", "Retorno à área segura"),
+    # Informativos
+    ("comunicacao_ok", "Comunicação restabelecida"),
+    ("medicao_ok", "Medições restabelecidas"),
+    ("bateria_ok", "Bateria restabelecida"),
+    ("teste", "Mensagem de teste"),
 )
 NOME_ALERTA = dict(TIPOS_ALERTA)
 

@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
-import { HeartPulse, MapPin, Wrench } from "lucide-react";
+import { CircleCheck, HeartPulse, MapPin, Wrench } from "lucide-react";
 import { usePessoas } from "@/components/lwk-saude/EscolherPessoa";
 import { FiltroPeriodo } from "@/components/lwk-saude/pessoa/FiltroPeriodo";
 import { quando } from "@/components/lwk-saude/pessoa/situacao";
@@ -15,20 +15,28 @@ const TIPOS = {
   saude: [
     ["fc_alta", "Frequência cardíaca alta"],
     ["fc_baixa", "Frequência cardíaca baixa"],
-    ["spo2_baixa", "Oxigenação baixa"],
+    ["spo2_baixa", "Oxigenação abaixo do limite"],
     ["pa_alta", "Pressão arterial alta"],
     ["pa_baixa", "Pressão arterial baixa"],
     ["queda", "Possível queda"],
   ],
   seguranca: [
-    ["fora_area", "Saiu da área segura"],
-    ["voltou_area", "Voltou para a área segura"],
+    ["fora_area", "Saída da área segura"],
+    ["voltou_area", "Retorno à área segura"],
   ],
   tecnico: [
-    ["sem_sinal", "Celular ou relógio sem enviar dados"],
-    ["sem_medicao", "Relógio sem medir"],
-    ["bateria_celular", "Bateria do celular baixa"],
-    ["bateria_relogio", "Bateria do relógio baixa"],
+    ["celular_sem_sinal", "Celular sem comunicação"],
+    ["relogio_sem_sinal", "Relógio sem comunicação"],
+    ["sem_comunicacao", "Monitoramento sem comunicação"],
+    ["sem_medicao", "Relógio sem medições"],
+    ["bateria_celular", "Bateria baixa do celular"],
+    ["bateria_relogio", "Bateria baixa do relógio"],
+    ["sem_sinal", "Sem comunicação (antigo)"],
+  ],
+  informativo: [
+    ["comunicacao_ok", "Comunicação restabelecida"],
+    ["medicao_ok", "Medições restabelecidas"],
+    ["bateria_ok", "Bateria restabelecida"],
   ],
 } as const;
 
@@ -50,7 +58,7 @@ export default function AlertasSaudePage() {
   const { slug } = useParams<{ slug: string }>();
   const { pessoas, escolhida, escolher } = usePessoas();
   const [todas, setTodas] = useState(true);
-  const [categoria, setCategoria] = useState<"saude" | "seguranca" | "tecnico">("saude");
+  const [categoria, setCategoria] = useState<keyof typeof TIPOS>("saude");
   const [periodo, setPeriodo] = useState<Periodo>({ dias: 7 });
   const [tipo, setTipo] = useState("");
   const [canal, setCanal] = useState("");
@@ -136,10 +144,10 @@ export default function AlertasSaudePage() {
 
   return (
     <>
-      <Titulo titulo="Alertas" subtitulo="O sistema confere as medições a cada 5 minutos. Medições antigas que chegam atrasadas não geram alerta." />
+      <Titulo titulo="Alertas" subtitulo="O sistema confere cada medição assim que ela chega (e a cada minuto os avisos por tempo). Medições antigas que chegam atrasadas não geram alerta." />
       <AvisoWhatsApp />
-      <div className="mb-3 flex gap-1 rounded-xl bg-white p-1 ring-1 ring-[#E2E8EC] sm:w-fit">
-        {([["saude", "Saúde", HeartPulse], ["seguranca", "Localização", MapPin], ["tecnico", "Técnicos", Wrench]] as const).map(([chave, nome, Icone]) => (
+      <div className="mb-3 flex gap-1 overflow-x-auto rounded-xl bg-white p-1 ring-1 ring-[#E2E8EC] sm:w-fit">
+        {([["saude", "Saúde", HeartPulse], ["seguranca", "Localização", MapPin], ["tecnico", "Técnicos", Wrench], ["informativo", "Informativos", CircleCheck]] as const).map(([chave, nome, Icone]) => (
           <button
             key={chave}
             type="button"

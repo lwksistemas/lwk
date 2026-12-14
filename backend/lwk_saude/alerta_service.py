@@ -2,7 +2,9 @@
 
 Roda no worker a cada minuto (ensure_lwk_saude_alertas_schedule), só nas contas LWK Saúde.
 - FC fora do limite e SpO2 abaixo do mínimo: olha só as medições que chegaram desde a última verificação.
-- Sem sinal: celular pareado sem enviar nada há mais de SEM_SINAL.
+- Sem comunicação: cada aparelho (celular, relógio) avisa uma vez; os dois parados viram um aviso só.
+- Restabelecimento: comunicação, medições e bateria voltando avisam os contatos (tipos *_ok).
+Texto e HTML das mensagens: mensagem_service.
 O mesmo tipo de alerta da mesma pessoa repete no máximo uma vez a cada INTERVALO_REPETICAO.
 """
 import logging
@@ -13,7 +15,7 @@ from datetime import timedelta
 from django.core.cache import cache
 from django.utils import timezone
 
-from .models import NOME_ALERTA, AlertaEnviado, DestinoAlerta, Dispositivo, Medicao, PessoaMonitorada
+from .models import AlertaEnviado, DestinoAlerta, Dispositivo, Medicao, PessoaMonitorada
 from .resumo_service import formatar_valor, pressao_fora
 
 logger = logging.getLogger(__name__)
@@ -22,64 +24,13 @@ SEM_SINAL = timedelta(hours=1)
 INTERVALO_REPETICAO = timedelta(minutes=30)
 # Só medições feitas na última hora geram alerta.
 JANELA_ALERTA = timedelta(hours=1)
-AVISO = "Este aviso é automático e não substitui atendimento médico. Em emergência, ligue 192 (SAMU)."
-AVISO_AREA = "Este aviso é automático; a posição do relógio pode ter erro de alguns metros. Em emergência, ligue 190 (Polícia)."
-
-
-def _hora(instante) -> str:
-    return timezone.localtime(instante).strftime("%d/%m às %H:%M") if instante else ""
-
-
 def montar_mensagem(
-    pessoa: PessoaMonitorada, tipo: str, valor: str = "", medido_em=None, conta: str = "", mapa: str = "", endereco: str = "",
+    pessoa: PessoaMonitorada, tipo: str, valor: str = "", medido_em=None, conta: str = "", mapa: str = "", endereco: str = "", extra=None,
 ) -> str:
-    if tipo == "fc_alta":
-        corpo = f"Frequência cardíaca de {pessoa.nome} em {valor} ({_hora(medido_em)}). Limite máximo: {pessoa.fc_maxima} bpm."
-    elif tipo == "fc_baixa":
-        corpo = f"Frequência cardíaca de {pessoa.nome} em {valor} ({_hora(medido_em)}). Limite mínimo: {pessoa.fc_minima} bpm."
-    elif tipo == "spo2_baixa":
-        corpo = f"Oxigenação (SpO2) de {pessoa.nome} em {valor} ({_hora(medido_em)}). Mínimo configurado: {pessoa.spo2_minima}%."
-    elif tipo == "sem_sinal":
-        corpo = (
-            f"O celular ou o relógio de {pessoa.nome} não envia dados desde {_hora(medido_em)}. "
-            "Pode ser bateria, internet ou o app fechado."
-        )
-    elif tipo == "queda":
-        corpo = (
-            f"O relógio de {pessoa.nome} detectou uma possível queda ({_hora(medido_em)}). "
-            "Tente falar com a pessoa agora."
-        )
-    elif tipo == "fora_area":
-        corpo = f"{pessoa.nome} saiu da área segura: está a cerca de {valor} ({_hora(medido_em)})."
-    elif tipo == "voltou_area":
-        corpo = f"{pessoa.nome} voltou para a área segura {valor} ({_hora(medido_em)})."
-    elif tipo == "pa_alta":
-        corpo = f"Pressão arterial de {pessoa.nome} em {valor} ({_hora(medido_em)}), acima do limite configurado."
-    elif tipo == "pa_baixa":
-        corpo = f"Pressão arterial de {pessoa.nome} em {valor} ({_hora(medido_em)}), abaixo do limite configurado."
-    elif tipo == "bateria_relogio":
-        corpo = f"O relógio de {pessoa.nome} está com {valor} de bateria. Lembre {pessoa.nome} de colocar para carregar."
-    elif tipo == "bateria_celular":
-        corpo = f"O celular de {pessoa.nome} está com {valor} de bateria. Sem o celular ligado, os dados do relógio não chegam."
-    elif tipo == "sem_medicao":
-        corpo = (
-            f"O relógio de {pessoa.nome} não registra frequência cardíaca desde {_hora(medido_em)}. "
-            "Pode estar descarregado, fora do pulso ou longe do celular."
-        )
-    else:
-        corpo = f"Teste de alerta para {pessoa.nome}. Se você recebeu, este contato está configurado corretamente."
-    if medido_em and tipo in ("fc_alta", "fc_baixa", "spo2_baixa", "pa_alta", "pa_baixa"):
-        atraso = int((timezone.now() - medido_em).total_seconds() // 60)
-        if atraso >= 15:
-            corpo += f" A medição foi feita há {atraso} min e chegou com atraso."
-    if endereco:
-        corpo += f"\nEndereço aproximado: {endereco}"
-    if mapa:
-        corpo += f"\nMapa: {mapa}"
-    titulo = f"{'✅' if tipo == 'voltou_area' else '⚠️'} LWK Saúde — {NOME_ALERTA.get(tipo, 'Alerta')}"
-    aviso = AVISO_AREA if tipo in ("fora_area", "voltou_area") else AVISO
-    rodape = f"Conta: {conta}\n{aviso}" if conta else aviso
-    return f"{titulo}\n\n{corpo}\n\n{rodape}"
+    """Texto do WhatsApp (padrão LWK Saúde)."""
+    from .mensagem_service import construir, texto_whatsapp
+
+    return texto_whatsapp(construir(pessoa, tipo, valor, medido_em, conta, mapa, endereco, extra))
 
 
 def _config_whatsapp(loja):
@@ -105,18 +56,19 @@ def _enviar_whatsapp(config, telefone: str, mensagem: str) -> tuple[bool, str]:
         return False, "Falha ao enviar pelo WhatsApp."
 
 
-def _enviar_email(email: str, assunto: str, mensagem: str) -> tuple[bool, str]:
+def _enviar_email(email: str, assunto: str, mensagem: str, html: str | None = None) -> tuple[bool, str]:
     try:
         from core.email_delivery import send_system_mail
 
-        send_system_mail(assunto, mensagem, [email], fail_silently=False)
+        # Texto do WhatsApp sem os asteriscos como alternativa ao HTML.
+        send_system_mail(assunto, mensagem.replace("*", ""), [email], html_message=html, fail_silently=False)
         return True, ""
     except Exception as exc:
         logger.warning("LWK Saúde: e-mail para %s falhou: %s", email, exc)
         return False, "Falha ao enviar o e-mail."
 
 
-def entregar(loja, destinos, mensagem: str, assunto: str) -> list[dict]:
+def entregar(loja, destinos, mensagem: str, assunto: str, html: str | None = None) -> list[dict]:
     """Manda a mensagem para cada destino, em ordem. Devolve o resultado de cada envio.
     WhatsApp de todos primeiro (chega na hora); o e-mail é mais lento e vai depois."""
     ativos = [d for d in destinos if d.contato.ativo]
@@ -132,7 +84,7 @@ def entregar(loja, destinos, mensagem: str, assunto: str) -> list[dict]:
     for destino in ativos:
         contato = destino.contato
         if destino.por_email and contato.email:
-            ok, erro = _enviar_email(contato.email, assunto, mensagem)
+            ok, erro = _enviar_email(contato.email, assunto, mensagem, html)
             envios.append({"contato": contato.nome, "canal": "email", "ok": ok, "erro": erro})
     return envios
 
@@ -141,17 +93,19 @@ def _recente(pessoa, tipo, agora) -> bool:
     return AlertaEnviado.objects.filter(pessoa=pessoa, tipo=tipo, criado_em__gte=agora - INTERVALO_REPETICAO).exists()
 
 
-def disparar(loja, pessoa, tipo, valor="", medido_em=None, destinos=None, recebido_em=None) -> AlertaEnviado:
+def disparar(loja, pessoa, tipo, valor="", medido_em=None, destinos=None, recebido_em=None, extra=None) -> AlertaEnviado:
+    from .mensagem_service import assunto as assunto_de, construir, html_email, texto_whatsapp
+
     if destinos is None:
         destinos = list(DestinoAlerta.objects.filter(pessoa=pessoa).select_related("contato"))
     # "texto|link do mapa|endereço": link e endereço vão só na mensagem.
     valor, _, resto = (valor or "").partition("|")
     mapa, _, endereco = resto.partition("|")
-    mensagem = montar_mensagem(pessoa, tipo, valor, medido_em, getattr(loja, "nome", ""), mapa, endereco)
-    assunto = f"LWK Saúde — {NOME_ALERTA.get(tipo, 'Alerta')}: {pessoa.nome}"
-    envios = entregar(loja, destinos, mensagem, assunto)
+    m = construir(pessoa, tipo, valor, medido_em, getattr(loja, "nome", ""), mapa, endereco, extra)
+    mensagem = texto_whatsapp(m)
+    envios = entregar(loja, destinos, mensagem, assunto_de(m, pessoa.nome), html_email(m))
     alerta = AlertaEnviado(
-        pessoa=pessoa, tipo=tipo, valor=valor, medido_em=medido_em, recebido_em=recebido_em, mensagem=mensagem, envios=envios,
+        pessoa=pessoa, tipo=tipo, valor=valor[:80], medido_em=medido_em, recebido_em=recebido_em, mensagem=mensagem, envios=envios,
     )
     alerta.save()
     return alerta
@@ -172,7 +126,7 @@ def _alertas_bateria(pessoa, agora):
     """Devolve ([(tipo, valor, em)], [(dispositivo, campos)]).
 
     Um aviso por descarga: depois de avisar, só avisa de novo quando a bateria subir
-    MARGEM_BATERIA acima do mínimo ou o aparelho for para a tomada.
+    MARGEM_BATERIA acima do mínimo (aí sai também o "bateria restabelecida").
     """
     alertas, salvar = [], []
     if not pessoa.bateria_minima:
@@ -193,16 +147,114 @@ def _alertas_bateria(pessoa, agora):
             if tipo == "bateria_celular" and d.tipo == "relogio":
                 continue
             ja_avisou = getattr(d, flag)
-            if ja_avisou and (carregando or nivel >= pessoa.bateria_minima + MARGEM_BATERIA):
+            extra = {"dispositivo": _nome_aparelho(d, "relogio" if tipo == "bateria_relogio" else "celular")}
+            recente = agora - em <= BATERIA_VALIDA
+            if ja_avisou and nivel >= pessoa.bateria_minima + MARGEM_BATERIA:
+                # Voltou acima do limite (com margem): avisa que normalizou.
                 setattr(d, flag, False)
                 mudou.append(flag)
-            elif not ja_avisou and not carregando and nivel < pessoa.bateria_minima and agora - em <= BATERIA_VALIDA:
+                if recente:
+                    alertas.append(("bateria_ok", f"{nivel}%", em, None, extra))
+            elif not ja_avisou and not carregando and nivel < pessoa.bateria_minima and recente:
                 setattr(d, flag, True)
                 mudou.append(flag)
-                alertas.append((tipo, f"{nivel}%", em))
+                alertas.append((tipo, f"{nivel}%", em, None, extra))
         if mudou:
             salvar.append((d, mudou))
     return alertas, salvar
+
+
+def _nome_aparelho(d: Dispositivo, qual: str) -> str:
+    """Nome para a mensagem: o do aparelho ou, no relógio que passa pelo celular, o do relógio."""
+    if qual == "relogio" and d.tipo != "relogio":
+        return d.relogio_nome or "relógio"
+    return d.nome or d.modelo or ("relógio" if qual == "relogio" else "celular")
+
+
+def _situacao(d: Dispositivo | None, agora) -> str:
+    from .mensagem_service import data_hora
+
+    if d is None:
+        return "não pareado"
+    if d.ultimo_contato_em and agora - d.ultimo_contato_em <= SEM_SINAL:
+        return f"comunicando normalmente (última comunicação {data_hora(d.ultimo_contato_em)})"
+    return f"também sem comunicação desde {data_hora(d.ultimo_contato_em)}"
+
+
+def _alertas_comunicacao(pessoa, agora):
+    """Devolve ([candidatos], [(dispositivo, campos)]).
+
+    Um aviso por aparelho que parou; se todos os aparelhos pararam, um aviso só ("sem_comunicacao").
+    Quando o aparelho volta, sai "comunicacao_ok" com o tempo total sem comunicação.
+    """
+    from .mensagem_service import data_hora
+
+    dispositivos = list(Dispositivo.objects.filter(pessoa=pessoa, revogado_em__isnull=True).exclude(ultimo_contato_em__isnull=True))
+    alertas, salvar = [], []
+    celular = next((d for d in dispositivos if d.tipo != "relogio"), None)
+    relogio = next((d for d in dispositivos if d.tipo == "relogio"), None)
+    parados = [d for d in dispositivos if agora - d.ultimo_contato_em > SEM_SINAL]
+    for d in dispositivos:
+        if d.alerta_sem_sinal_enviado and d not in parados:
+            qual = "relogio" if d.tipo == "relogio" else "celular"
+            alertas.append((
+                "comunicacao_ok", qual, d.ultimo_contato_em, None,
+                {"aparelho": "relógio" if qual == "relogio" else "celular", "desde": d.sem_sinal_desde},
+            ))
+            d.alerta_sem_sinal_enviado = False
+            d.sem_sinal_desde = None
+            salvar.append((d, ["alerta_sem_sinal_enviado", "sem_sinal_desde"]))
+    novos = [d for d in parados if not d.alerta_sem_sinal_enviado]
+    if not novos:
+        return alertas, salvar
+    if len(dispositivos) > 1 and len(parados) == len(dispositivos):
+        alertas.append((
+            "sem_comunicacao", "", max(d.ultimo_contato_em for d in dispositivos), None,
+            {"celular_em": celular.ultimo_contato_em if celular else None, "relogio_em": relogio.ultimo_contato_em if relogio else None},
+        ))
+    else:
+        for d in novos:
+            if d.tipo == "relogio":
+                bateria = f"{d.bateria_relogio}% em {data_hora(d.bateria_relogio_em)}" if d.bateria_relogio is not None else ""
+                alertas.append(("relogio_sem_sinal", "", d.ultimo_contato_em, None, {"bateria": bateria, "outro": _situacao(celular, agora)}))
+            else:
+                alertas.append(("celular_sem_sinal", "", d.ultimo_contato_em, None, {"outro": _situacao(relogio, agora) if relogio else ""}))
+    for d in novos:
+        d.alerta_sem_sinal_enviado = True
+        d.sem_sinal_desde = d.ultimo_contato_em
+        salvar.append((d, ["alerta_sem_sinal_enviado", "sem_sinal_desde"]))
+    return alertas, salvar
+
+
+def _medicao_restabelecida(pessoa):
+    """("medicao_ok", ...) quando chega frequência depois de um aviso "relógio sem medições"."""
+    aviso = AlertaEnviado.objects.filter(pessoa=pessoa, tipo="sem_medicao").order_by("-criado_em").first()
+    if aviso is None or AlertaEnviado.objects.filter(pessoa=pessoa, tipo="medicao_ok", criado_em__gt=aviso.criado_em).exists():
+        return None
+    nova = (
+        Medicao.objects.filter(pessoa=pessoa, tipo="frequencia_cardiaca", recebido_em__gt=aviso.criado_em)
+        .order_by("-momento")
+        .first()
+    )
+    if nova is None:
+        return None
+    return ("medicao_ok", formatar_valor("frequencia_cardiaca", nova.valor), nova.momento, nova.recebido_em, {"desde": aviso.medido_em})
+
+
+def _limite_pressao(pessoa, tipo, sistolica, diastolica) -> str:
+    partes = []
+    if tipo == "pa_alta":
+        if pessoa.pa_sistolica_max and sistolica > pessoa.pa_sistolica_max:
+            partes.append(f"sistólica acima de {pessoa.pa_sistolica_max} mmHg")
+        if pessoa.pa_diastolica_max and diastolica and diastolica > pessoa.pa_diastolica_max:
+            partes.append(f"diastólica acima de {pessoa.pa_diastolica_max} mmHg")
+    else:
+        if pessoa.pa_sistolica_min and sistolica < pessoa.pa_sistolica_min:
+            partes.append(f"sistólica abaixo de {pessoa.pa_sistolica_min} mmHg")
+        if pessoa.pa_diastolica_min and diastolica and diastolica < pessoa.pa_diastolica_min:
+            partes.append(f"diastólica abaixo de {pessoa.pa_diastolica_min} mmHg")
+    texto = " e ".join(partes)
+    return texto[:1].upper() + texto[1:]
 
 
 def _relogio_sem_medir(pessoa, agora):
@@ -241,7 +293,7 @@ def verificar_pessoa(loja, pessoa: PessoaMonitorada, agora=None) -> list[AlertaE
             tipo__in=("frequencia_cardiaca", "spo2", "pressao"),
             importacao=False,
             momento__gte=agora - JANELA_ALERTA,
-        ).only("tipo", "valor", "valor2", "momento", "recebido_em"),
+        ).only("tipo", "valor", "valor2", "momento", "recebido_em", "origem"),
     )
     recebidas.filter(verificado_em__isnull=True).update(verificado_em=agora)
     fc = [m for m in novas if m.tipo == "frequencia_cardiaca"]
@@ -259,8 +311,11 @@ def verificar_pessoa(loja, pessoa: PessoaMonitorada, agora=None) -> list[AlertaE
     for m in sorted((m for m in novas if m.tipo == "pressao"), key=lambda m: m.valor, reverse=True):
         tipo_pa = pressao_fora(pessoa, m.valor, m.valor2)
         if tipo_pa and not any(c[0] == tipo_pa for c in candidatos):
-            candidatos.append((tipo_pa, formatar_valor("pressao", m.valor, m.valor2), m.momento, m.recebido_em))
+            extra = {"limite": _limite_pressao(pessoa, tipo_pa, m.valor, m.valor2), "origem": m.origem}
+            candidatos.append((tipo_pa, formatar_valor("pressao", m.valor, m.valor2), m.momento, m.recebido_em, extra))
 
+    alertas_comunicacao, dispositivos_salvar = _alertas_comunicacao(pessoa, agora)
+    candidatos += alertas_comunicacao
     ultimo = (
         Dispositivo.objects.filter(pessoa=pessoa, revogado_em__isnull=True)
         .exclude(ultimo_contato_em__isnull=True)
@@ -268,19 +323,18 @@ def verificar_pessoa(loja, pessoa: PessoaMonitorada, agora=None) -> list[AlertaE
         .values_list("ultimo_contato_em", flat=True)
         .first()
     )
-    if ultimo and agora - ultimo > SEM_SINAL:
-        # Um aviso por "queda": só repete se o celular voltou e caiu de novo.
-        ja_avisado = AlertaEnviado.objects.filter(pessoa=pessoa, tipo="sem_sinal", criado_em__gte=ultimo).exists()
-        if not ja_avisado:
-            candidatos.append(("sem_sinal", "", ultimo))
 
     celular_vivo = bool(ultimo and agora - ultimo <= SEM_SINAL)
-    alertas_bateria, dispositivos_salvar = _alertas_bateria(pessoa, agora)
+    alertas_bateria, salvar_bateria = _alertas_bateria(pessoa, agora)
     candidatos += alertas_bateria
+    dispositivos_salvar += salvar_bateria
     if celular_vivo:
         parado = _relogio_sem_medir(pessoa, agora)
         if parado:
             candidatos.append(parado)
+    voltou = _medicao_restabelecida(pessoa)
+    if voltou:
+        candidatos.append(voltou)
 
     from .localizacao_service import verificar_areas
 
@@ -290,10 +344,13 @@ def verificar_pessoa(loja, pessoa: PessoaMonitorada, agora=None) -> list[AlertaE
 
     if candidatos:
         destinos = list(DestinoAlerta.objects.filter(pessoa=pessoa).select_related("contato"))
+        # (tipo, valor, medido_em[, recebido_em[, extra]])
         for tipo, valor, medido_em, *resto in candidatos:
             if tipo in REPETE_A_CADA_30_MIN and _recente(pessoa, tipo, agora):
                 continue
-            gerados.append(disparar(loja, pessoa, tipo, valor, medido_em, destinos, resto[0] if resto else None))
+            recebido_em = resto[0] if resto else None
+            extra = resto[1] if len(resto) > 1 else None
+            gerados.append(disparar(loja, pessoa, tipo, valor, medido_em, destinos, recebido_em, extra))
     for dispositivo, campos in dispositivos_salvar:
         dispositivo.save(update_fields=campos)
 

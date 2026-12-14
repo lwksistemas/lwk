@@ -323,7 +323,7 @@ export type DestinoAlerta = {
 export type EnvioAlerta = { contato: string; canal: "whatsapp" | "email"; ok: boolean; erro: string };
 
 export type AlertaSaude = {
-  categoria: "saude" | "seguranca" | "tecnico" | "teste";
+  categoria: "saude" | "seguranca" | "tecnico" | "informativo" | "teste";
   situacao: "enviado" | "parcial" | "falhou" | "sem_destino";
   recebido_em: string | null;
   id: number;

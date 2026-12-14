@@ -154,11 +154,11 @@ def _periodo(envio: EnvioRelatorio, agora):
     return dias, agora - timedelta(days=dias), agora
 
 
-def _enviar_email_pdf(email: str, assunto: str, texto: str, pdf: bytes, nome_arquivo: str) -> tuple[bool, str]:
+def _enviar_email_pdf(email: str, assunto: str, texto: str, pdf: bytes, nome_arquivo: str, html: str | None = None) -> tuple[bool, str]:
     try:
-        from core.email_delivery import create_email_message, send_prepared
+        from core.email_delivery import create_email_multipart, send_prepared
 
-        msg = create_email_message(assunto, texto, [email])
+        msg = create_email_multipart(assunto, texto, [email], html=html)
         msg.attach(nome_arquivo, pdf, "application/pdf")
         send_prepared(msg, fail_silently=False)
         return True, ""
@@ -202,9 +202,15 @@ def enviar(loja, envio: EnvioRelatorio, agora=None) -> list[dict]:
     pessoa = envio.pessoa
     dias, desde, ate = _periodo(envio, agora)
     contatos = list(ContatoAlerta.objects.filter(id__in=envio.contatos or [], ativo=True).order_by("nome"))
-    periodo_txt = "das últimas 24 horas" if dias == 1 else f"dos últimos {dias} dias"
-    titulo = f"Relatório {NOME_PERIODICIDADE[envio.periodicidade].lower()} de {pessoa.nome}"
-    conta = getattr(loja, "nome", "")
+    from .mensagem_service import assunto as assunto_de, construir, html_email, texto_whatsapp
+
+    periodo_txt = "últimas 24 horas" if dias == 1 else f"últimos {dias} dias"
+    nomes = dict(TIPOS_MEDICAO)
+    m = construir(pessoa, "relatorio", conta=getattr(loja, "nome", ""), extra={
+        "titulo": f"Relatório {NOME_PERIODICIDADE[envio.periodicidade].lower()} de acompanhamento",
+        "periodo": f"{timezone.localtime(desde):%d/%m/%Y} a {timezone.localtime(ate):%d/%m/%Y} ({periodo_txt})",
+        "indicadores": ", ".join(nomes[i] for i in envio.indicadores or [] if i in nomes) or "Todos",
+    })
     envios = []
 
     com_whatsapp = [c for c in contatos if envio.por_whatsapp and c.whatsapp]
@@ -218,24 +224,17 @@ def enviar(loja, envio: EnvioRelatorio, agora=None) -> list[dict]:
     nome = nome_arquivo(pessoa, desde, ate)
 
     if com_whatsapp:
-        legenda = (
-            f"📄 LWK Saúde — {titulo}\n"
-            f"Resumo {periodo_txt} ({timezone.localtime(desde):%d/%m} a {timezone.localtime(ate):%d/%m}).\n"
-            f"Conta: {conta}"
-        )
+        legenda = texto_whatsapp(m)
         config = _config_whatsapp(loja)
         for c in com_whatsapp:
             ok, erro = _enviar_pdf_whatsapp(config, c.whatsapp, pdf, nome, legenda, loja, pessoa, desde, ate, dias, envio.indicadores)
             envios.append({"contato": c.nome, "canal": "whatsapp", "ok": ok, "erro": erro})
 
     if com_email:
-        texto = (
-            f"{titulo}\n\nSegue em anexo o relatório {periodo_txt} "
-            f"({timezone.localtime(desde):%d/%m/%Y} a {timezone.localtime(ate):%d/%m/%Y}).\n\n"
-            f"Conta: {conta}\nEste relatório é informativo e não substitui avaliação médica."
-        )
+        texto = texto_whatsapp(m).replace("*", "")
+        html = html_email(m)
         for c in com_email:
-            ok, erro = _enviar_email_pdf(c.email, f"LWK Saúde — {titulo}", texto, pdf, nome)
+            ok, erro = _enviar_email_pdf(c.email, assunto_de(m, pessoa.nome), texto, pdf, nome, html)
             envios.append({"contato": c.nome, "canal": "email", "ok": ok, "erro": erro})
     return envios
 

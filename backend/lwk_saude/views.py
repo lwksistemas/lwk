@@ -403,7 +403,8 @@ class ContatoTesteView(GetObjectMixin, _DonoView):
     not_found_message = "Contato não encontrado."
 
     def post(self, request, pk):
-        from .alerta_service import entregar, montar_mensagem
+        from .alerta_service import entregar
+        from .mensagem_service import assunto, construir, html_email, texto_whatsapp
 
         contato, erro = self.object_or_404(pk)
         if erro:
@@ -413,7 +414,8 @@ class ContatoTesteView(GetObjectMixin, _DonoView):
         pessoa = PessoaMonitorada.objects.filter(ativo=True).first() or PessoaMonitorada(nome="pessoa monitorada")
         destino = DestinoAlerta(contato=contato, por_whatsapp=bool(contato.whatsapp), por_email=bool(contato.email))
         loja = contexto_saude(request)
-        envios = entregar(loja, [destino], montar_mensagem(pessoa, "teste", conta=loja.nome), "LWK Saúde — alerta de teste")
+        m = construir(pessoa, "teste", conta=loja.nome)
+        envios = entregar(loja, [destino], texto_whatsapp(m), assunto(m, pessoa.nome), html_email(m))
         return Response({"envios": envios})
 
 
@@ -443,6 +445,7 @@ class PessoaDestinosView(GetObjectMixin, _DonoView):
 
 ALERTAS_SAUDE = ("fc_alta", "fc_baixa", "spo2_baixa", "pa_alta", "pa_baixa", "queda")
 ALERTAS_SEGURANCA = ("fora_area", "voltou_area")
+ALERTAS_INFORMATIVOS = ("comunicacao_ok", "medicao_ok", "bateria_ok")
 
 
 def _categoria(tipo: str) -> str:
@@ -450,6 +453,8 @@ def _categoria(tipo: str) -> str:
         return "teste"
     if tipo in ALERTAS_SAUDE:
         return "saude"
+    if tipo in ALERTAS_INFORMATIVOS:
+        return "informativo"
     return "seguranca" if tipo in ALERTAS_SEGURANCA else "tecnico"
 
 
@@ -480,7 +485,7 @@ def _alerta_dict(a: AlertaEnviado) -> dict:
 
 
 class AlertaListView(_DonoView):
-    """Filtros: pessoa, desde/ate ou dias, categoria (saude|seguranca|tecnico), tipo, canal (whatsapp|email), situacao."""
+    """Filtros: pessoa, desde/ate ou dias, categoria (saude|seguranca|tecnico|informativo), tipo, canal (whatsapp|email), situacao."""
 
     def get(self, request):
         q = request.query_params
@@ -499,8 +504,10 @@ class AlertaListView(_DonoView):
             qs = qs.filter(tipo__in=ALERTAS_SAUDE)
         elif categoria == "seguranca":
             qs = qs.filter(tipo__in=ALERTAS_SEGURANCA)
+        elif categoria == "informativo":
+            qs = qs.filter(tipo__in=ALERTAS_INFORMATIVOS)
         elif categoria == "tecnico":
-            qs = qs.exclude(tipo__in=ALERTAS_SAUDE + ALERTAS_SEGURANCA)
+            qs = qs.exclude(tipo__in=ALERTAS_SAUDE + ALERTAS_SEGURANCA + ALERTAS_INFORMATIVOS)
         tipo = q.get("tipo")
         if tipo and tipo in NOME_ALERTA:
             qs = qs.filter(tipo=tipo)

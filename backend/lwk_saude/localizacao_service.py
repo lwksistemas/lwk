@@ -354,8 +354,8 @@ def buscar_endereco(texto: str) -> list[dict]:
 
 # --- Verificação (worker) ----------------------------------------------------------------
 
-def verificar_areas(pessoa: PessoaMonitorada, agora) -> tuple[str, str, object] | None:
-    """("fora_area"|"voltou_area", valor, momento) quando muda de situação; None se nada mudou."""
+def verificar_areas(pessoa: PessoaMonitorada, agora) -> tuple | None:
+    """("fora_area"|"voltou_area", valor, momento, None, extra) quando muda de situação; None se nada mudou."""
     if not pessoa.localizacao_ativa:
         return None
     areas = list(AreaSegura.objects.filter(pessoa=pessoa, ativo=True))
@@ -381,12 +381,13 @@ def verificar_areas(pessoa: PessoaMonitorada, agora) -> tuple[str, str, object] 
     if fora and not pessoa.fora_da_area_desde:
         pessoa.fora_da_area_desde = pos.momento
         pessoa.save(update_fields=["fora_da_area_desde"])
-        return ("fora_area", f"{distancia_texto(dist)} de {area.nome} (limite {distancia_texto(area.raio_m)})|{mapa}", pos.momento)
+        extra = {"area": area.nome, "distancia": f"{distancia_texto(dist)} (limite {distancia_texto(area.raio_m)})"}
+        return ("fora_area", f"{distancia_texto(dist)} de {area.nome}|{mapa}", pos.momento, None, extra)
     if dentro and pessoa.fora_da_area_desde:
         pessoa.fora_da_area_desde = None
         pessoa.save(update_fields=["fora_da_area_desde"])
         perto = min((d for d in distancias if d[0] <= d[1].raio_m), key=lambda d: d[0])[1]
-        return ("voltou_area", f"{perto.nome}|{mapa}", pos.momento)
+        return ("voltou_area", f"{perto.nome}|{mapa}", pos.momento, None, {"area": perto.nome})
     return None
 
 

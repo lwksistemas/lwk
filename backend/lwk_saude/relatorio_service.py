@@ -194,6 +194,24 @@ def _tabela_dias(resumo, colunas) -> str:
     return f'<h2>Resumo por dia</h2><table class="t"><tr><th>Dia</th>{cabecalho}</tr>{_linhas_dias(resumo, colunas)}</table>{nota}'
 
 
+def nome_arquivo(pessoa, desde, ate) -> str:
+    """Ex.: Relatorio_Luiz_Henrique_Felix_07-12-2026_a_14-12-2026.pdf (sem acento, vale em qualquer celular)."""
+    import re
+    import unicodedata
+
+    from django.utils.dateparse import parse_datetime as _parse
+
+    def _local(valor):
+        valor = _parse(valor) if isinstance(valor, str) else valor
+        return timezone.localtime(valor) if valor else timezone.localtime()
+
+    nome = unicodedata.normalize("NFKD", pessoa.nome or "pessoa").encode("ascii", "ignore").decode()
+    nome = re.sub(r"[^A-Za-z0-9]+", "_", nome).strip("_")[:60] or "pessoa"
+    d1, d2 = _local(desde), _local(ate)
+    periodo = f"{d1:%d-%m-%Y}" if d1.date() == d2.date() else f"{d1:%d-%m-%Y}_a_{d2:%d-%m-%Y}"
+    return f"Relatorio_{nome}_{periodo}.pdf"
+
+
 def gerar_pdf(loja, pessoa, resumo, indicadores=None) -> bytes:
     from weasyprint import HTML
 

@@ -292,11 +292,14 @@ class PessoaPdfView(GetObjectMixin, _DonoView):
         if erro:
             return erro
         try:
+            from .relatorio_service import nome_arquivo
+
             dias, desde, ate = _periodo(request)
-            pdf = gerar_pdf(contexto_saude(request), pessoa, resumo_pessoa(pessoa, dias, desde, ate))
+            resumo = resumo_pessoa(pessoa, dias, desde, ate)
+            pdf = gerar_pdf(contexto_saude(request), pessoa, resumo)
         except Exception as exc:
             return resposta_erro_interno(logger, "PDF LWK Saúde", exc, error=MSG_ERRO_PDF)
-        nome = f"relatorio_lwk_saude_{pessoa.id}_{timezone.localtime():%Y%m%d_%H%M}.pdf"
+        nome = nome_arquivo(pessoa, resumo["desde"], resumo["ate"])
         resposta = HttpResponse(pdf, content_type="application/pdf")
         resposta["Content-Disposition"] = f'attachment; filename="{nome}"'
         resposta["Cache-Control"] = "no-store"
@@ -847,17 +850,18 @@ class RelatorioLinkView(_CelularView):
         from .relatorio_envio_service import pdf_do_link
 
         try:
-            pdf = pdf_do_link(token)
+            arquivo = pdf_do_link(token)
         except Exception as exc:
             return resposta_erro_interno(logger, "Link do relatório LWK Saúde", exc, error=MSG_ERRO_PDF)
-        if pdf is None:
+        if arquivo is None:
             return HttpResponse(
                 "Link vencido ou inválido. Peça um relatório novo para quem cuida da conta LWK Saúde.",
                 status=404,
                 content_type="text/plain; charset=utf-8",
             )
+        pdf, nome = arquivo
         resposta = HttpResponse(pdf, content_type="application/pdf")
-        resposta["Content-Disposition"] = 'inline; filename="relatorio_lwk_saude.pdf"'
+        resposta["Content-Disposition"] = f'inline; filename="{nome}"'
         resposta["Cache-Control"] = "no-store"
         resposta["X-Robots-Tag"] = "noindex"
         return resposta

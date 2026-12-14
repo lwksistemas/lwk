@@ -286,7 +286,9 @@ export const SaudeAPI = {
     const url = URL.createObjectURL(resposta.data);
     const link = document.createElement("a");
     link.href = url;
-    link.download = `relatorio_lwk_saude_${id}.pdf`;
+    // Nome vem do servidor: Relatorio_<pessoa>_<período>.pdf
+    const disposicao = String(resposta.headers?.["content-disposition"] ?? "");
+    link.download = disposicao.match(/filename="?([^";]+)"?/)?.[1] ?? `relatorio_lwk_saude_${id}.pdf`;
     document.body.appendChild(link);
     link.click();
     link.remove();

@@ -213,7 +213,9 @@ def enviar(loja, envio: EnvioRelatorio, agora=None) -> list[dict]:
         return envios
     # Um PDF só para os dois canais.
     pdf = gerar_pdf(loja, pessoa, resumo_pessoa(pessoa, dias, desde, ate), envio.indicadores)
-    nome = f"relatorio_lwk_saude_{pessoa.id}_{timezone.localtime(agora):%Y%m%d}.pdf"
+    from .relatorio_service import nome_arquivo
+
+    nome = nome_arquivo(pessoa, desde, ate)
 
     if com_whatsapp:
         legenda = (
@@ -292,15 +294,15 @@ def enviar_devidos() -> int:
     return total
 
 
-def pdf_do_link(token: str) -> bytes | None:
-    """PDF do link seguro (gerado na hora), ou None se o link é inválido, venceu ou a pessoa não existe mais."""
+def pdf_do_link(token: str) -> tuple[bytes, str] | None:
+    """(PDF, nome do arquivo) do link seguro (gerado na hora), ou None se o link é inválido, venceu ou a pessoa não existe mais."""
     from datetime import datetime as _dt
 
     from superadmin.models import Loja
 
     from .dispositivo_service import contexto_da_loja
     from .permissions import loja_e_saude
-    from .relatorio_service import gerar_pdf
+    from .relatorio_service import gerar_pdf, nome_arquivo
     from .resumo_service import resumo_pessoa
 
     dados = ler_link(token)
@@ -317,4 +319,5 @@ def pdf_do_link(token: str) -> bytes | None:
         pessoa = PessoaMonitorada.objects.filter(id=dados.get("p")).first()
         if pessoa is None:
             return None
-        return gerar_pdf(loja, pessoa, resumo_pessoa(pessoa, int(dados.get("n") or 7), desde, ate), dados.get("i") or [])
+        pdf = gerar_pdf(loja, pessoa, resumo_pessoa(pessoa, int(dados.get("n") or 7), desde, ate), dados.get("i") or [])
+        return pdf, nome_arquivo(pessoa, desde, ate)

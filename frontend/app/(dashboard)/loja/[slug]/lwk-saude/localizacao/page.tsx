@@ -7,6 +7,7 @@ import { ExternalLink, MapPin, Pencil, Plus, Search, ShieldCheck, Trash2, Watch 
 import { EscolherPessoa, usePessoas } from "@/components/lwk-saude/EscolherPessoa";
 import { quando } from "@/components/lwk-saude/pessoa/situacao";
 import { BotaoPrimario, Cartao, Titulo } from "@/components/lwk-saude/SaudeShell";
+import { consultaCep, formatarCep } from "@/lib/consulta-cep";
 import { mensagemErro, SaudeAPI, type AreaSegura, type EnderecoEncontrado, type LocalizacaoPessoa } from "@/lib/lwk-saude-api";
 
 const CAMPO = "min-h-[44px] w-full rounded-xl border border-[#CBD5E1] bg-white px-3 text-sm focus:border-[#0F766E] focus:outline-none";
@@ -45,6 +46,8 @@ function FormArea({
   const [escolhido, setEscolhido] = useState<EnderecoEncontrado | null>(
     area ? { endereco: area.endereco, latitude: area.latitude, longitude: area.longitude } : null,
   );
+  const [cep, setCep] = useState("");
+  const [numero, setNumero] = useState("");
   const [raio, setRaio] = useState(area?.raio_m ?? 1000);
   const [erro, setErro] = useState("");
   const [ocupado, setOcupado] = useState(false);
@@ -63,6 +66,34 @@ function FormArea({
       const lista = await SaudeAPI.buscarEndereco(busca);
       setResultados(lista);
       if (!lista.length) setErro("Endereço não encontrado. Confira rua, número e cidade, ou cole as coordenadas do Google Maps.");
+    } catch (falha) {
+      setErro(mensagemErro(falha, "A busca de endereço não respondeu."));
+    } finally {
+      setOcupado(false);
+    }
+  }
+
+  /** CEP (consulta já usada no CRM e na clínica) + número -> rua certa -> coordenadas. */
+  async function buscarPorCep() {
+    setOcupado(true);
+    setErro("");
+    try {
+      const end = await consultaCep(cep);
+      if (!end || !end.logradouro) {
+        setErro("CEP não encontrado ou sem rua. Digite o endereço no campo abaixo.");
+        return;
+      }
+      const consulta = [`${end.logradouro}${numero.trim() ? `, ${numero.trim()}` : ""}`, end.bairro, `${end.cidade} - ${end.uf}`]
+        .filter(Boolean)
+        .join(", ");
+      setBusca(consulta);
+      let lista = await SaudeAPI.buscarEndereco(consulta);
+      if (!lista.length && numero.trim()) {
+        // Sem o número o mapa nem sempre acha; tenta só a rua.
+        lista = await SaudeAPI.buscarEndereco(`${end.logradouro}, ${end.bairro}, ${end.cidade} - ${end.uf}`);
+      }
+      setResultados(lista);
+      if (!lista.length) setErro("Não achei esse endereço no mapa. Confira o número ou cole as coordenadas do Google Maps.");
     } catch (falha) {
       setErro(mensagemErro(falha, "A busca de endereço não respondeu."));
     } finally {
@@ -96,8 +127,30 @@ function FormArea({
         <span className="text-gray-700">Nome</span>
         <input className={`${CAMPO} mt-1`} value={nome} onChange={(e) => setNome(e.target.value)} placeholder="Casa, Escola, Casa da avó…" maxLength={60} />
       </label>
+      <div className="text-sm">
+        <span className="text-gray-700">CEP e número (mais preciso)</span>
+        <div className="mt-1 flex gap-2">
+          <input
+            className={CAMPO}
+            value={cep}
+            onChange={(e) => setCep(formatarCep(e.target.value))}
+            placeholder="00000-000"
+            inputMode="numeric"
+            maxLength={9}
+          />
+          <input className={`${CAMPO} max-w-[110px]`} value={numero} onChange={(e) => setNumero(e.target.value)} placeholder="Número" maxLength={10} />
+          <button
+            type="button"
+            onClick={buscarPorCep}
+            disabled={ocupado || cep.replace(/\D/g, "").length !== 8}
+            className="inline-flex min-h-[44px] shrink-0 items-center gap-1 rounded-xl border border-[#0F766E] px-3 font-semibold text-[#0F766E] disabled:opacity-50"
+          >
+            <Search size={16} /> CEP
+          </button>
+        </div>
+      </div>
       <form onSubmit={buscar} className="text-sm">
-        <span className="text-gray-700">Endereço</span>
+        <span className="text-gray-700">Ou digite o endereço</span>
         <div className="mt-1 flex gap-2">
           <input className={CAMPO} value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Rua, número, bairro e cidade" />
           <button type="submit" disabled={ocupado || busca.trim().length < 5} className="inline-flex min-h-[44px] shrink-0 items-center gap-1 rounded-xl border border-[#0F766E] px-3 font-semibold text-[#0F766E] disabled:opacity-50">

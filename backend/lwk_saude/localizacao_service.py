@@ -6,6 +6,7 @@
 """
 import logging
 import math
+import re
 from datetime import timedelta
 
 import requests
@@ -113,9 +114,81 @@ def area_dict(a: AreaSegura) -> dict:
     }
 
 
+def _sem_acento(texto: str) -> str:
+    import unicodedata
+
+    return "".join(c for c in unicodedata.normalize("NFD", texto or "") if unicodedata.category(c) != "Mn").lower().strip()
+
+
+_TIPOS_LOGRADOURO = re.compile(r"^(rua|r\.|avenida|av\.?|travessa|tv\.?|alameda|al\.?|rodovia|rod\.?|praca|estrada|est\.?|largo|viela)\s+")
+
+
+def _faixa_serve(complemento: str, numero: int | None) -> bool | None:
+    """O CEP vale para este número? Lê "até 999/1000", "de 1001/1002 ao fim", "de 1 a 99", "lado par/ímpar".
+    None = faixa que não sei ler."""
+    texto = _sem_acento(complemento)
+    if not texto:
+        return True
+    if numero is None:
+        return None
+    if "lado impar" in texto and numero % 2 == 0:
+        return False
+    if "lado par" in texto and numero % 2 == 1:
+        return False
+    numeros = lambda trecho: [int(n) for n in re.findall(r"\d+", trecho)]  # noqa: E731
+    m = re.search(r"de\s+([\d/]+)\s+a\s+([\d/]+)", texto)
+    if m:
+        return min(numeros(m.group(1))) <= numero <= max(numeros(m.group(2)))
+    m = re.search(r"de\s+([\d/]+)\s+ao fim", texto)
+    if m:
+        return numero >= min(numeros(m.group(1)))
+    m = re.search(r"ate\s+([\d/]+)", texto)
+    if m:
+        return numero <= max(numeros(m.group(1)))
+    if "lado" in texto:
+        return True
+    return None
+
+
+def cep_dos_correios(uf: str, cidade: str, rua: str, numero: str) -> str:
+    """CEP pela base dos Correios (ViaCEP): o do OpenStreetMap é aproximado e erra em rua com mais de um CEP.
+    Vazio quando não dá para decidir com segurança."""
+    from urllib.parse import quote
+
+    if len(uf) != 2 or len(cidade) < 3 or len(rua) < 3:
+        return ""
+    nome = _TIPOS_LOGRADOURO.sub("", _sem_acento(rua))
+    if len(nome) < 3:
+        return ""
+    chave = f"lwk_saude:viacep:{uf}:{_sem_acento(cidade)}:{nome}"
+    lista = cache.get(chave)
+    if lista is None:
+        try:
+            resposta = requests.get(f"https://viacep.com.br/ws/{quote(uf)}/{quote(cidade)}/{quote(nome)}/json/", timeout=5)
+            resposta.raise_for_status()
+            lista = resposta.json() if isinstance(resposta.json(), list) else []
+        except Exception as exc:
+            logger.warning("LWK Saúde: ViaCEP falhou: %s", exc)
+            return ""
+        cache.set(chave, lista, 30 * 86400)
+    # Só a mesma rua (a busca do ViaCEP traz também nomes parecidos).
+    mesma_rua = [i for i in lista if isinstance(i, dict) and _TIPOS_LOGRADOURO.sub("", _sem_acento(i.get("logradouro", ""))) == nome]
+    num = int(re.match(r"\d+", numero).group()) if re.match(r"\d+", numero or "") else None
+    servem = [i for i in mesma_rua if _faixa_serve(i.get("complemento", ""), num) is True]
+    ceps = {i.get("cep") for i in servem if i.get("cep")}
+    return ceps.pop() if len(ceps) == 1 else ""
+
+
 def _endereco_curto(dados: dict) -> str:
-    """"Rua X, 640 · Bairro · Cidade - UF" a partir do endereço detalhado do OpenStreetMap."""
+    """"Rua X, 640 · Bairro · Cidade - UF · CEP" a partir do endereço detalhado do OpenStreetMap."""
     a = dados.get("address") if isinstance(dados.get("address"), dict) else {}
+    uf_bruta = (a.get("ISO3166-2-lvl4") or "").replace("BR-", "")
+    cidade_bruta = a.get("city") or a.get("town") or a.get("village") or a.get("municipality") or ""
+    rua_bruta = a.get("road") or ""
+    if rua_bruta and cidade_bruta and uf_bruta:
+        a = {**a, "postcode": cep_dos_correios(uf_bruta, cidade_bruta, rua_bruta, a.get("house_number") or "")}
+    else:
+        a = {**a, "postcode": ""}
     rua = a.get("road") or a.get("pedestrian") or a.get("footway") or ""
     if rua and a.get("house_number"):
         rua = f"{rua}, {a['house_number']}"

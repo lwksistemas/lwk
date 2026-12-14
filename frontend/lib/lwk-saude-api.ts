@@ -404,3 +404,36 @@ export function horasMinutos(minutos: number | null | undefined): string {
   if (h === 0) return `${m} min`;
   return m === 0 ? `${h} h` : `${h} h ${m} min`;
 }
+
+/** Envio automático do relatório (por pessoa). */
+export type EnvioRelatorio = {
+  id: number;
+  pessoa_id: number;
+  ativo: boolean;
+  periodicidade: "diario" | "semanal" | "mensal";
+  dia_semana: number;
+  dia_mes: number;
+  hora: string;
+  contatos: number[];
+  por_whatsapp: boolean;
+  por_email: boolean;
+  indicadores: string[];
+  agenda: string;
+  proximo_envio: string | null;
+  ultimo_envio: string | null;
+  ultimo_resultado: EnvioAlerta[];
+};
+export type DadosEnvioRelatorio = Partial<
+  Pick<EnvioRelatorio, "ativo" | "periodicidade" | "dia_semana" | "dia_mes" | "hora" | "contatos" | "por_whatsapp" | "por_email" | "indicadores">
+>;
+
+export const RelatorioAutoAPI = {
+  listar: async (pessoaId: number) => (await apiClient.get<EnvioRelatorio[]>(`${BASE}/pessoas/${pessoaId}/envios-relatorio/`)).data,
+  criar: async (pessoaId: number, dados: DadosEnvioRelatorio) =>
+    (await apiClient.post<EnvioRelatorio>(`${BASE}/pessoas/${pessoaId}/envios-relatorio/`, dados)).data,
+  salvar: async (id: number, dados: DadosEnvioRelatorio) => (await apiClient.patch<EnvioRelatorio>(`${BASE}/envios-relatorio/${id}/`, dados)).data,
+  excluir: async (id: number) => {
+    await apiClient.delete(`${BASE}/envios-relatorio/${id}/`);
+  },
+  enviarAgora: async (id: number) => (await apiClient.post<EnvioRelatorio>(`${BASE}/envios-relatorio/${id}/enviar-agora/`)).data,
+};

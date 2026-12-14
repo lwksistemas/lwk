@@ -333,3 +333,38 @@ class AuditoriaMedicao(LojaIsolationMixin, models.Model):
     class Meta:
         verbose_name = "Auditoria de medição"
         ordering = ["-em"]
+
+
+PERIODICIDADES = (
+    ("diario", "Diário"),
+    ("semanal", "Semanal"),
+    ("mensal", "Mensal"),
+)
+
+
+class EnvioRelatorio(LojaIsolationMixin, models.Model):
+    """Envio automático do relatório de uma pessoa para contatos dela (WhatsApp com link, e-mail com PDF)."""
+
+    pessoa = models.ForeignKey(PessoaMonitorada, on_delete=models.CASCADE, related_name="envios_relatorio")
+    ativo = models.BooleanField(default=True)
+    periodicidade = models.CharField(max_length=10, choices=PERIODICIDADES, default="semanal")
+    # 0 = segunda ... 6 = domingo (semanal). 1 a 28 (mensal; 28 para valer em fevereiro).
+    dia_semana = models.PositiveSmallIntegerField(default=0)
+    dia_mes = models.PositiveSmallIntegerField(default=1)
+    hora = models.TimeField()
+    # IDs de ContatoAlerta ligados à pessoa.
+    contatos = models.JSONField(default=list, blank=True)
+    por_whatsapp = models.BooleanField(default=True)
+    por_email = models.BooleanField(default=True)
+    # Tipos de medição no relatório (vazio = todos).
+    indicadores = models.JSONField(default=list, blank=True)
+    proximo_envio = models.DateTimeField(null=True, blank=True, db_index=True)
+    ultimo_envio = models.DateTimeField(null=True, blank=True)
+    ultimo_resultado = models.JSONField(default=list, blank=True)
+    criado_em = models.DateTimeField(auto_now_add=True)
+
+    objects = LojaIsolationManager()
+
+    class Meta:
+        verbose_name = "Envio automático de relatório"
+        ordering = ["id"]

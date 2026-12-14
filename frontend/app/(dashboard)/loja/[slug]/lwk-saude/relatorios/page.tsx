@@ -1,7 +1,9 @@
 "use client";
 
+import { useParams } from "next/navigation";
 import { useState } from "react";
-import { CalendarClock, FileDown, Mail, MessageCircle } from "lucide-react";
+import { FileDown } from "lucide-react";
+import { EnvioAutomatico } from "@/components/lwk-saude/EnvioAutomatico";
 import { EscolherPessoa, usePessoas } from "@/components/lwk-saude/EscolherPessoa";
 import { FiltroPeriodo, rotuloPeriodo } from "@/components/lwk-saude/pessoa/FiltroPeriodo";
 import { BotaoPrimario, Cartao, Titulo } from "@/components/lwk-saude/SaudeShell";
@@ -14,6 +16,7 @@ const TIPOS: { nome: string; texto: string; periodo: Periodo }[] = [
 ];
 
 export default function RelatoriosSaudePage() {
+  const { slug } = useParams<{ slug: string }>();
   const { pessoas, escolhida, escolher } = usePessoas();
   const [periodo, setPeriodo] = useState<Periodo>({ dias: 7 });
   const [baixando, setBaixando] = useState(false);
@@ -41,7 +44,7 @@ export default function RelatoriosSaudePage() {
       />
       {erro ? <p className="mb-4 rounded-xl bg-red-50 p-3 text-sm text-red-700">{erro}</p> : null}
       {pessoas?.length === 0 ? <Cartao className="mb-4"><p className="text-sm text-gray-500">Cadastre uma pessoa monitorada primeiro.</p></Cartao> : null}
-      <div className="grid grid-cols-1 gap-4 [&>*]:min-w-0 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+      <div className="grid grid-cols-1 gap-4 [&>*]:min-w-0">
         <Cartao className="space-y-4">
           <div>
             <h2 className="font-semibold">Gerar relatório</h2>
@@ -63,19 +66,7 @@ export default function RelatoriosSaudePage() {
             <FileDown size={16} /> {baixando ? "Gerando PDF…" : `Baixar PDF · ${rotuloPeriodo(periodo)}`}
           </BotaoPrimario>
         </Cartao>
-        <Cartao className="space-y-3">
-          <div className="flex items-center justify-between gap-2">
-            <h2 className="flex items-center gap-2 font-semibold"><CalendarClock size={18} /> Envio automático</h2>
-            <span className="rounded-full bg-gray-100 px-2.5 py-1 text-xs font-semibold text-gray-600">Em breve</span>
-          </div>
-          <p className="text-sm text-gray-600">Receba o relatório sem precisar baixar. Você vai poder escolher:</p>
-          <ul className="space-y-1.5 text-sm text-gray-700">
-            <li>• Pessoas monitoradas e destinatários (contatos de alerta)</li>
-            <li>• Periodicidade: diária, semanal ou mensal, com dia e horário</li>
-            <li className="flex items-center gap-1">• Canais: <MessageCircle size={14} /> WhatsApp (link seguro) e <Mail size={14} /> e-mail (PDF anexo)</li>
-            <li>• Indicadores incluídos no relatório</li>
-          </ul>
-        </Cartao>
+        <EnvioAutomatico pessoaId={escolhida} contatosHref={`/loja/${slug}/lwk-saude/contatos`} />
       </div>
     </>
   );

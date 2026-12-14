@@ -96,19 +96,34 @@ def _linhas_tipos(resumo) -> str:
     return "".join(linhas)
 
 
-def _linhas_dias(resumo) -> str:
-    linhas = []
-    for d in resumo["por_dia"]:
+# Colunas do resumo por dia e o indicador de cada uma.
+COLUNAS_DIA = (
+    ("frequencia_cardiaca", "FC mín. / média / máx. (bpm)"),
+    ("spo2", "SpO2 mín. / média"),
+    ("passos", "Passos"),
+    ("sono", "Sono"),
+)
+
+
+def _celula_dia(d, tipo) -> str:
+    if tipo == "frequencia_cardiaca":
         fc = "—" if d["fc_media"] is None else f'{d["fc_min"]} / {d["fc_media"]} / {d["fc_max"]}'
         fora = f' <span class="fora">({d["fc_fora"]})</span>' if d["fc_fora"] else ""
-        spo2 = "—" if d["spo2_media"] is None else f'{d["spo2_min"]}% / {d["spo2_media"]}%'
-        passos = "—" if d["passos"] is None else f'{d["passos"]:,}'.replace(",", ".")
-        sono = "—" if d["sono_min"] is None else horas_minutos(d["sono_min"])
-        linhas.append(
-            f'<tr><td class="n">{_e(_dia(d["dia"]))}</td><td>{_e(fc)}{fora}</td>'
-            f"<td>{_e(spo2)}</td><td>{_e(passos)}</td><td>{_e(sono)}</td></tr>",
-        )
-    return "".join(linhas)
+        return f"<td>{_e(fc)}{fora}</td>"
+    if tipo == "spo2":
+        texto = "—" if d["spo2_media"] is None else f'{d["spo2_min"]}% / {d["spo2_media"]}%'
+    elif tipo == "passos":
+        texto = "—" if d["passos"] is None else f'{d["passos"]:,}'.replace(",", ".")
+    else:
+        texto = "—" if d["sono_min"] is None else horas_minutos(d["sono_min"])
+    return f"<td>{_e(texto)}</td>"
+
+
+def _linhas_dias(resumo, colunas) -> str:
+    return "".join(
+        f'<tr><td class="n">{_e(_dia(d["dia"]))}</td>' + "".join(_celula_dia(d, t) for t, _ in colunas) + "</tr>"
+        for d in resumo["por_dia"]
+    )
 
 
 def _bateria(pareados) -> str:
@@ -121,7 +136,11 @@ def _bateria(pareados) -> str:
     return " · ".join(partes) or "—"
 
 
-def html_relatorio(loja, pessoa, resumo) -> str:
+def html_relatorio(loja, pessoa, resumo, indicadores=None) -> str:
+    """indicadores: tipos de medição que entram no relatório (vazio ou None = todos)."""
+    if indicadores:
+        resumo = {**resumo, "tipos": [t for t in resumo["tipos"] if t["tipo"] in indicadores]}
+    colunas = [c for c in COLUNAS_DIA if not indicadores or c[0] in indicadores]
     com_dados = [t for t in resumo["tipos"] if t["registros"]]
     if com_dados:
         conclusao = (
@@ -138,7 +157,8 @@ def html_relatorio(loja, pessoa, resumo) -> str:
     pareados = [d for d in resumo["dispositivos"] if d["ativo"]]
     celular = ", ".join(f'{d["nome"]} (app {d["versao_app"] or "?"})' for d in pareados) or "nenhum celular pareado"
     gerado = timezone.localtime().strftime("%d/%m/%Y %H:%M")
-    periodo = f'{_data_hora(resumo["desde"])[:10]} a {_data_hora(resumo["ate"])[:10]} (últimos {resumo["dias"]} dias)'
+    ultimos = "últimas 24 horas" if resumo["dias"] == 1 else f'últimos {resumo["dias"]} dias'
+    periodo = f'{_data_hora(resumo["desde"])[:10]} a {_data_hora(resumo["ate"])[:10]} ({ultimos})'
     return f"""<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><style>{CSS}</style></head><body>
 <div class="topo"><div class="data">Gerado em<b>{_e(gerado)}</b></div>
 <h1>LWK Saúde</h1><div class="sub">Relatório de {_e(pessoa.nome)}</div></div>
@@ -157,15 +177,24 @@ def html_relatorio(loja, pessoa, resumo) -> str:
 <table class="t"><tr><th>Medição</th><th>Situação</th><th>Registros</th><th>Última medição</th><th>Último valor</th><th>Mín. / máx.</th><th>Intervalo típico</th><th>Atraso até o LWK</th></tr>
 {_linhas_tipos(resumo)}</table>
 <div class="nota">Intervalo típico: tempo mais comum entre duas medições. Atraso até o LWK: tempo entre a medição no relógio e a chegada ao servidor (mediana).</div>
-<h2>Resumo por dia</h2>
-<table class="t"><tr><th>Dia</th><th>FC mín. / média / máx. (bpm)</th><th>SpO2 mín. / média</th><th>Passos</th><th>Sono</th></tr>
-{_linhas_dias(resumo)}</table>
-<div class="nota">Entre parênteses, em vermelho: medições de FC fora do limite no dia.</div>
+{_tabela_dias(resumo, colunas)}
 <div class="rodape-aviso">{_e(AVISO)}</div>
 </div></body></html>"""
 
 
-def gerar_pdf(loja, pessoa, resumo) -> bytes:
+def _tabela_dias(resumo, colunas) -> str:
+    if not colunas:
+        return ""
+    cabecalho = "".join(f"<th>{_e(nome)}</th>" for _, nome in colunas)
+    nota = (
+        '<div class="nota">Entre parênteses, em vermelho: medições de FC fora do limite no dia.</div>'
+        if any(t == "frequencia_cardiaca" for t, _ in colunas)
+        else ""
+    )
+    return f'<h2>Resumo por dia</h2><table class="t"><tr><th>Dia</th>{cabecalho}</tr>{_linhas_dias(resumo, colunas)}</table>{nota}'
+
+
+def gerar_pdf(loja, pessoa, resumo, indicadores=None) -> bytes:
     from weasyprint import HTML
 
-    return HTML(string=html_relatorio(loja, pessoa, resumo)).write_pdf()
+    return HTML(string=html_relatorio(loja, pessoa, resumo, indicadores)).write_pdf()

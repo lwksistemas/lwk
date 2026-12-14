@@ -26,7 +26,7 @@ export default function ConfiguracoesPessoaPage() {
         { href: `${base}/pessoas/${id}/editar`, icone: SlidersHorizontal, titulo: "Limites de alerta", texto: "FC, SpO2, pressão, bateria e horas sem medir." },
         { href: `${base}/contatos`, icone: BellRing, titulo: "Contatos de alerta", texto: "Quem recebe os alertas desta pessoa por WhatsApp e e-mail." },
         { icone: VolumeX, titulo: "Preferências de notificação", texto: "Horário de silêncio e tipos de aviso por contato.", emBreve: true },
-        { icone: CalendarClock, titulo: "Relatórios automáticos", texto: "Envio diário, semanal ou mensal para os contatos.", emBreve: true },
+        { href: `${base}/relatorios`, icone: CalendarClock, titulo: "Relatórios automáticos", texto: "Envio diário, semanal ou mensal para os contatos desta pessoa." },
       ],
     },
     {

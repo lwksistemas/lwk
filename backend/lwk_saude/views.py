@@ -33,13 +33,14 @@ from .models import (
     ContatoAlerta,
     DestinoAlerta,
     Dispositivo,
+    EnvioRelatorio,
     Medicao,
     PessoaMonitorada,
 )
 from .permissions import IsSaudeDono, contexto_saude
 from .pessoa_service import aplicar_dados
 from .resumo_service import painel, pessoa_dict, resumo_pessoa
-from .throttles import DispositivoThrottle, PareamentoThrottle, RelogioConsultaThrottle
+from .throttles import DispositivoThrottle, PareamentoThrottle, RelatorioLinkThrottle, RelogioConsultaThrottle
 
 logger = logging.getLogger(__name__)
 
@@ -760,3 +761,103 @@ class BuscarEnderecoView(_DonoView):
             return Response(buscar_endereco(request.query_params.get("q") or ""))
         except ErroPareamento as exc:
             return _erro(str(exc))
+
+
+# ---------- envio automático de relatório ----------
+
+class PessoaEnviosRelatorioView(GetObjectMixin, _DonoView):
+    """GET: envios automáticos da pessoa · POST: cria um."""
+
+    model_class = PessoaMonitorada
+    not_found_message = "Pessoa não encontrada."
+
+    def get(self, request, pk):
+        from .relatorio_envio_service import envio_dict
+
+        pessoa, erro = self.object_or_404(pk)
+        if erro:
+            return erro
+        return Response([envio_dict(e) for e in EnvioRelatorio.objects.filter(pessoa=pessoa)])
+
+    def post(self, request, pk):
+        from datetime import time
+
+        from .relatorio_envio_service import aplicar_envio, envio_dict
+
+        pessoa, erro = self.object_or_404(pk)
+        if erro:
+            return erro
+        envio = EnvioRelatorio(pessoa=pessoa, loja_id=pessoa.loja_id, hora=time(8, 0))
+        mensagem = aplicar_envio(envio, request.data)
+        if mensagem:
+            return _erro(mensagem)
+        envio.save()
+        return Response(envio_dict(envio), status=status.HTTP_201_CREATED)
+
+
+class EnvioRelatorioDetailView(GetObjectMixin, _DonoView):
+    model_class = EnvioRelatorio
+    not_found_message = "Envio automático não encontrado."
+
+    def patch(self, request, pk):
+        from .relatorio_envio_service import aplicar_envio, envio_dict
+
+        envio, erro = self.object_or_404(pk)
+        if erro:
+            return erro
+        mensagem = aplicar_envio(envio, request.data)
+        if mensagem:
+            return _erro(mensagem)
+        envio.save()
+        return Response(envio_dict(envio))
+
+    def delete(self, request, pk):
+        envio, erro = self.object_or_404(pk)
+        if erro:
+            return erro
+        envio.delete()
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class EnvioRelatorioAgoraView(GetObjectMixin, _DonoView):
+    """Manda o relatório agora (teste), sem mudar a agenda."""
+
+    model_class = EnvioRelatorio
+    not_found_message = "Envio automático não encontrado."
+
+    def post(self, request, pk):
+        from .relatorio_envio_service import enviar_agora, envio_dict
+
+        envio, erro = self.object_or_404(pk)
+        if erro:
+            return erro
+        try:
+            enviar_agora(contexto_saude(request), envio)
+        except Exception as exc:
+            return resposta_erro_interno(logger, "Relatório automático LWK Saúde", exc, error=MSG_ERRO_PDF)
+        return Response(envio_dict(envio))
+
+
+class RelatorioLinkView(_CelularView):
+    """Link seguro do WhatsApp: abre o PDF sem login. Assinado e com validade (relatorio_envio_service.DIAS_LINK)."""
+
+    throttle_classes = [RelatorioLinkThrottle]
+
+    def get(self, request, token):
+        from .relatorio_envio_service import pdf_do_link
+
+        try:
+            pdf = pdf_do_link(token)
+        except Exception as exc:
+            return resposta_erro_interno(logger, "Link do relatório LWK Saúde", exc, error=MSG_ERRO_PDF)
+        if pdf is None:
+            return HttpResponse(
+                "Link vencido ou inválido. Peça um relatório novo para quem cuida da conta LWK Saúde.",
+                status=404,
+                content_type="text/plain; charset=utf-8",
+            )
+        resposta = HttpResponse(pdf, content_type="application/pdf")
+        resposta["Content-Disposition"] = 'inline; filename="relatorio_lwk_saude.pdf"'
+        resposta["Cache-Control"] = "no-store"
+        resposta["X-Robots-Tag"] = "noindex"
+        return resposta

@@ -36,3 +36,13 @@ class RelogioConsultaThrottle(SimpleRateThrottle):
 
     def get_cache_key(self, request, view):
         return self.cache_format % {"scope": self.scope, "ident": _get_client_ip(request)}
+
+
+class RelatorioLinkThrottle(SimpleRateThrottle):
+    """Link do relatório (sem login): 30 aberturas por hora por IP. Gerar o PDF pesa no servidor."""
+
+    scope = "saude_relatorio_link"
+    rate = "30/hour"
+
+    def get_cache_key(self, request, view):
+        return self.cache_format % {"scope": self.scope, "ident": _get_client_ip(request)}

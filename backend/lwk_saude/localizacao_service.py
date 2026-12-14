@@ -197,7 +197,7 @@ def buscar_endereco(texto: str) -> list[dict]:
     texto = _texto(texto, 200)
     if len(texto) < 5:
         raise ErroPareamento("Digite o endereço com rua, número e cidade.")
-    chave = "lwk_saude:geo:" + texto.lower()
+    chave = "lwk_saude:geo2:" + texto.lower()
     guardado = cache.get(chave)
     if guardado is not None:
         return guardado
@@ -214,11 +214,21 @@ def buscar_endereco(texto: str) -> list[dict]:
         logger.warning("LWK Saúde: busca de endereço falhou: %s", exc)
         raise ErroPareamento("A busca de endereço não respondeu. Tente de novo ou use a localização atual.") from exc
     saida = []
+    def numero(v):
+        # O Nominatim manda as coordenadas como texto ("-23.5648865").
+        try:
+            return float(v)
+        except (TypeError, ValueError):
+            return None
+
     for item in itens if isinstance(itens, list) else []:
-        coord = _coordenadas(item.get("lat"), item.get("lon"))
+        if not isinstance(item, dict):
+            continue
+        coord = _coordenadas(numero(item.get("lat")), numero(item.get("lon")))
         if coord:
             saida.append({"endereco": _texto(item.get("display_name"), 300), "latitude": coord[0], "longitude": coord[1]})
-    cache.set(chave, saida, 86400)
+    if saida:
+        cache.set(chave, saida, 86400)
     return saida
 
 

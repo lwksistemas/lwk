@@ -2,6 +2,9 @@ from django.urls import path
 
 from .views import (
     AlertaListView,
+    AreaDetailView,
+    BuscarEnderecoView,
+    CelularEventoView,
     CelularMedicoesView,
     CelularParearView,
     CelularPressaoView,
@@ -13,16 +16,21 @@ from .views import (
     DispositivoRevogarView,
     MedicaoDetailView,
     PainelView,
+    PessoaAreasView,
     PessoaDestinosView,
     PessoaDetailView,
     PessoaListCreateView,
+    PessoaLocalizacaoView,
     PessoaMedicoesView,
     PessoaPareamentoView,
     PessoaPdfView,
     PessoaPressaoView,
+    PessoaRelogioView,
     PessoaResumoView,
     PessoaSincronizacaoView,
     PessoaSonoView,
+    RelogioConsultarView,
+    RelogioSolicitarView,
 )
 
 urlpatterns = [
@@ -44,9 +52,18 @@ urlpatterns = [
     path("medicoes/<int:pk>/", MedicaoDetailView.as_view(), name="saude-medicao"),
     path("pessoas/<int:pk>/sincronizacao/", PessoaSincronizacaoView.as_view(), name="saude-pessoa-sincronizacao"),
     path("alertas/", AlertaListView.as_view(), name="saude-alertas"),
+    path("pessoas/<int:pk>/relogio/", PessoaRelogioView.as_view(), name="saude-pessoa-relogio"),
+    path("pessoas/<int:pk>/localizacao/", PessoaLocalizacaoView.as_view(), name="saude-pessoa-localizacao"),
+    path("pessoas/<int:pk>/areas/", PessoaAreasView.as_view(), name="saude-pessoa-areas"),
+    path("areas/<int:pk>/", AreaDetailView.as_view(), name="saude-area"),
+    path("buscar-endereco/", BuscarEnderecoView.as_view(), name="saude-buscar-endereco"),
     # Celular (sem JWT). Prefixo público no SecurityIsolationMiddleware.
     path("celular/parear/", CelularParearView.as_view(), name="saude-celular-parear"),
     path("celular/status/", CelularStatusView.as_view(), name="saude-celular-status"),
     path("celular/medicoes/", CelularMedicoesView.as_view(), name="saude-celular-medicoes"),
     path("celular/pressao/", CelularPressaoView.as_view(), name="saude-celular-pressao"),
+    path("celular/evento/", CelularEventoView.as_view(), name="saude-celular-evento"),
+    # Relógio com envio direto: pede pareamento por código (mesmo prefixo público do celular).
+    path("celular/relogio/solicitar/", RelogioSolicitarView.as_view(), name="saude-relogio-solicitar"),
+    path("celular/relogio/consultar/", RelogioConsultarView.as_view(), name="saude-relogio-consultar"),
 ]

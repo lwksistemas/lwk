@@ -45,7 +45,13 @@ FONTES = (
     ("manual", "Registro manual"),
     ("healthkit", "Apple HealthKit"),
     ("bluetooth", "Aparelho Bluetooth"),
+    ("relogio", "Relógio (envio direto)"),
     ("outro", "Outro dispositivo"),
+)
+
+TIPOS_DISPOSITIVO = (
+    ("celular", "Celular"),
+    ("relogio", "Relógio (envio direto)"),
 )
 
 
@@ -72,6 +78,12 @@ class PessoaMonitorada(LojaIsolationMixin, models.Model):
     pa_sistolica_min = models.PositiveSmallIntegerField(null=True, blank=True)
     pa_diastolica_max = models.PositiveSmallIntegerField(null=True, blank=True)
     pa_diastolica_min = models.PositiveSmallIntegerField(null=True, blank=True)
+    # Localização: desligada até o responsável autorizar no painel (LGPD; criança exige o responsável legal).
+    localizacao_ativa = models.BooleanField(default=False)
+    localizacao_autorizada_em = models.DateTimeField(null=True, blank=True)
+    localizacao_autorizada_por = models.CharField(max_length=150, blank=True, default="")
+    # Estado do aviso de área: preenchido quando saiu de todas as áreas seguras.
+    fora_da_area_desde = models.DateTimeField(null=True, blank=True)
 
     objects = LojaIsolationManager()
 
@@ -85,9 +97,11 @@ class PessoaMonitorada(LojaIsolationMixin, models.Model):
 
 
 class Dispositivo(LojaIsolationMixin, models.Model):
-    """Celular pareado. O token só existe no celular; aqui fica o SHA-256."""
+    """Celular ou relógio pareado. O token só existe no aparelho; aqui fica o SHA-256."""
 
     pessoa = models.ForeignKey(PessoaMonitorada, on_delete=models.CASCADE, related_name="dispositivos")
+    # celular: lê o Health Connect. relogio: o app do relógio mede e envia direto pelo Wi-Fi/4G.
+    tipo = models.CharField(max_length=10, choices=TIPOS_DISPOSITIVO, default="celular")
     # Nome do aparelho definido no celular (ex.: "Galaxy S26 Ultra"); o modelo técnico fica à parte.
     nome = models.CharField(max_length=120, blank=True, default="")
     modelo = models.CharField(max_length=60, blank=True, default="")
@@ -195,9 +209,50 @@ TIPOS_ALERTA = (
     ("bateria_relogio", "Bateria do relógio baixa"),
     ("bateria_celular", "Bateria do celular baixa"),
     ("sem_medicao", "Relógio sem medir"),
+    ("queda", "Possível queda"),
+    ("fora_area", "Saiu da área segura"),
+    ("voltou_area", "Voltou para a área segura"),
     ("teste", "Alerta de teste"),
 )
 NOME_ALERTA = dict(TIPOS_ALERTA)
+
+
+class Localizacao(LojaIsolationMixin, models.Model):
+    """Posição enviada pelo relógio. Guardada por DIAS_LOCALIZACAO e só com a localização autorizada."""
+
+    pessoa = models.ForeignKey(PessoaMonitorada, on_delete=models.CASCADE, related_name="localizacoes")
+    dispositivo = models.ForeignKey(Dispositivo, on_delete=models.SET_NULL, null=True, blank=True, related_name="localizacoes")
+    latitude = models.FloatField()
+    longitude = models.FloatField()
+    precisao_m = models.FloatField(null=True, blank=True)
+    momento = models.DateTimeField()
+    recebido_em = models.DateTimeField(auto_now_add=True)
+
+    objects = LojaIsolationManager()
+
+    class Meta:
+        verbose_name = "Localização"
+        ordering = ["-momento"]
+        indexes = [models.Index(fields=["pessoa", "momento"], name="saude_local_pessoa_idx")]
+
+
+class AreaSegura(LojaIsolationMixin, models.Model):
+    """Endereço onde a pessoa deve estar (casa, escola). Sair de todas avisa os contatos."""
+
+    pessoa = models.ForeignKey(PessoaMonitorada, on_delete=models.CASCADE, related_name="areas")
+    nome = models.CharField(max_length=60)
+    endereco = models.CharField(max_length=300, blank=True, default="")
+    latitude = models.FloatField()
+    longitude = models.FloatField()
+    raio_m = models.PositiveIntegerField(default=1000)
+    ativo = models.BooleanField(default=True)
+    criado_em = models.DateTimeField(auto_now_add=True)
+
+    objects = LojaIsolationManager()
+
+    class Meta:
+        verbose_name = "Área segura"
+        ordering = ["nome"]
 
 
 class ContatoAlerta(LojaIsolationMixin, models.Model):
@@ -242,7 +297,7 @@ class AlertaEnviado(LojaIsolationMixin, models.Model):
 
     pessoa = models.ForeignKey(PessoaMonitorada, on_delete=models.CASCADE, related_name="alertas")
     tipo = models.CharField(max_length=20, choices=TIPOS_ALERTA)
-    valor = models.CharField(max_length=40, blank=True, default="")
+    valor = models.CharField(max_length=80, blank=True, default="")
     medido_em = models.DateTimeField(null=True, blank=True)
     # Quando a medição que disparou chegou ao servidor (separa "medido" de "recebido" e de "alertado").
     recebido_em = models.DateTimeField(null=True, blank=True)

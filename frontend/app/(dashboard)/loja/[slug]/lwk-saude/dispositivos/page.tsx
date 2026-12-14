@@ -26,7 +26,8 @@ export default function DispositivosSaudePage() {
   }, []);
 
   async function desconectar(id: number) {
-    if (!window.confirm("Desconectar este celular? Ele para de enviar dados até ser pareado de novo.")) return;
+    const aparelho = itens?.find((d) => d.id === id)?.tipo === "relogio" ? "este relógio" : "este celular";
+    if (!window.confirm(`Desconectar ${aparelho}? Ele para de enviar dados até ser pareado de novo.`)) return;
     try {
       await SaudeAPI.revogar(id);
       carregar();
@@ -36,23 +37,37 @@ export default function DispositivosSaudePage() {
   }
 
   const ativos = (itens ?? []).filter((d) => d.ativo);
+  // Uma caixa por pessoa: celular(es) e relógio direto juntos.
+  const pessoas = Array.from(new Set(ativos.map((d) => d.pessoa_id))).map((id) => {
+    const dela = ativos.filter((d) => d.pessoa_id === id);
+    return { id, primeiro: dela[0], celulares: dela.filter((d) => d.tipo !== "relogio"), relogio: dela.find((d) => d.tipo === "relogio") };
+  });
   const antigos = (itens ?? []).filter((d) => !d.ativo);
 
   return (
     <>
-      <Titulo titulo="Dispositivos" subtitulo="Celulares pareados e relógios de cada pessoa. O celular comunicar não quer dizer que o relógio esteja medindo." />
+      <Titulo titulo="Dispositivos" subtitulo="Celulares e relógios de cada pessoa. O celular comunicar não quer dizer que o relógio esteja medindo." />
       {erro ? <p className="mb-4 rounded-xl bg-red-50 p-3 text-sm text-red-700">{erro}</p> : null}
       {itens === null && !erro ? <p className="text-sm text-gray-500">Carregando…</p> : null}
       {itens?.length === 0 ? (
-        <Cartao><p className="text-sm text-gray-500">Nenhum celular pareado. Abra a pessoa monitorada e toque em “Parear celular”.</p></Cartao>
+        <Cartao><p className="text-sm text-gray-500">Nenhum aparelho pareado. Abra a pessoa monitorada e toque em “Parear celular” ou “Parear relógio”.</p></Cartao>
       ) : null}
       <div className="space-y-4">
-        {ativos.map((d) => (
-          <div key={d.id} className="rounded-2xl border border-[#E2E8EC] bg-[#F8FAFB] p-4">
-            <Link href={`/loja/${slug}/lwk-saude/pessoas/${d.pessoa_id}`} className="mb-3 inline-block font-semibold text-[#0F766E] hover:underline">{d.pessoa}</Link>
+        {pessoas.map(({ id, primeiro, celulares, relogio }) => (
+          <div key={id} className="rounded-2xl border border-[#E2E8EC] bg-[#F8FAFB] p-4">
+            <Link href={`/loja/${slug}/lwk-saude/pessoas/${id}`} className="mb-3 inline-block font-semibold text-[#0F766E] hover:underline">{primeiro.pessoa}</Link>
             <div className="grid grid-cols-1 gap-3 [&>*]:min-w-0 md:grid-cols-2">
-              <CardCelular d={d} minimo={d.bateria_minima} aoDesconectar={() => desconectar(d.id)} />
-              <CardRelogio d={d} ultimaDoRelogio={d.ultima_do_relogio} minimo={d.bateria_minima} semMedirHoras={d.sem_medicao_horas} />
+              {celulares.map((d) => (
+                <CardCelular key={d.id} d={d} minimo={d.bateria_minima} aoDesconectar={() => desconectar(d.id)} />
+              ))}
+              <CardRelogio
+                d={celulares[0]}
+                direto={relogio}
+                ultimaDoRelogio={primeiro.ultima_do_relogio}
+                minimo={primeiro.bateria_minima}
+                semMedirHoras={primeiro.sem_medicao_horas}
+                aoDesconectar={relogio ? () => desconectar(relogio.id) : undefined}
+              />
             </div>
           </div>
         ))}

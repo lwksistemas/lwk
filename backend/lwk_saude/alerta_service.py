@@ -20,13 +20,14 @@ INTERVALO_REPETICAO = timedelta(minutes=30)
 # Só medições feitas na última hora geram alerta.
 JANELA_ALERTA = timedelta(hours=1)
 AVISO = "Este aviso é automático e não substitui atendimento médico. Em emergência, ligue 192 (SAMU)."
+AVISO_AREA = "Este aviso é automático; a posição do relógio pode ter erro de alguns metros. Em emergência, ligue 190 (Polícia)."
 
 
 def _hora(instante) -> str:
     return timezone.localtime(instante).strftime("%d/%m às %H:%M") if instante else ""
 
 
-def montar_mensagem(pessoa: PessoaMonitorada, tipo: str, valor: str = "", medido_em=None, conta: str = "") -> str:
+def montar_mensagem(pessoa: PessoaMonitorada, tipo: str, valor: str = "", medido_em=None, conta: str = "", mapa: str = "") -> str:
     if tipo == "fc_alta":
         corpo = f"Frequência cardíaca de {pessoa.nome} em {valor} ({_hora(medido_em)}). Limite máximo: {pessoa.fc_maxima} bpm."
     elif tipo == "fc_baixa":
@@ -35,9 +36,18 @@ def montar_mensagem(pessoa: PessoaMonitorada, tipo: str, valor: str = "", medido
         corpo = f"Oxigenação (SpO2) de {pessoa.nome} em {valor} ({_hora(medido_em)}). Mínimo configurado: {pessoa.spo2_minima}%."
     elif tipo == "sem_sinal":
         corpo = (
-            f"O celular de {pessoa.nome} não envia dados desde {_hora(medido_em)}. "
+            f"O celular ou o relógio de {pessoa.nome} não envia dados desde {_hora(medido_em)}. "
             "Pode ser bateria, internet ou o app fechado."
         )
+    elif tipo == "queda":
+        corpo = (
+            f"O relógio de {pessoa.nome} detectou uma possível queda ({_hora(medido_em)}). "
+            "Tente falar com a pessoa agora."
+        )
+    elif tipo == "fora_area":
+        corpo = f"{pessoa.nome} saiu da área segura: está a cerca de {valor} ({_hora(medido_em)})."
+    elif tipo == "voltou_area":
+        corpo = f"{pessoa.nome} voltou para a área segura {valor} ({_hora(medido_em)})."
     elif tipo == "pa_alta":
         corpo = f"Pressão arterial de {pessoa.nome} em {valor} ({_hora(medido_em)}), acima do limite configurado."
     elif tipo == "pa_baixa":
@@ -57,8 +67,11 @@ def montar_mensagem(pessoa: PessoaMonitorada, tipo: str, valor: str = "", medido
         atraso = int((timezone.now() - medido_em).total_seconds() // 60)
         if atraso >= 15:
             corpo += f" A medição foi feita há {atraso} min e chegou com atraso."
-    titulo = f"⚠️ LWK Saúde — {NOME_ALERTA.get(tipo, 'Alerta')}"
-    rodape = f"Conta: {conta}\n{AVISO}" if conta else AVISO
+    if mapa:
+        corpo += f"\nLocalização: {mapa}"
+    titulo = f"{'✅' if tipo == 'voltou_area' else '⚠️'} LWK Saúde — {NOME_ALERTA.get(tipo, 'Alerta')}"
+    aviso = AVISO_AREA if tipo in ("fora_area", "voltou_area") else AVISO
+    rodape = f"Conta: {conta}\n{aviso}" if conta else aviso
     return f"{titulo}\n\n{corpo}\n\n{rodape}"
 
 
@@ -122,7 +135,9 @@ def _recente(pessoa, tipo, agora) -> bool:
 def disparar(loja, pessoa, tipo, valor="", medido_em=None, destinos=None, recebido_em=None) -> AlertaEnviado:
     if destinos is None:
         destinos = list(DestinoAlerta.objects.filter(pessoa=pessoa).select_related("contato"))
-    mensagem = montar_mensagem(pessoa, tipo, valor, medido_em, getattr(loja, "nome", ""))
+    # "texto|link do mapa": o link vai só na mensagem.
+    valor, _, mapa = (valor or "").partition("|")
+    mensagem = montar_mensagem(pessoa, tipo, valor, medido_em, getattr(loja, "nome", ""), mapa)
     assunto = f"LWK Saúde — {NOME_ALERTA.get(tipo, 'Alerta')}: {pessoa.nome}"
     envios = entregar(loja, destinos, mensagem, assunto)
     alerta = AlertaEnviado(
@@ -152,13 +167,20 @@ def _alertas_bateria(pessoa, agora):
     alertas, salvar = [], []
     if not pessoa.bateria_minima:
         return alertas, salvar
-    for d in Dispositivo.objects.filter(pessoa=pessoa, revogado_em__isnull=True):
+    dispositivos = list(Dispositivo.objects.filter(pessoa=pessoa, revogado_em__isnull=True))
+    # Com relógio direto, a bateria dele vem dele mesmo; a cópia que passa pelo celular não avisa de novo.
+    tem_relogio_direto = any(d.tipo == "relogio" for d in dispositivos)
+    for d in dispositivos:
         mudou = []
         for tipo, nivel, carregando, em, flag in (
             ("bateria_relogio", d.bateria_relogio, d.relogio_carregando, d.bateria_relogio_em, "alerta_bateria_relogio_enviado"),
             ("bateria_celular", d.bateria_celular, d.celular_carregando, d.bateria_celular_em, "alerta_bateria_celular_enviado"),
         ):
             if nivel is None or em is None:
+                continue
+            if tipo == "bateria_relogio" and tem_relogio_direto and d.tipo != "relogio":
+                continue
+            if tipo == "bateria_celular" and d.tipo == "relogio":
                 continue
             ja_avisou = getattr(d, flag)
             if ja_avisou and (carregando or nivel >= pessoa.bateria_minima + MARGEM_BATERIA):
@@ -250,6 +272,12 @@ def verificar_pessoa(loja, pessoa: PessoaMonitorada, agora=None) -> list[AlertaE
         if parado:
             candidatos.append(parado)
 
+    from .localizacao_service import verificar_areas
+
+    area = verificar_areas(pessoa, agora)
+    if area:
+        candidatos.append(area)
+
     if candidatos:
         destinos = list(DestinoAlerta.objects.filter(pessoa=pessoa).select_related("contato"))
         for tipo, valor, medido_em, *resto in candidatos:
@@ -265,7 +293,13 @@ def verificar_pessoa(loja, pessoa: PessoaMonitorada, agora=None) -> list[AlertaE
 
 
 def verificar_loja(loja) -> int:
+    from .localizacao_service import limpar_antigas
+
     total = 0
+    try:
+        limpar_antigas(timezone.now())
+    except Exception:
+        logger.exception("LWK Saúde: limpeza de localizações falhou loja=%s", loja.id)
     for pessoa in PessoaMonitorada.objects.filter(ativo=True):
         try:
             total += len(verificar_pessoa(loja, pessoa))

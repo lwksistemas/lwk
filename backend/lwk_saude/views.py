@@ -26,11 +26,20 @@ from .dispositivo_service import (
     receber_medicoes,
     revogar_dispositivo,
 )
-from .models import NOME_ALERTA, AlertaEnviado, ContatoAlerta, DestinoAlerta, Dispositivo, Medicao, PessoaMonitorada
+from .models import (
+    NOME_ALERTA,
+    AlertaEnviado,
+    AreaSegura,
+    ContatoAlerta,
+    DestinoAlerta,
+    Dispositivo,
+    Medicao,
+    PessoaMonitorada,
+)
 from .permissions import IsSaudeDono, contexto_saude
 from .pessoa_service import aplicar_dados
 from .resumo_service import painel, pessoa_dict, resumo_pessoa
-from .throttles import DispositivoThrottle, PareamentoThrottle
+from .throttles import DispositivoThrottle, PareamentoThrottle, RelogioConsultaThrottle
 
 logger = logging.getLogger(__name__)
 
@@ -425,7 +434,16 @@ class PessoaDestinosView(GetObjectMixin, _DonoView):
         return Response(self._lista(pessoa))
 
 
-ALERTAS_SAUDE = ("fc_alta", "fc_baixa", "spo2_baixa", "pa_alta", "pa_baixa")
+ALERTAS_SAUDE = ("fc_alta", "fc_baixa", "spo2_baixa", "pa_alta", "pa_baixa", "queda")
+ALERTAS_SEGURANCA = ("fora_area", "voltou_area")
+
+
+def _categoria(tipo: str) -> str:
+    if tipo == "teste":
+        return "teste"
+    if tipo in ALERTAS_SAUDE:
+        return "saude"
+    return "seguranca" if tipo in ALERTAS_SEGURANCA else "tecnico"
 
 
 def _situacao_alerta(envios) -> str:
@@ -439,7 +457,7 @@ def _situacao_alerta(envios) -> str:
 
 def _alerta_dict(a: AlertaEnviado) -> dict:
     return {
-        "categoria": "teste" if a.tipo == "teste" else ("saude" if a.tipo in ALERTAS_SAUDE else "tecnico"),
+        "categoria": _categoria(a.tipo),
         "situacao": _situacao_alerta(a.envios),
         "recebido_em": a.recebido_em.isoformat() if a.recebido_em else None,
         "id": a.id,
@@ -455,7 +473,7 @@ def _alerta_dict(a: AlertaEnviado) -> dict:
 
 
 class AlertaListView(_DonoView):
-    """Filtros: pessoa, desde/ate ou dias, categoria (saude|tecnico), tipo, canal (whatsapp|email), situacao."""
+    """Filtros: pessoa, desde/ate ou dias, categoria (saude|seguranca|tecnico), tipo, canal (whatsapp|email), situacao."""
 
     def get(self, request):
         q = request.query_params
@@ -472,8 +490,10 @@ class AlertaListView(_DonoView):
         categoria = q.get("categoria")
         if categoria == "saude":
             qs = qs.filter(tipo__in=ALERTAS_SAUDE)
+        elif categoria == "seguranca":
+            qs = qs.filter(tipo__in=ALERTAS_SEGURANCA)
         elif categoria == "tecnico":
-            qs = qs.exclude(tipo__in=ALERTAS_SAUDE)
+            qs = qs.exclude(tipo__in=ALERTAS_SAUDE + ALERTAS_SEGURANCA)
         tipo = q.get("tipo")
         if tipo and tipo in NOME_ALERTA:
             qs = qs.filter(tipo=tipo)
@@ -568,16 +588,161 @@ class CelularMedicoesView(_CelularAutenticadoView):
         dados = request.data if isinstance(request.data, dict) else {}
 
         def acao(dispositivo):
-            return Response(
-                receber_medicoes(
-                    dispositivo,
-                    dados.get("medicoes"),
-                    str(dados.get("versao_app") or ""),
-                    dados.get("bateria"),
-                    dados.get("enviado_em"),
-                    aparelho=dados.get("aparelho"),
-                    modelo=dados.get("modelo"),
-                ),
+            from .localizacao_service import receber as receber_posicoes
+
+            resultado = receber_medicoes(
+                dispositivo,
+                dados.get("medicoes"),
+                str(dados.get("versao_app") or ""),
+                dados.get("bateria"),
+                dados.get("enviado_em"),
+                aparelho=dados.get("aparelho"),
+                modelo=dados.get("modelo"),
             )
+            resultado["posicoes"] = receber_posicoes(dispositivo, dados.get("localizacoes"))
+            return Response(resultado)
 
         return self.executar(request, acao)
+
+
+# --- Relógio com envio direto ------------------------------------------------------------
+
+class RelogioSolicitarView(_CelularView):
+    """O relógio registra o código que mostra na tela (sem login)."""
+
+    throttle_classes = [PareamentoThrottle]
+
+    def post(self, request):
+        from .relogio_service import solicitar
+
+        dados = request.data if isinstance(request.data, dict) else {}
+        try:
+            solicitar(dados.get("codigo"), dados.get("segredo"), dados.get("modelo") or "", dados.get("versao_app") or "")
+        except ErroPareamento as exc:
+            return _erro(str(exc))
+        return Response({"status": "pendente"}, status=status.HTTP_201_CREATED)
+
+
+class RelogioConsultarView(_CelularView):
+    """O relógio pergunta se o responsável já digitou o código no painel."""
+
+    throttle_classes = [RelogioConsultaThrottle]
+
+    def post(self, request):
+        from .relogio_service import consultar
+
+        dados = request.data if isinstance(request.data, dict) else {}
+        return Response(consultar(dados.get("codigo"), dados.get("segredo")))
+
+
+class CelularEventoView(_CelularAutenticadoView):
+    """Evento do relógio (queda): avisa os contatos na hora."""
+
+    def post(self, request):
+        from .relogio_service import registrar_evento
+
+        loja = loja_saude_por_slug(request.headers.get("X-Lwk-Loja") or "")
+
+        def acao(dispositivo):
+            return Response(registrar_evento(loja, dispositivo, request.data))
+
+        return self.executar(request, acao)
+
+
+class PessoaRelogioView(GetObjectMixin, _DonoView):
+    """POST {codigo}: liga o relógio que mostra este código à pessoa."""
+
+    model_class = PessoaMonitorada
+    not_found_message = "Pessoa não encontrada."
+
+    def post(self, request, pk):
+        from .relogio_service import vincular
+        from .resumo_service import dispositivo_dict
+
+        pessoa, erro = self.object_or_404(pk)
+        if erro:
+            return erro
+        codigo = request.data.get("codigo") if isinstance(request.data, dict) else None
+        try:
+            dispositivo = vincular(contexto_saude(request), pessoa, codigo)
+        except ErroPareamento as exc:
+            return _erro(str(exc))
+        return Response(dispositivo_dict(dispositivo), status=status.HTTP_201_CREATED)
+
+
+class PessoaLocalizacaoView(GetObjectMixin, _DonoView):
+    """GET: situação (autorização, última posição, áreas). PATCH {ativa, aceite}: liga/desliga."""
+
+    model_class = PessoaMonitorada
+    not_found_message = "Pessoa não encontrada."
+
+    def get(self, request, pk):
+        from .localizacao_service import situacao
+
+        pessoa, erro = self.object_or_404(pk)
+        if erro:
+            return erro
+        return Response(situacao(pessoa))
+
+    def patch(self, request, pk):
+        from .localizacao_service import autorizar, situacao
+
+        pessoa, erro = self.object_or_404(pk)
+        if erro:
+            return erro
+        dados = request.data if isinstance(request.data, dict) else {}
+        mensagem = autorizar(pessoa, dados.get("ativa"), dados.get("aceite"), request.user)
+        if mensagem:
+            return _erro(mensagem)
+        return Response(situacao(pessoa))
+
+
+class PessoaAreasView(GetObjectMixin, _DonoView):
+    model_class = PessoaMonitorada
+    not_found_message = "Pessoa não encontrada."
+
+    def post(self, request, pk):
+        from .localizacao_service import area_dict, salvar_area
+
+        pessoa, erro = self.object_or_404(pk)
+        if erro:
+            return erro
+        area, mensagem = salvar_area(pessoa, request.data)
+        if mensagem:
+            return _erro(mensagem)
+        return Response(area_dict(area), status=status.HTTP_201_CREATED)
+
+
+class AreaDetailView(GetObjectMixin, _DonoView):
+    model_class = AreaSegura
+    not_found_message = "Área não encontrada."
+
+    def patch(self, request, pk):
+        from .localizacao_service import area_dict, salvar_area
+
+        area, erro = self.object_or_404(pk)
+        if erro:
+            return erro
+        area, mensagem = salvar_area(area.pessoa, request.data, area)
+        if mensagem:
+            return _erro(mensagem)
+        return Response(area_dict(area))
+
+    def delete(self, request, pk):
+        area, erro = self.object_or_404(pk)
+        if erro:
+            return erro
+        area.delete()
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class BuscarEnderecoView(_DonoView):
+    """?q=endereço -> até 5 resultados com coordenadas."""
+
+    def get(self, request):
+        from .localizacao_service import buscar_endereco
+
+        try:
+            return Response(buscar_endereco(request.query_params.get("q") or ""))
+        except ErroPareamento as exc:
+            return _erro(str(exc))

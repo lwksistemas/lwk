@@ -26,3 +26,13 @@ class DispositivoThrottle(SimpleRateThrottle):
         token = (request.headers.get("X-Dispositivo-Token") or "").strip()
         ident = hashlib.sha256(token.encode()).hexdigest()[:32] if token else _get_client_ip(request)
         return self.cache_format % {"scope": self.scope, "ident": ident}
+
+
+class RelogioConsultaThrottle(SimpleRateThrottle):
+    """O relógio pergunta a cada 10 s enquanto mostra o código (10 min = 60 consultas)."""
+
+    scope = "saude_relogio_consulta"
+    rate = "240/hour"
+
+    def get_cache_key(self, request, view):
+        return self.cache_format % {"scope": self.scope, "ident": _get_client_ip(request)}

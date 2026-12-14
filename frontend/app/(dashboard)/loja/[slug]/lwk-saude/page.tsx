@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
-import { AlertTriangle, BellRing, ChevronRight, Droplet, Gauge, Heart, Moon, Plus, Smartphone, Users, Watch } from "lucide-react";
+import { AlertTriangle, BellRing, ChevronRight, Droplet, Gauge, Heart, MapPin, Moon, Plus, Smartphone, Users, Watch } from "lucide-react";
 import { Avatar, NivelBateria, SeloSituacao } from "@/components/lwk-saude/Comuns";
 import { frescor, quando, situacaoMonitoramento } from "@/components/lwk-saude/pessoa/situacao";
 import { AvisoWhatsApp, Cartao, ComoParear, LinkPrimario, Titulo } from "@/components/lwk-saude/SaudeShell";
@@ -41,6 +41,11 @@ function CardPessoa({ p, base }: { p: PessoaPainel; base: string }) {
         <div className="min-w-0 flex-1">
           <p className="truncate text-lg font-semibold text-gray-900">{p.nome}</p>
           <SeloSituacao estado={estado} comDetalhe />
+          {p.fora_da_area_desde ? (
+            <p className="mt-1 inline-flex items-center gap-1 rounded-full bg-red-50 px-2.5 py-1 text-xs font-semibold text-red-700">
+              <MapPin size={13} /> Fora da área segura desde {quando(p.fora_da_area_desde)}
+            </p>
+          ) : null}
         </div>
       </div>
       <div className="grid grid-cols-2 gap-2">
@@ -51,7 +56,9 @@ function CardPessoa({ p, base }: { p: PessoaPainel; base: string }) {
       </div>
       <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-xs">
         <dt className="flex items-center gap-1 text-gray-500"><Smartphone size={13} /> Celular</dt>
-        <dd className="text-right"><NivelBateria nivel={p.bateria?.bateria_celular} carregando={p.bateria?.celular_carregando} minimo={p.bateria_minima} /></dd>
+        <dd className="text-right">
+          {p.relogio_direto && p.tem_celular === false ? <span className="text-gray-400">não usa</span> : <NivelBateria nivel={p.bateria?.bateria_celular} carregando={p.bateria?.celular_carregando} minimo={p.bateria_minima} />}
+        </dd>
         <dt className="flex items-center gap-1 text-gray-500"><Watch size={13} /> Relógio</dt>
         <dd className="text-right"><NivelBateria nivel={p.bateria?.bateria_relogio} carregando={p.bateria?.relogio_carregando} minimo={p.bateria_minima} /></dd>
         <dt className="text-gray-500">Última medição</dt>
@@ -111,7 +118,7 @@ export default function PainelSaudePage() {
       {totais ? (
         <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
           <Indicador icone={Users} rotulo="Pessoas monitoradas" valor={totais.pessoas} cor="#0F766E" />
-          <Indicador icone={Smartphone} rotulo="Celulares comunicando" valor={`${totais.celulares_comunicando} de ${totais.pessoas}`} cor="#0284C7" />
+          <Indicador icone={Smartphone} rotulo="Aparelhos comunicando" valor={`${totais.celulares_comunicando} de ${totais.pessoas}`} cor="#0284C7" />
           <Indicador icone={AlertTriangle} rotulo="Parcial ou desatualizado" valor={totais.parciais} cor="#B45309" />
           <Indicador icone={BellRing} rotulo="Alertas nas últimas 24 h" valor={totais.alertas_24h} cor="#B91C1C" />
         </div>
@@ -128,7 +135,7 @@ export default function PainelSaudePage() {
         <details className="mb-4 rounded-2xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
           <summary className="flex min-h-[44px] cursor-pointer items-center gap-2 font-medium">
             <Smartphone size={16} className="shrink-0" />
-            {semCelular === 1 ? "1 pessoa ainda sem celular pareado." : `${semCelular} pessoas ainda sem celular pareado.`}
+            {semCelular === 1 ? "1 pessoa ainda sem aparelho pareado." : `${semCelular} pessoas ainda sem aparelho pareado.`}
             <span className="ml-auto shrink-0 text-xs font-semibold underline">Como ligar</span>
           </summary>
           <div className="mt-2 rounded-xl bg-white p-3 text-gray-800"><ComoParear /></div>

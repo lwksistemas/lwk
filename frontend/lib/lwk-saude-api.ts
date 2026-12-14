@@ -16,6 +16,7 @@ export type PessoaSaude = {
   pa_diastolica_min: number | null;
   idade?: number | null;
   ativo: boolean;
+  localizacao_ativa?: boolean;
 };
 
 export type BateriaSaude = {
@@ -28,6 +29,8 @@ export type BateriaSaude = {
   relogio_nome: string;
   /** Código técnico do relógio (ex.: "SM-L340") quando o nome comercial é conhecido. */
   relogio_modelo?: string;
+  /** A bateria do relógio veio do app LWK no próprio relógio (envio direto). */
+  relogio_direto?: boolean;
 };
 
 export type ValorPainel = { valor: string; em: string; origem: string };
@@ -46,6 +49,9 @@ export type PessoaPainel = PessoaSaude & {
   alertas_24h: number;
   bateria: BateriaSaude | null;
   fora_do_limite_24h: number;
+  tem_celular?: boolean;
+  relogio_direto?: boolean;
+  fora_da_area_desde?: string | null;
 };
 
 export type ResumoTipo = {
@@ -143,11 +149,14 @@ export const NOME_FONTE: Record<string, string> = {
   manual: "Registro manual",
   healthkit: "Apple HealthKit",
   bluetooth: "Aparelho Bluetooth",
+  relogio: "Relógio (envio direto)",
   outro: "Outro dispositivo",
 };
 
 export type DispositivoSaude = BateriaSaude & {
   id: number;
+  /** celular: lê o Health Connect. relogio: app LWK no relógio enviando direto. */
+  tipo?: "celular" | "relogio";
   nome: string;
   /** Modelo técnico (ex.: "Samsung SM-S948B"); vazio quando igual ao nome. */
   modelo?: string;
@@ -188,6 +197,34 @@ export type Pareamento = { qr: string; expira_em: string; validade_minutos: numb
 
 export type DadosPessoa = Partial<Omit<PessoaSaude, "id">>;
 
+export type AreaSegura = { id: number; nome: string; endereco: string; latitude: number; longitude: number; raio_m: number; ativo: boolean };
+
+export type PosicaoSaude = {
+  latitude: number;
+  longitude: number;
+  precisao_m: number | null;
+  em: string;
+  mapa: string;
+  area_mais_proxima?: { nome: string; distancia_m: number; dentro: boolean };
+};
+
+export type LocalizacaoPessoa = {
+  ativa: boolean;
+  autorizada_em: string | null;
+  autorizada_por: string;
+  termo: string;
+  fora_da_area_desde: string | null;
+  ultima: PosicaoSaude | null;
+  areas: AreaSegura[];
+  raios: number[];
+  tem_relogio_direto: boolean;
+  dias_guardados: number;
+};
+
+export type DadosArea = Partial<Omit<AreaSegura, "id">>;
+
+export type EnderecoEncontrado = { endereco: string; latitude: number; longitude: number };
+
 const BASE = "/lwk-saude";
 
 export const SaudeAPI = {
@@ -222,6 +259,17 @@ export const SaudeAPI = {
   sincronizacao: async (id: number, dias = 7) =>
     (await apiClient.get<Sincronizacao>(`${BASE}/pessoas/${id}/sincronizacao/`, { params: { dias } })).data,
   parear: async (id: number) => (await apiClient.post<Pareamento>(`${BASE}/pessoas/${id}/pareamento/`)).data,
+  parearRelogio: async (id: number, codigo: string) =>
+    (await apiClient.post<DispositivoSaude>(`${BASE}/pessoas/${id}/relogio/`, { codigo })).data,
+  localizacao: async (id: number) => (await apiClient.get<LocalizacaoPessoa>(`${BASE}/pessoas/${id}/localizacao/`)).data,
+  autorizarLocalizacao: async (id: number, ativa: boolean, aceite = false) =>
+    (await apiClient.patch<LocalizacaoPessoa>(`${BASE}/pessoas/${id}/localizacao/`, { ativa, aceite })).data,
+  criarArea: async (id: number, dados: DadosArea) => (await apiClient.post<AreaSegura>(`${BASE}/pessoas/${id}/areas/`, dados)).data,
+  salvarArea: async (areaId: number, dados: DadosArea) => (await apiClient.patch<AreaSegura>(`${BASE}/areas/${areaId}/`, dados)).data,
+  excluirArea: async (areaId: number) => {
+    await apiClient.delete(`${BASE}/areas/${areaId}/`);
+  },
+  buscarEndereco: async (q: string) => (await apiClient.get<EnderecoEncontrado[]>(`${BASE}/buscar-endereco/`, { params: { q } })).data,
   revogar: async (dispositivoId: number) => {
     await apiClient.delete(`${BASE}/dispositivos/${dispositivoId}/`);
   },
@@ -268,7 +316,7 @@ export type DestinoAlerta = {
 export type EnvioAlerta = { contato: string; canal: "whatsapp" | "email"; ok: boolean; erro: string };
 
 export type AlertaSaude = {
-  categoria: "saude" | "tecnico" | "teste";
+  categoria: "saude" | "seguranca" | "tecnico" | "teste";
   situacao: "enviado" | "parcial" | "falhou" | "sem_destino";
   recebido_em: string | null;
   id: number;

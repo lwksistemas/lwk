@@ -3,15 +3,16 @@
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
-import { FileDown, Pencil, QrCode } from "lucide-react";
+import { FileDown, MapPin, Pencil, QrCode, Watch } from "lucide-react";
 import { Avatar } from "@/components/lwk-saude/Comuns";
 import { GraficoLinha, GraficoPassos, GraficoPressao, GraficoSono } from "@/components/lwk-saude/Graficos";
 import { CardsIndicadores } from "@/components/lwk-saude/pessoa/CardsIndicadores";
 import { ContatosPessoa } from "@/components/lwk-saude/pessoa/ContatosPessoa";
-import { DispositivosVinculados } from "@/components/lwk-saude/pessoa/DispositivosVinculados";
+import { DispositivosVinculados, separarDispositivos } from "@/components/lwk-saude/pessoa/DispositivosVinculados";
 import { FiltroPeriodo } from "@/components/lwk-saude/pessoa/FiltroPeriodo";
 import { HistoricoIndicador } from "@/components/lwk-saude/pessoa/HistoricoIndicador";
 import { ModalPareamento } from "@/components/lwk-saude/pessoa/ModalPareamento";
+import { ModalRelogio } from "@/components/lwk-saude/pessoa/ModalRelogio";
 import { ResumoDiario } from "@/components/lwk-saude/pessoa/ResumoDiario";
 import { quando, situacaoMonitoramento, SITUACAO } from "@/components/lwk-saude/pessoa/situacao";
 import { BotaoPrimario } from "@/components/lwk-saude/SaudeShell";
@@ -27,6 +28,7 @@ export default function PessoaSaudePage() {
   const [erro, setErro] = useState("");
   const [pareamento, setPareamento] = useState<Pareamento | null>(null);
   const [modal, setModal] = useState(false);
+  const [modalRelogio, setModalRelogio] = useState(false);
   const [baixando, setBaixando] = useState(false);
   const [historico, setHistorico] = useState<string | null>(null);
 
@@ -77,7 +79,8 @@ export default function PessoaSaudePage() {
   }
 
   async function revogar(dispositivoId: number) {
-    if (!window.confirm("Desconectar este celular? Ele para de enviar dados até ser pareado de novo.")) return;
+    const aparelho = resumo?.dispositivos.find((d) => d.id === dispositivoId)?.tipo === "relogio" ? "este relógio" : "este celular";
+    if (!window.confirm(`Desconectar ${aparelho}? Ele para de enviar dados até ser pareado de novo.`)) return;
     try {
       await SaudeAPI.revogar(dispositivoId);
       carregar();
@@ -89,10 +92,12 @@ export default function PessoaSaudePage() {
   if (!resumo) return <p className="text-sm text-gray-500">{erro || "Carregando…"}</p>;
 
   const { pessoa } = resumo;
-  const celular = resumo.dispositivos.find((d) => d.ativo);
+  const { celulares, relogio } = separarDispositivos(resumo.dispositivos);
   const monitoramento = situacaoMonitoramento({
     ativo: pessoa.ativo,
-    pareado: Boolean(celular),
+    pareado: celulares.length > 0 || Boolean(relogio),
+    tem_celular: celulares.length > 0,
+    relogio_direto: Boolean(relogio),
     ultimo_contato: resumo.ultimo_contato,
     ultima_do_relogio: resumo.ultima_do_relogio,
     sem_medicao_horas: pessoa.sem_medicao_horas,
@@ -128,13 +133,19 @@ export default function PessoaSaudePage() {
               <span>Última sincronização: {quando(resumo.ultimo_contato)}</span>
             </p>
           </div>
-          <div className="grid w-full grid-cols-3 gap-2 sm:flex sm:w-auto sm:flex-wrap">
+          <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:flex-wrap">
             <Link href={`${base}/pessoas/${pessoa.id}/editar`} className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-[#E2E8EC] bg-white px-3 text-sm">
               <Pencil size={16} /> Editar
             </Link>
             <button type="button" onClick={gerarQr} disabled={!pessoa.ativo} className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-[#E2E8EC] bg-white px-3 text-sm disabled:opacity-50">
               <QrCode size={16} /> <span className="hidden sm:inline">Parear</span> celular
             </button>
+            <button type="button" onClick={() => setModalRelogio(true)} disabled={!pessoa.ativo} className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-[#E2E8EC] bg-white px-3 text-sm disabled:opacity-50">
+              <Watch size={16} /> <span className="hidden sm:inline">Parear</span> relógio
+            </button>
+            <Link href={`${base}/localizacao?pessoa=${pessoa.id}`} className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-[#E2E8EC] bg-white px-3 text-sm">
+              <MapPin size={16} /> Localização
+            </Link>
             <BotaoPrimario onClick={baixarPdf} disabled={baixando}>
               <FileDown size={16} /> {baixando ? "Gerando…" : "PDF"}
             </BotaoPrimario>
@@ -156,6 +167,7 @@ export default function PessoaSaudePage() {
         semMedirHoras={pessoa.sem_medicao_horas}
         aoDesconectar={revogar}
         aoParear={gerarQr}
+        aoParearRelogio={() => setModalRelogio(true)}
         podeParear={pessoa.ativo}
       />
 
@@ -191,6 +203,9 @@ export default function PessoaSaudePage() {
       <SincronizacaoPessoa pessoaId={pessoa.id} dias={"dias" in periodo ? periodo.dias : 30} />
 
       {modal ? <ModalPareamento pessoa={pessoa.nome} dados={pareamento} aoFechar={() => { setModal(false); carregar(); }} aoGerar={gerarQr} /> : null}
+      {modalRelogio ? (
+        <ModalRelogio pessoaId={pessoa.id} pessoa={pessoa.nome} aoFechar={() => setModalRelogio(false)} aoPareado={() => { setModalRelogio(false); carregar(); }} />
+      ) : null}
       {historico ? <HistoricoIndicador tipo={historico} pessoa={pessoa} resumo={resumo} periodo={periodo} aoFechar={() => setHistorico(null)} /> : null}
     </div>
   );

@@ -252,8 +252,11 @@ def _ultimos(pessoa) -> dict:
 
 
 def _do_relogio(qs):
-    """Medições que vieram do relógio pelo Health Connect: tira o contador do celular, registro manual e aparelho de pressão."""
-    return qs.filter(fonte="health_connect").exclude(origem=ORIGEM_CELULAR)
+    """Medições do relógio: as do app LWK no relógio e as do Health Connect (sem o contador do celular,
+    registro manual e aparelho de pressão)."""
+    from django.db.models import Q
+
+    return qs.filter(Q(fonte="relogio") | (Q(fonte="health_connect") & ~Q(origem=ORIGEM_CELULAR)))
 
 
 def _ultima_do_relogio(pessoa):
@@ -295,7 +298,8 @@ def resumo_pessoa(pessoa: PessoaMonitorada, dias: int = 7, desde=None, ate=None)
 def dispositivo_dict(d: Dispositivo) -> dict:
     return {
         "id": d.id,
-        "nome": d.nome or "Celular",
+        "tipo": d.tipo,
+        "nome": d.nome or ("Relógio" if d.tipo == "relogio" else "Celular"),
         "modelo": d.modelo if d.modelo and d.modelo != d.nome else "",
         "versao_app": d.versao_app,
         "pareado_em": d.pareado_em.isoformat(),
@@ -304,6 +308,22 @@ def dispositivo_dict(d: Dispositivo) -> dict:
         "ativo": d.ativo,
         **bateria_dict(d),
     }
+
+
+def bateria_combinada(dispositivos: list[Dispositivo]) -> dict | None:
+    """Bateria do celular (do celular mais recente) + do relógio (do relógio direto, se houver)."""
+    if not dispositivos:
+        return None
+    celulares = [d for d in dispositivos if d.tipo != "relogio"]
+    relogios = [d for d in dispositivos if d.tipo == "relogio"]
+    base = bateria_dict(celulares[0] if celulares else dispositivos[0])
+    if relogios:
+        r = bateria_dict(relogios[0])
+        base.update({k: r[k] for k in ("bateria_relogio", "relogio_carregando", "bateria_relogio_em", "relogio_nome", "relogio_modelo")})
+        base["relogio_direto"] = True
+    if not celulares:
+        base.update({"bateria_celular": None, "celular_carregando": False, "bateria_celular_em": None})
+    return base
 
 
 def bateria_dict(d: Dispositivo) -> dict:
@@ -359,9 +379,10 @@ def painel(pessoas: list[PessoaMonitorada]) -> list[dict]:
         .values_list("pessoa_id")
         .annotate(ultimo=Max("ultimo_contato_em")),
     )
-    baterias = {}
+    por_pessoa = defaultdict(list)
     for d in Dispositivo.objects.filter(pessoa_id__in=ids, revogado_em__isnull=True).order_by("pessoa_id", "-ultimo_contato_em"):
-        baterias.setdefault(d.pessoa_id, bateria_dict(d))
+        por_pessoa[d.pessoa_id].append(d)
+    baterias = {pid: bateria_combinada(lista) for pid, lista in por_pessoa.items()}
     fc = _ultima(ids, "frequencia_cardiaca")
     spo2 = _ultima(ids, "spo2")
     pressao = _ultima(ids, "pressao")
@@ -398,6 +419,9 @@ def painel(pessoas: list[PessoaMonitorada]) -> list[dict]:
             "ultima_do_relogio": ultima_relogio[p.id].isoformat() if p.id in ultima_relogio else None,
             "alertas_24h": alertas_24h.get(p.id, 0),
             "bateria": baterias.get(p.id),
+            "tem_celular": any(d.tipo != "relogio" for d in por_pessoa.get(p.id, [])),
+            "relogio_direto": any(d.tipo == "relogio" for d in por_pessoa.get(p.id, [])),
+            "fora_da_area_desde": p.fora_da_area_desde.isoformat() if p.fora_da_area_desde else None,
             "fora_do_limite_24h": sum(1 for m in recentes[p.id] if fora_do_limite(p, m["tipo"], m["valor"])),
         })
     return saida
@@ -427,6 +451,7 @@ def pessoa_dict(p: PessoaMonitorada) -> dict:
         "pa_diastolica_min": p.pa_diastolica_min,
         "sem_medicao_horas": p.sem_medicao_horas,
         "ativo": p.ativo,
+        "localizacao_ativa": p.localizacao_ativa,
     }
 
 

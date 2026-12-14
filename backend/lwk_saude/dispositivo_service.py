@@ -287,6 +287,9 @@ def receber_medicoes(
         if campos is None:
             continue
         campos["enviado_em"] = enviado
+        if dispositivo.tipo == "relogio":
+            # Medido pelo app LWK no relógio, sem passar pelo Samsung Health nem pelo celular.
+            campos["fonte"] = "relogio"
         chave_unica = (campos["tipo"], campos["chave"])
         if chave_unica in vistas:
             continue
@@ -340,7 +343,14 @@ def receber_medicoes(
             setattr(dispositivo, campo, texto)
             campos_update.append(campo)
     dispositivo.save(update_fields=campos_update)
-    return {"recebidas": len(itens), "validas": len(limpas), "novas": novas, "atualizadas": atualizadas}
+    return {
+        "recebidas": len(itens),
+        "validas": len(limpas),
+        "novas": novas,
+        "atualizadas": atualizadas,
+        # O relógio só coleta posição quando o responsável autorizou no painel.
+        "localizacao": bool(pessoa.localizacao_ativa),
+    }
 
 
 def revogar_dispositivo(dispositivo: Dispositivo) -> None:

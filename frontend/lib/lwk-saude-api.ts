@@ -205,6 +205,8 @@ export type PosicaoSaude = {
   precisao_m: number | null;
   em: string;
   mapa: string;
+  /** Endereço aproximado (rua, número, bairro, cidade); vazio se o serviço de mapas não respondeu. */
+  endereco: string;
   area_mais_proxima?: { nome: string; distancia_m: number; dentro: boolean };
 };
 

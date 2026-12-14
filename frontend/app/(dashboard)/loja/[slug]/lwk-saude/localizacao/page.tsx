@@ -35,7 +35,7 @@ function FormArea({
   pessoaId: number;
   area: AreaSegura | null;
   raios: number[];
-  posicaoRelogio: { latitude: number; longitude: number } | null;
+  posicaoRelogio: { latitude: number; longitude: number; endereco: string } | null;
   aoSalvar: () => void;
   aoCancelar: () => void;
 }) {
@@ -110,7 +110,7 @@ function FormArea({
         <button
           type="button"
           onClick={() => {
-            setEscolhido({ endereco: "Posição atual do relógio", ...posicaoRelogio });
+            setEscolhido({ endereco: posicaoRelogio.endereco || "Posição atual do relógio", latitude: posicaoRelogio.latitude, longitude: posicaoRelogio.longitude });
             setResultados(null);
           }}
           className="inline-flex min-h-[40px] items-center gap-1 rounded-xl bg-white px-3 text-sm ring-1 ring-[#E2E8EC]"
@@ -302,6 +302,10 @@ export default function LocalizacaoSaudePage() {
               <p className="text-sm text-gray-500">Nenhuma posição recebida ainda. O relógio envia a cada 15 minutos, com Wi-Fi ou 4G.</p>
             ) : (
               <div className="space-y-2 text-sm">
+                <p className="text-base font-semibold text-gray-900">
+                  {ultima.endereco || `${ultima.latitude.toFixed(5)}, ${ultima.longitude.toFixed(5)}`}
+                </p>
+                {ultima.endereco ? <p className="text-xs text-gray-500">Endereço aproximado pela posição do relógio.</p> : null}
                 <p className={posicaoAntiga ? "text-amber-700" : "text-gray-800"}>
                   {quando(ultima.em)}
                   {posicaoAntiga ? " · posição antiga, pode não ser a atual" : ""}
@@ -340,7 +344,7 @@ export default function LocalizacaoSaudePage() {
                   pessoaId={pessoa.id}
                   area={editando === "nova" ? null : editando}
                   raios={dados.raios}
-                  posicaoRelogio={ultima ? { latitude: ultima.latitude, longitude: ultima.longitude } : null}
+                  posicaoRelogio={ultima ? { latitude: ultima.latitude, longitude: ultima.longitude, endereco: ultima.endereco } : null}
                   aoSalvar={() => {
                     setEditando(null);
                     carregar();

@@ -96,7 +96,7 @@ def ultima_posicao_texto(pessoa) -> str:
     pos = ultima(pessoa)
     if pos is None or timezone.now() - pos.momento > POSICAO_VALIDA:
         return ""
-    return "|" + link_mapa(pos.latitude, pos.longitude)
+    return "|" + link_mapa(pos.latitude, pos.longitude) + "|" + endereco_da_posicao(pos.latitude, pos.longitude)
 
 
 # --- Painel ----------------------------------------------------------------------------
@@ -113,7 +113,49 @@ def area_dict(a: AreaSegura) -> dict:
     }
 
 
-def posicao_dict(p: Localizacao | None, areas=None) -> dict | None:
+def _endereco_curto(dados: dict) -> str:
+    """"Rua X, 640 · Bairro · Cidade - UF" a partir do endereço detalhado do OpenStreetMap."""
+    a = dados.get("address") if isinstance(dados.get("address"), dict) else {}
+    rua = a.get("road") or a.get("pedestrian") or a.get("footway") or ""
+    if rua and a.get("house_number"):
+        rua = f"{rua}, {a['house_number']}"
+    bairro = a.get("suburb") or a.get("neighbourhood") or a.get("quarter") or ""
+    cidade = a.get("city") or a.get("town") or a.get("village") or a.get("municipality") or ""
+    uf = (a.get("ISO3166-2-lvl4") or "").replace("BR-", "")
+    if cidade and uf:
+        cidade = f"{cidade} - {uf}"
+    partes = [x for x in (rua, bairro, cidade) if x]
+    if partes:
+        texto = " · ".join(partes)
+        return f"{texto} · CEP {a['postcode']}" if a.get("postcode") else texto
+    return _texto(dados.get("display_name"), 300)
+
+
+def endereco_da_posicao(lat: float, lon: float) -> str:
+    """Endereço aproximado de uma coordenada (OpenStreetMap). Guardado 7 dias por ponto (~11 m)."""
+    chave = f"lwk_saude:rev:{lat:.4f},{lon:.4f}"
+    guardado = cache.get(chave)
+    if guardado is not None:
+        return guardado
+    try:
+        resposta = requests.get(
+            "https://nominatim.openstreetmap.org/reverse",
+            params={"lat": f"{lat:.6f}", "lon": f"{lon:.6f}", "format": "jsonv2", "addressdetails": 1, "zoom": 18},
+            headers={"User-Agent": "LWK-Saude/1.0 (suporte@lwksistemas.com.br)", "Accept-Language": "pt-BR"},
+            timeout=5,
+        )
+        resposta.raise_for_status()
+        dados = resposta.json()
+    except Exception as exc:
+        logger.warning("LWK Saúde: endereço da posição falhou: %s", exc)
+        return ""
+    texto = _endereco_curto(dados) if isinstance(dados, dict) else ""
+    if texto:
+        cache.set(chave, texto, 7 * 86400)
+    return texto
+
+
+def posicao_dict(p: Localizacao | None, areas=None, com_endereco: bool = False) -> dict | None:
     if p is None:
         return None
     saida = {
@@ -122,6 +164,7 @@ def posicao_dict(p: Localizacao | None, areas=None) -> dict | None:
         "precisao_m": p.precisao_m,
         "em": p.momento.isoformat(),
         "mapa": link_mapa(p.latitude, p.longitude),
+        "endereco": endereco_da_posicao(p.latitude, p.longitude) if com_endereco else "",
     }
     if areas:
         mais_perto = min(areas, key=lambda a: distancia_m(p.latitude, p.longitude, a.latitude, a.longitude))
@@ -141,7 +184,7 @@ def situacao(pessoa: PessoaMonitorada) -> dict:
         "autorizada_por": pessoa.localizacao_autorizada_por,
         "termo": TERMO_AUTORIZACAO,
         "fora_da_area_desde": pessoa.fora_da_area_desde.isoformat() if pessoa.fora_da_area_desde else None,
-        "ultima": posicao_dict(pos, ativas),
+        "ultima": posicao_dict(pos, ativas, com_endereco=True),
         "areas": [area_dict(a) for a in areas],
         "raios": list(RAIOS),
         "tem_relogio_direto": relogio is not None,
@@ -260,6 +303,8 @@ def verificar_areas(pessoa: PessoaMonitorada, agora) -> tuple[str, str, object] 
     # Só considera fora com certeza: mesmo descontando o erro do GPS, está além do raio de todas.
     fora = all(d - erro > a.raio_m for d, a in distancias)
     mapa = link_mapa(pos.latitude, pos.longitude)
+    if (fora and not pessoa.fora_da_area_desde) or (dentro and pessoa.fora_da_area_desde):
+        mapa += "|" + endereco_da_posicao(pos.latitude, pos.longitude)
     if fora and not pessoa.fora_da_area_desde:
         pessoa.fora_da_area_desde = pos.momento
         pessoa.save(update_fields=["fora_da_area_desde"])

@@ -27,7 +27,9 @@ def _hora(instante) -> str:
     return timezone.localtime(instante).strftime("%d/%m às %H:%M") if instante else ""
 
 
-def montar_mensagem(pessoa: PessoaMonitorada, tipo: str, valor: str = "", medido_em=None, conta: str = "", mapa: str = "") -> str:
+def montar_mensagem(
+    pessoa: PessoaMonitorada, tipo: str, valor: str = "", medido_em=None, conta: str = "", mapa: str = "", endereco: str = "",
+) -> str:
     if tipo == "fc_alta":
         corpo = f"Frequência cardíaca de {pessoa.nome} em {valor} ({_hora(medido_em)}). Limite máximo: {pessoa.fc_maxima} bpm."
     elif tipo == "fc_baixa":
@@ -67,8 +69,10 @@ def montar_mensagem(pessoa: PessoaMonitorada, tipo: str, valor: str = "", medido
         atraso = int((timezone.now() - medido_em).total_seconds() // 60)
         if atraso >= 15:
             corpo += f" A medição foi feita há {atraso} min e chegou com atraso."
+    if endereco:
+        corpo += f"\nEndereço aproximado: {endereco}"
     if mapa:
-        corpo += f"\nLocalização: {mapa}"
+        corpo += f"\nMapa: {mapa}"
     titulo = f"{'✅' if tipo == 'voltou_area' else '⚠️'} LWK Saúde — {NOME_ALERTA.get(tipo, 'Alerta')}"
     aviso = AVISO_AREA if tipo in ("fora_area", "voltou_area") else AVISO
     rodape = f"Conta: {conta}\n{aviso}" if conta else aviso
@@ -135,9 +139,10 @@ def _recente(pessoa, tipo, agora) -> bool:
 def disparar(loja, pessoa, tipo, valor="", medido_em=None, destinos=None, recebido_em=None) -> AlertaEnviado:
     if destinos is None:
         destinos = list(DestinoAlerta.objects.filter(pessoa=pessoa).select_related("contato"))
-    # "texto|link do mapa": o link vai só na mensagem.
-    valor, _, mapa = (valor or "").partition("|")
-    mensagem = montar_mensagem(pessoa, tipo, valor, medido_em, getattr(loja, "nome", ""), mapa)
+    # "texto|link do mapa|endereço": link e endereço vão só na mensagem.
+    valor, _, resto = (valor or "").partition("|")
+    mapa, _, endereco = resto.partition("|")
+    mensagem = montar_mensagem(pessoa, tipo, valor, medido_em, getattr(loja, "nome", ""), mapa, endereco)
     assunto = f"LWK Saúde — {NOME_ALERTA.get(tipo, 'Alerta')}: {pessoa.nome}"
     envios = entregar(loja, destinos, mensagem, assunto)
     alerta = AlertaEnviado(

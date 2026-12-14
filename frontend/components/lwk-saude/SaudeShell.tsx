@@ -85,6 +85,7 @@ function MenuLateral({ base, pathname, aoNavegar }: { base: string; pathname: st
       { href: `${base}/pessoas/${pessoa.id}`, nome: "Resumo", icone: User, ativo: pathname === `${base}/pessoas/${pessoa.id}` },
       ...DA_PESSOA.map(({ caminho, nome, icone }) => ({ href: `${base}${caminho}`, nome, icone, ativo: pathname.startsWith(`${base}${caminho}`) })),
       { href: `${base}/pessoas/${pessoa.id}/editar`, nome: "Editar dados e limites", icone: SlidersHorizontal, ativo: pathname.endsWith("/editar") },
+      { href: `${base}/pessoas/${pessoa.id}/configuracoes`, nome: "Configurações", icone: Settings, ativo: pathname.endsWith(`/pessoas/${pessoa.id}/configuracoes`) },
     ];
     return (
       <nav className="rounded-2xl border border-[#E2E8EC] bg-white p-2" aria-label="Menu da pessoa monitorada">

@@ -3,6 +3,8 @@
 import { useEffect, useState } from "react";
 import { SaudeAPI, type PessoaPainel } from "@/lib/lwk-saude-api";
 
+const EVENTO_PESSOA = "saude-pessoa-mudou";
+
 /** Lista de pessoas para as páginas de módulo (Sono, Pressão, Relatórios). Com uma só, ela já vem escolhida. */
 export function usePessoas() {
   const [pessoas, setPessoas] = useState<PessoaPainel[] | null>(null);
@@ -17,9 +19,16 @@ export function usePessoas() {
       })
       .catch(() => setPessoas([]));
   }, []);
+  // O menu lateral e as páginas escolhem a mesma pessoa: quem troca avisa os outros.
+  useEffect(() => {
+    const aoMudar = (e: Event) => setEscolhida(Number((e as CustomEvent).detail));
+    window.addEventListener(EVENTO_PESSOA, aoMudar);
+    return () => window.removeEventListener(EVENTO_PESSOA, aoMudar);
+  }, []);
+
   function escolher(id: number) {
     window.sessionStorage.setItem("saude-pessoa", String(id));
-    setEscolhida(id);
+    window.dispatchEvent(new CustomEvent(EVENTO_PESSOA, { detail: id }));
   }
   return { pessoas, escolhida, escolher };
 }

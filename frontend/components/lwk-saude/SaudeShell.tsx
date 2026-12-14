@@ -17,10 +17,12 @@ import {
   MessageCircle,
   Moon,
   Settings,
+  User,
   Users,
   Watch,
   X,
 } from "lucide-react";
+import { usePessoas } from "@/components/lwk-saude/EscolherPessoa";
 import { ComoFunciona } from "@/components/lwk-saude/ComoFunciona";
 import { useLojaAuth } from "@/hooks/useLojaAuth";
 import { aplicarCookieAppLoja } from "@/lib/loja-tipo";
@@ -30,47 +32,84 @@ import { AlertasAPI, whatsappConectado } from "@/lib/lwk-saude-api";
 export const COR_SAUDE = "#0F766E";
 export const COR_SAUDE_CLARA = "#14B8A6";
 
-const GRUPOS = [
-  [
-    { caminho: "", nome: "Painel", icone: LayoutDashboard },
-    { caminho: "/pessoas", nome: "Pessoas monitoradas", icone: Users },
-    { caminho: "/contatos", nome: "Contatos de alerta", icone: Contact },
-    { caminho: "/alertas", nome: "Alertas", icone: BellRing },
-  ],
-  [
-    { caminho: "/relatorios", nome: "Relatórios", icone: FileText },
-    { caminho: "/sono", nome: "Sono", icone: Moon },
-    { caminho: "/pressao", nome: "Pressão arterial", icone: Gauge },
-    { caminho: "/localizacao", nome: "Localização", icone: MapPin },
-    { caminho: "/dispositivos", nome: "Dispositivos", icone: Watch },
-    { caminho: "/configuracoes", nome: "Configurações", icone: Settings },
-  ],
+/** Da conta toda: o mesmo WhatsApp, os mesmos contatos de alerta e os mesmos aparelhos para todas as pessoas. */
+const GERAL = [
+  { caminho: "", nome: "Painel", icone: LayoutDashboard },
+  { caminho: "/pessoas", nome: "Pessoas monitoradas", icone: Users },
+  { caminho: "/contatos", nome: "Contatos de alerta", icone: Contact },
+  { caminho: "/dispositivos", nome: "Dispositivos", icone: Watch },
+  { caminho: "/configuracoes", nome: "Configurações", icone: Settings },
 ] as const;
 
+/** De uma pessoa só: mudam quando se escolhe outra pessoa. */
+const DA_PESSOA = [
+  { caminho: "/alertas", nome: "Alertas", icone: BellRing },
+  { caminho: "/relatorios", nome: "Relatórios", icone: FileText },
+  { caminho: "/sono", nome: "Sono", icone: Moon },
+  { caminho: "/pressao", nome: "Pressão arterial", icone: Gauge },
+  { caminho: "/localizacao", nome: "Localização", icone: MapPin },
+] as const;
+
+type ItemMenu = { href: string; nome: string; icone: typeof Users; ativo: boolean };
+
+function LinkMenu({ item, aoNavegar }: { item: ItemMenu; aoNavegar?: () => void }) {
+  const Icone = item.icone;
+  return (
+    <Link
+      href={item.href}
+      onClick={aoNavegar}
+      aria-current={item.ativo ? "page" : undefined}
+      className={`flex min-h-[44px] items-center gap-3 rounded-xl px-3 text-sm ${item.ativo ? "bg-[#CCFBF1] font-semibold text-[#0F766E]" : "text-gray-700 hover:bg-gray-50"}`}
+    >
+      <Icone size={18} />
+      {item.nome}
+    </Link>
+  );
+}
+
 function MenuLateral({ base, pathname, aoNavegar }: { base: string; pathname: string; aoNavegar?: () => void }) {
+  const { pessoas, escolhida, escolher } = usePessoas();
+  const geral: ItemMenu[] = GERAL.map(({ caminho, nome, icone }) => ({
+    href: `${base}${caminho}`,
+    nome,
+    icone,
+    ativo: caminho === "" ? pathname === base : pathname.startsWith(`${base}${caminho}`),
+  }));
+  const pessoa = pessoas?.find((p) => p.id === escolhida) ?? null;
+  const daPessoa: ItemMenu[] = pessoa
+    ? [
+        { href: `${base}/pessoas/${pessoa.id}`, nome: "Resumo", icone: User, ativo: pathname === `${base}/pessoas/${pessoa.id}` },
+        ...DA_PESSOA.map(({ caminho, nome, icone }) => ({ href: `${base}${caminho}`, nome, icone, ativo: pathname.startsWith(`${base}${caminho}`) })),
+      ]
+    : [];
   return (
     <nav className="rounded-2xl border border-[#E2E8EC] bg-white p-2" aria-label="Menu do sistema">
       <p className="px-3 pb-1 pt-2 text-xs font-semibold uppercase tracking-wide text-gray-400">Menu do sistema</p>
-      {GRUPOS.map((grupo, g) => (
-        <div key={g} className={g ? "mt-2 border-t border-[#E2E8EC] pt-2" : ""}>
-          {grupo.map(({ caminho, nome, icone: Icone }) => {
-            const href = `${base}${caminho}`;
-            const ativo = caminho === "" ? pathname === base : pathname.startsWith(href);
-            return (
-              <Link
-                key={nome}
-                href={href}
-                onClick={aoNavegar}
-                aria-current={ativo ? "page" : undefined}
-                className={`flex min-h-[44px] items-center gap-3 rounded-xl px-3 text-sm ${ativo ? "bg-[#CCFBF1] font-semibold text-[#0F766E]" : "text-gray-700 hover:bg-gray-50"}`}
-              >
-                <Icone size={18} />
-                {nome}
-              </Link>
-            );
-          })}
-        </div>
+      {geral.map((item) => (
+        <LinkMenu key={item.nome} item={item} aoNavegar={aoNavegar} />
       ))}
+      {pessoa ? (
+        <div className="mt-2 border-t border-[#E2E8EC] pt-2">
+          <p className="px-3 pb-1 pt-1 text-xs font-semibold uppercase tracking-wide text-gray-400">Pessoa monitorada</p>
+          {pessoas && pessoas.length > 1 ? (
+            <select
+              aria-label="Pessoa monitorada"
+              value={pessoa.id}
+              onChange={(e) => escolher(Number(e.target.value))}
+              className="mb-1 min-h-[44px] w-full rounded-xl border border-[#99F6E4] bg-[#F0FDFA] px-3 text-sm font-semibold text-[#0F766E]"
+            >
+              {pessoas.map((p) => (
+                <option key={p.id} value={p.id}>{p.nome}</option>
+              ))}
+            </select>
+          ) : (
+            <p className="mb-1 truncate rounded-xl bg-[#F0FDFA] px-3 py-3 text-sm font-semibold text-[#0F766E]">{pessoa.nome}</p>
+          )}
+          {daPessoa.map((item) => (
+            <LinkMenu key={item.nome} item={item} aoNavegar={aoNavegar} />
+          ))}
+        </div>
+      ) : null}
     </nav>
   );
 }

@@ -280,8 +280,8 @@ def receber_medicoes(
     enviado = _data(enviado_em)
     if enviado is not None and (enviado > agora + TOLERANCIA_FUTURO or enviado < agora - JANELA_PASSADO):
         enviado = None
-    limpas = []
-    vistas = set()
+    # Mesma chave repetida no envio (ex.: total de passos do dia lido várias vezes): vale a leitura mais nova.
+    por_chave = {}
     for item in itens:
         campos = _medicao_valida(item, agora)
         if campos is None:
@@ -291,10 +291,12 @@ def receber_medicoes(
             # Medido pelo app LWK no relógio, sem passar pelo Samsung Health nem pelo celular.
             campos["fonte"] = "relogio"
         chave_unica = (campos["tipo"], campos["chave"])
-        if chave_unica in vistas:
-            continue
-        vistas.add(chave_unica)
-        limpas.append(campos)
+        atual = por_chave.get(chave_unica)
+        if atual is None or (campos["gravado_no_hc"] or campos["fim"]) >= (atual["gravado_no_hc"] or atual["fim"]):
+            if atual is not None and campos["fim"] < atual["fim"]:
+                continue
+            por_chave[chave_unica] = campos
+    limpas = list(por_chave.values())
 
     pessoa = dispositivo.pessoa
     novas = 0

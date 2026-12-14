@@ -15,12 +15,35 @@ from datetime import timedelta
 from django.core.cache import cache
 from django.utils import timezone
 
-from .models import AlertaEnviado, DestinoAlerta, Dispositivo, Medicao, PessoaMonitorada
+from .models import AlertaEnviado, DestinoAlerta, Dispositivo, Medicao, Ocorrencia, PessoaMonitorada
 from .resumo_service import formatar_valor, pressao_fora
 
 logger = logging.getLogger(__name__)
 
 SEM_SINAL = timedelta(hours=1)
+
+# --- Regras de queda (um lugar só; a janela pode ser trocada em settings.LWK_SAUDE_JANELA_QUEDA_HORAS) ---
+# Menos que isso: alerta normal. Até a janela: alerta "recebida com atraso". Depois: só histórico.
+ATRASO_QUEDA_AVISO = timedelta(minutes=15)
+
+
+def janela_queda_atrasada() -> timedelta:
+    from django.conf import settings
+
+    return timedelta(hours=float(getattr(settings, "LWK_SAUDE_JANELA_QUEDA_HORAS", 24)))
+
+
+# Agravamento antes dos 30 min: critérios por indicador AINDA NÃO DEFINIDOS (dependem de validação com
+# profissionais de saúde). Enquanto vazio, vale só o intervalo de 30 min. Formato previsto:
+#   {"fc_alta": {"bpm": None, "percentual": None}, "fc_baixa": {...}, "spo2_baixa": {"pontos": None},
+#    "pa_alta": {"mmhg": None}, "pa_baixa": {"mmhg": None}}
+CRITERIOS_AGRAVAMENTO: dict = {}
+
+
+def _agravou(pessoa, tipo: str, valor: str, agora) -> bool:
+    """Ponto de extensão: True libera um novo aviso antes dos 30 min.
+    Sem critério validado por profissional de saúde, nunca libera (vale só a regra dos 30 min)."""
+    return False
 INTERVALO_REPETICAO = timedelta(minutes=30)
 # Só medições feitas na última hora geram alerta.
 JANELA_ALERTA = timedelta(hours=1)
@@ -48,8 +71,14 @@ def _enviar_whatsapp(config, telefone: str, mensagem: str) -> tuple[bool, str]:
         return False, "WhatsApp não conectado. Conecte em Configurações → WhatsApp."
     try:
         from whatsapp.services import send_whatsapp
+        from whatsapp.sync_context import whatsapp_sync_only
 
-        ok, erro = send_whatsapp(telefone=telefone, mensagem=mensagem, config=config)
+        # Envio direto à Evolution (sem a fila do app WhatsApp): o "ok" passa a ser a resposta do provedor.
+        marca = whatsapp_sync_only.set(True)
+        try:
+            ok, erro = send_whatsapp(telefone=telefone, mensagem=mensagem, config=config)
+        finally:
+            whatsapp_sync_only.reset(marca)
         return bool(ok), erro or ""
     except Exception as exc:
         logger.exception("LWK Saúde: WhatsApp falhou: %s", exc)
@@ -93,21 +122,31 @@ def _recente(pessoa, tipo, agora) -> bool:
     return AlertaEnviado.objects.filter(pessoa=pessoa, tipo=tipo, criado_em__gte=agora - INTERVALO_REPETICAO).exists()
 
 
-def disparar(loja, pessoa, tipo, valor="", medido_em=None, destinos=None, recebido_em=None, extra=None) -> AlertaEnviado:
-    from .mensagem_service import assunto as assunto_de, construir, html_email, texto_whatsapp
+def disparar(
+    loja, pessoa, tipo, valor="", medido_em=None, destinos=None, recebido_em=None, extra=None,
+    ocorrencia=None, enviado_aparelho_em=None, enviar=True,
+) -> AlertaEnviado:
+    """Registra o alerta e cria uma tarefa por contato e canal (entrega_service), enviadas na hora.
+    enviar=False: só histórico (ex.: queda antiga demais)."""
+    from .entrega_service import criar_envios, processar_alerta
+    from .mensagem_service import construir, html_email, texto_whatsapp
 
     if destinos is None:
         destinos = list(DestinoAlerta.objects.filter(pessoa=pessoa).select_related("contato"))
     # "texto|link do mapa|endereço": link e endereço vão só na mensagem.
     valor, _, resto = (valor or "").partition("|")
     mapa, _, endereco = resto.partition("|")
+    extra = {**(extra or {}), **({"recebido_em": recebido_em} if recebido_em and "recebido_em" not in (extra or {}) else {})}
     m = construir(pessoa, tipo, valor, medido_em, getattr(loja, "nome", ""), mapa, endereco, extra)
-    mensagem = texto_whatsapp(m)
-    envios = entregar(loja, destinos, mensagem, assunto_de(m, pessoa.nome), html_email(m))
     alerta = AlertaEnviado(
-        pessoa=pessoa, tipo=tipo, valor=valor[:80], medido_em=medido_em, recebido_em=recebido_em, mensagem=mensagem, envios=envios,
+        pessoa=pessoa, tipo=tipo, valor=valor[:80], medido_em=medido_em, recebido_em=recebido_em,
+        mensagem=texto_whatsapp(m), mensagem_html=html_email(m), envios=[],
+        ocorrencia=ocorrencia, enviado_aparelho_em=enviado_aparelho_em, loja_id=pessoa.loja_id,
     )
     alerta.save()
+    if enviar:
+        criar_envios(alerta, destinos)
+        processar_alerta(loja, alerta)
     return alerta
 
 
@@ -149,7 +188,7 @@ def _alertas_bateria(pessoa, agora):
             ja_avisou = getattr(d, flag)
             extra = {"dispositivo": _nome_aparelho(d, "relogio" if tipo == "bateria_relogio" else "celular")}
             recente = agora - em <= BATERIA_VALIDA
-            if ja_avisou and nivel >= pessoa.bateria_minima + MARGEM_BATERIA:
+            if ja_avisou and nivel >= min(pessoa.bateria_minima + MARGEM_BATERIA, 100):
                 # Voltou acima do limite (com margem): avisa que normalizou.
                 setattr(d, flag, False)
                 mudou.append(flag)
@@ -226,21 +265,6 @@ def _alertas_comunicacao(pessoa, agora):
     return alertas, salvar
 
 
-def _medicao_restabelecida(pessoa):
-    """("medicao_ok", ...) quando chega frequência depois de um aviso "relógio sem medições"."""
-    aviso = AlertaEnviado.objects.filter(pessoa=pessoa, tipo="sem_medicao").order_by("-criado_em").first()
-    if aviso is None or AlertaEnviado.objects.filter(pessoa=pessoa, tipo="medicao_ok", criado_em__gt=aviso.criado_em).exists():
-        return None
-    nova = (
-        Medicao.objects.filter(pessoa=pessoa, tipo="frequencia_cardiaca", recebido_em__gt=aviso.criado_em)
-        .order_by("-momento")
-        .first()
-    )
-    if nova is None:
-        return None
-    return ("medicao_ok", formatar_valor("frequencia_cardiaca", nova.valor), nova.momento, nova.recebido_em, {"desde": aviso.medido_em})
-
-
 def _limite_pressao(pessoa, tipo, sistolica, diastolica) -> str:
     partes = []
     if tipo == "pa_alta":
@@ -257,25 +281,46 @@ def _limite_pressao(pessoa, tipo, sistolica, diastolica) -> str:
     return texto[:1].upper() + texto[1:]
 
 
-def _relogio_sem_medir(pessoa, agora):
-    """("sem_medicao", "", última) se o relógio parou de medir há mais de sem_medicao_horas."""
-    if not pessoa.sem_medicao_horas:
-        return None
-    ultima = (
-        Medicao.objects.filter(pessoa=pessoa, tipo="frequencia_cardiaca", momento__lte=agora)
-        .order_by("-momento")
-        .values_list("momento", flat=True)
-        .first()
-    )
+def _ocorrencia_sem_medicao(pessoa, agora, celular_vivo: bool) -> list:
+    """Relógio sem medições como ocorrência ativa/resolvida.
+
+    Abre quando a última medição VÁLIDA (relógio ou Health Connect, sem registro manual e sem histórico
+    importado) é mais velha que sem_medicao_horas e algum aparelho comunica.
+    Encerra só com medição feita DEPOIS da abertura e dentro da janela (sem_medicao_horas).
+    Medição antiga que chega atrasada não abre nem encerra nada: vai só para o histórico.
+    """
+    from .resumo_service import _do_relogio
+
+    validas = _do_relogio(Medicao.objects.filter(pessoa=pessoa, tipo="frequencia_cardiaca", importacao=False, momento__lte=agora))
+    ativa = Ocorrencia.objects.filter(pessoa=pessoa, tipo="sem_medicao", encerrada_em__isnull=True).first()
+    if ativa:
+        if not pessoa.sem_medicao_horas:
+            # Desligaram o aviso: encerra sem mandar "restabelecida" (não houve medição nova).
+            ativa.encerrada_em = agora
+            ativa.dados = {**ativa.dados, "encerrada_por_configuracao": True}
+            ativa.save(update_fields=["encerrada_em", "dados"])
+            return []
+        janela = timedelta(hours=pessoa.sem_medicao_horas)
+        nova = validas.filter(momento__gt=ativa.aberta_em, momento__gte=agora - janela).order_by("-momento").first()
+        if nova is None:
+            return []
+        ativa.encerrada_em = agora
+        ativa.encerrada_por = nova
+        ativa.save(update_fields=["encerrada_em", "encerrada_por"])
+        return [("medicao_ok", formatar_valor("frequencia_cardiaca", nova.valor), nova.momento, nova.recebido_em, {"desde": ativa.referencia_em}, ativa)]
+    if not pessoa.sem_medicao_horas or not celular_vivo:
+        return []
+    ultima = validas.order_by("-momento").values_list("momento", flat=True).first()
     # Sem nenhuma medição ainda: o relógio nem começou; não incomoda os contatos.
     if ultima is None or agora - ultima < timedelta(hours=pessoa.sem_medicao_horas):
-        return None
-    if AlertaEnviado.objects.filter(pessoa=pessoa, tipo="sem_medicao", criado_em__gte=ultima).exists():
-        return None
-    return ("sem_medicao", "", ultima)
+        return []
+    ocorrencia = Ocorrencia.objects.create(
+        pessoa=pessoa, tipo="sem_medicao", chave=agora.strftime("%Y%m%d%H%M%S%f"), aberta_em=agora, referencia_em=ultima, loja_id=pessoa.loja_id,
+    )
+    return [("sem_medicao", "", ultima, None, None, ocorrencia)]
 
 
-def verificar_pessoa(loja, pessoa: PessoaMonitorada, agora=None) -> list[AlertaEnviado]:
+def verificar_pessoa(loja, pessoa: PessoaMonitorada, agora=None, enviado_aparelho_em=None) -> list[AlertaEnviado]:
     agora = agora or timezone.now()
     desde = pessoa.alertas_verificados_ate
     gerados = []
@@ -328,13 +373,7 @@ def verificar_pessoa(loja, pessoa: PessoaMonitorada, agora=None) -> list[AlertaE
     alertas_bateria, salvar_bateria = _alertas_bateria(pessoa, agora)
     candidatos += alertas_bateria
     dispositivos_salvar += salvar_bateria
-    if celular_vivo:
-        parado = _relogio_sem_medir(pessoa, agora)
-        if parado:
-            candidatos.append(parado)
-    voltou = _medicao_restabelecida(pessoa)
-    if voltou:
-        candidatos.append(voltou)
+    candidatos += _ocorrencia_sem_medicao(pessoa, agora, celular_vivo)
 
     from .localizacao_service import verificar_areas
 
@@ -344,13 +383,21 @@ def verificar_pessoa(loja, pessoa: PessoaMonitorada, agora=None) -> list[AlertaE
 
     if candidatos:
         destinos = list(DestinoAlerta.objects.filter(pessoa=pessoa).select_related("contato"))
-        # (tipo, valor, medido_em[, recebido_em[, extra]])
+        from .entrega_service import CRITICOS
+
+        # Críticos (queda, FC, SpO2, pressão) saem antes dos técnicos.
+        candidatos.sort(key=lambda c: c[0] not in CRITICOS)
+        # (tipo, valor, medido_em[, recebido_em[, extra[, ocorrencia]]])
         for tipo, valor, medido_em, *resto in candidatos:
-            if tipo in REPETE_A_CADA_30_MIN and _recente(pessoa, tipo, agora):
+            if tipo in REPETE_A_CADA_30_MIN and _recente(pessoa, tipo, agora) and not _agravou(pessoa, tipo, valor, agora):
                 continue
             recebido_em = resto[0] if resto else None
             extra = resto[1] if len(resto) > 1 else None
-            gerados.append(disparar(loja, pessoa, tipo, valor, medido_em, destinos, recebido_em, extra))
+            ocorrencia = resto[2] if len(resto) > 2 else None
+            extra = {**(extra or {}), **({"enviado_aparelho_em": enviado_aparelho_em} if enviado_aparelho_em else {})}
+            gerados.append(disparar(
+                loja, pessoa, tipo, valor, medido_em, destinos, recebido_em, extra, ocorrencia, enviado_aparelho_em,
+            ))
     for dispositivo, campos in dispositivos_salvar:
         dispositivo.save(update_fields=campos)
 
@@ -420,7 +467,7 @@ def _trava_pessoa(loja_id: int, pessoa_id: int, esperar: float = 0):
             cache.delete(chave)
 
 
-def verificar_pessoa_agora(loja_id: int, pessoa_id: int) -> int:
+def verificar_pessoa_agora(loja_id: int, pessoa_id: int, enviado_aparelho_em: str | None = None) -> int:
     """Tarefa da fila: verifica uma pessoa logo após chegar medição (pressão manual, relógio, celular)."""
     from superadmin.models import Loja
 
@@ -438,10 +485,13 @@ def verificar_pessoa_agora(loja_id: int, pessoa_id: int) -> int:
             if not livre:
                 logger.warning("LWK Saúde: verificação imediata sem trava loja=%s pessoa=%s", loja_id, pessoa_id)
                 return 0
-            return len(verificar_pessoa(loja, pessoa))
+            from django.utils.dateparse import parse_datetime
+
+            enviado = parse_datetime(enviado_aparelho_em) if enviado_aparelho_em else None
+            return len(verificar_pessoa(loja, pessoa, enviado_aparelho_em=enviado))
 
 
-def agendar_verificacao(pessoa: PessoaMonitorada) -> None:
+def agendar_verificacao(pessoa: PessoaMonitorada, enviado_aparelho_em=None) -> None:
     """Chama ao gravar medição: não espera a rodada de 1 min para avisar os contatos."""
     from core.task_queue import enqueue_task
 
@@ -451,6 +501,7 @@ def agendar_verificacao(pessoa: PessoaMonitorada) -> None:
             "lwk_saude.alerta_service.verificar_pessoa_agora",
             pessoa.loja_id,
             pessoa.id,
+            enviado_aparelho_em.isoformat() if enviado_aparelho_em else None,
         )
     except Exception:
         # A rodada de 1 min continua cobrindo; a medição já está gravada.

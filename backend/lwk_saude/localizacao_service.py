@@ -90,6 +90,33 @@ def ultima(pessoa):
     return Localizacao.objects.filter(pessoa=pessoa).order_by("-momento").first()
 
 
+# Posição até isso antes/depois do evento conta como "da ocorrência"; mais velha vira "última conhecida".
+POSICAO_DO_EVENTO = timedelta(minutes=5)
+
+
+def endereco_em_cache(lat: float, lon: float) -> str:
+    """Endereço já consultado para o ponto (sem ir à internet). Vazio se ainda não houver."""
+    return cache.get(f"lwk_saude:rev:{lat:.4f},{lon:.4f}") or ""
+
+
+def dados_posicao(pos: Localizacao, referencia, buscar_endereco: bool = False) -> dict:
+    """Campos de localização para a mensagem: mapa, endereço, horário, precisão, aparelho e se é antiga.
+    buscar_endereco=False: não espera a consulta do endereço (alerta de queda não pode atrasar)."""
+    endereco = endereco_da_posicao(pos.latitude, pos.longitude) if buscar_endereco else endereco_em_cache(pos.latitude, pos.longitude)
+    aparelho = ""
+    if pos.dispositivo_id:
+        d = pos.dispositivo
+        aparelho = (d.relogio_nome or d.nome or d.modelo or "").strip() if d.tipo == "relogio" else (d.nome or d.modelo or "").strip()
+    return {
+        "mapa": link_mapa(pos.latitude, pos.longitude),
+        "endereco": endereco,
+        "posicao_em": pos.momento,
+        "precisao_m": pos.precisao_m,
+        "aparelho_local": aparelho,
+        "posicao_antiga": abs((pos.momento - referencia).total_seconds()) > POSICAO_DO_EVENTO.total_seconds(),
+    }
+
+
 def ultima_posicao_texto(pessoa) -> str:
     """Para o alerta de queda: onde estava (se autorizado e recente)."""
     if not pessoa.localizacao_ativa:

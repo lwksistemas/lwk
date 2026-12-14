@@ -16,6 +16,9 @@ CORES_GRUPO = {"saude": "#B91C1C", "tecnico": "#B45309", "localizacao": "#0369A1
 
 GRUPO = {
     "queda": "saude",
+    "queda_atrasada": "saude",
+    "queda_historica": "saude",
+    "queda_local": "saude",
     "fc_alta": "saude",
     "fc_baixa": "saude",
     "spo2_baixa": "saude",
@@ -56,6 +59,11 @@ class Mensagem:
     campos_depois: list[tuple[str, str]] = field(default_factory=list)
     endereco: str = ""
     mapa: str = ""
+    # "Localização aproximada" ou "Última localização conhecida" (posição antiga não passa por atual).
+    rotulo_local: str = "Localização aproximada"
+    campos_local: list[tuple[str, str]] = field(default_factory=list)
+    saudacao: str = ""
+    aviso_teste: str = ""
     # (rótulo, texto): "Orientação" ou "Atenção".
     orientacao: tuple[str, str] | None = None
     nota: str = ""
@@ -124,7 +132,37 @@ def construir(pessoa, tipo: str, valor: str = "", medido_em=None, conta: str = "
     medicao = ("Data e horário da medição", data_hora(medido_em))
     m = None
 
-    if tipo == "queda":
+    if tipo == "queda_atrasada":
+        m = Mensagem(
+            tipo, "🚨", "Possível queda recebida com atraso", "O sistema recebeu um registro de possível queda ocorrido anteriormente.",
+            [
+                pessoa_campo,
+                ("Horário da ocorrência", data_hora(medido_em)),
+                ("Recebido pelo sistema", data_hora(x.get("recebido_em"))),
+                ("Atraso", duracao(medido_em, x.get("recebido_em"))),
+            ],
+            nota="⚠️ Esta ocorrência foi recebida com atraso e pode não representar a situação atual da pessoa monitorada.\n\n"
+            "Entre em contato com a pessoa para verificar sua situação.",
+            emergencia=True, rodape=RODAPE_SAUDE,
+        )
+    elif tipo == "queda_historica":
+        m = Mensagem(
+            tipo, "🗂️", "Possível queda antiga registrada",
+            "O sistema recebeu um registro antigo de possível queda. Ficou só no histórico: não representa a situação atual.",
+            [
+                pessoa_campo,
+                ("Horário da ocorrência", data_hora(medido_em)),
+                ("Recebido pelo sistema", data_hora(x.get("recebido_em"))),
+                ("Atraso", duracao(medido_em, x.get("recebido_em"))),
+            ],
+            rodape=RODAPE_SAUDE,
+        )
+    elif tipo == "queda_local":
+        m = Mensagem(
+            tipo, "📍", "Localização da possível queda", "Localização obtida depois do alerta de possível queda.",
+            [pessoa_campo, ("Ocorrência", data_hora(medido_em))],
+        )
+    elif tipo == "queda":
         m = Mensagem(
             tipo, "🚨", "Possível queda", "O relógio identificou uma possível queda da pessoa monitorada.",
             [pessoa_campo, ("Data", data(medido_em)), ("Horário", hora(medido_em))],
@@ -268,31 +306,51 @@ def construir(pessoa, tipo: str, valor: str = "", medido_em=None, conta: str = "
             [pessoa_campo]
             + ([("Dispositivo", x["dispositivo"])] if x.get("dispositivo") else [])
             + [("Bateria atual", valor or "—"), ("Data e horário", data_hora(medido_em))],
-            nota="O monitoramento segue normalmente.",
         )
     elif tipo == "relatorio":
-        campos = [pessoa_campo, ("Período", x.get("periodo") or "—")]
-        if x.get("indicadores"):
-            campos.append(("Indicadores", x["indicadores"]))
         m = Mensagem(
-            tipo, "📄", x.get("titulo") or "Relatório de acompanhamento",
-            "Segue o relatório de acompanhamento da pessoa monitorada, em PDF.", campos,
-            rodape=RODAPE_SAUDE,
+            tipo, "📊", "Relatório de acompanhamento", "O relatório de acompanhamento da pessoa monitorada está disponível.",
+            [pessoa_campo, ("Tipo de relatório", x.get("tipo_relatorio") or "—"), ("Período", x.get("periodo") or "—")],
+            nota="O relatório apresenta os indicadores registrados pelo sistema durante o período selecionado.\n\n"
+            "📎 Consulte o relatório em PDF anexado a esta mensagem.",
+            rodape="LWK Saúde — Acompanhamento e cuidado.\n\nEste relatório é informativo e não substitui avaliação médica.",
         )
     else:
         m = Mensagem(
-            "teste", "🧪", "Mensagem de teste",
-            "Se você recebeu esta mensagem, este contato está configurado corretamente para receber os avisos do LWK Saúde.",
-            [pessoa_campo, ("Data e horário", data_hora(timezone.now()))],
+            "teste", "🧪", "Teste de notificação",
+            "Esta é uma mensagem de teste do sistema LWK Saúde.\n\nVocê está cadastrado como contato de alerta de:",
+            [("Pessoa monitorada", nome), ("Data e horário do teste", data_hora(timezone.now()))],
+            nota="Esta mensagem serve exclusivamente para verificar o funcionamento do canal de comunicação.\n\n"
+            "*Não existe uma ocorrência de emergência associada a este teste.*",
         )
 
     if medido_em and tipo in ("fc_alta", "fc_baixa", "spo2_baixa", "pa_alta", "pa_baixa"):
-        atraso = int((timezone.now() - medido_em).total_seconds() // 60)
-        if atraso >= 15:
-            m.nota = f"A medição foi feita há {atraso} min e chegou ao sistema com atraso."
+        recebido = _instante(x.get("recebido_em") or timezone.now())
+        if recebido and (recebido - _instante(medido_em)).total_seconds() >= 15 * 60:
+            m.nota = (
+                "⚠️ *Medição recebida com atraso.*\n"
+                f"*Horário da medição:* {data_hora(medido_em)}\n"
+                f"*Horário do recebimento:* {data_hora(recebido)}\n"
+                f"*Atraso:* {duracao(medido_em, recebido)}"
+            )
     # Localização só onde é relevante: queda e área segura.
-    if tipo in ("queda", "fora_area"):
-        m.endereco, m.mapa = endereco, mapa
+    if tipo in ("queda", "queda_atrasada", "queda_historica", "queda_local", "fora_area"):
+        m.endereco, m.mapa = endereco or x.get("endereco", ""), mapa or x.get("mapa", "")
+        if m.endereco or m.mapa:
+            antiga = bool(x.get("posicao_antiga"))
+            m.rotulo_local = "Última localização conhecida" if antiga else "Localização aproximada"
+            if x.get("posicao_em"):
+                m.campos_local.append(("Registrada em" if antiga else "Horário da localização", data_hora(x["posicao_em"])))
+            if x.get("precisao_m") is not None:
+                m.campos_local.append(("Precisão estimada", f"cerca de {int(round(float(x['precisao_m'])))} m"))
+            if x.get("aparelho_local"):
+                m.campos_local.append(("Dispositivo da localização", x["aparelho_local"]))
+    if x.get("contato"):
+        m.saudacao = f"Olá, {x['contato']}!"
+    if x.get("teste"):
+        # Teste controlado (validação): ninguém pode confundir com uma ocorrência real.
+        m.titulo = f"[TESTE] {m.titulo}"
+        m.aviso_teste = "🧪 *Teste controlado do LWK Saúde: não existe ocorrência real.*"
     m.conta = conta
     return m
 
@@ -305,12 +363,20 @@ def _negrito_wa(texto: str) -> str:
 
 
 def texto_whatsapp(m: Mensagem) -> str:
-    linhas = [f"{m.icone} *LWK Saúde — {m.titulo}*", "", m.intro, ""]
+    linhas = [f"{m.icone} *LWK Saúde — {m.titulo}*", ""]
+    if m.aviso_teste:
+        linhas += [m.aviso_teste, ""]
+    if m.saudacao:
+        linhas += [m.saudacao, ""]
+    linhas += [m.intro, ""]
     linhas += [f"*{rot}:* {_negrito_wa(str(val))}" for rot, val in m.campos]
     if m.endereco or m.mapa:
         linhas.append("")
         if m.endereco:
-            linhas += ["📍 *Localização aproximada:*", m.endereco]
+            linhas += [f"📍 *{m.rotulo_local}:*", m.endereco]
+        else:
+            linhas.append(f"📍 *{m.rotulo_local}:* endereço ainda não identificado")
+        linhas += [f"*{rot}:* {_negrito_wa(str(val))}" for rot, val in m.campos_local]
         if m.mapa:
             linhas += ["", "*Visualizar no mapa:*", m.mapa]
     for titulo, itens in m.listas:
@@ -336,6 +402,10 @@ def _e(texto) -> str:
     return escape("" if texto is None else str(texto), quote=True)
 
 
+def _br(texto: str) -> str:
+    return texto.replace("\n", "<br>")
+
+
 def _md_html(texto: str) -> str:
     """*negrito* do WhatsApp -> <b> no e-mail (o resto escapado)."""
     partes = _e(texto).split("*")
@@ -352,14 +422,24 @@ def _linhas_html(campos) -> str:
 
 def html_email(m: Mensagem) -> str:
     cor = CORES_GRUPO.get(m.grupo, COR_SAUDE)
-    partes = [
-        f'<p style="margin:0 0 16px;font-size:15px;color:#1F2937">{_e(m.intro)}</p>',
+    partes = []
+    if m.aviso_teste:
+        partes.append(
+            '<p style="margin:0 0 16px;padding:10px 14px;background:#EEF2FF;border-radius:8px;font-size:14px;color:#3730A3">'
+            f"{_md_html(m.aviso_teste)}</p>"
+        )
+    if m.saudacao:
+        partes.append(f'<p style="margin:0 0 12px;font-size:15px;color:#1F2937">{_e(m.saudacao)}</p>')
+    partes += [
+        f'<p style="margin:0 0 16px;font-size:15px;color:#1F2937">{_br(_e(m.intro))}</p>',
         f'<table role="presentation" style="width:100%;border-collapse:collapse">{_linhas_html(m.campos)}</table>',
     ]
     if m.endereco or m.mapa:
         bloco = '<div style="margin:16px 0;padding:14px 16px;background:#F0F9FF;border-radius:10px;border:1px solid #BAE6FD">'
-        if m.endereco:
-            bloco += f'<p style="margin:0 0 8px;font-size:14px;color:#0C4A6E"><b>📍 Localização aproximada</b><br>{_e(m.endereco)}</p>'
+        texto_end = _e(m.endereco) if m.endereco else "endereço ainda não identificado"
+        bloco += f'<p style="margin:0 0 8px;font-size:14px;color:#0C4A6E"><b>📍 {_e(m.rotulo_local)}</b><br>{texto_end}</p>'
+        if m.campos_local:
+            bloco += f'<table role="presentation" style="width:100%;border-collapse:collapse;margin-bottom:8px">{_linhas_html(m.campos_local)}</table>'
         if m.mapa:
             bloco += (
                 f'<a href="{_e(m.mapa)}" style="display:inline-block;padding:10px 16px;background:{COR_SAUDE};color:#fff;'
@@ -373,7 +453,7 @@ def html_email(m: Mensagem) -> str:
     if m.campos_depois:
         partes.append(f'<table role="presentation" style="width:100%;border-collapse:collapse;margin-top:12px">{_linhas_html(m.campos_depois)}</table>')
     if m.nota:
-        partes.append(f'<p style="margin:16px 0 0;font-size:14px;color:#374151">{_md_html(m.nota)}</p>')
+        partes.append(f'<p style="margin:16px 0 0;font-size:14px;color:#374151">{_br(_md_html(m.nota))}</p>')
     if m.orientacao:
         partes.append(
             f'<div style="margin:16px 0 0;padding:12px 16px;background:#FFFBEB;border-left:4px solid {cor};border-radius:6px;'
@@ -392,7 +472,7 @@ def html_email(m: Mensagem) -> str:
 </td></tr>
 <tr><td style="padding:20px 24px">{"".join(partes)}</td></tr>
 <tr><td style="padding:14px 24px;background:#F9FAFB;border-top:1px solid #E2E8EC;font-size:12px;color:#6B7280">
-{conta}{_e(m.rodape)}<br><a href="https://lwksistemas.com.br" style="color:{COR_SAUDE}">lwksistemas.com.br</a>
+{conta}{_br(_e(m.rodape))}<br><a href="https://lwksistemas.com.br" style="color:{COR_SAUDE}">lwksistemas.com.br</a>
 </td></tr></table></td></tr></table></body></html>"""
 
 

@@ -349,8 +349,8 @@ export const AlertasAPI = {
   excluirContato: async (id: number) => {
     await apiClient.delete(`${BASE}/contatos/${id}/`);
   },
-  testarContato: async (id: number) =>
-    (await apiClient.post<{ envios: EnvioAlerta[] }>(`${BASE}/contatos/${id}/teste/`)).data.envios,
+  testarContato: async (id: number, canal: "whatsapp" | "email" | "ambos" = "ambos") =>
+    (await apiClient.post<{ envios: EnvioAlerta[] }>(`${BASE}/contatos/${id}/teste/`, { canal })).data.envios,
   destinos: async (pessoaId: number) => (await apiClient.get<DestinoAlerta[]>(`${BASE}/pessoas/${pessoaId}/destinos/`)).data,
   salvarDestinos: async (pessoaId: number, destinos: Pick<DestinoAlerta, "contato_id" | "por_whatsapp" | "por_email">[]) =>
     (await apiClient.put<DestinoAlerta[]>(`${BASE}/pessoas/${pessoaId}/destinos/`, { destinos })).data,

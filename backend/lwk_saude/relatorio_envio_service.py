@@ -203,39 +203,37 @@ def enviar(loja, envio: EnvioRelatorio, agora=None) -> list[dict]:
     dias, desde, ate = _periodo(envio, agora)
     contatos = list(ContatoAlerta.objects.filter(id__in=envio.contatos or [], ativo=True).order_by("nome"))
     from .mensagem_service import assunto as assunto_de, construir, html_email, texto_whatsapp
+    from .relatorio_service import nome_arquivo
 
-    periodo_txt = "últimas 24 horas" if dias == 1 else f"últimos {dias} dias"
-    nomes = dict(TIPOS_MEDICAO)
-    m = construir(pessoa, "relatorio", conta=getattr(loja, "nome", ""), extra={
-        "titulo": f"Relatório {NOME_PERIODICIDADE[envio.periodicidade].lower()} de acompanhamento",
-        "periodo": f"{timezone.localtime(desde):%d/%m/%Y} a {timezone.localtime(ate):%d/%m/%Y} ({periodo_txt})",
-        "indicadores": ", ".join(nomes[i] for i in envio.indicadores or [] if i in nomes) or "Todos",
-    })
+    base = {
+        "tipo_relatorio": NOME_PERIODICIDADE[envio.periodicidade],
+        "periodo": f"{timezone.localtime(desde):%d/%m/%Y} a {timezone.localtime(ate):%d/%m/%Y}",
+    }
+
+    def mensagem(contato):
+        # Uma mensagem por contato: "Olá, <nome do contato>!".
+        return construir(pessoa, "relatorio", conta=getattr(loja, "nome", ""), extra={**base, "contato": contato.nome})
+
     envios = []
-
     com_whatsapp = [c for c in contatos if envio.por_whatsapp and c.whatsapp]
     com_email = [c for c in contatos if envio.por_email and c.email]
     if not com_whatsapp and not com_email:
         return envios
     # Um PDF só para os dois canais.
     pdf = gerar_pdf(loja, pessoa, resumo_pessoa(pessoa, dias, desde, ate), envio.indicadores)
-    from .relatorio_service import nome_arquivo
-
     nome = nome_arquivo(pessoa, desde, ate)
 
     if com_whatsapp:
-        legenda = texto_whatsapp(m)
         config = _config_whatsapp(loja)
         for c in com_whatsapp:
+            legenda = texto_whatsapp(mensagem(c))
             ok, erro = _enviar_pdf_whatsapp(config, c.whatsapp, pdf, nome, legenda, loja, pessoa, desde, ate, dias, envio.indicadores)
             envios.append({"contato": c.nome, "canal": "whatsapp", "ok": ok, "erro": erro})
 
-    if com_email:
-        texto = texto_whatsapp(m).replace("*", "")
-        html = html_email(m)
-        for c in com_email:
-            ok, erro = _enviar_email_pdf(c.email, assunto_de(m, pessoa.nome), texto, pdf, nome, html)
-            envios.append({"contato": c.nome, "canal": "email", "ok": ok, "erro": erro})
+    for c in com_email:
+        m = mensagem(c)
+        ok, erro = _enviar_email_pdf(c.email, assunto_de(m, pessoa.nome), texto_whatsapp(m).replace("*", ""), pdf, nome, html_email(m))
+        envios.append({"contato": c.nome, "canal": "email", "ok": ok, "erro": erro})
     return envios
 
 

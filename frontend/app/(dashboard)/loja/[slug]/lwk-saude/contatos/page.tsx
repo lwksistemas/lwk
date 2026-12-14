@@ -170,10 +170,10 @@ export default function ContatosSaudePage() {
     }
   }
 
-  async function testar(c: ContatoAlerta) {
+  async function testar(c: ContatoAlerta, canal: "whatsapp" | "email" | "ambos") {
     setTestes((t) => ({ ...t, [c.id]: "enviando" }));
     try {
-      const envios = await AlertasAPI.testarContato(c.id);
+      const envios = await AlertasAPI.testarContato(c.id, canal);
       setTestes((t) => ({ ...t, [c.id]: envios }));
     } catch (e) {
       setTestes((t) => ({ ...t, [c.id]: [{ contato: c.nome, canal: "whatsapp", ok: false, erro: mensagemErro(e) }] }));
@@ -246,9 +246,26 @@ export default function ContatosSaudePage() {
                   {teste && teste !== "enviando" ? <div className="mt-2"><ResultadoEnvios envios={teste} /></div> : null}
                 </div>
                 <div className="flex gap-2 lg:justify-end">
-                  <button type="button" onClick={() => testar(c)} disabled={teste === "enviando" || !c.ativo} className="inline-flex min-h-[44px] items-center gap-1 rounded-xl border border-[#E2E8EC] px-3 text-sm disabled:opacity-50">
-                    <Send size={14} /> {teste === "enviando" ? "Enviando…" : "Testar"}
-                  </button>
+                  {/* Testar um canal de cada vez ou os dois (a mensagem diz que não há emergência). */}
+                  <label className="relative inline-flex min-h-[44px] items-center gap-1 rounded-xl border border-[#E2E8EC] px-3 text-sm has-[:disabled]:opacity-50">
+                    <Send size={14} aria-hidden />
+                    <span>{teste === "enviando" ? "Enviando…" : "Testar"}</span>
+                    <select
+                      aria-label={`Testar envio para ${c.nome}`}
+                      value=""
+                      disabled={teste === "enviando" || !c.ativo}
+                      onChange={(e) => {
+                        const canal = e.target.value as "whatsapp" | "email" | "ambos";
+                        if (canal) testar(c, canal);
+                      }}
+                      className="absolute inset-0 cursor-pointer opacity-0"
+                    >
+                      <option value="">Testar…</option>
+                      {c.whatsapp ? <option value="whatsapp">Só WhatsApp</option> : null}
+                      {c.email ? <option value="email">Só e-mail</option> : null}
+                      {c.whatsapp && c.email ? <option value="ambos">WhatsApp e e-mail</option> : null}
+                    </select>
+                  </label>
                   <button type="button" onClick={() => setEditando(c)} aria-label="Editar" className="grid h-11 w-11 place-items-center rounded-xl border border-[#E2E8EC]"><Pencil size={16} /></button>
                   <button type="button" onClick={() => excluir(c)} aria-label="Excluir" className="grid h-11 w-11 place-items-center rounded-xl border border-[#E2E8EC] text-red-700"><Trash2 size={16} /></button>
                 </div>

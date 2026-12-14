@@ -106,29 +106,32 @@ def consultar(codigo, segredo) -> dict:
 
 
 EVENTOS = {"queda": "queda"}
-# Evento de queda mais velho que isso chegou tarde demais para avisar como se fosse agora.
-JANELA_EVENTO = timedelta(hours=2)
+# Relógio com o relógio adiantado manda "em" um pouco no futuro: até isso aceita (usa o horário do servidor).
+TOLERANCIA_FUTURO = timedelta(minutes=10)
+_ID_VALIDO = re.compile(r"^[A-Za-z0-9_.:-]{6,64}$")
 
 
 def registrar_evento(loja, dispositivo: Dispositivo, dados) -> dict:
-    """Queda detectada pelo relógio: avisa os contatos na hora (não espera a verificação de 5 min)."""
-    from .alerta_service import disparar
+    """Queda detectada pelo relógio: alerta na hora, sem esperar GPS nem endereço (queda_service).
+
+    dados: {"tipo": "queda", "id": "<uuid do relógio>", "em": iso, "enviado_em": iso, "localizacao": {...}}.
+    Reenvio com o mesmo id não repete o alerta; se trouxer "localizacao", manda o complemento.
+    Queda atrasada não é descartada: alerta "com atraso" até a janela, depois só histórico.
+    """
+    from .queda_service import registrar_queda
 
     if not isinstance(dados, dict) or dados.get("tipo") not in EVENTOS:
         raise ErroPareamento("Evento inválido.")
     agora = timezone.now()
     em = _data(dados.get("em")) or agora
-    if em > agora + timedelta(minutes=10) or agora - em > JANELA_EVENTO:
-        return {"alertado": False}
+    if em > agora + TOLERANCIA_FUTURO:
+        raise ErroPareamento("Horário do evento inválido.")
     em = min(em, agora)
-    tipo = EVENTOS[dados["tipo"]]
-    pessoa = dispositivo.pessoa
-    # O relógio pode reenviar o mesmo evento (sem internet na primeira tentativa).
-    from .models import AlertaEnviado
-
-    if AlertaEnviado.objects.filter(pessoa=pessoa, tipo=tipo, medido_em__gte=em - timedelta(minutes=2), medido_em__lte=em + timedelta(minutes=2)).exists():
-        return {"alertado": False, "repetido": True}
-    from .localizacao_service import ultima_posicao_texto
-
-    disparar(loja, pessoa, tipo, ultima_posicao_texto(pessoa), em, recebido_em=agora)
-    return {"alertado": True}
+    bruto = _texto(dados.get("id"), 64)
+    com_id = bool(bruto and _ID_VALIDO.match(bruto))
+    # App antigo (sem id): chave pelo horário; registrar_queda junta eventos a até 2 min.
+    chave = bruto if com_id else f"t{int(em.timestamp())}"
+    return registrar_queda(
+        loja, dispositivo.pessoa, dispositivo, chave, em, agora,
+        localizacao=dados.get("localizacao"), enviado_em=_data(dados.get("enviado_em")), com_id=com_id,
+    )

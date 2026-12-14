@@ -19,6 +19,9 @@ const TIPOS = {
     ["pa_alta", "Pressão arterial alta"],
     ["pa_baixa", "Pressão arterial baixa"],
     ["queda", "Possível queda"],
+    ["queda_atrasada", "Possível queda recebida com atraso"],
+    ["queda_local", "Localização da possível queda"],
+    ["queda_historica", "Possível queda antiga (só registro)"],
   ],
   seguranca: [
     ["fora_area", "Saída da área segura"],

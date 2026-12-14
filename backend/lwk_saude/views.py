@@ -397,7 +397,7 @@ class ContatoDetailView(GetObjectMixin, _DonoView):
 
 
 class ContatoTesteView(GetObjectMixin, _DonoView):
-    """Manda um alerta de teste só para este contato, pelos canais que ele tem."""
+    """Manda a mensagem de teste só para este contato. {"canal": "whatsapp" | "email" | "ambos"} (padrão: ambos)."""
 
     model_class = ContatoAlerta
     not_found_message = "Contato não encontrado."
@@ -412,9 +412,19 @@ class ContatoTesteView(GetObjectMixin, _DonoView):
         if not contato.ativo:
             return _erro("Reative o contato antes de testar.")
         pessoa = PessoaMonitorada.objects.filter(ativo=True).first() or PessoaMonitorada(nome="pessoa monitorada")
-        destino = DestinoAlerta(contato=contato, por_whatsapp=bool(contato.whatsapp), por_email=bool(contato.email))
+        canal = (request.data or {}).get("canal") if isinstance(request.data, dict) else None
+        canal = canal if canal in ("whatsapp", "email") else "ambos"
+        if canal == "whatsapp" and not contato.whatsapp:
+            return _erro("Este contato não tem WhatsApp cadastrado.")
+        if canal == "email" and not contato.email:
+            return _erro("Este contato não tem e-mail cadastrado.")
+        destino = DestinoAlerta(
+            contato=contato,
+            por_whatsapp=bool(contato.whatsapp) and canal in ("whatsapp", "ambos"),
+            por_email=bool(contato.email) and canal in ("email", "ambos"),
+        )
         loja = contexto_saude(request)
-        m = construir(pessoa, "teste", conta=loja.nome)
+        m = construir(pessoa, "teste", conta=loja.nome, extra={"contato": contato.nome})
         envios = entregar(loja, [destino], texto_whatsapp(m), assunto(m, pessoa.nome), html_email(m))
         return Response({"envios": envios})
 
@@ -443,7 +453,7 @@ class PessoaDestinosView(GetObjectMixin, _DonoView):
         return Response(self._lista(pessoa))
 
 
-ALERTAS_SAUDE = ("fc_alta", "fc_baixa", "spo2_baixa", "pa_alta", "pa_baixa", "queda")
+ALERTAS_SAUDE = ("fc_alta", "fc_baixa", "spo2_baixa", "pa_alta", "pa_baixa", "queda", "queda_atrasada", "queda_historica", "queda_local")
 ALERTAS_SEGURANCA = ("fora_area", "voltou_area")
 ALERTAS_INFORMATIVOS = ("comunicacao_ok", "medicao_ok", "bateria_ok")
 
@@ -617,14 +627,22 @@ class CelularMedicoesView(_CelularAutenticadoView):
                 modelo=dados.get("modelo"),
             )
             resultado["posicoes"] = receber_posicoes(dispositivo, dados.get("localizacoes"))
+            if resultado["posicoes"]:
+                # Queda recente ainda sem localização: manda a mensagem complementar.
+                from .queda_service import posicao_recebida
+
+                loja = loja_saude_por_slug(request.headers.get("X-Lwk-Loja") or "")
+                if loja is not None:
+                    posicao_recebida(loja, dispositivo.pessoa)
             permissoes = dados.get("permissoes")
             permitida = permissoes.get("localizacao") if isinstance(permissoes, dict) else None
             if isinstance(permitida, bool) and dispositivo.localizacao_permitida is not permitida:
                 dispositivo.localizacao_permitida = permitida
                 dispositivo.save(update_fields=["localizacao_permitida"])
             from .alerta_service import agendar_verificacao
+            from .dispositivo_service import _data as _data_iso
 
-            agendar_verificacao(dispositivo.pessoa)
+            agendar_verificacao(dispositivo.pessoa, enviado_aparelho_em=_data_iso(dados.get("enviado_em")))
             return Response(resultado)
 
         return self.executar(request, acao)

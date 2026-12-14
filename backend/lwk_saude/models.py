@@ -207,6 +207,9 @@ class Medicao(LojaIsolationMixin, models.Model):
 TIPOS_ALERTA = (
     # Saúde e segurança
     ("queda", "Possível queda"),
+    ("queda_atrasada", "Possível queda recebida com atraso"),
+    ("queda_historica", "Possível queda antiga (só registro)"),
+    ("queda_local", "Localização da possível queda"),
     ("fc_alta", "Frequência cardíaca alta"),
     ("fc_baixa", "Frequência cardíaca baixa"),
     ("spo2_baixa", "Oxigenação abaixo do limite"),
@@ -317,9 +320,13 @@ class AlertaEnviado(LojaIsolationMixin, models.Model):
     # Quando a medição que disparou chegou ao servidor (separa "medido" de "recebido" e de "alertado").
     recebido_em = models.DateTimeField(null=True, blank=True)
     mensagem = models.TextField()
-    # [{"contato": "Ana", "canal": "whatsapp", "ok": true, "erro": ""}, ...]
+    mensagem_html = models.TextField(blank=True, default="")
+    # Resumo para a lista (copiado de EnvioNotificacao): [{"contato", "canal", "ok", "erro", "estado"}, ...]
     envios = models.JSONField(default=list)
     criado_em = models.DateTimeField(auto_now_add=True)
+    # Quando o aparelho mandou o dado ao servidor (linha do tempo do alerta).
+    enviado_aparelho_em = models.DateTimeField(null=True, blank=True)
+    ocorrencia = models.ForeignKey("Ocorrencia", on_delete=models.SET_NULL, null=True, blank=True, related_name="alertas")
 
     objects = LojaIsolationManager()
 
@@ -381,3 +388,68 @@ class EnvioRelatorio(LojaIsolationMixin, models.Model):
     class Meta:
         verbose_name = "Envio automático de relatório"
         ordering = ["id"]
+
+
+class Ocorrencia(LojaIsolationMixin, models.Model):
+    """Situação que abre e fecha: relógio sem medições, possível queda (com a localização que chega depois)."""
+
+    pessoa = models.ForeignKey(PessoaMonitorada, on_delete=models.CASCADE, related_name="ocorrencias")
+    tipo = models.CharField(max_length=20)
+    # Identificador da ocorrência (queda: id gerado no relógio). Evita duplicar.
+    chave = models.CharField(max_length=64)
+    aberta_em = models.DateTimeField()
+    # sem_medicao: última medição válida antes de abrir. queda: horário da queda no relógio.
+    referencia_em = models.DateTimeField(null=True, blank=True)
+    encerrada_em = models.DateTimeField(null=True, blank=True)
+    # Medição que encerrou (sem_medicao).
+    encerrada_por = models.ForeignKey(Medicao, on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
+    dados = models.JSONField(default=dict, blank=True)
+
+    objects = LojaIsolationManager()
+
+    class Meta:
+        verbose_name = "Ocorrência"
+        ordering = ["-aberta_em"]
+        constraints = [models.UniqueConstraint(fields=["pessoa", "tipo", "chave"], name="saude_ocorrencia_unica")]
+        indexes = [models.Index(fields=["pessoa", "tipo", "encerrada_em"], name="saude_ocorrencia_ativa_idx")]
+
+
+ESTADOS_ENVIO = (
+    ("aguardando", "Aguardando envio"),
+    ("enviando", "Enviando"),
+    ("enviado", "Enviado ao provedor"),
+    ("entregue", "Entregue"),
+    ("lido", "Lido"),
+    ("falhou", "Falha no envio"),
+    ("incerto", "Resposta incerta do provedor"),
+    ("cancelado", "Cancelado"),
+)
+
+
+class EnvioNotificacao(LojaIsolationMixin, models.Model):
+    """Uma tarefa por alerta + contato + canal: falha num não segura os outros; tenta de novo com espera crescente."""
+
+    alerta = models.ForeignKey(AlertaEnviado, on_delete=models.CASCADE, related_name="notificacoes")
+    contato = models.ForeignKey(ContatoAlerta, on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
+    contato_nome = models.CharField(max_length=120)
+    canal = models.CharField(max_length=10)
+    # Telefone ou e-mail no momento do envio.
+    destino = models.CharField(max_length=254)
+    estado = models.CharField(max_length=10, choices=ESTADOS_ENVIO, default="aguardando", db_index=True)
+    prioritario = models.BooleanField(default=False)
+    tentativas = models.PositiveSmallIntegerField(default=0)
+    # [{"em": iso, "ok": bool, "erro": str}]
+    historico = models.JSONField(default=list, blank=True)
+    erro = models.CharField(max_length=300, blank=True, default="")
+    criado_em = models.DateTimeField(auto_now_add=True)
+    proxima_tentativa_em = models.DateTimeField(null=True, blank=True, db_index=True)
+    enviado_em = models.DateTimeField(null=True, blank=True)
+    entregue_em = models.DateTimeField(null=True, blank=True)
+    lido_em = models.DateTimeField(null=True, blank=True)
+
+    objects = LojaIsolationManager()
+
+    class Meta:
+        verbose_name = "Envio de notificação"
+        ordering = ["id"]
+        constraints = [models.UniqueConstraint(fields=["alerta", "contato", "canal"], name="saude_envio_unico")]

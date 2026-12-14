@@ -158,9 +158,15 @@ def _enviar_email_pdf(email: str, assunto: str, texto: str, pdf: bytes, nome_arq
     try:
         from core.email_delivery import create_email_multipart, send_prepared
 
+        from core.email_sync_context import email_sync_only
+
         msg = create_email_multipart(assunto, texto, [email], html=html)
         msg.attach(nome_arquivo, pdf, "application/pdf")
-        send_prepared(msg, fail_silently=False)
+        marca = email_sync_only.set(True)
+        try:
+            send_prepared(msg, fail_silently=False)
+        finally:
+            email_sync_only.reset(marca)
         return True, ""
     except Exception as exc:
         logger.warning("LWK Saúde: relatório por e-mail para %s falhou: %s", email, exc)

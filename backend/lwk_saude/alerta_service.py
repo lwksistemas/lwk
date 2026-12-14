@@ -88,9 +88,15 @@ def _enviar_whatsapp(config, telefone: str, mensagem: str) -> tuple[bool, str]:
 def _enviar_email(email: str, assunto: str, mensagem: str, html: str | None = None) -> tuple[bool, str]:
     try:
         from core.email_delivery import send_system_mail
+        from core.email_sync_context import email_sync_only
 
-        # Texto do WhatsApp sem os asteriscos como alternativa ao HTML.
-        send_system_mail(assunto, mensagem.replace("*", ""), [email], html_message=html, fail_silently=False)
+        # Envio direto ao provedor (sem a fila de e-mails): o "ok" passa a ser a resposta do provedor.
+        marca = email_sync_only.set(True)
+        try:
+            # Texto do WhatsApp sem os asteriscos como alternativa ao HTML.
+            send_system_mail(assunto, mensagem.replace("*", ""), [email], html_message=html, fail_silently=False)
+        finally:
+            email_sync_only.reset(marca)
         return True, ""
     except Exception as exc:
         logger.warning("LWK Saúde: e-mail para %s falhou: %s", email, exc)

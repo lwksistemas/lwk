@@ -84,19 +84,21 @@ def gerar_codigo_pareamento(loja, pessoa: PessoaMonitorada) -> dict:
 
 @contextmanager
 def contexto_da_loja(loja):
-    """Rotas do celular não têm JWT: entra no schema da conta só durante a chamada."""
+    """Rotas do celular não têm JWT: entra no schema da conta só durante a chamada.
+    Ao sair, volta para o contexto anterior (chamada dentro de outra, ex.: tarefa rodando sem fila)."""
     from core.db_config import ensure_loja_database_config
-    from tenants.middleware import set_current_loja_id, set_current_tenant_db
+    from tenants.middleware import get_current_loja_id, get_current_tenant_db, set_current_loja_id, set_current_tenant_db
 
     if not ensure_loja_database_config(loja.database_name, conn_max_age=0):
         raise ErroPareamento("Conta indisponível no momento.")
+    loja_antes, banco_antes = get_current_loja_id(), get_current_tenant_db()
     set_current_loja_id(loja.id)
     set_current_tenant_db(loja.database_name)
     try:
         yield
     finally:
-        set_current_loja_id(None)
-        set_current_tenant_db("default")
+        set_current_loja_id(loja_antes)
+        set_current_tenant_db(banco_antes)
 
 
 def loja_saude_por_slug(slug: str):

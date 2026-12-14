@@ -38,7 +38,6 @@ export const COR_SAUDE_CLARA = "#14B8A6";
 const GERAL = [
   { caminho: "", nome: "Painel", icone: LayoutDashboard },
   { caminho: "/pessoas", nome: "Pessoas monitoradas", icone: Users },
-  { caminho: "/dispositivos", nome: "Dispositivos", icone: Watch },
   { caminho: "/configuracoes", nome: "Configurações", icone: Settings },
 ] as const;
 
@@ -50,6 +49,7 @@ const DA_PESSOA = [
   { caminho: "/sono", nome: "Sono", icone: Moon },
   { caminho: "/pressao", nome: "Pressão arterial", icone: Gauge },
   { caminho: "/localizacao", nome: "Localização", icone: MapPin },
+  { caminho: "/dispositivos", nome: "Dispositivos", icone: Watch },
 ] as const;
 
 type ItemMenu = { href: string; nome: string; icone: typeof Users; ativo: boolean };

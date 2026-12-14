@@ -167,9 +167,34 @@ def _enviar_email_pdf(email: str, assunto: str, texto: str, pdf: bytes, nome_arq
         return False, "Falha ao enviar o e-mail."
 
 
+def _enviar_pdf_whatsapp(config, telefone, pdf: bytes, nome: str, legenda: str, loja, pessoa, desde, ate, dias, indicadores):
+    """Manda o PDF como documento no WhatsApp (Evolution aceita o arquivo em base64, sem link público).
+    Só a API oficial da Meta exige URL: nesse caso vai o link seguro."""
+    import base64
+
+    from .alerta_service import _enviar_whatsapp
+
+    if config is None:
+        return False, "WhatsApp não conectado. Conecte em Configurações → WhatsApp."
+    try:
+        from whatsapp.models import WhatsAppConfig
+        from whatsapp.services import _get_provider, _send_whatsapp_document_evolution
+
+        if _get_provider(config) == WhatsAppConfig.PROVIDER_EVOLUTION:
+            ok, erro = _send_whatsapp_document_evolution(
+                telefone, base64.b64encode(pdf).decode("ascii"), nome, caption=legenda, config=config,
+            )
+            return bool(ok), erro or ""
+    except Exception as exc:
+        logger.exception("LWK Saúde: PDF pelo WhatsApp falhou: %s", exc)
+        return False, "Falha ao enviar o PDF pelo WhatsApp."
+    link = criar_link(loja, pessoa, desde, ate, dias, indicadores)
+    return _enviar_whatsapp(config, telefone, f"{legenda}\n\nAbrir o PDF: {link}\nO link vale {DIAS_LINK} dias.")
+
+
 def enviar(loja, envio: EnvioRelatorio, agora=None) -> list[dict]:
     """Gera o relatório do período e manda para os contatos escolhidos. Devolve o resultado de cada envio."""
-    from .alerta_service import _config_whatsapp, _enviar_whatsapp
+    from .alerta_service import _config_whatsapp
     from .relatorio_service import gerar_pdf
     from .resumo_service import resumo_pessoa
 
@@ -183,24 +208,25 @@ def enviar(loja, envio: EnvioRelatorio, agora=None) -> list[dict]:
     envios = []
 
     com_whatsapp = [c for c in contatos if envio.por_whatsapp and c.whatsapp]
+    com_email = [c for c in contatos if envio.por_email and c.email]
+    if not com_whatsapp and not com_email:
+        return envios
+    # Um PDF só para os dois canais.
+    pdf = gerar_pdf(loja, pessoa, resumo_pessoa(pessoa, dias, desde, ate), envio.indicadores)
+    nome = f"relatorio_lwk_saude_{pessoa.id}_{timezone.localtime(agora):%Y%m%d}.pdf"
+
     if com_whatsapp:
-        link = criar_link(loja, pessoa, desde, ate, dias, envio.indicadores)
-        mensagem = (
-            f"📄 LWK Saúde — {titulo}\n\n"
+        legenda = (
+            f"📄 LWK Saúde — {titulo}\n"
             f"Resumo {periodo_txt} ({timezone.localtime(desde):%d/%m} a {timezone.localtime(ate):%d/%m}).\n"
-            f"Abrir o PDF: {link}\n\n"
-            f"O link vale {DIAS_LINK} dias. Conta: {conta}"
+            f"Conta: {conta}"
         )
         config = _config_whatsapp(loja)
         for c in com_whatsapp:
-            ok, erro = _enviar_whatsapp(config, c.whatsapp, mensagem)
+            ok, erro = _enviar_pdf_whatsapp(config, c.whatsapp, pdf, nome, legenda, loja, pessoa, desde, ate, dias, envio.indicadores)
             envios.append({"contato": c.nome, "canal": "whatsapp", "ok": ok, "erro": erro})
 
-    com_email = [c for c in contatos if envio.por_email and c.email]
     if com_email:
-        resumo = resumo_pessoa(pessoa, dias, desde, ate)
-        pdf = gerar_pdf(loja, pessoa, resumo, envio.indicadores)
-        nome = f"relatorio_lwk_saude_{pessoa.id}_{timezone.localtime(agora):%Y%m%d}.pdf"
         texto = (
             f"{titulo}\n\nSegue em anexo o relatório {periodo_txt} "
             f"({timezone.localtime(desde):%d/%m/%Y} a {timezone.localtime(ate):%d/%m/%Y}).\n\n"

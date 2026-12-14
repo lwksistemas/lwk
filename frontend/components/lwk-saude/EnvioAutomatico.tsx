@@ -170,14 +170,14 @@ function FormEnvio({
         <div className="flex flex-wrap gap-2">
           <label className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-white px-3 text-sm ring-1 ring-[#E2E8EC]">
             <input type="checkbox" checked={porWhatsapp} onChange={(e) => setPorWhatsapp(e.target.checked)} />
-            <MessageCircle size={15} className="text-emerald-700" /> WhatsApp (link seguro)
+            <MessageCircle size={15} className="text-emerald-700" /> WhatsApp (PDF)
           </label>
           <label className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-white px-3 text-sm ring-1 ring-[#E2E8EC]">
             <input type="checkbox" checked={porEmail} onChange={(e) => setPorEmail(e.target.checked)} />
             <Mail size={15} className="text-sky-700" /> E-mail (PDF anexo)
           </label>
         </div>
-        <p className="mt-1 text-xs text-gray-500">O link do WhatsApp abre o PDF sem login e vale 7 dias.</p>
+        <p className="mt-1 text-xs text-gray-500">O PDF chega como arquivo nos dois canais.</p>
       </fieldset>
 
       <fieldset>
@@ -281,7 +281,7 @@ export function EnvioAutomatico({ pessoaId, contatosHref }: { pessoaId: number |
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h2 className="flex items-center gap-2 font-semibold"><CalendarClock size={18} /> Envio automático</h2>
-          <p className="text-sm text-gray-500">O relatório chega sozinho para os contatos: WhatsApp com link seguro e e-mail com o PDF anexo.</p>
+          <p className="text-sm text-gray-500">O relatório chega sozinho para os contatos, em PDF, no WhatsApp e no e-mail.</p>
         </div>
         <BotaoPrimario onClick={() => setEditando("novo")} disabled={!pessoaId || editando !== null}>
           <Plus size={16} /> Novo envio

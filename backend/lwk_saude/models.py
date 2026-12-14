@@ -119,6 +119,8 @@ class Dispositivo(LojaIsolationMixin, models.Model):
     relogio_carregando = models.BooleanField(default=False)
     bateria_relogio_em = models.DateTimeField(null=True, blank=True)
     relogio_nome = models.CharField(max_length=80, blank=True, default="")
+    # Relógio direto informa se a pessoa liberou a localização no relógio (None = não informou).
+    localizacao_permitida = models.BooleanField(null=True, blank=True)
     # Um aviso por descarga: volta a valer quando a bateria sobe ou começa a carregar.
     alerta_bateria_celular_enviado = models.BooleanField(default=False)
     alerta_bateria_relogio_enviado = models.BooleanField(default=False)

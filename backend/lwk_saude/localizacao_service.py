@@ -134,6 +134,7 @@ def situacao(pessoa: PessoaMonitorada) -> dict:
     areas = list(AreaSegura.objects.filter(pessoa=pessoa))
     ativas = [a for a in areas if a.ativo]
     pos = ultima(pessoa)
+    relogio = pessoa.dispositivos.filter(tipo="relogio", revogado_em__isnull=True).order_by("-pareado_em").first()
     return {
         "ativa": pessoa.localizacao_ativa,
         "autorizada_em": pessoa.localizacao_autorizada_em.isoformat() if pessoa.localizacao_autorizada_em else None,
@@ -143,7 +144,10 @@ def situacao(pessoa: PessoaMonitorada) -> dict:
         "ultima": posicao_dict(pos, ativas),
         "areas": [area_dict(a) for a in areas],
         "raios": list(RAIOS),
-        "tem_relogio_direto": pessoa.dispositivos.filter(tipo="relogio", revogado_em__isnull=True).exists(),
+        "tem_relogio_direto": relogio is not None,
+        # None: o relógio ainda não informou (app antigo ou ainda não enviou depois de ligar).
+        "relogio_permite": relogio.localizacao_permitida if relogio else None,
+        "relogio_ultimo_envio": relogio.ultimo_contato_em.isoformat() if relogio and relogio.ultimo_contato_em else None,
         "dias_guardados": DIAS_LOCALIZACAO,
     }
 

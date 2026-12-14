@@ -1,10 +1,37 @@
 "use client";
 
 import { AlertTriangle } from "lucide-react";
-import type { ResumoPessoa } from "@/lib/lwk-saude-api";
+import { horasMinutos, type ResumoPessoa } from "@/lib/lwk-saude-api";
 import { frescor, PRINCIPAIS, quando, SECUNDARIOS, type Indicador } from "./situacao";
 
+export function rotuloPeriodo(resumo: Pick<ResumoPessoa, "dias">) {
+  return resumo.dias <= 1 ? "24 h" : `${resumo.dias} dias`;
+}
+
+/** Linha do período escolhido (24 h, 7 ou 30 dias): o card não fica igual ao trocar o filtro. */
+function noPeriodo(tipo: string, resumo: ResumoPessoa): { texto: string; registros: number } {
+  const periodo = rotuloPeriodo(resumo);
+  const t = resumo.tipos.find((x) => x.tipo === tipo);
+  const registros = t?.registros ?? 0;
+  if (!registros) return { texto: `Sem medições em ${periodo}`, registros };
+  if (tipo === "passos") {
+    const total = resumo.por_dia.reduce((soma, d) => soma + (d.passos ?? 0), 0);
+    return { texto: `${periodo}: ${total.toLocaleString("pt-BR")} passos no total`, registros };
+  }
+  if (tipo === "sono") {
+    const noites = resumo.por_dia.map((d) => d.sono_min).filter((v): v is number => v != null);
+    const media = noites.length ? noites.reduce((a, b) => a + b, 0) / noites.length : null;
+    return { texto: `${periodo}: ${noites.length} noite(s)${media != null ? ` · média ${horasMinutos(media)}` : ""}`, registros };
+  }
+  const partes = [`${registros} ${registros === 1 ? "medição" : "medições"}`];
+  if (t?.minimo && t?.maximo) partes.push(t.minimo === t.maximo ? t.minimo : `${t.minimo}–${t.maximo}`);
+  if (t?.fora_do_limite) partes.push(`${t.fora_do_limite} fora do limite`);
+  return { texto: `${periodo}: ${partes.join(" · ")}`, registros };
+}
+
 function Card({ ind, resumo, aoAbrir }: { ind: Indicador; resumo: ResumoPessoa; aoAbrir: (tipo: string) => void }) {
+  const periodo = noPeriodo(ind.tipo, resumo);
+  const foraNoPeriodo = resumo.tipos.find((x) => x.tipo === ind.tipo)?.fora_do_limite ?? 0;
   let ultimo = resumo.ultimos[ind.tipo];
   // Passos: o card mostra o total de hoje, não o último bloco de poucos minutos.
   if (ind.tipo === "passos" && ultimo) {
@@ -43,7 +70,10 @@ function Card({ ind, resumo, aoAbrir }: { ind: Indicador; resumo: ResumoPessoa; 
       <span className={`mt-1 text-2xl font-bold ${ultimo ? (estado === "antiga" ? "text-gray-500" : "text-gray-900") : "text-gray-300"}`}>
         {ultimo ? ultimo.valor : "—"}
       </span>
-      <span className="mt-auto pt-1 text-xs text-gray-500">{ultimo ? quando(ultimo.em) : "Sem dados"}</span>
+      <span className="pt-1 text-xs text-gray-500">{ultimo ? `Última: ${quando(ultimo.em)}` : "Sem dados"}</span>
+      <span className={`mt-auto pt-2 text-xs font-medium ${periodo.registros ? (foraNoPeriodo ? "text-red-700" : "text-gray-700") : "text-gray-400"}`}>
+        {periodo.texto}
+      </span>
     </button>
   );
 }

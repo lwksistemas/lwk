@@ -218,6 +218,9 @@ export type LocalizacaoPessoa = {
   areas: AreaSegura[];
   raios: number[];
   tem_relogio_direto: boolean;
+  /** null = o relógio ainda não informou. */
+  relogio_permite: boolean | null;
+  relogio_ultimo_envio: string | null;
   dias_guardados: number;
 };
 

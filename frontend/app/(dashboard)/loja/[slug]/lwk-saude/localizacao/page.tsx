@@ -278,9 +278,17 @@ export default function LocalizacaoSaudePage() {
                 A posição vem do app LWK Saúde instalado no relógio.{" "}
                 <Link href={`/loja/${slug}/lwk-saude/pessoas/${pessoa.id}`} className="font-semibold underline">Pareie o relógio</Link> na página da pessoa.
               </p>
+            ) : dados.ativa && dados.relogio_permite === true ? (
+              <p className="mt-3 rounded-xl bg-emerald-50 p-3 text-sm text-emerald-800">
+                O relógio liberou a localização. Ele envia a posição a cada 15 minutos (último envio {quando(dados.relogio_ultimo_envio)}).
+              </p>
+            ) : dados.ativa && dados.relogio_permite === false ? (
+              <p className="mt-3 rounded-xl bg-amber-50 p-3 text-sm text-amber-800">
+                <b>Falta liberar no relógio.</b> O relógio mostra um aviso do LWK Saúde: toque nele (ou abra o app LWK Saúde) e escolha <b>Permitir</b> e depois <b>Permitir o tempo todo</b> na localização.
+              </p>
             ) : dados.ativa ? (
-              <p className="mt-3 rounded-xl bg-sky-50 p-3 text-xs text-sky-900">
-                No relógio, abra o app LWK Saúde e toque em <b>Liberar permissões</b> → <b>Permitir o tempo todo</b> na localização.
+              <p className="mt-3 rounded-xl bg-sky-50 p-3 text-sm text-sky-900">
+                Aguardando o relógio confirmar (próximo envio em até 15 min; último {quando(dados.relogio_ultimo_envio)}). Para agilizar, abra o app LWK Saúde no relógio e toque em <b>Permitir</b> na localização.
               </p>
             ) : null}
           </Cartao>

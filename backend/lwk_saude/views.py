@@ -600,6 +600,11 @@ class CelularMedicoesView(_CelularAutenticadoView):
                 modelo=dados.get("modelo"),
             )
             resultado["posicoes"] = receber_posicoes(dispositivo, dados.get("localizacoes"))
+            permissoes = dados.get("permissoes")
+            permitida = permissoes.get("localizacao") if isinstance(permissoes, dict) else None
+            if isinstance(permitida, bool) and dispositivo.localizacao_permitida is not permitida:
+                dispositivo.localizacao_permitida = permitida
+                dispositivo.save(update_fields=["localizacao_permitida"])
             return Response(resultado)
 
         return self.executar(request, acao)

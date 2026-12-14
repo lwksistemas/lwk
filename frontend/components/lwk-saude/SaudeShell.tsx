@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useParams, usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import {
+  ArrowLeft,
   BellRing,
   CircleHelp,
   Contact,
@@ -17,6 +18,7 @@ import {
   MessageCircle,
   Moon,
   Settings,
+  SlidersHorizontal,
   User,
   Users,
   Watch,
@@ -69,47 +71,61 @@ function LinkMenu({ item, aoNavegar }: { item: ItemMenu; aoNavegar?: () => void 
 
 function MenuLateral({ base, pathname, aoNavegar }: { base: string; pathname: string; aoNavegar?: () => void }) {
   const { pessoas, escolhida, escolher } = usePessoas();
-  const geral: ItemMenu[] = GERAL.map(({ caminho, nome, icone }) => ({
-    href: `${base}${caminho}`,
-    nome,
-    icone,
-    ativo: caminho === "" ? pathname === base : pathname.startsWith(`${base}${caminho}`),
-  }));
-  const pessoa = pessoas?.find((p) => p.id === escolhida) ?? null;
-  const daPessoa: ItemMenu[] = pessoa
-    ? [
-        { href: `${base}/pessoas/${pessoa.id}`, nome: "Resumo", icone: User, ativo: pathname === `${base}/pessoas/${pessoa.id}` },
-        ...DA_PESSOA.map(({ caminho, nome, icone }) => ({ href: `${base}${caminho}`, nome, icone, ativo: pathname.startsWith(`${base}${caminho}`) })),
-      ]
-    : [];
-  return (
-    <nav className="rounded-2xl border border-[#E2E8EC] bg-white p-2" aria-label="Menu do sistema">
-      <p className="px-3 pb-1 pt-2 text-xs font-semibold uppercase tracking-wide text-gray-400">Menu do sistema</p>
-      {geral.map((item) => (
-        <LinkMenu key={item.nome} item={item} aoNavegar={aoNavegar} />
-      ))}
-      {pessoa ? (
-        <div className="mt-2 border-t border-[#E2E8EC] pt-2">
-          <p className="px-3 pb-1 pt-1 text-xs font-semibold uppercase tracking-wide text-gray-400">Pessoa monitorada</p>
+  // Dentro de uma pessoa o menu mostra só o que é dela; fora, só o da conta.
+  const idNaUrl = Number(pathname.match(new RegExp(`^${base}/pessoas/(\\d+)`))?.[1] ?? 0);
+  const emPessoa = idNaUrl > 0 || DA_PESSOA.some(({ caminho }) => pathname.startsWith(`${base}${caminho}`));
+  useEffect(() => {
+    if (idNaUrl > 0 && idNaUrl !== escolhida) escolher(idNaUrl);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [idNaUrl]);
+  const pessoa = pessoas?.find((p) => p.id === (idNaUrl || escolhida)) ?? null;
+
+  if (emPessoa && pessoa) {
+    const itens: ItemMenu[] = [
+      { href: `${base}/pessoas/${pessoa.id}`, nome: "Resumo", icone: User, ativo: pathname === `${base}/pessoas/${pessoa.id}` },
+      ...DA_PESSOA.map(({ caminho, nome, icone }) => ({ href: `${base}${caminho}`, nome, icone, ativo: pathname.startsWith(`${base}${caminho}`) })),
+      { href: `${base}/pessoas/${pessoa.id}/editar`, nome: "Editar dados e limites", icone: SlidersHorizontal, ativo: pathname.endsWith("/editar") },
+    ];
+    return (
+      <nav className="rounded-2xl border border-[#E2E8EC] bg-white p-2" aria-label="Menu da pessoa monitorada">
+        <Link href={`${base}/pessoas`} onClick={aoNavegar} className="flex min-h-[44px] items-center gap-2 rounded-xl px-3 text-sm text-gray-600 hover:bg-gray-50">
+          <ArrowLeft size={16} /> Todas as pessoas
+        </Link>
+        <div className="px-1 pb-2 pt-1">
           {pessoas && pessoas.length > 1 ? (
             <select
               aria-label="Pessoa monitorada"
               value={pessoa.id}
               onChange={(e) => escolher(Number(e.target.value))}
-              className="mb-1 min-h-[44px] w-full rounded-xl border border-[#99F6E4] bg-[#F0FDFA] px-3 text-sm font-semibold text-[#0F766E]"
+              className="min-h-[44px] w-full rounded-xl border border-[#99F6E4] bg-[#F0FDFA] px-3 text-sm font-semibold text-[#0F766E]"
             >
               {pessoas.map((p) => (
                 <option key={p.id} value={p.id}>{p.nome}</option>
               ))}
             </select>
           ) : (
-            <p className="mb-1 truncate rounded-xl bg-[#F0FDFA] px-3 py-3 text-sm font-semibold text-[#0F766E]">{pessoa.nome}</p>
+            <p className="truncate rounded-xl bg-[#F0FDFA] px-3 py-3 text-sm font-semibold text-[#0F766E]">{pessoa.nome}</p>
           )}
-          {daPessoa.map((item) => (
-            <LinkMenu key={item.nome} item={item} aoNavegar={aoNavegar} />
-          ))}
         </div>
-      ) : null}
+        {itens.map((item) => (
+          <LinkMenu key={item.nome} item={item} aoNavegar={aoNavegar} />
+        ))}
+      </nav>
+    );
+  }
+
+  const geral: ItemMenu[] = GERAL.map(({ caminho, nome, icone }) => ({
+    href: `${base}${caminho}`,
+    nome,
+    icone,
+    ativo: caminho === "" ? pathname === base : pathname.startsWith(`${base}${caminho}`),
+  }));
+  return (
+    <nav className="rounded-2xl border border-[#E2E8EC] bg-white p-2" aria-label="Menu do sistema">
+      <p className="px-3 pb-1 pt-2 text-xs font-semibold uppercase tracking-wide text-gray-400">Menu do sistema</p>
+      {geral.map((item) => (
+        <LinkMenu key={item.nome} item={item} aoNavegar={aoNavegar} />
+      ))}
     </nav>
   );
 }

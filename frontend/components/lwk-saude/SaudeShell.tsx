@@ -38,13 +38,13 @@ export const COR_SAUDE_CLARA = "#14B8A6";
 const GERAL = [
   { caminho: "", nome: "Painel", icone: LayoutDashboard },
   { caminho: "/pessoas", nome: "Pessoas monitoradas", icone: Users },
-  { caminho: "/contatos", nome: "Contatos de alerta", icone: Contact },
   { caminho: "/dispositivos", nome: "Dispositivos", icone: Watch },
   { caminho: "/configuracoes", nome: "Configurações", icone: Settings },
 ] as const;
 
 /** De uma pessoa só: mudam quando se escolhe outra pessoa. */
 const DA_PESSOA = [
+  { caminho: "/contatos", nome: "Contatos de alerta", icone: Contact },
   { caminho: "/alertas", nome: "Alertas", icone: BellRing },
   { caminho: "/relatorios", nome: "Relatórios", icone: FileText },
   { caminho: "/sono", nome: "Sono", icone: Moon },

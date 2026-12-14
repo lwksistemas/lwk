@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { Mail, MessageCircle, Pencil, Plus, Search, Send, Trash2, X } from "lucide-react";
+import { Link2, Mail, MessageCircle, Pencil, Plus, Search, Send, Trash2, X } from "lucide-react";
+import { EscolherPessoa, usePessoas } from "@/components/lwk-saude/EscolherPessoa";
 import { AvisoWhatsApp, BotaoPrimario, Cartao, Titulo } from "@/components/lwk-saude/SaudeShell";
 import {
   AlertasAPI,
@@ -68,7 +69,7 @@ function FormContato({ inicial, aoSalvar, aoCancelar }: { inicial: ContatoAlerta
             <input className={`${ENTRADA} mt-1`} name="observacoes" value={observacoes} onChange={(e) => setObservacoes(e.target.value)} maxLength={200} placeholder="Ex.: filha, vizinho" />
           </label>
         </div>
-        <p className="text-xs text-gray-500">Informe pelo menos o WhatsApp ou o e-mail. Depois escolha, em cada pessoa monitorada, quem recebe os alertas dela.</p>
+        <p className="text-xs text-gray-500">Informe pelo menos o WhatsApp ou o e-mail. O contato passa a receber os alertas desta pessoa.</p>
         {inicial ? (
           <label className="flex items-center gap-2 text-sm">
             <input type="checkbox" checked={ativo} onChange={(e) => setAtivo(e.target.checked)} /> Contato ativo
@@ -98,6 +99,8 @@ function ResultadoEnvios({ envios }: { envios: EnvioAlerta[] }) {
 }
 
 export default function ContatosSaudePage() {
+  const { pessoas, escolhida, escolher } = usePessoas();
+  const pessoa = pessoas?.find((p) => p.id === escolhida) ?? null;
   const [contatos, setContatos] = useState<ContatoAlerta[] | null>(null);
   const [erro, setErro] = useState("");
   const [busca, setBusca] = useState("");
@@ -113,15 +116,37 @@ export default function ContatosSaudePage() {
     carregar();
   }, []);
 
+  // Cada pessoa monitorada tem os seus contatos: só aparecem os ligados à pessoa escolhida.
+  const daPessoa = useMemo(() => (contatos ?? []).filter((c) => c.vinculos.some((v) => v.pessoa_id === escolhida)), [contatos, escolhida]);
+  const outros = useMemo(() => (contatos ?? []).filter((c) => !c.vinculos.some((v) => v.pessoa_id === escolhida)), [contatos, escolhida]);
   const filtrados = useMemo(() => {
     const t = busca.trim().toLowerCase();
-    return (contatos ?? []).filter((c) => !t || c.nome.toLowerCase().includes(t) || c.email.includes(t) || c.whatsapp.includes(t.replace(/\D/g, "") || "§"));
-  }, [contatos, busca]);
+    return daPessoa.filter((c) => !t || c.nome.toLowerCase().includes(t) || c.email.includes(t) || c.whatsapp.includes(t.replace(/\D/g, "") || "§"));
+  }, [daPessoa, busca]);
+
+  /** Liga (ou desliga) o contato à pessoa escolhida, mantendo os outros destinos dela. */
+  async function ligar(contatoId: number, ligado: boolean) {
+    if (!escolhida) return;
+    const atuais = await AlertasAPI.destinos(escolhida);
+    const resto = atuais.filter((d) => d.contato_id !== contatoId).map(({ contato_id, por_whatsapp, por_email }) => ({ contato_id, por_whatsapp, por_email }));
+    await AlertasAPI.salvarDestinos(escolhida, ligado ? [...resto, { contato_id: contatoId, por_whatsapp: true, por_email: true }] : resto);
+  }
+
+  async function usarExistente(c: ContatoAlerta) {
+    try {
+      await ligar(c.id, true);
+      await carregar();
+    } catch (e) {
+      setErro(mensagemErro(e));
+    }
+  }
 
   async function salvar(dados: DadosContato): Promise<string | null> {
     try {
-      if (editando === "novo") await AlertasAPI.criarContato(dados);
-      else if (editando) await AlertasAPI.salvarContato(editando.id, dados);
+      if (editando === "novo") {
+        const novo = await AlertasAPI.criarContato(dados);
+        await ligar(novo.id, true);
+      } else if (editando) await AlertasAPI.salvarContato(editando.id, dados);
       setEditando(null);
       await carregar();
       return null;
@@ -131,9 +156,14 @@ export default function ContatosSaudePage() {
   }
 
   async function excluir(c: ContatoAlerta) {
-    if (!window.confirm(`Excluir ${c.nome}? Ele deixa de receber os alertas de todas as pessoas.`)) return;
+    const outrasPessoas = c.vinculos.filter((v) => v.pessoa_id !== escolhida);
+    const texto = outrasPessoas.length
+      ? `Tirar ${c.nome} dos contatos de ${pessoa?.nome ?? "esta pessoa"}? Ele continua recebendo os alertas de ${outrasPessoas.map((v) => v.pessoa).join(", ")}.`
+      : `Excluir ${c.nome}? Ele deixa de receber os alertas de ${pessoa?.nome ?? "esta pessoa"}.`;
+    if (!window.confirm(texto)) return;
     try {
-      await AlertasAPI.excluirContato(c.id);
+      if (outrasPessoas.length) await ligar(c.id, false);
+      else await AlertasAPI.excluirContato(c.id);
       carregar();
     } catch (e) {
       setErro(mensagemErro(e));
@@ -154,11 +184,14 @@ export default function ContatosSaudePage() {
     <>
       <Titulo
         titulo="Contatos de alerta"
-        subtitulo="Familiares e amigos que recebem os alertas por WhatsApp e e-mail. Eles não têm acesso ao painel."
+        subtitulo={`Quem recebe os alertas de ${pessoa?.nome ?? "cada pessoa"} por WhatsApp e e-mail. Eles não têm acesso ao painel.`}
         acao={
-          <BotaoPrimario onClick={() => setEditando("novo")}>
-            <Plus size={16} /> Cadastrar contato
-          </BotaoPrimario>
+          <div className="flex flex-wrap items-center gap-2">
+            {pessoas ? <EscolherPessoa pessoas={pessoas} escolhida={escolhida} aoEscolher={escolher} /> : null}
+            <BotaoPrimario onClick={() => setEditando("novo")} disabled={!escolhida}>
+              <Plus size={16} /> Cadastrar contato
+            </BotaoPrimario>
+          </div>
         }
       />
       <AvisoWhatsApp />
@@ -175,7 +208,7 @@ export default function ContatosSaudePage() {
         </label>
         <div className="mt-2 divide-y divide-[#E2E8EC]">
           {contatos === null && !erro ? <p className="py-3 text-sm text-gray-500">Carregando…</p> : null}
-          {contatos !== null && filtrados.length === 0 ? <p className="py-3 text-sm text-gray-500">Nenhum contato cadastrado.</p> : null}
+          {contatos !== null && filtrados.length === 0 ? <p className="py-3 text-sm text-gray-500">Nenhum contato para esta pessoa.</p> : null}
           {filtrados.map((c) => {
             const teste = testes[c.id];
             return (
@@ -224,6 +257,19 @@ export default function ContatosSaudePage() {
           })}
         </div>
       </Cartao>
+      {outros.length && escolhida ? (
+        <Cartao className="mt-4">
+          <p className="text-sm font-semibold text-gray-700">Contatos de outras pessoas</p>
+          <p className="mb-2 text-xs text-gray-500">Já cadastrados. Toque para também receberem os alertas de {pessoa?.nome ?? "esta pessoa"}.</p>
+          <div className="flex flex-wrap gap-2">
+            {outros.map((c) => (
+              <button key={c.id} type="button" onClick={() => usarExistente(c)} className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-[#E2E8EC] px-3 text-sm hover:border-[#0F766E]">
+                <Link2 size={14} className="text-[#0F766E]" /> {c.nome}
+              </button>
+            ))}
+          </div>
+        </Cartao>
+      ) : null}
     </>
   );
 }

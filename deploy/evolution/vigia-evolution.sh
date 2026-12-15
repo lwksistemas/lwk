@@ -50,5 +50,16 @@ for i in 1 2 3 4; do
     "$(servico saude /opt/evolution-saude 8090 evolution-saude redis-saude "$MIN_SAUDE")")
   echo "$corpo" > "$DIR/servicos.json.tmp" && mv "$DIR/servicos.json.tmp" "$DIR/servicos.json"
   chmod 644 "$DIR/servicos.json"
+  if [ "$i" -eq 4 ]; then
+    # Batimento externo (healthchecks): sem sinal = VM ou vigia parados; /fail = algum serviço com problema.
+    PING=$(grep -E '^HEALTHCHECKS_PING_URL=' /opt/evolution/.vigia.env 2>/dev/null | cut -d= -f2-)
+    if [ -n "$PING" ]; then
+      if echo "$corpo" | grep -q '"disponivel":false\|"postgres_ok":false\|"nivel":"critico"'; then
+        curl -fsS -m 8 --data-raw "$corpo" "$PING/fail" >/dev/null 2>&1
+      else
+        curl -fsS -m 8 "$PING" >/dev/null 2>&1
+      fi
+    fi
+  fi
   [ "$i" -lt 4 ] && sleep $(( 15 - ($(date +%s) - inicio) > 0 ? 15 - ($(date +%s) - inicio) : 1 ))
 done

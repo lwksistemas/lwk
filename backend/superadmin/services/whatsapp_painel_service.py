@@ -150,7 +150,7 @@ def _falhas_lwk_saude(db_name, desde, agora) -> list[dict]:
 
     linhas = []
     qs = (
-        EnvioNotificacao.objects.using(db_name)
+        EnvioNotificacao.objects
         .filter(canal="whatsapp", criado_em__gte=desde)
         .select_related("alerta")
         .only("criado_em", "estado", "tentativas", "historico", "erro", "provedor_id", "proxima_tentativa_em",
@@ -216,7 +216,10 @@ def relatorio_falhas_loja(loja, *, dias: int = 30, limite_lista: int = 50) -> di
 
     try:
         if _e_saude(loja):
-            linhas = _falhas_lwk_saude(db_name, desde, agora)
+            from lwk_saude.dispositivo_service import contexto_da_loja
+
+            with contexto_da_loja(loja):
+                linhas = _falhas_lwk_saude(db_name, desde, agora)
             fonte = "tarefas_de_envio"
         else:
             fonte = "tentativas"
@@ -273,7 +276,7 @@ def _qualidade_lwk_saude(db_name, desde) -> dict:
     from lwk_saude.models import EnvioNotificacao
     from lwk_saude.monitor_service import _percentis
 
-    qs = EnvioNotificacao.objects.using(db_name).filter(canal="whatsapp", criado_em__gte=desde)
+    qs = EnvioNotificacao.objects.filter(canal="whatsapp", criado_em__gte=desde)
     agg = qs.aggregate(
         unicas=Count("id"),
         entregues=Count("id", filter=Q(estado__in=("entregue", "lido"))),
@@ -347,7 +350,10 @@ def _metricas_mensagens_loja(loja, *, dias: int = 7) -> dict:
         qualidade = None
         if _e_saude(loja):
             try:
-                qualidade = _qualidade_lwk_saude(db_name, desde)
+                from lwk_saude.dispositivo_service import contexto_da_loja
+
+                with contexto_da_loja(loja):
+                    qualidade = _qualidade_lwk_saude(db_name, desde)
             except Exception as exc:
                 logger.warning("Painel WhatsApp: qualidade LWK Saúde loja %s: %s", loja.id, exc)
         iso = lambda v: v.isoformat() if v else None  # noqa: E731

@@ -264,3 +264,38 @@ class ContingenciaTests(SimpleTestCase):
         with patch.object(t, "cache") as c:
             c.get.side_effect = ConnectionError("redis")
             self.assertTrue(t.allow_request(req, None))
+
+
+class VigiaAvisoTests(SimpleTestCase):
+    def setUp(self):
+        import tempfile
+        from pathlib import Path
+
+        from lwk_saude import vigia_service
+
+        self.v = vigia_service
+        self.dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.dir.cleanup)
+        patch.object(vigia_service, "ESTADO", Path(self.dir.name) / "e.json").start()
+        self.addCleanup(patch.stopall)
+        self.msgs = []
+        patch.object(vigia_service, "_telegram", side_effect=lambda t: self.msgs.append(t) or True).start()
+
+    def test_avisa_so_quando_muda(self):
+        self.v._avisar(["Redis sem resposta"])
+        self.v._avisar(["Redis sem resposta"])
+        self.v._avisar([])
+        self.assertEqual(len(self.msgs), 2)
+        self.assertIn("🔴 Redis sem resposta", self.msgs[0])
+        self.assertIn("🟢 Resolvido: Redis sem resposta", self.msgs[1])
+
+    def test_rodar_da_sinal_externo_e_marca_falha(self):
+        sinais = []
+        with patch.object(self.v, "_checar_redis", return_value=None), \
+                patch.object(self.v, "_checar_processos", return_value=[]), \
+                patch.object(self.v, "_checar_atrasos", return_value=["1 alerta(s) prioritário(s) sem início"]), \
+                patch.object(self.v, "_checar_evolution", return_value=[]), \
+                patch.object(self.v, "_batimento_externo", side_effect=lambda ok, r: sinais.append(ok)):
+            r = self.v.rodar(0)
+        self.assertEqual(sinais, [False])
+        self.assertEqual(len(r["problemas"]), 1)

@@ -43,6 +43,8 @@ class Command(BaseCommand):
 
     def add_arguments(self, parser):
         parser.add_argument("--forcar", action="store_true", help="Processa mesmo com a fila normal (teste).")
+        parser.add_argument("--sem-vigia", action="store_true", help="Só a contingência, sem o laço de verificação.")
+        parser.add_argument("--duracao", type=int, default=45, help="Segundos do laço de verificação.")
 
     def handle(self, *args, **o):
         from superadmin.models import Loja
@@ -55,7 +57,7 @@ class Command(BaseCommand):
 
         ok, motivo = _fila_ok()
         if ok and not o["forcar"]:
-            self.stdout.write("fila normal")
+            self._vigiar(o)
             return
         if motivo.startswith("processos_parados"):
             # Redis responde, só os processos pararam: a rodada de verificação também roda aqui.
@@ -85,3 +87,14 @@ class Command(BaseCommand):
             estados = []
         logger.warning("LWK Saúde vigia: contingência (%s) — %d tarefa(s) processadas", motivo or "forcado", len(tarefas))
         self.stdout.write(f"contingencia motivo={motivo or 'forcado'} tarefas={len(tarefas)} estados={estados[:20]}")
+        self._vigiar(o)
+
+    def _vigiar(self, o):
+        """Resto do minuto: verificações a cada 5 s e avisos (lwk_saude.vigia_service)."""
+        if o.get("sem_vigia"):
+            return
+        from lwk_saude.vigia_service import rodar
+
+        r = rodar(o.get("duracao") or 45)
+        if r["problemas"]:
+            self.stdout.write("problemas: " + "; ".join(r["problemas"]))

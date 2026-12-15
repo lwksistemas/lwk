@@ -14,6 +14,12 @@ services:
     image: evoapicloud/evolution-api:v2.3.8@sha256:b2712c06caf333c7a7ade3bbbdd25f70c32abb74537ec75f786c24c99675deb3
     container_name: evolution-saude-api
     restart: always
+    # Log com telefones e ids do WhatsApp mascarados (mantém os 4 últimos dígitos, horários e códigos de erro).
+    # O node continua sendo o processo principal (exec); a saída passa pelo sed antes do Docker.
+    entrypoint:
+      - /bin/bash
+      - -c
+      - ". ./Docker/scripts/deploy_database.sh && exec > >(exec node /mascarar-telefones.js) 2>&1 && exec npm run start:prod"
     environment:
       - SERVER_URL=https://evolution.lwksistemas.com.br/saude
       - AUTHENTICATION_API_KEY=${EVOLUTION_API_KEY}
@@ -50,6 +56,7 @@ services:
       - "127.0.0.1:8090:8080"
     volumes:
       - instances:/evolution/instances
+      - ./mascarar-telefones.js:/mascarar-telefones.js:ro
     # Reserva: sob disputa de CPU com a Evolution 01, esta recebe o dobro do peso.
     cpu_shares: 2048
     mem_limit: 900m

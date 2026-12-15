@@ -20,8 +20,8 @@ _evo_target: ContextVar[str] = ContextVar("evolution_target", default="loja")
 
 @contextmanager
 def evolution_target(target: str):
-    """Direciona as chamadas HTTP para a Evolution das lojas ou a dos parceiros."""
-    token = _evo_target.set("parceiro" if target == "parceiro" else "loja")
+    """Direciona as chamadas HTTP: "loja" (roteia por instância), "comercial", "saude" ou "parceiro"."""
+    token = _evo_target.set(target if target in ("parceiro", "comercial", "saude") else "loja")
     try:
         yield
     finally:
@@ -83,8 +83,77 @@ def evolution_instance_name_stuck(exc: EvolutionAPIError) -> bool:
     )
 
 
-def _base_url():
-    if _evo_target.get() == "parceiro":
+# --- Evolution do LWK Saúde (serviço separado). Liberada por conta via configuração. ---------
+
+def saude_evolution_configured() -> bool:
+    url = (getattr(settings, "EVOLUTION_SAUDE_API_URL", None) or "").strip()
+    key = (getattr(settings, "EVOLUTION_SAUDE_API_KEY", None) or "").strip()
+    return bool(url and key)
+
+
+def _lojas_saude_liberadas() -> set[str]:
+    """EVOLUTION_SAUDE_LOJAS: "todas" ou ids separados por vírgula. Vazio = nenhuma (tudo na comercial)."""
+    bruto = (getattr(settings, "EVOLUTION_SAUDE_LOJAS", None) or "").strip().lower()
+    return {p.strip() for p in bruto.split(",") if p.strip()}
+
+
+def servico_da_loja(loja_id) -> str:
+    """"saude" se esta conta usa a Evolution do LWK Saúde; senão "comercial"."""
+    if not loja_id or not saude_evolution_configured():
+        return "comercial"
+    liberadas = _lojas_saude_liberadas()
+    if not liberadas or ("todas" not in liberadas and str(int(loja_id)) not in liberadas):
+        return "comercial"
+    from django.core.cache import cache
+
+    chave = f"evolution:servico_loja:{int(loja_id)}"
+    em_cache = cache.get(chave)
+    if em_cache:
+        return em_cache
+    try:
+        from lwk_saude.permissions import loja_e_saude
+        from superadmin.models import Loja
+
+        loja = Loja.objects.using("default").select_related("tipo_loja").filter(id=loja_id).first()
+        servico = "saude" if loja and loja_e_saude(loja) else "comercial"
+    except Exception:
+        return "comercial"
+    cache.set(chave, servico, 300)
+    return servico
+
+
+def servico_da_instancia(instance_name) -> str:
+    return servico_da_loja(loja_id_from_evolution_instance(instance_name or ""))
+
+
+def _alvo_efetivo(path: str = "", json_body=None) -> str:
+    alvo = _evo_target.get()
+    if alvo != "loja":
+        return alvo
+    nome = ""
+    if isinstance(json_body, dict) and json_body.get("instanceName"):
+        nome = str(json_body["instanceName"])
+    elif path:
+        nome = path.rstrip("/").rsplit("/", 1)[-1]
+    return servico_da_instancia(nome) if nome else "comercial"
+
+
+def chave_do_servico(servico: str) -> str:
+    if servico == "parceiro":
+        return (getattr(settings, "EVOLUTION_PARCEIRO_API_KEY", None) or "").strip()
+    if servico == "saude":
+        return (getattr(settings, "EVOLUTION_SAUDE_API_KEY", None) or "").strip()
+    return (getattr(settings, "EVOLUTION_API_KEY", None) or "").strip()
+
+
+def _base_url(alvo: str | None = None):
+    alvo = alvo or _alvo_efetivo()
+    if alvo == "saude":
+        url = (getattr(settings, "EVOLUTION_SAUDE_API_URL", None) or "").strip().rstrip("/")
+        if not url:
+            raise EvolutionAPIError("Evolution do LWK Saúde não configurada (EVOLUTION_SAUDE_API_URL).")
+        return url
+    if alvo == "parceiro":
         url = (getattr(settings, "EVOLUTION_PARCEIRO_API_URL", None) or "").strip().rstrip("/")
         if not url:
             raise EvolutionAPIError("Evolution de parceiro não configurada (EVOLUTION_PARCEIRO_API_URL).")
@@ -95,8 +164,14 @@ def _base_url():
     return url
 
 
-def _headers():
-    if _evo_target.get() == "parceiro":
+def _headers(alvo: str | None = None):
+    alvo = alvo or _alvo_efetivo()
+    if alvo == "saude":
+        key = chave_do_servico("saude")
+        if not key:
+            raise EvolutionAPIError("Evolution do LWK Saúde sem chave (EVOLUTION_SAUDE_API_KEY).")
+        return {"apikey": key, "Content-Type": "application/json"}
+    if alvo == "parceiro":
         key = (getattr(settings, "EVOLUTION_PARCEIRO_API_KEY", None) or "").strip()
         if not key:
             raise EvolutionAPIError("Evolution de parceiro sem chave (EVOLUTION_PARCEIRO_API_KEY).")
@@ -108,9 +183,10 @@ def _headers():
 
 
 def _request(method, path, json_body=None, timeout=30):
-    url = f"{_base_url()}{path}"
+    alvo = _alvo_efetivo(path, json_body)
+    url = f"{_base_url(alvo)}{path}"
     try:
-        response = requests.request(method, url, headers=_headers(), json=json_body, timeout=timeout)
+        response = requests.request(method, url, headers=_headers(alvo), json=json_body, timeout=timeout)
     except requests.RequestException as exc:
         logger.exception("Evolution API: erro de rede %s %s", method, path)
         raise EvolutionAPIError(f"Erro de conexão com Evolution API: {exc}") from exc
@@ -686,12 +762,10 @@ def _instancia_lwk_saude(instance_name) -> bool:
 def set_instance_webhook(instance_name):
     from django.conf import settings
 
-    if _evo_target.get() == "parceiro":
-        key = (getattr(settings, "EVOLUTION_PARCEIRO_API_KEY", None) or "").strip()
-        url = partner_evolution_webhook_url()
-    else:
-        key = (getattr(settings, "EVOLUTION_API_KEY", None) or "").strip()
-        url = evolution_webhook_url()
+    alvo = _alvo_efetivo(f"/webhook/set/{instance_name}")
+    # Cada Evolution manda a própria chave: o webhook só aceita eventos de uma conta pela chave do serviço dela.
+    key = chave_do_servico(alvo)
+    url = partner_evolution_webhook_url() if alvo == "parceiro" else evolution_webhook_url()
     webhook_cfg = {
         "enabled": True,
         "url": url,

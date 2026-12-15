@@ -36,6 +36,7 @@ from .views import (
     ViolacaoSegurancaViewSet,
     capacidade_alertas,
     capacidade_atual,
+    capacidade_servicos,
     capacidade_crescimento,
     capacidade_historico,
     capacidade_midia,
@@ -159,6 +160,7 @@ urlpatterns = [
     # Capacidade dos servidores Magalu (CPU/RAM/disco) — só superadmin
     path("capacidade/servidores/", capacidade_servidores, name="capacidade-servidores"),
     path("capacidade/atual/", capacidade_atual, name="capacidade-atual"),
+    path("capacidade/servicos/", capacidade_servicos, name="capacidade-servicos"),
     path("capacidade/historico/", capacidade_historico, name="capacidade-historico"),
     path("capacidade/alertas/", capacidade_alertas, name="capacidade-alertas"),
     path("capacidade/crescimento/", capacidade_crescimento, name="capacidade-crescimento"),

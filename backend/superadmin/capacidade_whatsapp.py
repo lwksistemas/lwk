@@ -19,10 +19,12 @@ def _contagem_do_painel() -> dict[str, Any] | None:
     conectadas = int(resumo.get("conectados") or 0)
     aguardando = int(resumo.get("aguardando_qr") or 0)
     desconectadas = int(resumo.get("desconectados") or 0)
+    desativadas = int(resumo.get("desativados") or 0)
     return {
-        "wa_instancias": conectadas + aguardando + desconectadas,
+        "wa_instancias": conectadas + aguardando + desconectadas + desativadas,
         "wa_conectadas": conectadas,
         "wa_desconectadas": desconectadas + aguardando,
+        "wa_desativadas": desativadas,
         "wa_fonte": "evolution",
     }
 

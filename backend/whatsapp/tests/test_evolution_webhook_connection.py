@@ -52,7 +52,7 @@ class UpdateEvolutionConnectionFromWebhookTest(SimpleTestCase):
 
 class EvolutionWebhookConnectionUpdateTest(SimpleTestCase):
     @patch("whatsapp.connection_service.update_evolution_connection_from_webhook")
-    @patch.object(EvolutionWebhookView, "_authenticate_webhook", return_value=True)
+    @patch.object(EvolutionWebhookView, "_servico_da_chave", return_value="comercial")
     def test_post_connection_update_chama_handler(self, _auth, mock_update):
         factory = RequestFactory()
         body = {

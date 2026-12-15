@@ -528,6 +528,9 @@ EVOLUTION_WEBHOOK_URL = os.environ.get("EVOLUTION_WEBHOOK_URL", "").rstrip("/")
 EVOLUTION_PARCEIRO_API_URL = os.environ.get("EVOLUTION_PARCEIRO_API_URL", "").rstrip("/")
 EVOLUTION_PARCEIRO_API_KEY = os.environ.get("EVOLUTION_PARCEIRO_API_KEY", "")
 EVOLUTION_PARCEIRO_WEBHOOK_URL = os.environ.get("EVOLUTION_PARCEIRO_WEBHOOK_URL", "").rstrip("/")
+EVOLUTION_SAUDE_API_URL = os.environ.get("EVOLUTION_SAUDE_API_URL", "").rstrip("/")
+EVOLUTION_SAUDE_API_KEY = os.environ.get("EVOLUTION_SAUDE_API_KEY", "")
+EVOLUTION_SAUDE_LOJAS = os.environ.get("EVOLUTION_SAUDE_LOJAS", "")
 CORA_WEBHOOK_SECRET = os.environ.get("CORA_WEBHOOK_SECRET", "").strip()
 if not (os.environ.get("MEDIA_API_TOKEN") or "").strip():
     logger.error(

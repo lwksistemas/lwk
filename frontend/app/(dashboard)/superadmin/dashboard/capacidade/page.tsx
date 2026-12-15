@@ -12,6 +12,7 @@ import {
   YAxis,
 } from 'recharts';
 import apiClient from '@/lib/api-client';
+import ServicosCriticos from './ServicosCriticos';
 import { authService } from '@/lib/auth';
 
 type ServidorInfo = {
@@ -543,6 +544,8 @@ export default function CapacidadeServidoresPage() {
             </div>
           </section>
         ) : null}
+
+        {isApi || isWa ? <ServicosCriticos servidorId={servidorId} /> : null}
 
         {servidorId === 'midia01' && atual?.tenants != null ? (
           <div className="rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 p-4 text-sm">

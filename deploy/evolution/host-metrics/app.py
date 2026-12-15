@@ -92,5 +92,21 @@ def host_metrics():
     return jsonify(corpo)
 
 
+@app.get("/servicos")
+def servicos():
+    """Situação das Evolutions desta VM (gravada pelo vigia-evolution.sh a cada 15 s)."""
+    header = request.headers.get("Authorization", "")
+    token = header[7:].strip() if header.lower().startswith("bearer ") else ""
+    if not API_TOKEN or not token or not hmac.compare_digest(token, API_TOKEN):
+        return jsonify({"status": "unauthorized"}), 401
+    import json
+
+    try:
+        with open(os.environ.get("VIGIA_ARQUIVO", "/vigia/servicos.json")) as fh:
+            return jsonify(json.load(fh))
+    except (OSError, ValueError):
+        return jsonify({"status": "sem_dados"}), 503
+
+
 if __name__ == "__main__":
     app.run(host="0.0.0.0", port=9100)

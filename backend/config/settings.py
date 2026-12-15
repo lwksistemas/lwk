@@ -541,6 +541,10 @@ EVOLUTION_API_KEY = config("EVOLUTION_API_KEY", default="")
 EVOLUTION_PARCEIRO_API_URL = config("EVOLUTION_PARCEIRO_API_URL", default="")
 EVOLUTION_PARCEIRO_API_KEY = config("EVOLUTION_PARCEIRO_API_KEY", default="")
 EVOLUTION_PARCEIRO_WEBHOOK_URL = config("EVOLUTION_PARCEIRO_WEBHOOK_URL", default="")
+# Evolution exclusiva do LWK Saúde. EVOLUTION_SAUDE_LOJAS: "todas" ou ids (vazio = tudo na comercial).
+EVOLUTION_SAUDE_API_URL = config("EVOLUTION_SAUDE_API_URL", default="")
+EVOLUTION_SAUDE_API_KEY = config("EVOLUTION_SAUDE_API_KEY", default="")
+EVOLUTION_SAUDE_LOJAS = config("EVOLUTION_SAUDE_LOJAS", default="")
 # Opcional. Quando preenchido, o webhook da Cora exige ?token= na URL registrada.
 CORA_WEBHOOK_SECRET = config("CORA_WEBHOOK_SECRET", default="")
 

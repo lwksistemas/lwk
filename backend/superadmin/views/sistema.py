@@ -432,6 +432,22 @@ def capacidade_atual(request):
 
 @api_view(["GET"])
 @permission_classes([IsSuperAdmin])
+def capacidade_servicos(request):
+    """Serviços críticos: Evolutions (whatsappnova) e filas do LWK Saúde. Só números técnicos."""
+    from lwk_saude.monitor_service import resumo_plataforma, servidor_id
+    from superadmin.capacidade_servidores import coletar_servicos_whatsappnova
+
+    try:
+        saude = resumo_plataforma(24)
+        saude["servidor"] = servidor_id()
+    except Exception as e:
+        logger.warning("capacidade_servicos lwk_saude: %s", e)
+        saude = {"erro": "Indicadores do LWK Saúde indisponíveis"}
+    return Response({"evolution": coletar_servicos_whatsappnova(), "lwk_saude": saude})
+
+
+@api_view(["GET"])
+@permission_classes([IsSuperAdmin])
 def capacidade_historico(request):
     """Histórico JSONL. Query: ?dias=1|7|30&servidor=lwksistemas-nova."""
     from superadmin.capacidade_metrics import historico_completo

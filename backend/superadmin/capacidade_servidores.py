@@ -209,3 +209,63 @@ def coletar_por_servidor(servidor_id: str) -> dict[str, Any]:
 
 def coletar_todos() -> list[dict[str, Any]]:
     return [coletar_por_servidor(s["id"]) for s in SERVIDORES]
+
+
+# --- Serviços críticos (verificação curta, sem histórico) -----------------------------------
+VERIFICACAO_VENCIDA_S = 60
+NOMES_EVOLUTION = {"comercial": "Evolution — Aplicativos comerciais", "saude": "Evolution — LWK Saúde"}
+
+
+def coletar_servicos_whatsappnova() -> dict[str, Any]:
+    """Situação das Evolutions da VM whatsappnova (vigia-evolution.sh a cada 15 s)."""
+    from django.utils.dateparse import parse_datetime
+
+    servidor = next(s for s in SERVIDORES if s["id"] == "whatsappnova")
+    base = (
+        getattr(settings, "CAPACIDADE_WHATSAPP_URL", None)
+        or getattr(settings, "EVOLUTION_API_URL", None)
+        or "https://evolution.lwksistemas.com.br"
+    ).rstrip("/")
+    token = (getattr(settings, "CAPACIDADE_WHATSAPP_TOKEN", None) or "").strip() or _token_capacidade()
+    try:
+        data = _get_json(f"{base}/host-servicos", token)
+    except Exception as e:
+        logger.warning("servicos whatsappnova: %s", e)
+        return {"servidor": servidor["id"], "status": "indisponivel", "erro": "Sem resposta do servidor", "servicos": []}
+    em = parse_datetime(data.get("em") or "")
+    idade = (timezone.now() - em).total_seconds() if em else None
+    vencida = idade is None or idade > VERIFICACAO_VENCIDA_S
+    servicos = []
+    for sv in data.get("servicos") or []:
+        if not sv.get("instalado"):
+            continue
+        redis = sv.get("redis") if isinstance(sv.get("redis"), dict) else {}
+        situacao = "verificacao_vencida" if vencida else ("disponivel" if sv.get("disponivel") else "indisponivel")
+        servicos.append({
+            "id": sv.get("id"),
+            "nome": NOMES_EVOLUTION.get(sv.get("id"), sv.get("id")),
+            "situacao": situacao,
+            "versao": sv.get("versao") or None,
+            "resposta_ms": sv.get("resposta_ms"),
+            "cpu_pct": sv.get("cpu_pct"),
+            "memoria": sv.get("memoria") or None,
+            "instancias_conectadas": sv.get("instancias_conectadas"),
+            "instancias_desconectadas": sv.get("instancias_desconectadas"),
+            "postgres_ok": sv.get("postgres_ok"),
+            "postgres_mb": sv.get("postgres_mb"),
+            "conversas_gravadas": sv.get("conversas_gravadas"),
+            "redis_nivel": redis.get("nivel"),
+            "redis_memoria_pct": redis.get("memoria_pct"),
+            "redis_gravacao_ok": redis.get("aof") == "ok" and redis.get("rdb") == "ok" if redis else None,
+            "redis_descartes": redis.get("despejos"),
+            "redis_oom": redis.get("oom"),
+            "log_mb": sv.get("log_mb"),
+            "log_limite_mb": 100,
+        })
+    return {
+        "servidor": servidor["id"],
+        "status": "verificacao_vencida" if vencida else "ok",
+        "verificado_em": data.get("em"),
+        "verificado_ha_s": round(idade) if idade is not None else None,
+        "servicos": servicos,
+    }

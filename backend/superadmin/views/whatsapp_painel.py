@@ -28,7 +28,11 @@ class WhatsappPainelView(APIView):
     permission_classes = [IsSuperAdmin]
 
     def get(self, request):
-        return Response(montar_painel())
+        try:
+            dias = max(1, min(int(request.query_params.get("dias", 7)), 365))
+        except (TypeError, ValueError):
+            dias = 7
+        return Response(montar_painel(dias=dias))
 
 
 class WhatsappFalhasLojaView(APIView):

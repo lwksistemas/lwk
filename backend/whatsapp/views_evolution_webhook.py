@@ -164,7 +164,8 @@ class EvolutionWebhookView(View):
 
     def post(self, request):
         # Autenticação: validar API key no header (Evolution envia apikey no POST)
-        if not self._authenticate_webhook(request):
+        servico = self._servico_da_chave(request)
+        if not servico:
             logger.warning("Evolution webhook: autenticação falhou (IP=%s)", request.META.get("REMOTE_ADDR", "?"))
             return HttpResponse("Unauthorized", status=401)
 
@@ -178,6 +179,8 @@ class EvolutionWebhookView(View):
             logger.debug("Evolution webhook: payload sem eventos reconhecidos: %s", list(body.keys()) if isinstance(body, dict) else type(body))
 
         for event in events:
+            if not self._evento_do_servico(event, servico):
+                continue
             self._handle_event(event)
 
         return HttpResponse("OK", status=200)
@@ -185,16 +188,35 @@ class EvolutionWebhookView(View):
     def get(self, request):
         return JsonResponse({"status": "ok", "service": "evolution-webhook"})
 
-    def _authenticate_webhook(self, request) -> bool:
-        """Valida webhook via API key (header Apikey / X-Api-Key ou campo apikey no JSON).
-        """
-        from django.conf import settings
-
+    def _servico_da_chave(self, request) -> str:
+        """"comercial" ou "saude" conforme a chave recebida; "" se nenhuma confere."""
         from core.webhook_security import secrets_match
+        from whatsapp.evolution_client import chave_do_servico, saude_evolution_configured
 
-        expected_key = (getattr(settings, "EVOLUTION_API_KEY", None) or "").strip()
-        received_key = self._extract_webhook_apikey(request)
-        return secrets_match(received_key, expected_key)
+        recebida = self._extract_webhook_apikey(request)
+        if secrets_match(recebida, chave_do_servico("comercial")):
+            return "comercial"
+        if saude_evolution_configured() and secrets_match(recebida, chave_do_servico("saude")):
+            return "saude"
+        return ""
+
+    def _authenticate_webhook(self, request) -> bool:
+        return bool(self._servico_da_chave(request))
+
+    @staticmethod
+    def _evento_do_servico(event: dict, servico: str) -> bool:
+        """Só processa o evento vindo da Evolution que atende a conta. Durante a migração a instância
+        antiga continua vinculada na outra Evolution: os eventos dela são ignorados (sem duplicar)."""
+        from whatsapp.evolution_client import servico_da_instancia
+
+        instancia = (event.get("instance") or "").strip()
+        if not _loja_id_from_instance(instancia):
+            return servico == "comercial"
+        esperado = servico_da_instancia(instancia)
+        if esperado != servico:
+            logger.info("Evolution webhook: evento de %s ignorado (conta atendida pela %s)", servico, esperado)
+            return False
+        return True
 
     @staticmethod
     def _extract_webhook_apikey(request) -> str:

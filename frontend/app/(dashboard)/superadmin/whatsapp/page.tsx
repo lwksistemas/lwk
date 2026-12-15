@@ -5,10 +5,14 @@ import { useRouter } from "next/navigation";
 import apiClient from "@/lib/api-client";
 import { authService } from "@/lib/auth";
 import { formatTelefone } from "@/lib/format-br";
+import FalhasLoja, { type RelatorioFalhas } from "./FalhasLoja";
 import {
+  aplicarFiltrosWhatsapp,
   classeStatusWhatsapp,
   dataHoraCurta,
-  filtrarClientesWhatsapp,
+  NOME_EVOLUTION,
+  type FiltrosWhatsapp,
+  type WhatsappQualidade,
   formatarDocumentoWhatsapp,
   labelStatusWhatsapp,
   labelTipoWhatsapp,
@@ -19,7 +23,7 @@ import {
 
 
 type Painel = {
-  evolution: { configured: boolean; ok: boolean; error: string | null };
+  evolution: { configured: boolean; ok: boolean; error: string | null; saude_configurada?: boolean };
   resumo: {
     clientes: number;
     conectados: number;
@@ -30,18 +34,16 @@ type Painel = {
     mensagens_24h: number;
     mensagens_7d: number;
     mensagens_falhas: number;
+    desativados?: number;
+    periodo_dias?: number;
+    tentativas?: number;
+    tentativas_aceitas?: number;
+    tentativas_com_falha?: number;
+    fixo_24h?: number;
+    fixo_7d?: number;
+    qualidade_com_recibo?: Partial<WhatsappQualidade> | null;
   };
   clientes: WhatsappCliente[];
-};
-
-type RelatorioFalhas = {
-  loja_id: number;
-  loja_nome: string;
-  total: number;
-  dias: number;
-  por_motivo: { motivo: string; qtd: number }[];
-  por_numero: { telefone: string; qtd: number }[];
-  recentes: { data: string; telefone: string; motivo: string; mensagem: string }[];
 };
 
 export default function SuperadminWhatsappPage() {
@@ -54,6 +56,8 @@ export default function SuperadminWhatsappPage() {
   const [falhasLojaId, setFalhasLojaId] = useState<number | null>(null);
   const [falhas, setFalhas] = useState<RelatorioFalhas | null>(null);
   const [falhasLoading, setFalhasLoading] = useState(false);
+  const [dias, setDias] = useState(7);
+  const [filtros, setFiltros] = useState<FiltrosWhatsapp>({ app: "", busca: "", evolution: "", conexao: "" });
 
   const verFalhas = useCallback(async (lojaId: number) => {
     if (falhasLojaId === lojaId) {
@@ -77,14 +81,14 @@ export default function SuperadminWhatsappPage() {
   const carregar = useCallback(async () => {
     setError("");
     try {
-      const { data } = await apiClient.get<Painel>("/superadmin/whatsapp/painel/");
+      const { data } = await apiClient.get<Painel>(`/superadmin/whatsapp/painel/?dias=${dias}`);
       setPainel(data);
     } catch {
       setError("Não foi possível carregar o painel WhatsApp.");
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [dias]);
 
   useEffect(() => {
     if (!authService.isAuthenticated() || authService.getUserType() !== "superadmin") {
@@ -95,7 +99,11 @@ export default function SuperadminWhatsappPage() {
   }, [carregar, router]);
 
   const clientes = useMemo(
-    () => filtrarClientesWhatsapp(painel?.clientes ?? [], ""),
+    () => aplicarFiltrosWhatsapp(painel?.clientes ?? [], filtros),
+    [painel, filtros],
+  );
+  const apps = useMemo(
+    () => Array.from(new Set((painel?.clientes ?? []).map((c) => c.app || "").filter(Boolean))).sort(),
     [painel],
   );
 
@@ -166,6 +174,28 @@ export default function SuperadminWhatsappPage() {
                 {painel.evolution.error || "Evolution indisponível neste ambiente."}
               </p>
             )}
+            <div className="flex flex-wrap gap-2">
+              <select aria-label="Aplicativo" value={filtros.app} onChange={(e) => setFiltros({ ...filtros, app: e.target.value })} className="text-sm rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 px-2 py-1.5">
+                <option value="">Todos os aplicativos</option>
+                {apps.map((a) => <option key={a} value={a}>{a}</option>)}
+              </select>
+              <input aria-label="Loja" value={filtros.busca} onChange={(e) => setFiltros({ ...filtros, busca: e.target.value })} placeholder="Buscar loja" className="text-sm rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 px-2 py-1.5" />
+              <select aria-label="Evolution" value={filtros.evolution} onChange={(e) => setFiltros({ ...filtros, evolution: e.target.value })} className="text-sm rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 px-2 py-1.5">
+                <option value="">Todas as Evolutions</option>
+                {Object.entries(NOME_EVOLUTION).map(([id, nome]) => <option key={id} value={id}>{nome}</option>)}
+              </select>
+              <select aria-label="Conexão" value={filtros.conexao} onChange={(e) => setFiltros({ ...filtros, conexao: e.target.value })} className="text-sm rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 px-2 py-1.5">
+                <option value="">Todas as conexões</option>
+                <option value="conectado">Conectado</option>
+                <option value="qr">Aguardando QR</option>
+                <option value="desconectado">Desconectado (inesperado)</option>
+                <option value="desativado">Desativado pela loja</option>
+              </select>
+              <select aria-label="Período" value={dias} onChange={(e) => { setLoading(true); setDias(Number(e.target.value)); }} className="text-sm rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 px-2 py-1.5">
+                {[1, 7, 30, 90].map((d) => <option key={d} value={d}>{d === 1 ? "Últimas 24 h" : `Últimos ${d} dias`}</option>)}
+              </select>
+            </div>
+
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
               {[
                 ["Lojas", painel.resumo.clientes, "text-gray-900 dark:text-gray-100"],
@@ -180,12 +210,14 @@ export default function SuperadminWhatsappPage() {
               ))}
             </div>
 
-            <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+            <div className="grid grid-cols-2 md:grid-cols-6 gap-3">
               {[
-                ["Mensagens (total)", painel.resumo.mensagens_total, "text-gray-900 dark:text-gray-100"],
-                ["Últimas 24h", painel.resumo.mensagens_24h, "text-green-700 dark:text-green-300"],
-                ["Últimos 7 dias", painel.resumo.mensagens_7d, "text-gray-900 dark:text-gray-100"],
-                ["Falhas", painel.resumo.mensagens_falhas, painel.resumo.mensagens_falhas > 0 ? "text-red-600 dark:text-red-400" : "text-gray-900 dark:text-gray-100"],
+                [`Tentativas (${painel.resumo.periodo_dias ?? dias} dias)`, painel.resumo.tentativas ?? painel.resumo.mensagens_total, "text-gray-900 dark:text-gray-100"],
+                ["Tentativas aceitas", painel.resumo.tentativas_aceitas ?? 0, "text-green-700 dark:text-green-300"],
+                ["Tentativas com falha", painel.resumo.tentativas_com_falha ?? painel.resumo.mensagens_falhas, (painel.resumo.tentativas_com_falha ?? 0) > 0 ? "text-red-600 dark:text-red-400" : "text-gray-900 dark:text-gray-100"],
+                ["Tentativas · últimas 24 h (fixo)", painel.resumo.fixo_24h ?? painel.resumo.mensagens_24h, "text-gray-900 dark:text-gray-100"],
+                ["Tentativas · últimos 7 dias (fixo)", painel.resumo.fixo_7d ?? painel.resumo.mensagens_7d, "text-gray-900 dark:text-gray-100"],
+                ["Desativados pela loja", painel.resumo.desativados ?? 0, "text-gray-900 dark:text-gray-100"],
               ].map(([label, value, cls]) => (
                 <div key={String(label)} className="bg-white dark:bg-gray-800 rounded-lg p-4 shadow-sm">
                   <p className="text-xs text-gray-500 dark:text-gray-400">{label}</p>
@@ -193,6 +225,8 @@ export default function SuperadminWhatsappPage() {
                 </div>
               ))}
             </div>
+
+            <QualidadeResumo q={painel.resumo.qualidade_com_recibo} />
 
             <div className="grid grid-cols-1 xl:grid-cols-2 gap-4 items-start">
               {clientes.map((c) => {
@@ -204,8 +238,15 @@ export default function SuperadminWhatsappPage() {
                     <header className="px-4 py-3 border-b border-gray-100 dark:border-gray-700">
                       <div className="flex items-start justify-between gap-3">
                         <h2 className="font-semibold text-gray-900 dark:text-gray-100 leading-snug">{c.nome}</h2>
-                        <span className="shrink-0 text-xs px-2 py-0.5 rounded-full bg-gray-100 text-gray-600 dark:bg-gray-700 dark:text-gray-200">
-                          {labelTipoWhatsapp(c.tipo)}
+                        <span className="shrink-0 flex flex-wrap justify-end gap-1">
+                          {c.evolution && (
+                            <span className="text-xs px-2 py-0.5 rounded-full bg-green-50 text-green-800 dark:bg-green-900/30 dark:text-green-200">
+                              {NOME_EVOLUTION[c.evolution] || c.evolution}
+                            </span>
+                          )}
+                          <span className="text-xs px-2 py-0.5 rounded-full bg-gray-100 text-gray-600 dark:bg-gray-700 dark:text-gray-200">
+                            {labelTipoWhatsapp(c.tipo)}
+                          </span>
                         </span>
                       </div>
                       {(doc || slug) && (
@@ -233,8 +274,11 @@ export default function SuperadminWhatsappPage() {
                                 </span>
                                 <span className="text-right shrink-0">
                                   <span className={`px-2 py-0.5 rounded-full text-xs ${classeStatusWhatsapp(n.status)}`}>
-                                    {labelStatusWhatsapp(n.status)}
+                                    {n.desconexao === "desativado" ? "Desativado pela loja" : labelStatusWhatsapp(n.status)}
                                   </span>
+                                  {n.em_uso === false && (
+                                    <span className="block text-xs text-gray-400 mt-0.5">Contingência (não usada para envio)</span>
+                                  )}
                                   {n.status === "connected" && n.conectado_desde && (
                                     <span className="block text-xs text-gray-400 mt-0.5">
                                       {tempoConectado(n.conectado_desde)}
@@ -246,91 +290,19 @@ export default function SuperadminWhatsappPage() {
                             })}
                           </ul>
                         )}
-                        {c.mensagens && c.loja_id != null && (
-                          <div className="grid grid-cols-4 gap-2 rounded-md bg-gray-50 dark:bg-gray-900/40 p-3">
-                            <div>
-                              <p className="text-[11px] text-gray-500">Enviadas</p>
-                              <p className="text-sm font-semibold tabular-nums text-gray-900 dark:text-gray-100">{c.mensagens.enviadas}</p>
-                            </div>
-                            <div>
-                              <p className="text-[11px] text-gray-500">24h</p>
-                              <p className="text-sm font-semibold tabular-nums text-gray-900 dark:text-gray-100">{c.mensagens.ultimas_24h}</p>
-                            </div>
-                            <div>
-                              <p className="text-[11px] text-gray-500">7 dias</p>
-                              <p className="text-sm font-semibold tabular-nums text-gray-900 dark:text-gray-100">{c.mensagens.ultimos_7d}</p>
-                            </div>
-                            <div>
-                              <p className="text-[11px] text-gray-500">Falhas</p>
-                              <p className={`text-sm font-semibold tabular-nums ${c.mensagens.falhas > 0 ? "text-red-600 dark:text-red-400" : "text-gray-900 dark:text-gray-100"}`}>{c.mensagens.falhas}</p>
-                            </div>
-                            {c.mensagens.ultimo_envio && (
-                              <div className="col-span-4">
-                                <p className="text-[11px] text-gray-500">
-                                  Último envio: {dataHoraCurta(c.mensagens.ultimo_envio)}
-                                </p>
-                              </div>
-                            )}
-                          </div>
-                        )}
-                        {c.loja_id != null && c.mensagens && c.mensagens.falhas > 0 && (
+                        {c.mensagens && c.loja_id != null && <MetricasLoja m={c.mensagens} />}
+                        {c.loja_id != null && c.mensagens && ((c.mensagens.com_falha ?? c.mensagens.falhas) > 0 || (c.mensagens.qualidade?.definitivas ?? 0) > 0) && (
                           <div className="space-y-2">
                             <button
                               type="button"
                               onClick={() => void verFalhas(c.loja_id as number)}
                               className="text-sm px-3 py-1.5 rounded-md border border-red-300 text-red-700 dark:text-red-300 dark:border-red-700"
                             >
-                              {falhasLojaId === c.loja_id ? "Ocultar falhas" : `Ver falhas (${c.mensagens.falhas})`}
+                              {falhasLojaId === c.loja_id ? "Ocultar falhas" : `Ver falhas (${c.mensagens.com_falha ?? c.mensagens.falhas})`}
                             </button>
                             {falhasLojaId === c.loja_id && (
-                              <div className="rounded-md border border-gray-200 dark:border-gray-700 p-3 space-y-3">
-                                {falhasLoading && <p className="text-xs text-gray-500">Carregando relatório...</p>}
-                                {!falhasLoading && falhas && falhas.total === 0 && (
-                                  <p className="text-xs text-gray-500">Sem falhas nos últimos {falhas.dias} dias.</p>
-                                )}
-                                {!falhasLoading && falhas && falhas.total > 0 && (
-                                  <>
-                                    <p className="text-xs text-gray-600 dark:text-gray-300">
-                                      <span className="font-semibold">{falhas.total}</span> falhas nos últimos {falhas.dias} dias
-                                    </p>
-                                    <div>
-                                      <p className="text-[11px] font-medium text-gray-500 mb-1">Por motivo</p>
-                                      <ul className="space-y-0.5">
-                                        {falhas.por_motivo.map((m) => (
-                                          <li key={m.motivo} className="flex justify-between text-xs text-gray-700 dark:text-gray-200">
-                                            <span>{m.motivo}</span>
-                                            <span className="tabular-nums font-semibold">{m.qtd}</span>
-                                          </li>
-                                        ))}
-                                      </ul>
-                                    </div>
-                                    <div>
-                                      <p className="text-[11px] font-medium text-gray-500 mb-1">Números com mais falhas</p>
-                                      <ul className="space-y-0.5">
-                                        {falhas.por_numero.map((n) => (
-                                          <li key={n.telefone} className="flex justify-between text-xs font-mono text-gray-700 dark:text-gray-200">
-                                            <span>{n.telefone}</span>
-                                            <span className="tabular-nums font-semibold">{n.qtd}</span>
-                                          </li>
-                                        ))}
-                                      </ul>
-                                    </div>
-                                    {falhas.recentes.length > 0 && (
-                                      <div>
-                                        <p className="text-[11px] font-medium text-gray-500 mb-1">Falhas recentes</p>
-                                        <ul className="space-y-1">
-                                          {falhas.recentes.slice(0, 8).map((r, i) => (
-                                            <li key={`${r.data}-${i}`} className="text-xs text-gray-600 dark:text-gray-300">
-                                              <span className="text-gray-400">{dataHoraCurta(r.data)}</span>{" · "}
-                                              <span className="font-mono">{r.telefone}</span>{" — "}
-                                              <span>{r.motivo}</span>
-                                            </li>
-                                          ))}
-                                        </ul>
-                                      </div>
-                                    )}
-                                  </>
-                                )}
+                              <div className="rounded-md border border-gray-200 dark:border-gray-700 p-3">
+                                <FalhasLoja dados={falhas} carregando={falhasLoading} />
                               </div>
                             )}
                           </div>
@@ -373,6 +345,74 @@ export default function SuperadminWhatsappPage() {
           </>
         )}
       </main>
+    </div>
+  );
+}
+
+function seg(v: number | null | undefined): string {
+  return v == null ? "—" : `${v.toLocaleString("pt-BR", { maximumFractionDigits: 1 })} s`;
+}
+
+function QualidadeResumo({ q }: { q?: Partial<WhatsappQualidade> | null }) {
+  if (!q) return null;
+  const itens: [string, number | undefined][] = [
+    ["Mensagens únicas", q.unicas],
+    ["Entregues", q.entregues],
+    ["Lidas", q.lidas],
+    ["Pendentes", q.pendentes],
+    ["Em nova tentativa", q.nova_tentativa],
+    ["Resultado incerto", q.incertas],
+    ["Falhas definitivas", q.definitivas],
+    ["Recuperadas", (q.recuperadas_aceitas ?? 0) + (q.recuperadas_entregues ?? 0)],
+    ["Expiradas", q.expiradas],
+  ];
+  return (
+    <div className="bg-white dark:bg-gray-800 rounded-lg p-4 shadow-sm">
+      <p className="text-sm font-semibold text-gray-900 dark:text-gray-100 mb-2">Qualidade da comunicação (lojas com recibo de entrega)</p>
+      <div className="grid grid-cols-3 md:grid-cols-9 gap-3">
+        {itens.map(([rotulo, v]) => (
+          <div key={rotulo}>
+            <p className="text-[11px] text-gray-500">{rotulo}</p>
+            <p className="text-lg font-semibold tabular-nums text-gray-900 dark:text-gray-100">{v ?? "—"}</p>
+          </div>
+        ))}
+      </div>
+      <p className="text-[11px] text-gray-500 mt-2">Nas demais lojas não há recibo: entrega e leitura aparecem como &quot;Sem confirmação&quot;.</p>
+    </div>
+  );
+}
+
+function MetricasLoja({ m }: { m: NonNullable<WhatsappCliente["mensagens"]> }) {
+  const q = m.qualidade;
+  const falhas = m.com_falha ?? m.falhas;
+  const linhas: [string, string, boolean?][] = [
+    [`Tentativas (${m.dias ?? 7} dias)`, String(m.tentativas ?? m.total)],
+    ["Tentativas aceitas", String(m.aceitas ?? m.enviadas)],
+    ["Tentativas com falha", String(falhas), falhas > 0],
+    ["Últimas 24 h (fixo)", String(m.fixo_24h ?? m.ultimas_24h)],
+  ];
+  if (q) {
+    linhas.push(
+      ["Mensagens únicas", String(q.unicas)],
+      ["Entregues / lidas", `${q.entregues} / ${q.lidas}`],
+      ["Falhas definitivas", String(q.definitivas), q.definitivas > 0],
+      ["Recuperadas", `${q.recuperadas_entregues} entregues · ${q.recuperadas_aceitas} só aceitas`],
+      ["Pendentes · nova tentativa · incertas", `${q.pendentes} · ${q.nova_tentativa} · ${q.incertas}`],
+      ["Aceite médio · entrega média · p95 · maior", `${seg(q.aceite?.media_s)} · ${seg(q.entrega?.media_s)} · ${seg(q.entrega?.p95_s)} · ${seg(q.entrega?.max_s)}`],
+    );
+  } else {
+    linhas.push(["Entregues / lidas", "Sem confirmação"]);
+  }
+  const ultimo = m.ultimo_envio_aceito ?? m.ultimo_envio;
+  return (
+    <div className="rounded-md bg-gray-50 dark:bg-gray-900/40 p-3 space-y-0.5">
+      {linhas.map(([rotulo, valor, alerta]) => (
+        <div key={rotulo} className="flex justify-between gap-3 text-xs">
+          <span className="text-gray-500">{rotulo}</span>
+          <span className={`font-semibold tabular-nums text-right ${alerta ? "text-red-600 dark:text-red-400" : "text-gray-900 dark:text-gray-100"}`}>{valor}</span>
+        </div>
+      ))}
+      <p className="text-[11px] text-gray-500 pt-1">Último envio aceito: {ultimo ? dataHoraCurta(ultimo) : "—"}</p>
     </div>
   );
 }

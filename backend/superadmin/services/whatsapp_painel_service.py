@@ -117,11 +117,87 @@ def _motivo_falha(response) -> str:
     return re.sub(r"\s+", " ", err)[:80]
 
 
-def relatorio_falhas_loja(loja, *, dias: int = 30, limite_lista: int = 50) -> dict:
-    """Relatório de falhas de envio WhatsApp de uma loja (schema da loja).
+def mascarar_telefone(tel: str) -> str:
+    d = _somente_digitos(tel)
+    return f"…{d[-4:]}" if len(d) >= 4 else ("—" if not d else "…")
 
-    Retorna: total, janela, agregado por motivo, números com mais falhas e
-    uma lista recente detalhada. Best-effort: schema indisponível → vazio.
+
+def _codigo_falha(motivo: str) -> str:
+    m = (motivo or "").lower()
+    if "sem whatsapp" in m or "inválido" in m:
+        return "sem_whatsapp"
+    if "desconect" in m:
+        return "desconectado"
+    if "timeout" in m or "incerto" in m:
+        return "tempo_esgotado"
+    if "bad request" in m:
+        return "recusado"
+    if "interno" in m:
+        return "erro_evolution"
+    if "conex" in m:
+        return "conexao"
+    return "outro"
+
+
+ANTIGA = 7  # dias: só a idade; a situação final é outra coisa
+
+
+def _falhas_lwk_saude(db_name, desde, agora) -> list[dict]:
+    """Falhas de envio do LWK Saúde pela tarefa (EnvioNotificacao): sabe se recuperou e se entregou.
+    Sem texto do alerta, sem nome, só o fim do telefone."""
+    from lwk_saude.entrega_service import grupo_prazo
+    from lwk_saude.models import EnvioNotificacao
+
+    linhas = []
+    qs = (
+        EnvioNotificacao.objects.using(db_name)
+        .filter(canal="whatsapp", criado_em__gte=desde)
+        .select_related("alerta")
+        .only("criado_em", "estado", "tentativas", "historico", "erro", "provedor_id", "proxima_tentativa_em",
+              "destino", "prioritario", "entregue_em", "enviado_em", "alerta__tipo")
+        .order_by("-criado_em")[:2000]
+    )
+    for e in qs:
+        tent = [h for h in (e.historico or []) if "inicio" in h]
+        falhou_alguma = any(h.get("ok") is False for h in tent)
+        if not falhou_alguma and e.estado not in ("falhou", "incerto", "expirado"):
+            continue
+        erro = next((h.get("erro") for h in reversed(tent) if h.get("ok") is False), "") or e.erro
+        motivo = _motivo_falha({"error": erro})
+        if e.estado in ("enviado", "entregue", "lido"):
+            situacao = "recuperada_entregue" if e.estado in ("entregue", "lido") else "recuperada_aceita"
+        elif e.estado in ("aguardando", "enviando"):
+            situacao = "pendente"
+        elif e.estado == "incerto":
+            situacao = "incerta"
+        elif e.estado == "expirado":
+            situacao = "expirada"
+        else:
+            situacao = "definitiva"
+        categoria = "prioritário" if e.prioritario else grupo_prazo(e.alerta.tipo)
+        linhas.append({
+            "data": e.criado_em.isoformat(),
+            "aplicativo": "LWK Saúde",
+            "categoria": categoria,
+            "mensagem_id": f"…{e.provedor_id[-6:]}" if e.provedor_id else None,
+            "codigo": _codigo_falha(motivo),
+            "motivo": motivo,
+            "tentativas": len(tent) or e.tentativas,
+            "proxima_tentativa": e.proxima_tentativa_em.isoformat() if e.estado == "aguardando" and e.proxima_tentativa_em else None,
+            "situacao": situacao,
+            "recuperada": situacao.startswith("recuperada"),
+            "entrega_posterior": e.entregue_em.isoformat() if situacao == "recuperada_entregue" and e.entregue_em else None,
+            "antiga": (agora - e.criado_em).days >= ANTIGA,
+            "telefone": mascarar_telefone(e.destino),
+        })
+    return linhas
+
+
+def relatorio_falhas_loja(loja, *, dias: int = 30, limite_lista: int = 50) -> dict:
+    """Falhas de envio de uma loja, só dados técnicos (sem texto, telefone mascarado).
+
+    LWK Saúde: pela tarefa de envio (sabe recuperação e entrega). Demais apps: pelo WhatsAppLog,
+    que registra cada tentativa; recuperação e entrega ficam "Não informado".
     """
     from datetime import timedelta
 
@@ -130,55 +206,111 @@ def relatorio_falhas_loja(loja, *, dias: int = 30, limite_lista: int = 50) -> di
     from core.db_config import ensure_loja_database_config
     from whatsapp.models import WhatsAppLog
 
-    vazio = {"total": 0, "dias": dias, "por_motivo": [], "por_numero": [], "recentes": []}
+    vazio = {"total": 0, "dias": dias, "por_situacao": {}, "por_motivo": [], "recentes": [], "fonte": None}
     db_name = getattr(loja, "database_name", None)
     if not db_name or not ensure_loja_database_config(db_name, conn_max_age=0):
         return vazio
+    agora = timezone.now()
+    desde = agora - timedelta(days=dias)
+    from collections import Counter
+
     try:
-        desde = timezone.now() - timedelta(days=dias)
-        falhas = list(
-            WhatsAppLog.objects.using(db_name)
-            .filter(loja_id=loja.id, status="falhou", created_at__gte=desde)
-            .order_by("-created_at")
-            .values("created_at", "telefone", "mensagem", "response")[:1000],
-        )
+        if _e_saude(loja):
+            linhas = _falhas_lwk_saude(db_name, desde, agora)
+            fonte = "tarefas_de_envio"
+        else:
+            fonte = "tentativas"
+            linhas = []
+            for f in (
+                WhatsAppLog.objects.using(db_name)
+                .filter(loja_id=loja.id, status="falhou", created_at__gte=desde)
+                .order_by("-created_at")
+                .values("created_at", "telefone", "response")[:1000]
+            ):
+                motivo = _motivo_falha(f["response"])
+                linhas.append({
+                    "data": f["created_at"].isoformat(),
+                    "aplicativo": getattr(loja.tipo_loja, "nome", "") if loja.tipo_loja_id else "",
+                    "categoria": None,
+                    "mensagem_id": None,
+                    "codigo": _codigo_falha(motivo),
+                    "motivo": motivo,
+                    "tentativas": 1,
+                    "proxima_tentativa": None,
+                    "situacao": "nao_informado",
+                    "recuperada": None,
+                    "entrega_posterior": None,
+                    "antiga": (agora - f["created_at"]).days >= ANTIGA,
+                    "telefone": mascarar_telefone(f["telefone"]),
+                })
     except Exception as exc:
         logger.warning("Painel WhatsApp: falhas da loja %s indisponíveis: %s", loja.id, exc)
         return vazio
-
-    from collections import Counter, defaultdict
-
-    por_motivo: Counter = Counter()
-    por_numero: dict[str, int] = defaultdict(int)
-    recentes: list[dict] = []
-    for f in falhas:
-        motivo = _motivo_falha(f["response"])
-        por_motivo[motivo] += 1
-        por_numero[f["telefone"] or "(sem número)"] += 1
-        if len(recentes) < limite_lista:
-            recentes.append({
-                "data": f["created_at"].isoformat(),
-                "telefone": f["telefone"] or "",
-                "motivo": motivo,
-                "mensagem": (f["mensagem"] or "")[:120],
-            })
     return {
-        "total": len(falhas),
+        "total": len(linhas),
         "dias": dias,
-        "por_motivo": [{"motivo": m, "qtd": q} for m, q in por_motivo.most_common()],
-        "por_numero": [
-            {"telefone": n, "qtd": q}
-            for n, q in sorted(por_numero.items(), key=lambda kv: -kv[1])[:10]
-        ],
-        "recentes": recentes,
+        "fonte": fonte,
+        "por_situacao": dict(Counter(lin["situacao"] for lin in linhas)),
+        "antigas": sum(1 for lin in linhas if lin["antiga"]),
+        "por_motivo": [{"motivo": m, "qtd": q} for m, q in Counter(lin["motivo"] for lin in linhas).most_common()],
+        "recentes": linhas[:limite_lista],
     }
 
 
-def _metricas_mensagens_loja(loja) -> dict:
-    """Agrega mensagens WhatsApp enviadas da loja (WhatsAppLog vive no schema da loja).
+def _e_saude(loja) -> bool:
+    try:
+        from lwk_saude.permissions import loja_e_saude
 
-    Retorna totais e janela de 24h/7d. Best-effort: se o schema estiver indisponível,
-    retorna zeros (nunca derruba o painel).
+        return bool(loja_e_saude(loja))
+    except Exception:
+        return False
+
+
+def _qualidade_lwk_saude(db_name, desde) -> dict:
+    """Mensagens únicas e situação final pelas tarefas do LWK Saúde (há recibo de entrega/leitura)."""
+    from django.db.models import Count, Q
+
+    from lwk_saude.models import EnvioNotificacao
+    from lwk_saude.monitor_service import _percentis
+
+    qs = EnvioNotificacao.objects.using(db_name).filter(canal="whatsapp", criado_em__gte=desde)
+    agg = qs.aggregate(
+        unicas=Count("id"),
+        entregues=Count("id", filter=Q(estado__in=("entregue", "lido"))),
+        lidas=Count("id", filter=Q(estado="lido")),
+        pendentes=Count("id", filter=Q(estado__in=("aguardando", "enviando"), tentativas=0)),
+        nova_tentativa=Count("id", filter=Q(estado="aguardando", tentativas__gt=0)),
+        incertas=Count("id", filter=Q(estado="incerto")),
+        definitivas=Count("id", filter=Q(estado="falhou")),
+        expiradas=Count("id", filter=Q(estado="expirado")),
+    )
+    aceite, entrega = [], []
+    rec_aceitas = rec_entregues = 0
+    for e in qs.filter(estado__in=("enviado", "entregue", "lido")).only("criado_em", "enviado_em", "entregue_em", "historico", "estado"):
+        if e.enviado_em:
+            aceite.append(max(0.0, (e.enviado_em - e.criado_em).total_seconds()))
+        if e.entregue_em:
+            entrega.append(max(0.0, (e.entregue_em - e.criado_em).total_seconds()))
+        if any(h.get("ok") is False for h in (e.historico or []) if "inicio" in h):
+            if e.estado in ("entregue", "lido"):
+                rec_entregues += 1
+            else:
+                rec_aceitas += 1
+    return {
+        **{k: v or 0 for k, v in agg.items()},
+        "recuperadas_aceitas": rec_aceitas,
+        "recuperadas_entregues": rec_entregues,
+        "aceite": _percentis(aceite),
+        "entrega": _percentis(entrega),
+        "com_recibo": True,
+    }
+
+
+def _metricas_mensagens_loja(loja, *, dias: int = 7) -> dict:
+    """Números de envio da loja no período (WhatsAppLog: uma linha por TENTATIVA).
+
+    tentativas = aceitas + com_falha. 24 h e 7 dias são janelas fixas (rotuladas assim no painel).
+    LWK Saúde acrescenta mensagens únicas, entrega, leitura e situação final (tarefas de envio).
     """
     from datetime import timedelta
 
@@ -188,29 +320,53 @@ def _metricas_mensagens_loja(loja) -> dict:
     from core.db_config import ensure_loja_database_config
     from whatsapp.models import WhatsAppLog
 
-    vazio = {"total": 0, "enviadas": 0, "falhas": 0, "ultimas_24h": 0, "ultimos_7d": 0, "ultimo_envio": None}
+    vazio = {
+        "dias": dias, "tentativas": 0, "aceitas": 0, "com_falha": 0, "fixo_24h": 0, "fixo_7d": 0,
+        "ultimo_envio_aceito": None, "ultima_tentativa": None, "qualidade": None,
+        # nomes antigos (compatibilidade com a tela atual)
+        "total": 0, "enviadas": 0, "falhas": 0, "ultimas_24h": 0, "ultimos_7d": 0, "ultimo_envio": None,
+    }
     db_name = getattr(loja, "database_name", None)
     if not db_name or not ensure_loja_database_config(db_name, conn_max_age=0):
         return vazio
     try:
         agora = timezone.now()
-        qs = WhatsAppLog.objects.using(db_name).filter(loja_id=loja.id)
-        agg = qs.aggregate(
-            total=Count("id"),
-            enviadas=Count("id", filter=Q(status="enviado")),
-            falhas=Count("id", filter=Q(status="falhou")),
-            ultimas_24h=Count("id", filter=Q(created_at__gte=agora - timedelta(hours=24))),
-            ultimos_7d=Count("id", filter=Q(created_at__gte=agora - timedelta(days=7))),
-            ultimo_envio=Max("created_at"),
+        desde = agora - timedelta(days=dias)
+        base = WhatsAppLog.objects.using(db_name).filter(loja_id=loja.id)
+        agg = base.filter(created_at__gte=desde).aggregate(
+            tentativas=Count("id"),
+            aceitas=Count("id", filter=Q(status="enviado")),
+            com_falha=Count("id", filter=Q(status="falhou")),
+            ultima_tentativa=Max("created_at"),
         )
-        return {
-            "total": agg["total"] or 0,
-            "enviadas": agg["enviadas"] or 0,
-            "falhas": agg["falhas"] or 0,
-            "ultimas_24h": agg["ultimas_24h"] or 0,
-            "ultimos_7d": agg["ultimos_7d"] or 0,
-            "ultimo_envio": agg["ultimo_envio"].isoformat() if agg["ultimo_envio"] else None,
+        fixo = base.aggregate(
+            fixo_24h=Count("id", filter=Q(created_at__gte=agora - timedelta(hours=24))),
+            fixo_7d=Count("id", filter=Q(created_at__gte=agora - timedelta(days=7))),
+            ultimo_aceito=Max("created_at", filter=Q(status="enviado")),
+        )
+        qualidade = None
+        if _e_saude(loja):
+            try:
+                qualidade = _qualidade_lwk_saude(db_name, desde)
+            except Exception as exc:
+                logger.warning("Painel WhatsApp: qualidade LWK Saúde loja %s: %s", loja.id, exc)
+        iso = lambda v: v.isoformat() if v else None  # noqa: E731
+        out = {
+            "dias": dias,
+            "tentativas": agg["tentativas"] or 0,
+            "aceitas": agg["aceitas"] or 0,
+            "com_falha": agg["com_falha"] or 0,
+            "fixo_24h": fixo["fixo_24h"] or 0,
+            "fixo_7d": fixo["fixo_7d"] or 0,
+            "ultimo_envio_aceito": iso(fixo["ultimo_aceito"]),
+            "ultima_tentativa": iso(agg["ultima_tentativa"]),
+            "qualidade": qualidade,
         }
+        out.update({
+            "total": out["tentativas"], "enviadas": out["aceitas"], "falhas": out["com_falha"],
+            "ultimas_24h": out["fixo_24h"], "ultimos_7d": out["fixo_7d"], "ultimo_envio": out["ultimo_envio_aceito"],
+        })
+        return out
     except Exception as exc:
         logger.warning("Painel WhatsApp: métricas da loja %s indisponíveis: %s", loja.id, exc)
         return vazio
@@ -221,7 +377,7 @@ def _conexao_loja(loja) -> dict:
     from core.db_config import ensure_loja_database_config
     from whatsapp.models import WhatsAppConfig
 
-    vazio = {"conectado_desde": None, "numero_salvo": "", "status_atualizado_em": None}
+    vazio = {"conectado_desde": None, "numero_salvo": "", "status_atualizado_em": None, "ativo": None, "instancia": ""}
     db_name = getattr(loja, "database_name", None)
     if not db_name or not ensure_loja_database_config(db_name, conn_max_age=0):
         return vazio
@@ -233,6 +389,9 @@ def _conexao_loja(loja) -> dict:
             "conectado_desde": cfg.whatsapp_connected_at.isoformat() if cfg.whatsapp_connected_at else None,
             "numero_salvo": (cfg.whatsapp_connected_phone or "").strip(),
             "status_atualizado_em": cfg.updated_at,
+            # Desligado pela loja (intencional) ≠ caiu sozinho.
+            "ativo": bool(getattr(cfg, "whatsapp_ativo", False)),
+            "instancia": (getattr(cfg, "evolution_instance_name", "") or "").strip(),
         }
     except Exception as exc:
         logger.warning("Painel WhatsApp: conexão da loja %s indisponível: %s", loja.id, exc)
@@ -299,12 +458,18 @@ def buscar_chave(raw: str) -> WhatsappApiKey | None:
     )
 
 
-def montar_painel() -> dict:
-    evolution = {"configured": evolution_configured(), "ok": False, "error": None, "parceiro_ok": False}
+def montar_painel(dias: int = 7) -> dict:
+    from whatsapp.evolution_client import saude_evolution_configured
+
+    evolution = {
+        "configured": evolution_configured(), "ok": False, "error": None, "parceiro_ok": False,
+        "saude_configurada": saude_evolution_configured(), "saude_ok": False,
+    }
     snapshots: list[dict] = []
     if evolution["configured"]:
         try:
-            snapshots = [snapshot_evolution_item(item) for item in fetch_instances()]
+            with evolution_target("comercial"):
+                snapshots = [{**snapshot_evolution_item(item), "evolution": "comercial"} for item in fetch_instances()]
             snapshots = [s for s in snapshots if s.get("instance_name")]
             evolution["ok"] = True
         except Exception as exc:
@@ -312,11 +477,21 @@ def montar_painel() -> dict:
             evolution["error"] = str(exc)
     else:
         evolution["error"] = "Evolution API não configurada neste ambiente."
+    if evolution["saude_configurada"]:
+        try:
+            with evolution_target("saude"):
+                saude_snaps = [{**snapshot_evolution_item(item), "evolution": "saude"} for item in fetch_instances()]
+            snapshots.extend([s for s in saude_snaps if s.get("instance_name")])
+            evolution["saude_ok"] = True
+        except Exception as exc:
+            logger.warning("Painel WhatsApp: falha Evolution Saúde: %s", exc)
+            extra = f"Evolution Saúde: {exc}"
+            evolution["error"] = f"{evolution['error']} | {extra}" if evolution["error"] else extra
 
     if partner_evolution_configured():
         try:
             with evolution_target("parceiro"):
-                partner_snaps = [snapshot_evolution_item(item) for item in fetch_instances()]
+                partner_snaps = [{**snapshot_evolution_item(item), "evolution": "parceiro"} for item in fetch_instances()]
             snapshots.extend([s for s in partner_snaps if s.get("instance_name")])
             evolution["parceiro_ok"] = True
         except Exception as exc:
@@ -342,6 +517,7 @@ def montar_painel() -> dict:
             "status": snap["status"],
             "rotulo": "",
             "profile_name": snap.get("profile_name", ""),
+            "evolution": snap.get("evolution", "comercial"),
         }
         if lid is not None and lid in lojas:
             by_loja[lid].append(numero)
@@ -368,10 +544,13 @@ def montar_painel() -> dict:
         atualizado = conexao.get("status_atualizado_em")
         if not algum_ativo and atualizado and atualizado < limite_oculto:
             continue
-        metricas = _metricas_mensagens_loja(loja)
-        # Injeta conectado_desde em cada número conectado desta loja.
+        metricas = _metricas_mensagens_loja(loja, dias=dias)
         for n in numeros:
             n["conectado_desde"] = conexao["conectado_desde"] if n["status"] == "connected" else None
+            # Instância em uso pela loja; outra (ex.: a antiga, mantida na migração) é só contingência.
+            n["em_uso"] = not conexao["instancia"] or n["instance_name"] == conexao["instancia"]
+            if n["status"] != "connected":
+                n["desconexao"] = "desativado" if conexao["ativo"] is False else "inesperada"
         clientes.append(
             {
                 "id": None,
@@ -386,6 +565,8 @@ def montar_painel() -> dict:
                 "chaves": [],
                 "numeros": numeros,
                 "mensagens": metricas,
+                "evolution": next((n["evolution"] for n in numeros if n.get("em_uso")), numeros[0]["evolution"] if numeros else None),
+                "whatsapp_ativo": conexao["ativo"],
             }
         )
 
@@ -449,22 +630,29 @@ def montar_painel() -> dict:
             }
         )
 
-    conectados = qr = off = 0
-    msgs_total = msgs_24h = msgs_7d = msgs_falhas = 0
+    conectados = qr = off = desativados = 0
+    msgs_total = msgs_24h = msgs_7d = msgs_falhas = msgs_aceitas = 0
+    qualidade_total: dict = {}
     for c in clientes:
         for n in c["numeros"]:
             if n["status"] == "connected":
                 conectados += 1
             elif n["status"] == "qr_pending":
                 qr += 1
+            elif n.get("desconexao") == "desativado":
+                desativados += 1
             else:
                 off += 1
         m = c.get("mensagens")
         if m:
-            msgs_total += m.get("total", 0)
-            msgs_24h += m.get("ultimas_24h", 0)
-            msgs_7d += m.get("ultimos_7d", 0)
-            msgs_falhas += m.get("falhas", 0)
+            msgs_total += m.get("tentativas", 0)
+            msgs_aceitas += m.get("aceitas", 0)
+            msgs_24h += m.get("fixo_24h", 0)
+            msgs_7d += m.get("fixo_7d", 0)
+            msgs_falhas += m.get("com_falha", 0)
+            for k, v in (m.get("qualidade") or {}).items():
+                if isinstance(v, int) and not isinstance(v, bool):
+                    qualidade_total[k] = qualidade_total.get(k, 0) + v
 
     return {
         "evolution": evolution,
@@ -473,6 +661,15 @@ def montar_painel() -> dict:
             "conectados": conectados,
             "aguardando_qr": qr,
             "desconectados": off,
+            "desativados": desativados,
+            "periodo_dias": dias,
+            "tentativas": msgs_total,
+            "tentativas_aceitas": msgs_aceitas,
+            "tentativas_com_falha": msgs_falhas,
+            "fixo_24h": msgs_24h,
+            "fixo_7d": msgs_7d,
+            # Só onde há recibo (LWK Saúde). Fora disso: sem confirmação.
+            "qualidade_com_recibo": qualidade_total or None,
             "parceiros": len([c for c in clientes if c["tipo"] == WhatsappCustomer.TIPO_PARCEIRO]),
             "mensagens_total": msgs_total,
             "mensagens_24h": msgs_24h,

@@ -21,10 +21,8 @@ PARADO = timedelta(minutes=3)
 
 def _fila_ok() -> tuple[bool, str]:
     """(ok, motivo). ok=False: Redis fora ou processos dos prioritários sem batimento."""
-    from django.core.cache import cache
-    from django.utils.dateparse import parse_datetime
-
     from lwk_saude.filas import FILA_SAUDE_ALERTAS, FILA_SAUDE_ALERTAS_EMAIL
+    from lwk_saude.monitor_service import _ler_batimento
 
     try:
         from django_q.brokers import get_broker
@@ -32,7 +30,7 @@ def _fila_ok() -> tuple[bool, str]:
         if not get_broker(FILA_SAUDE_ALERTAS).ping():
             return False, "redis_sem_resposta"
         for fila in (FILA_SAUDE_ALERTAS, FILA_SAUDE_ALERTAS_EMAIL):
-            ultimo = parse_datetime(cache.get(f"lwk_saude:batimento:{fila}") or "")
+            ultimo = _ler_batimento(fila).get("em")
             if ultimo is None or timezone.now() - ultimo > PARADO:
                 return False, f"processos_parados:{fila}"
     except Exception as exc:

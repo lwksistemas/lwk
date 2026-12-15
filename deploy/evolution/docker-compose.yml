@@ -98,6 +98,9 @@ services:
     environment:
       - CAPACIDADE_HOST_TOKEN=${CAPACIDADE_HOST_TOKEN}
       - CAPACIDADE_DISK_PATH=/
+    volumes:
+      # Situação das Evolutions (vigia-evolution.sh), só leitura.
+      - /var/lib/evolution-vigia:/vigia:ro
     # pid:host → load/RAM da BV whatsappnova (não só do container).
     pid: host
     ports:

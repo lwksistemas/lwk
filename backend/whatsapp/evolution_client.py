@@ -539,7 +539,16 @@ def send_text(instance_name, number, text):
         # preview tenta scrapear URL e quebra o ack Baileys (Evolution 2.3.x).
         "linkPreview": False,
     }
-    return _request("POST", f"/message/sendText/{instance_name}", json_body=body)
+    try:
+        return _request("POST", f"/message/sendText/{instance_name}", json_body=body)
+    except EvolutionAPIError as exc:
+        # O pedido chegou e a resposta não voltou: a mensagem pode ter saído. Quem chama não deve
+        # reenviar às cegas (lwk_saude.entrega_service trata "resultado incerto").
+        if isinstance(exc.__cause__, requests.exceptions.ReadTimeout):
+            raise EvolutionAPIError(
+                "Tempo esgotado aguardando a Evolution: resultado incerto (a mensagem pode ter saído).",
+            ) from exc
+        raise
 
 
 def send_document(instance_name, number, document_url, filename, caption=None, mimetype=None):

@@ -132,6 +132,56 @@ services:
       - backups:/app/backups
       - /etc/lwk-encryption.key:/etc/lwk-encryption.key:ro
 
+  # LWK Saúde: alertas prioritários (queda, FC, SpO2, PA) com processos só deles.
+  # Não dividem fila nem CPU de processo com relatórios, PDFs, NFS-e, lembretes ou outros apps.
+  worker-saude-alertas:
+    build:
+      context: .
+      dockerfile: Dockerfile.magalu
+    restart: always
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    env_file: .env
+    environment:
+      - DATABASE_URL=postgres://lwk:${POSTGRES_PASSWORD}@postgres:5432/lwk
+      - REDIS_URL=redis://:${REDIS_PASSWORD}@redis:6379/0
+      - LWK_PROCESS_ROLE=worker
+      - TENANT_CONN_MAX_AGE=0
+      - LWK_Q_FILAS=saude_alertas
+      - LWK_SAUDE_ALERTAS_WORKERS=6
+    command: bash scripts/start_worker_saude.sh
+    stop_grace_period: 30s
+    volumes:
+      - media:/app/media
+      - /etc/lwk-encryption.key:/etc/lwk-encryption.key:ro
+
+  # LWK Saúde: avisos comuns por canal (WhatsApp, e-mail), avisos técnicos dos aparelhos e relatórios.
+  worker-saude:
+    build:
+      context: .
+      dockerfile: Dockerfile.magalu
+    restart: always
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    env_file: .env
+    environment:
+      - DATABASE_URL=postgres://lwk:${POSTGRES_PASSWORD}@postgres:5432/lwk
+      - REDIS_URL=redis://:${REDIS_PASSWORD}@redis:6379/0
+      - LWK_PROCESS_ROLE=worker
+      - TENANT_CONN_MAX_AGE=0
+      - LWK_Q_FILAS=saude_whatsapp saude_email saude_tecnico saude_relatorios
+    command: bash scripts/start_worker_saude.sh
+    stop_grace_period: 30s
+    volumes:
+      - media:/app/media
+      - /etc/lwk-encryption.key:/etc/lwk-encryption.key:ro
+
   frontend:
     build:
       context: .

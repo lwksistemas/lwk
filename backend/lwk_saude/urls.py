@@ -25,6 +25,7 @@ from .views import (
     EnvioRelatorioAgoraView,
     EnvioRelatorioDetailView,
     MedicaoDetailView,
+    MonitoramentoEntregaView,
     PainelView,
     PessoaAreasView,
     PessoaDestinosView,
@@ -47,6 +48,7 @@ from .views import (
 
 urlpatterns = [
     path("painel/", PainelView.as_view(), name="saude-painel"),
+    path("monitoramento-entrega/", MonitoramentoEntregaView.as_view(), name="saude-monitoramento-entrega"),
     path("pessoas/", PessoaListCreateView.as_view(), name="saude-pessoas"),
     path("pessoas/<int:pk>/", PessoaDetailView.as_view(), name="saude-pessoa"),
     path("pessoas/<int:pk>/resumo/", PessoaResumoView.as_view(), name="saude-pessoa-resumo"),

@@ -130,6 +130,20 @@ lwk_backend_migrate() {
   lwk_gravar_sha_deploy
 }
 
+# Serviços que rodam o código do backend: API, worker geral e os workers das filas do LWK Saúde
+# (só se existirem no compose deste ambiente). Todos precisam do mesmo código depois do deploy.
+lwk_backend_services() {
+  local compose_file="$1"
+  local svcs="backend worker"
+  local s
+  for s in worker-saude-alertas worker-saude; do
+    if docker compose -f "$compose_file" config --services 2>/dev/null | grep -qx "$s"; then
+      svcs="$svcs $s"
+    fi
+  done
+  echo "$svcs"
+}
+
 lwk_deploy_target() {
   local compose_file="$1"
   local target="$2"
@@ -150,13 +164,17 @@ lwk_deploy_target() {
       lwk_compose_up_build "$compose_file" "$fe_svc"
       ;;
     backend)
-      echo "=== Rebuild só backend + worker ==="
-      lwk_compose_up_build "$compose_file" backend worker
+      # shellcheck disable=SC2207
+      local be_svcs=($(lwk_backend_services "$compose_file"))
+      echo "=== Rebuild só ${be_svcs[*]} ==="
+      lwk_compose_up_build "$compose_file" "${be_svcs[@]}"
       lwk_backend_migrate "$compose_file" "${apps[@]}"
       ;;
     all)
       echo "=== Rebuild frontend + backend + worker (sem infra) ==="
-      lwk_compose_up_build "$compose_file" backend worker frontend
+      # shellcheck disable=SC2207
+      local all_svcs=($(lwk_backend_services "$compose_file") frontend)
+      lwk_compose_up_build "$compose_file" "${all_svcs[@]}"
       lwk_backend_migrate "$compose_file" "${apps[@]}"
       ;;
     infra)

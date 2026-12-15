@@ -1,8 +1,10 @@
 """Entrega das notificações do LWK Saúde: uma tarefa por alerta + contato + canal.
 
 - Falha no WhatsApp não segura o e-mail (e vice-versa); falha num contato não segura os outros.
-- WhatsApp de todos primeiro (chega mais rápido), depois os e-mails.
-- Falha temporária: nova tentativa com espera crescente (ESPERAS). Erro definitivo: não insiste.
+- Cada envio é uma tarefa na fila do seu tipo (despachar): WhatsApp e e-mail em paralelo, um contato
+  não espera o outro. Prioritários têm fila e processos próprios (saude_alertas).
+- Falha confirmada: nova tentativa com espera crescente (ESPERAS; prioritários: ESPERAS_PRIORITARIO).
+  Tempo esgotado depois do pedido sair: "incerto", sem reenvio automático. Erro definitivo: não insiste.
 - Antes de cada tentativa confere se o contato ainda pode receber (ativo, ligado à pessoa, canal ligado).
 - Tarefa parada em "enviando" (servidor caiu no meio): vira "incerto" e NÃO é reenviada sozinha,
   para não mandar a mesma mensagem duas vezes.
@@ -21,8 +23,20 @@ logger = logging.getLogger(__name__)
 
 # Alertas que saem antes dos outros e expiram mais cedo na fila.
 CRITICOS = frozenset({"queda", "queda_atrasada", "queda_local", "fc_alta", "fc_baixa", "spo2_baixa", "pa_alta", "pa_baixa"})
-# Espera antes da 2ª, 3ª e 4ª tentativa.
+# Espera antes da 2ª, 3ª e 4ª tentativa (falha confirmada: o provedor recusou ou não foi alcançado).
 ESPERAS = (timedelta(minutes=1), timedelta(minutes=5), timedelta(minutes=15))
+# Prioritários (queda, FC, SpO2, PA): tentativas mais próximas, só depois de falha confirmada.
+# A rodada de recuperação dos prioritários olha a cada 5 s, então a espera real fica até +5 s.
+ESPERAS_PRIORITARIO = (
+    timedelta(seconds=15), timedelta(seconds=30), timedelta(minutes=1),
+    timedelta(minutes=2), timedelta(minutes=5), timedelta(minutes=10),
+)
+# Tempo esgotado depois que o pedido saiu: o provedor pode ter aceitado. Não reenvia sozinho.
+RESULTADO_INCERTO = "resultado incerto"
+
+
+def esperas_do_envio(envio) -> tuple:
+    return ESPERAS_PRIORITARIO if envio.prioritario else ESPERAS
 
 # --- Prazo máximo de envio (validade), aprovado em 15/12/2026. Não é espera: o envio continua imediato. ---
 # Queda conta do horário ORIGINAL da ocorrência; os demais, da geração do alerta.
@@ -68,8 +82,11 @@ def prazo_final(alerta, envio=None):
     return base + VALIDADE[grupo]
 # "enviando" há mais que isso: o servidor parou no meio da chamada ao provedor.
 SEM_RESPOSTA = timedelta(minutes=5)
-# A tarefa nova espera isso antes de a rodada de reprocesso pegar (o envio imediato vem primeiro).
+# A tarefa nova espera isso antes de a rodada de recuperação pegar (o envio imediato vem primeiro).
 CARENCIA = timedelta(seconds=45)
+CARENCIA_PRIORITARIO = timedelta(seconds=20)
+# Depois de enfileirado, o mesmo envio não volta para a fila antes disso (a fila pode ter perdido a tarefa).
+ENFILEIRADO_TTL = 60
 # Mensagens de erro que não melhoram tentando de novo.
 DEFINITIVOS = ("inválido", "invalido", "plano", "não permite", "sem whatsapp", "sem e-mail")
 
@@ -142,7 +159,7 @@ def criar_envios(alerta: AlertaEnviado, destinos) -> list[EnvioNotificacao]:
                     "contato_nome": c.nome[:120],
                     "destino": endereco[:254],
                     "prioritario": prioritario,
-                    "proxima_tentativa_em": agora + CARENCIA,
+                    "proxima_tentativa_em": agora + (CARENCIA_PRIORITARIO if prioritario else CARENCIA),
                     "loja_id": alerta.loja_id,
                 },
             )
@@ -268,12 +285,28 @@ def _md(texto: str) -> str:
     return _md_html(texto)
 
 
+def _trava(chave: str, ttl: int) -> bool:
+    """cache.add que não derruba o envio se o Redis cair: sem Redis, segue (risco de duplicar < risco de não avisar)."""
+    try:
+        return bool(cache.add(chave, 1, ttl))
+    except Exception as exc:
+        logger.warning("LWK Saúde: cache indisponível (%s); seguindo sem trava %s", exc, chave)
+        return True
+
+
+def _soltar(chave: str) -> None:
+    try:
+        cache.delete(chave)
+    except Exception:
+        pass
+
+
 def _tentar(loja, envio: EnvioNotificacao, config) -> None:
     from .alerta_service import _enviar_email, _enviar_whatsapp
 
     agora = timezone.now()
     trava = f"lwk_saude:envio:{envio.loja_id}:{envio.id}"
-    if not cache.add(trava, 1, 300):
+    if not _trava(trava, 300):
         return
     try:
         envio.refresh_from_db()
@@ -295,7 +328,11 @@ def _tentar(loja, envio: EnvioNotificacao, config) -> None:
         texto, html = _texto_envio(envio, agora)
         envio.mensagem = texto
         resposta = None
-        if envio.canal == "whatsapp":
+        simulacao = (alerta.contexto or {}).get("simulacao")
+        if simulacao:
+            # Teste de capacidade: provedor simulado, nada sai para fora. Só o comando de teste grava isso.
+            ok, erro, resposta = _provedor_simulado(envio, simulacao)
+        elif envio.canal == "whatsapp":
             from whatsapp.services import ultima_resposta_evolution
 
             marca = ultima_resposta_evolution.set(None)
@@ -312,47 +349,144 @@ def _tentar(loja, envio: EnvioNotificacao, config) -> None:
             chave = (resposta.get("resposta") or {}).get("key") if isinstance(resposta.get("resposta"), dict) else None
             envio.provedor_id = str((chave or {}).get("id") or "")[:120]
             envio.instancia = str(resposta.get("instancia") or "")[:80]
+        esperas = esperas_do_envio(envio)
         if ok:
             envio.estado, envio.erro, envio.enviado_em, envio.proxima_tentativa_em = "enviado", "", fim, None
-        elif _definitivo(erro) or envio.tentativas > len(ESPERAS):
+        elif RESULTADO_INCERTO in (erro or "").lower():
+            # O pedido saiu e a resposta não voltou: reenviar às cegas pode duplicar. Fica para conferência.
+            envio.estado, envio.erro, envio.proxima_tentativa_em = "incerto", (erro or "")[:300], None
+        elif _definitivo(erro) or envio.tentativas > len(esperas):
             envio.estado, envio.erro, envio.proxima_tentativa_em = "falhou", (erro or "Falha no envio.")[:300], None
         else:
             envio.estado, envio.erro = "aguardando", (erro or "Falha temporária.")[:300]
-            envio.proxima_tentativa_em = fim + ESPERAS[envio.tentativas - 1]
+            envio.proxima_tentativa_em = fim + esperas[envio.tentativas - 1]
         envio.save(update_fields=["estado", "erro", "enviado_em", "proxima_tentativa_em", "historico", "provedor_id", "instancia", "mensagem"])
     except Exception:
         logger.exception("LWK Saúde: envio %s falhou de forma inesperada", envio.id)
     finally:
-        cache.delete(trava)
+        _soltar(trava)
+
+
+def _provedor_simulado(envio: EnvioNotificacao, sim: dict):
+    """Provedor falso do teste de capacidade: latência, falha e indisponibilidade configuráveis."""
+    import random
+    import time
+
+    canal = envio.canal
+    latencia = float((sim.get("latencia_ms") or {}).get(canal, 300)) / 1000
+    time.sleep(max(0.0, random.uniform(latencia * 0.7, latencia * 1.3)))
+    if canal in (sim.get("indisponivel") or []):
+        return False, "Provedor simulado indisponível.", None
+    if random.random() < float((sim.get("falha") or {}).get(canal, 0)):
+        return False, "Falha simulada do provedor.", None
+    resposta = {"instancia": "simulada", "resposta": {"key": {"id": f"SIM{envio.id}"}}} if canal == "whatsapp" else None
+    return True, "", resposta
 
 
 def atualizar_resumo(alerta: AlertaEnviado) -> None:
-    """Copia a situação das tarefas para alerta.envios (a lista de alertas lê daqui)."""
-    alerta.envios = [
-        {
-            "contato": e.contato_nome,
-            "canal": e.canal,
-            "ok": e.estado in ("enviado", "entregue", "lido"),
-            "erro": e.erro,
-            "estado": e.estado,
-            "estado_nome": rotulo_estado(e),
-            "tentativas": e.tentativas,
-        }
-        for e in alerta.notificacoes.order_by("canal", "id")
-    ]
-    alerta.save(update_fields=["envios"])
+    """Copia a situação das tarefas para alerta.envios (a lista de alertas lê daqui).
+
+    Os envios do mesmo alerta terminam em paralelo: a trava na linha do alerta faz o último
+    a terminar ler todos os estados já gravados.
+    """
+    from django.db import transaction
+
+    db = alerta._state.db or "default"
+    with transaction.atomic(using=db):
+        list(AlertaEnviado.objects.using(db).select_for_update().filter(pk=alerta.pk).values_list("pk", flat=True))
+        alerta.envios = [
+            {
+                "contato": e.contato_nome,
+                "canal": e.canal,
+                "ok": e.estado in ("enviado", "entregue", "lido"),
+                "erro": e.erro,
+                "estado": e.estado,
+                "estado_nome": rotulo_estado(e),
+                "tentativas": e.tentativas,
+            }
+            for e in EnvioNotificacao.objects.using(db).filter(alerta_id=alerta.pk).order_by("canal", "id")
+        ]
+        AlertaEnviado.objects.using(db).filter(pk=alerta.pk).update(envios=alerta.envios)
 
 
-def processar_alerta(loja, alerta: AlertaEnviado) -> None:
-    """Envio imediato das tarefas que aguardam: WhatsApp de todos primeiro, depois os e-mails."""
+def processar_alerta(loja, alerta: AlertaEnviado, envios=None) -> None:
+    """Envio aqui mesmo, um depois do outro (sem fila: dev, testes ou Redis fora do ar)."""
     from .alerta_service import _config_whatsapp
 
-    pendentes = list(alerta.notificacoes.filter(estado="aguardando").select_related("contato", "alerta__pessoa"))
-    pendentes.sort(key=lambda e: (e.canal != "whatsapp", e.id))
+    if envios is None:
+        envios = alerta.notificacoes.filter(estado="aguardando").select_related("contato", "alerta__pessoa")
+    pendentes = sorted(envios, key=lambda e: (not e.prioritario, e.canal != "whatsapp", e.id))
     config = _config_whatsapp(loja) if any(e.canal == "whatsapp" for e in pendentes) else None
     for envio in pendentes:
         _tentar(loja, envio, config)
     atualizar_resumo(alerta)
+
+
+# --- Filas: cada envio é uma tarefa própria, na fila do seu tipo -----------------------------
+
+def fila_do_envio(envio: EnvioNotificacao, alerta: AlertaEnviado | None = None) -> str:
+    """Prioritário (queda, FC, SpO2, PA) tem fila e processos próprios, para WhatsApp e e-mail."""
+    from .filas import FILA_SAUDE_ALERTAS, FILA_SAUDE_EMAIL, FILA_SAUDE_TECNICO, FILA_SAUDE_WHATSAPP
+
+    if envio.prioritario:
+        return FILA_SAUDE_ALERTAS
+    alerta = alerta or envio.alerta
+    if grupo_prazo(alerta.tipo) == "tecnico":
+        return FILA_SAUDE_TECNICO
+    return FILA_SAUDE_EMAIL if envio.canal == "email" else FILA_SAUDE_WHATSAPP
+
+
+def _chave_enfileirado(loja_id: int, envio_id: int) -> str:
+    return f"lwk_saude:enfileirado:{loja_id}:{envio_id}"
+
+
+def despachar(loja, alerta: AlertaEnviado, envios=None) -> int:
+    """Põe cada envio pendente na sua fila, todos ao mesmo tempo: WhatsApp e e-mail em paralelo e
+    um contato não espera o outro. Sem fila disponível, envia aqui mesmo. Devolve quantos foram à fila."""
+    from core.task_queue import task_queue_enabled
+
+    from .filas import enfileirar
+
+    if envios is None:
+        envios = list(alerta.notificacoes.filter(estado="aguardando"))
+    if not envios:
+        return 0
+    if not task_queue_enabled():
+        processar_alerta(loja, alerta, envios)
+        return 0
+    na_fila = 0
+    for envio in envios:
+        if not _trava(_chave_enfileirado(loja.id, envio.id), ENFILEIRADO_TTL):
+            continue  # já está na fila
+        # Se a fila falhar, enfileirar() roda a tarefa aqui mesmo.
+        na_fila += enfileirar(
+            fila_do_envio(envio, alerta), f"lwk-saude-envio-{loja.id}-{envio.id}",
+            "lwk_saude.entrega_service.enviar_tarefa", loja.id, envio.id,
+        )
+    return na_fila
+
+
+def enviar_tarefa(loja_id: int, envio_id: int) -> str:
+    """Tarefa da fila: um envio (um contato, um canal)."""
+    from superadmin.models import Loja
+
+    from .alerta_service import _config_whatsapp
+    from .dispositivo_service import contexto_da_loja
+
+    try:
+        loja = Loja.objects.filter(id=loja_id).first()
+        if loja is None:
+            return "sem_loja"
+        with contexto_da_loja(loja):
+            envio = EnvioNotificacao.objects.select_related("contato", "alerta__pessoa").filter(id=envio_id).first()
+            if envio is None:
+                return "sem_envio"
+            config = _config_whatsapp(loja) if envio.canal == "whatsapp" and not (envio.alerta.contexto or {}).get("simulacao") else None
+            _tentar(loja, envio, config)
+            atualizar_resumo(envio.alerta)
+            return envio.estado
+    finally:
+        _soltar(_chave_enfileirado(loja_id, envio_id))
 
 
 def _reprocessar_loja(loja, agora) -> int:
@@ -363,15 +497,57 @@ def _reprocessar_loja(loja, agora) -> int:
         envio.historico = [*envio.historico, {"em": agora.isoformat(), "ok": False, "erro": envio.erro}]
         envio.save(update_fields=["estado", "erro", "historico"])
         atualizar_resumo(envio.alerta)
-    devidos = list(
-        EnvioNotificacao.objects.filter(estado="aguardando", proxima_tentativa_em__lte=agora)
-        .select_related("contato", "alerta__pessoa")
-        .order_by("-prioritario", "id")[:200]
-    )
-    alertas = {e.alerta_id: e.alerta for e in devidos}
-    for alerta in alertas.values():
-        processar_alerta(loja, alerta)
+    return _despachar_devidos(loja, agora)
+
+
+def _despachar_devidos(loja, agora, *, so_prioritarios: bool = False) -> int:
+    """Põe na fila as tarefas vencidas (nova tentativa ou que a fila perdeu)."""
+    qs = EnvioNotificacao.objects.filter(estado="aguardando", proxima_tentativa_em__lte=agora)
+    if so_prioritarios:
+        qs = qs.filter(prioritario=True)
+    devidos = list(qs.select_related("alerta__pessoa").order_by("-prioritario", "id")[:200])
+    por_alerta: dict = {}
+    for e in devidos:
+        por_alerta.setdefault(e.alerta_id, (e.alerta, []))[1].append(e)
+    for alerta, envios in por_alerta.values():
+        despachar(loja, alerta, envios)
     return len(devidos)
+
+
+# Rodada rápida dos prioritários: uma tarefa por minuto que olha a cada 5 s por ~50 s.
+RODADA_PRIORITARIA_S = 50
+INTERVALO_PRIORITARIO_S = 5
+
+
+def recuperar_prioritarios() -> int:
+    """Tarefa da fila de alertas (a cada minuto): novas tentativas rápidas e tarefas perdidas dos
+    prioritários. É a rede de segurança; o envio normal começa na hora, sem esperar por ela."""
+    import time
+
+    from superadmin.models import Loja
+
+    from .dispositivo_service import contexto_da_loja
+    from .permissions import loja_e_saude
+
+    if not _trava("lwk_saude:rodada_prioritaria", RODADA_PRIORITARIA_S + 15):
+        return 0
+    total = 0
+    try:
+        lojas = [lj for lj in Loja.objects.filter(database_created=True, is_active=True).select_related("tipo_loja") if loja_e_saude(lj)]
+        fim = time.monotonic() + RODADA_PRIORITARIA_S
+        while True:
+            for loja in lojas:
+                try:
+                    with contexto_da_loja(loja):
+                        total += _despachar_devidos(loja, timezone.now(), so_prioritarios=True)
+                except Exception:
+                    logger.exception("LWK Saúde: rodada prioritária falhou na loja %s", loja.id)
+            if time.monotonic() + INTERVALO_PRIORITARIO_S > fim:
+                break
+            time.sleep(INTERVALO_PRIORITARIO_S)
+    finally:
+        _soltar("lwk_saude:rodada_prioritaria")
+    return total
 
 
 def reprocessar_pendentes() -> int:
@@ -508,7 +684,8 @@ def reenviar(loja, alerta: AlertaEnviado, contato_id, canais, motivo: str, usuar
             historico=[{"em": agora.isoformat(), "acao": "reenvio solicitado", "por": usuario, "motivo": motivo}],
             loja_id=alerta.loja_id,
         ))
-    processar_alerta(loja, alerta)
+    # Reenvio manual: a pessoa está olhando a tela; envia já e mostra o resultado.
+    processar_alerta(loja, alerta, criados)
     for e in criados:
         e.refresh_from_db()
     return criados

@@ -100,6 +100,19 @@ class PainelView(_DonoView):
         return Response({"pessoas": linhas, "totais": totais_painel(linhas)})
 
 
+class MonitoramentoEntregaView(_DonoView):
+    """Indicadores técnicos da entrega dos alertas desta conta e das filas do LWK Saúde."""
+
+    def get(self, request):
+        from .monitor_service import indicadores
+
+        try:
+            horas = min(168, max(1, int(request.query_params.get("horas", 24))))
+        except (TypeError, ValueError):
+            horas = 24
+        return Response(indicadores(contexto_saude(request), horas))
+
+
 class PessoaListCreateView(_DonoView):
     def get(self, request):
         return Response([pessoa_dict(p) for p in PessoaMonitorada.objects.order_by("-ativo", "nome")])

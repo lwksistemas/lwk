@@ -1,6 +1,8 @@
 from django.core.management.base import BaseCommand
 from django_q.models import Schedule
 
+from lwk_saude.filas import FILA_SAUDE_ALERTAS, FILA_SAUDE_RELATORIOS, FILA_SAUDE_TECNICO
+
 
 class Command(BaseCommand):
     help = "Agenda a verificação de alertas do LWK Saúde (a cada minuto: sem sinal, relógio parado e bateria saem na hora)."
@@ -10,6 +12,7 @@ class Command(BaseCommand):
             name="lwk_saude_alertas",
             defaults={
                 "func": "lwk_saude.alerta_service.verificar_todas",
+                "cluster": FILA_SAUDE_ALERTAS,
                 "schedule_type": Schedule.MINUTES,
                 "minutes": 1,
                 "repeats": -1,
@@ -22,16 +25,46 @@ class Command(BaseCommand):
             name="lwk_saude_envios",
             defaults={
                 "func": "lwk_saude.entrega_service.reprocessar_pendentes",
+                "cluster": FILA_SAUDE_TECNICO,
                 "schedule_type": Schedule.MINUTES,
                 "minutes": 1,
                 "repeats": -1,
             },
         )
         self.stdout.write(self.style.SUCCESS(f"Schedule lwk_saude_envios {'criado' if criado else 'atualizado'} (1 min)"))
+        # Rede de segurança rápida dos prioritários (olha a cada 5 s durante o minuto), na fila de alertas.
+        _, criado = Schedule.objects.update_or_create(
+            name="lwk_saude_recuperacao_prioritaria",
+            defaults={
+                "func": "lwk_saude.entrega_service.recuperar_prioritarios",
+                "cluster": FILA_SAUDE_ALERTAS,
+                "schedule_type": Schedule.MINUTES,
+                "minutes": 1,
+                "repeats": -1,
+            },
+        )
+        self.stdout.write(self.style.SUCCESS(f"Schedule lwk_saude_recuperacao_prioritaria {'criado' if criado else 'atualizado'} (1 min)"))
+        # Batimento de cada fila: mostra no monitoramento se os processos daquela fila estão vivos.
+        from core.q_cluster_settings import filas_lwk_saude
+
+        for fila in filas_lwk_saude():
+            Schedule.objects.update_or_create(
+                name=f"lwk_saude_batimento_{fila}",
+                defaults={
+                    "func": "lwk_saude.monitor_service.batimento",
+                    "args": repr(fila),
+                    "cluster": fila,
+                    "schedule_type": Schedule.MINUTES,
+                    "minutes": 1,
+                    "repeats": -1,
+                },
+            )
+        self.stdout.write(self.style.SUCCESS("Schedules de batimento das filas do LWK Saúde atualizados"))
         _, criado = Schedule.objects.update_or_create(
             name="lwk_saude_relatorios",
             defaults={
                 "func": "lwk_saude.relatorio_envio_service.enviar_devidos",
+                "cluster": FILA_SAUDE_RELATORIOS,
                 "schedule_type": Schedule.MINUTES,
                 "minutes": 5,
                 "repeats": -1,
@@ -43,6 +76,7 @@ class Command(BaseCommand):
             name="lwk_saude_relatorios_reenvio",
             defaults={
                 "func": "lwk_saude.relatorio_envio_service.reprocessar_relatorios",
+                "cluster": FILA_SAUDE_RELATORIOS,
                 "schedule_type": Schedule.MINUTES,
                 "minutes": 5,
                 "repeats": -1,

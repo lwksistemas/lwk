@@ -1,0 +1,196 @@
+"""Filas próprias dos alertas: roteamento, envio em paralelo, sem duplicar e estratégia de nova tentativa."""
+from datetime import timedelta
+from types import SimpleNamespace
+from unittest.mock import MagicMock, patch
+
+import requests
+from django.test import SimpleTestCase, override_settings
+from django.utils import timezone
+
+from lwk_saude import entrega_service as es
+from lwk_saude import filas
+
+CACHE = {"default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache", "LOCATION": "filas-alertas"}}
+
+
+def _alerta(tipo="queda"):
+    agora = timezone.now()
+    return SimpleNamespace(pk=1, id=1, tipo=tipo, medido_em=agora, criado_em=agora, contexto={}, pessoa=SimpleNamespace(nome="X"), mensagem="🚨 *T*\nx", mensagem_html="")
+
+
+def _envio(pk, canal="whatsapp", prioritario=True, tipo="queda", tentativas=0):
+    e = MagicMock()
+    e.id = e.pk = pk
+    e.canal, e.prioritario, e.tentativas, e.estado = canal, prioritario, tentativas, "aguardando"
+    e.sequencia, e.historico, e.destino, e.loja_id = 0, [], "5516999990000", 19
+    e.alerta = _alerta(tipo)
+    e.criado_em = timezone.now()
+    return e
+
+
+class RoteamentoTests(SimpleTestCase):
+    def test_prioritario_vai_para_a_fila_de_alertas_nos_dois_canais(self):
+        self.assertEqual(es.fila_do_envio(_envio(1, "whatsapp")), filas.FILA_SAUDE_ALERTAS)
+        self.assertEqual(es.fila_do_envio(_envio(2, "email")), filas.FILA_SAUDE_ALERTAS)
+
+    def test_tecnico_vai_para_a_fila_tecnica(self):
+        self.assertEqual(es.fila_do_envio(_envio(1, prioritario=False, tipo="bateria_relogio")), filas.FILA_SAUDE_TECNICO)
+
+    def test_comum_vai_para_a_fila_do_canal(self):
+        self.assertEqual(es.fila_do_envio(_envio(1, "whatsapp", False, "comunicacao_ok")), filas.FILA_SAUDE_WHATSAPP)
+        self.assertEqual(es.fila_do_envio(_envio(2, "email", False, "teste")), filas.FILA_SAUDE_EMAIL)
+
+
+@override_settings(CACHES=CACHE)
+class DespacharTests(SimpleTestCase):
+    def setUp(self):
+        from django.core.cache import cache
+
+        cache.clear()
+        self.loja = SimpleNamespace(id=19)
+
+    def test_um_por_envio_em_paralelo_e_sem_duplicar(self):
+        alerta = _alerta()
+        envios = [_envio(1, "whatsapp"), _envio(2, "email"), _envio(3, "whatsapp")]
+        with patch("core.task_queue.task_queue_enabled", return_value=True), \
+                patch.object(filas, "enfileirar", return_value=True) as enf:
+            self.assertEqual(es.despachar(self.loja, alerta, envios), 3)
+            # Rodada de recuperação logo depois: já estão na fila, não enfileira de novo.
+            self.assertEqual(es.despachar(self.loja, alerta, envios), 0)
+        self.assertEqual(enf.call_count, 3)
+        self.assertEqual({c.args[0] for c in enf.call_args_list}, {filas.FILA_SAUDE_ALERTAS})
+        self.assertEqual([c.args[4] for c in enf.call_args_list], [1, 2, 3])
+
+    def test_sem_fila_envia_na_hora(self):
+        alerta = _alerta()
+        with patch("core.task_queue.task_queue_enabled", return_value=False), \
+                patch.object(es, "processar_alerta") as proc:
+            es.despachar(self.loja, alerta, [_envio(1)])
+        proc.assert_called_once()
+
+    def test_redis_fora_do_ar_nao_impede_o_envio(self):
+        alerta = _alerta()
+        quebrado = MagicMock()
+        quebrado.add.side_effect = ConnectionError("redis")
+        with patch("core.task_queue.task_queue_enabled", return_value=True), \
+                patch.object(es, "cache", quebrado), \
+                patch.object(filas, "enfileirar", return_value=False) as enf:
+            es.despachar(self.loja, alerta, [_envio(1)])
+        enf.assert_called_once()
+
+
+class EnfileirarTests(SimpleTestCase):
+    def test_fila_indisponivel_roda_na_hora(self):
+        chamado = []
+        with patch("core.task_queue.task_queue_enabled", return_value=True), \
+                patch("django_q.tasks.async_task", side_effect=ConnectionError("redis")), \
+                patch("core.task_queue._resolve_callable", return_value=lambda *a: chamado.append(a)):
+            self.assertFalse(filas.enfileirar("saude_alertas", "n", "x.y", 19, 7))
+        self.assertEqual(chamado, [(19, 7)])
+
+    def test_vai_para_a_fila_certa(self):
+        with patch("core.task_queue.task_queue_enabled", return_value=True), \
+                patch("django_q.tasks.async_task") as at:
+            self.assertTrue(filas.enfileirar("saude_alertas", "n", "x.y", 19, 7))
+        self.assertEqual(at.call_args.kwargs["cluster"], "saude_alertas")
+        self.assertFalse(at.call_args.kwargs["save"])
+
+
+@override_settings(CACHES=CACHE)
+class TentativaTests(SimpleTestCase):
+    def setUp(self):
+        from django.core.cache import cache
+
+        cache.clear()
+        for nome in ("_autorizado", "_situacao_resolvida", "_restabelecimento_isolado"):
+            patch.object(es, nome, return_value="").start()
+        patch.object(es, "_texto_envio", return_value=("texto", "")).start()
+        self.addCleanup(patch.stopall)
+
+    def _tentar(self, envio, resultado):
+        with patch("lwk_saude.alerta_service._enviar_whatsapp", return_value=resultado), \
+                patch("lwk_saude.alerta_service._enviar_email", return_value=resultado):
+            es._tentar(SimpleNamespace(id=19), envio, None)
+        return envio
+
+    def test_aceito(self):
+        e = self._tentar(_envio(1), (True, ""))
+        self.assertEqual(e.estado, "enviado")
+
+    def test_tempo_esgotado_fica_incerto_sem_reenvio(self):
+        e = self._tentar(_envio(1), (False, "Tempo esgotado aguardando a Evolution: resultado incerto (a mensagem pode ter saído)."))
+        self.assertEqual(e.estado, "incerto")
+        self.assertIsNone(e.proxima_tentativa_em)
+
+    def test_falha_confirmada_prioritario_tenta_em_15_s(self):
+        antes = timezone.now()
+        e = self._tentar(_envio(1), (False, "Erro de conexão com Evolution API"))
+        self.assertEqual(e.estado, "aguardando")
+        espera = (e.proxima_tentativa_em - antes).total_seconds()
+        self.assertTrue(14 <= espera <= 20, espera)
+
+    def test_falha_confirmada_comum_tenta_em_1_min(self):
+        antes = timezone.now()
+        e = self._tentar(_envio(1, prioritario=False, tipo="comunicacao_ok"), (False, "Erro de conexão"))
+        self.assertTrue(59 <= (e.proxima_tentativa_em - antes).total_seconds() <= 65)
+
+    def test_prioritario_desiste_depois_das_7_tentativas(self):
+        e = self._tentar(_envio(1, tentativas=6), (False, "Erro de conexão"))
+        self.assertEqual(e.estado, "falhou")
+
+    def test_erro_definitivo_nao_insiste(self):
+        e = self._tentar(_envio(1), (False, "Telefone inválido"))
+        self.assertEqual(e.estado, "falhou")
+
+    def test_envio_ja_em_andamento_em_outro_processo_nao_duplica(self):
+        from django.core.cache import cache
+
+        cache.add("lwk_saude:envio:19:1", 1, 300)
+        with patch("lwk_saude.alerta_service._enviar_whatsapp") as wa:
+            es._tentar(SimpleNamespace(id=19), _envio(1), None)
+        wa.assert_not_called()
+
+    def test_simulacao_nao_chama_provedor_real(self):
+        e = _envio(1)
+        e.alerta.contexto = {"simulacao": {"latencia_ms": {"whatsapp": 1}}}
+        with patch("lwk_saude.alerta_service._enviar_whatsapp") as wa:
+            es._tentar(SimpleNamespace(id=19), e, None)
+        wa.assert_not_called()
+        self.assertEqual(e.estado, "enviado")
+        self.assertEqual(e.provedor_id, "SIM1")
+
+
+class ClassificacaoProvedorTests(SimpleTestCase):
+    def test_evolution_tempo_esgotado_depois_do_pedido_e_incerto(self):
+        from whatsapp import evolution_client as ec
+
+        with patch.object(ec, "resolve_recipient_number", return_value="5516999990000"), \
+                patch.object(ec, "_base_url", return_value="http://evo.local"), \
+                patch.object(ec, "_headers", return_value={}), \
+                patch.object(ec.requests, "request", side_effect=requests.exceptions.ReadTimeout("lento")):
+            with self.assertRaises(ec.EvolutionAPIError) as ctx:
+                ec.send_text("inst", "5516999990000", "oi")
+        self.assertIn(es.RESULTADO_INCERTO, str(ctx.exception))
+
+    def test_evolution_sem_conexao_e_falha_confirmada(self):
+        from whatsapp import evolution_client as ec
+
+        with patch.object(ec, "resolve_recipient_number", return_value="5516999990000"), \
+                patch.object(ec, "_base_url", return_value="http://evo.local"), \
+                patch.object(ec, "_headers", return_value={}), \
+                patch.object(ec.requests, "request", side_effect=requests.exceptions.ConnectionError("recusado")):
+            with self.assertRaises(ec.EvolutionAPIError) as ctx:
+                ec.send_text("inst", "5516999990000", "oi")
+        self.assertNotIn(es.RESULTADO_INCERTO, str(ctx.exception))
+
+    def test_email_tempo_esgotado_e_incerto(self):
+        from lwk_saude.alerta_service import _enviar_email
+
+        with patch("core.email_delivery.send_system_mail", side_effect=requests.exceptions.ReadTimeout("lento")):
+            ok, erro = _enviar_email("a@b.c", "s", "m")
+        self.assertFalse(ok)
+        self.assertIn(es.RESULTADO_INCERTO, erro)
+
+    def test_esperas_prioritarias_mais_curtas(self):
+        self.assertEqual(es.ESPERAS_PRIORITARIO[0], timedelta(seconds=15))
+        self.assertLess(sum(es.ESPERAS_PRIORITARIO, timedelta()), timedelta(minutes=20))

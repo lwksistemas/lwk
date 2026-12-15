@@ -99,7 +99,12 @@ def _enviar_email(email: str, assunto: str, mensagem: str, html: str | None = No
             email_sync_only.reset(marca)
         return True, ""
     except Exception as exc:
+        import requests
+
         logger.warning("LWK Saúde: e-mail para %s falhou: %s", email, exc)
+        if isinstance(exc, requests.exceptions.ReadTimeout):
+            # O provedor pode ter aceitado: não reenviar sozinho (entrega_service.RESULTADO_INCERTO).
+            return False, "Tempo esgotado aguardando o provedor de e-mail: resultado incerto."
         return False, "Falha ao enviar o e-mail."
 
 
@@ -152,6 +157,8 @@ def _contexto(pessoa, extra: dict, ocorrencia) -> dict:
         "localizacao": {c: _json(extra[c]) for c in CAMPOS_LOCAL if extra.get(c) not in (None, "")},
         "dispositivo_ids": list(extra.get("dispositivo_ids") or []),
         "teste": bool(extra.get("teste")),
+        # Só o comando lwk_saude_teste_capacidade grava isto: provedor simulado, nada sai para fora.
+        **({"simulacao": extra["simulacao"]} if isinstance(extra.get("simulacao"), dict) else {}),
     }
 
 
@@ -161,7 +168,7 @@ def disparar(
 ) -> AlertaEnviado:
     """Registra o alerta e cria uma tarefa por contato e canal (entrega_service), enviadas na hora.
     enviar=False: só histórico (ex.: queda antiga demais)."""
-    from .entrega_service import criar_envios, processar_alerta
+    from .entrega_service import criar_envios, despachar
     from .mensagem_service import construir, html_email, texto_whatsapp
 
     if destinos is None:
@@ -179,8 +186,8 @@ def disparar(
     )
     alerta.save()
     if enviar:
-        criar_envios(alerta, destinos)
-        processar_alerta(loja, alerta)
+        # Gravado o alerta e as tarefas, cada envio vai para a fila na hora (sem esperar rodada).
+        despachar(loja, alerta, criar_envios(alerta, destinos))
     return alerta
 
 
@@ -522,7 +529,8 @@ def verificar_pessoa_agora(loja_id: int, pessoa_id: int, enviado_aparelho_em: st
         if pessoa is None:
             return 0
         # Se a rodada de 1 min está verificando esta pessoa, espera ela acabar e verifica de novo.
-        with _trava_pessoa(loja_id, pessoa_id, esperar=60) as livre:
+        # Espera curta: se a rodada está nesta pessoa, ela mesma verifica; prende um processo da fila de alertas.
+        with _trava_pessoa(loja_id, pessoa_id, esperar=20) as livre:
             if not livre:
                 logger.warning("LWK Saúde: verificação imediata sem trava loja=%s pessoa=%s", loja_id, pessoa_id)
                 return 0
@@ -534,10 +542,11 @@ def verificar_pessoa_agora(loja_id: int, pessoa_id: int, enviado_aparelho_em: st
 
 def agendar_verificacao(pessoa: PessoaMonitorada, enviado_aparelho_em=None) -> None:
     """Chama ao gravar medição: não espera a rodada de 1 min para avisar os contatos."""
-    from core.task_queue import enqueue_task
+    from .filas import FILA_SAUDE_ALERTAS, enfileirar
 
     try:
-        enqueue_task(
+        enfileirar(
+            FILA_SAUDE_ALERTAS,
             f"lwk-saude-alerta-{pessoa.loja_id}-{pessoa.id}",
             "lwk_saude.alerta_service.verificar_pessoa_agora",
             pessoa.loja_id,

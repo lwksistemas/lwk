@@ -68,4 +68,39 @@ def build_q_cluster(*, workers: int = 4, redis_url: str | None = None) -> dict:
     else:
         cluster["redis"] = None
         cluster["orm"] = "default"
+    cluster["ALT_CLUSTERS"] = filas_lwk_saude()
     return cluster
+
+
+# --- Filas próprias do LWK Saúde ---------------------------------------------------------
+# Cada nome é uma fila (lista no Redis) com processos próprios, em containers próprios
+# (worker-saude-alertas e worker-saude). Os alertas prioritários nunca esperam atrás de
+# relatórios, PDFs, NFS-e, lembretes ou mensagens dos outros apps.
+# Sobe com: Q_CLUSTER_NAME=<nome> python manage.py qcluster
+FILA_SAUDE_ALERTAS = "saude_alertas"
+FILA_SAUDE_WHATSAPP = "saude_whatsapp"
+FILA_SAUDE_EMAIL = "saude_email"
+FILA_SAUDE_TECNICO = "saude_tecnico"
+FILA_SAUDE_RELATORIOS = "saude_relatorios"
+
+
+def _workers(env: str, padrao: int) -> int:
+    import os
+
+    try:
+        return max(1, int(os.getenv(env, padrao)))
+    except (TypeError, ValueError):
+        return padrao
+
+
+def filas_lwk_saude() -> dict:
+    # max_attempts=1: o broker Redis não reentrega; quem garante a nova tentativa é a tarefa
+    # persistida (EnvioNotificacao) e a rodada de recuperação, sem envio duplicado.
+    base = {"max_attempts": 1, "recycle": 200, "catch_up": False}
+    return {
+        FILA_SAUDE_ALERTAS: {**base, "workers": _workers("LWK_SAUDE_ALERTAS_WORKERS", 6), "timeout": 90, "retry": 120},
+        FILA_SAUDE_WHATSAPP: {**base, "workers": _workers("LWK_SAUDE_WHATSAPP_WORKERS", 2), "timeout": 90, "retry": 120},
+        FILA_SAUDE_EMAIL: {**base, "workers": _workers("LWK_SAUDE_EMAIL_WORKERS", 2), "timeout": 90, "retry": 120},
+        FILA_SAUDE_TECNICO: {**base, "workers": _workers("LWK_SAUDE_TECNICO_WORKERS", 2), "timeout": 90, "retry": 120},
+        FILA_SAUDE_RELATORIOS: {**base, "workers": _workers("LWK_SAUDE_RELATORIOS_WORKERS", 1), "timeout": 300, "retry": 360},
+    }

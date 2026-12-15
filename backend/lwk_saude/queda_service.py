@@ -111,12 +111,13 @@ def registrar_queda(loja, pessoa, dispositivo, chave: str, em, agora, localizaca
 
 
 def agendar_complemento(loja, ocorrencia) -> None:
-    from core.task_queue import enqueue_task
+    from .filas import FILA_SAUDE_ALERTAS, enfileirar
 
     if ocorrencia.dados.get("local_enviado"):
         return
     try:
-        enqueue_task(
+        enfileirar(
+            FILA_SAUDE_ALERTAS,
             f"lwk-saude-queda-local-{loja.id}-{ocorrencia.id}",
             "lwk_saude.queda_service.enviar_complemento",
             loja.id,

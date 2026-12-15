@@ -151,7 +151,8 @@ services:
       - LWK_PROCESS_ROLE=worker
       - TENANT_CONN_MAX_AGE=0
       - LWK_Q_FILAS=saude_alertas
-      - LWK_SAUDE_ALERTAS_WORKERS=6
+      # Envio é espera de rede (provedor): 20 processos usam ~20% de 1 CPU e ~0,8 GB.
+      - LWK_SAUDE_ALERTAS_WORKERS=20
     command: bash scripts/start_worker_saude.sh
     stop_grace_period: 30s
     volumes:

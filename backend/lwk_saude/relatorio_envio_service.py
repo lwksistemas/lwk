@@ -204,7 +204,7 @@ class DocumentoIndisponivel(Exception):
 
 
 AVISO_RECONSTRUIDO = "Documento original não armazenado. Esta visualização foi gerada novamente com os dados disponíveis."
-PASTA_RELATORIOS = "lwk-saude/relatorios"
+PASTA_RELATORIOS = "saude-relatorios"
 
 
 def _dias(rel) -> int:
@@ -229,7 +229,9 @@ def _guardar(loja, rel, pdf: bytes) -> None:
 
     sha = hashlib.sha256(pdf).hexdigest()
     igual = RelatorioEnviado.objects.filter(documento_sha256=sha).exclude(documento_url="").exclude(pk=rel.pk).first()
-    url = igual.documento_url if igual else media_upload(loja, pdf, filename=f"{sha[:32]}.pdf", folder=f"{PASTA_RELATORIOS}/p{rel.pessoa_id}")
+    # O servidor de mídia aceita "<nome>/pdf" (pasta privada da conta, token por conta).
+    pasta = f"{PASTA_RELATORIOS}-p{rel.pessoa_id}/pdf"
+    url = igual.documento_url if igual else media_upload(loja, pdf, filename=f"{sha[:32]}.pdf", folder=pasta)
     if not url:
         # Sem servidor de mídia: envia mesmo assim, mas o histórico avisa que o original não ficou guardado.
         logger.error("LWK Saúde: PDF do relatório %s não foi guardado no servidor de mídia", rel.id)

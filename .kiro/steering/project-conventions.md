@@ -67,3 +67,9 @@ inclusion: always
 - Frontend compila: `getDiagnostics` sem erros
 - URLs carregam: verificar contagem de urlpatterns
 - Deploy saudável: healthcheck Railway + Vercel Ready
+
+## WhatsApp / Evolution API (padrão oficial)
+
+- A Evolution é só ponte: não guarda conversas, mídias nem histórico (`DATABASE_SAVE_DATA_HISTORIC/NEW_MESSAGE/MESSAGE_UPDATE/CONTACTS/CHATS=false`). Ver `docs/PADRAO_EVOLUTION_API.md`.
+- Cada app guarda só os registros da própria funcionalidade, segurança e auditoria.
+- Automação a partir de mensagem recebida usa `whatsapp/mensagem_recebida.py` (horário original, id, mensagem citada, duplicidade) com prazo próprio da finalidade. Na dúvida, não age.

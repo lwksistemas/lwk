@@ -86,3 +86,7 @@ ssh ubuntu@201.54.18.213 'sudo -u deploy bash /home/deploy/lwk-beta/scripts/depl
 ```bash
 ssh deploy@201.23.81.50 'cd /opt/lwk-erp && docker compose -f docker-compose.prod.yml logs --tail=50'
 ```
+
+## WhatsApp / Evolution (padrão oficial)
+
+A Evolution é só ponte entre WhatsApp e os apps: não guarda conversas nem mídias. Automação a partir de mensagem recebida valida horário original, id e duplicidade (`whatsapp/mensagem_recebida.py`). Ver `docs/PADRAO_EVOLUTION_API.md`.

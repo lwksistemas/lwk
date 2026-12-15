@@ -4,7 +4,9 @@ Integração opcional para conectar WhatsApp por QR Code (Baileys), alternativa 
 
 Produção: `https://evolution.lwksistemas.com.br`. O passo a passo da VM está em `deploy/evolution/README.md`.
 
-**Use `evoapicloud/evolution-api:v2.3.7` ou superior.** A imagem `atendai/evolution-api:v2.2.3` tem bug conhecido: `/instance/connect` retorna `{count:0}` sem QR ([issue #2437](https://github.com/evolution-foundation/evolution-api/issues/2437)).
+**Padrão obrigatório:** a Evolution é só ponte e não guarda conversas. Leia [PADRAO_EVOLUTION_API.md](PADRAO_EVOLUTION_API.md) antes de mexer em configuração ou criar automação a partir de mensagens recebidas.
+
+**Versão em produção: `evoapicloud/evolution-api:v2.3.8`** (fixada por digest). A imagem `atendai/evolution-api:v2.2.3` tem bug conhecido: `/instance/connect` retorna `{count:0}` sem QR ([issue #2437](https://github.com/evolution-foundation/evolution-api/issues/2437)).
 
 A Evolution usa Postgres e Redis próprios. Não aponte para o banco do ERP.
 
@@ -44,7 +46,7 @@ Ao criar ou reenviar confirmação na **Agenda**, o paciente recebe:
 - **Link** `https://lwksistemas.com.br/confirmar-agendamento/{token}`, ou
 - Resposta por texto: `CONFIRMAR` ou `CANCELAR`
 
-Quando o paciente responde, o status na agenda muda para **Confirmado** ou **Cancelado**.
+Quando o paciente responde, o status na agenda muda para **Confirmado** ou **Cancelado**, desde que a resposta passe nas validações de horário, duplicidade e pedido descritas em [PADRAO_EVOLUTION_API.md](PADRAO_EVOLUTION_API.md). Caso contrário o agendamento fica aguardando para a secretária conferir.
 
 O webhook Evolution é registrado automaticamente ao conectar o WhatsApp Web:
 

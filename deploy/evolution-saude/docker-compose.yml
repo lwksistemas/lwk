@@ -1,0 +1,102 @@
+# Evolution 02 — exclusiva do LWK Saúde (mesma VM whatsappnova, serviço independente).
+#
+# Projeto Docker próprio (evolution-saude): rede, banco, Redis, volumes, chave e webhook próprios.
+# Nada é compartilhado com a Evolution 01 (/opt/evolution, aplicativos comerciais).
+# Padrão LWK: a Evolution é só ponte, não guarda conversas (docs/PADRAO_EVOLUTION_API.md).
+#
+# Instalar em /opt/evolution-saude com .env próprio (EVOLUTION_API_KEY, PG_PASS, WEBHOOK_URL).
+# Subir:   docker compose -p evolution-saude up -d
+# Recriar só a API: docker compose -p evolution-saude up -d --no-deps evolution
+name: evolution-saude
+
+services:
+  evolution:
+    image: evoapicloud/evolution-api:v2.3.8@sha256:b2712c06caf333c7a7ade3bbbdd25f70c32abb74537ec75f786c24c99675deb3
+    container_name: evolution-saude-api
+    restart: always
+    environment:
+      - SERVER_URL=https://evolution.lwksistemas.com.br/saude
+      - AUTHENTICATION_API_KEY=${EVOLUTION_API_KEY}
+      - DATABASE_ENABLED=true
+      - DATABASE_PROVIDER=postgresql
+      - DATABASE_CONNECTION_URI=postgres://evolution:${PG_PASS}@postgres:5432/evolution
+      - DATABASE_CONNECTION_CLIENT_NAME=evolution_saude
+      - DATABASE_SAVE_DATA_INSTANCE=true
+      - DATABASE_SAVE_DATA_NEW_MESSAGE=false
+      - DATABASE_SAVE_MESSAGE_UPDATE=false
+      - DATABASE_SAVE_DATA_HISTORIC=false
+      - DATABASE_SAVE_DATA_CONTACTS=false
+      - DATABASE_SAVE_DATA_CHATS=false
+      - DATABASE_SAVE_DATA_LABELS=false
+      - CACHE_REDIS_ENABLED=true
+      - CACHE_REDIS_URI=redis://redis:6379/1
+      - CACHE_REDIS_PREFIX_KEY=evolution
+      - CACHE_LOCAL_ENABLED=false
+      - QRCODE_LIMIT=30
+      - LOG_LEVEL=ERROR
+      - LOG_COLOR=false
+      - LOG_BAILEYS=error
+    logging:
+      driver: json-file
+      options:
+        max-size: "20m"
+        max-file: "5"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:8090:8080"
+    volumes:
+      - instances:/evolution/instances
+    # Reserva: sob disputa de CPU com a Evolution 01, esta recebe o dobro do peso.
+    cpu_shares: 2048
+    mem_limit: 900m
+    mem_reservation: 300m
+
+  postgres:
+    image: postgres:18.6-bookworm
+    container_name: evolution-saude-postgres
+    restart: always
+    command: [postgres, -c, shared_buffers=64MB, -c, effective_cache_size=256MB, -c, work_mem=4MB, -c, max_connections=30]
+    environment:
+      POSTGRES_DB: evolution
+      POSTGRES_USER: evolution
+      POSTGRES_PASSWORD: ${PG_PASS}
+    volumes:
+      - pg:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U evolution"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    logging:
+      driver: json-file
+      options: {max-size: "10m", max-file: "3"}
+    cpu_shares: 2048
+    mem_limit: 300m
+
+  redis:
+    image: redis:7.4-alpine
+    container_name: evolution-saude-redis
+    restart: always
+    # Mesma proteção da Evolution 01: chaves das sessões (sem prazo) nunca são descartadas; AOF a cada 1 s.
+    command: redis-server --maxmemory 64mb --maxmemory-policy volatile-lru --appendonly yes --appendfsync everysec
+    volumes:
+      - redis:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    logging:
+      driver: json-file
+      options: {max-size: "10m", max-file: "3"}
+    cpu_shares: 2048
+    mem_limit: 128m
+
+volumes:
+  pg:
+  redis:
+  instances:

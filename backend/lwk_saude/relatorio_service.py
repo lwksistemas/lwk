@@ -284,7 +284,7 @@ def nome_arquivo(pessoa, desde, ate) -> str:
     return f"Relatorio_{nome}_{periodo}.pdf"
 
 
-def gerar_pdf(loja, pessoa, resumo, indicadores=None) -> bytes:
+def gerar_pdf(loja, pessoa, resumo, indicadores=None, aviso: str = "") -> bytes:
     from weasyprint import HTML
 
     from django.utils.dateparse import parse_datetime
@@ -293,4 +293,8 @@ def gerar_pdf(loja, pessoa, resumo, indicadores=None) -> bytes:
     if not indicadores or "quedas" in indicadores:
         desde, ate = parse_datetime(resumo["desde"]), parse_datetime(resumo["ate"])
         quedas = quedas_do_periodo(pessoa, desde, ate)
-    return HTML(string=html_relatorio(loja, pessoa, resumo, indicadores, quedas)).write_pdf()
+    html = html_relatorio(loja, pessoa, resumo, indicadores, quedas)
+    if aviso:
+        # Faixa no topo (ex.: "documento original não armazenado").
+        html = html.replace('<div class="conteudo">', f'<div class="conteudo"><div class="conclusao aviso"><b>Atenção</b>{_e(aviso)}</div>', 1)
+    return HTML(string=html).write_pdf()

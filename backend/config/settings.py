@@ -420,6 +420,7 @@ CORS_EXPOSE_HEADERS = [
     "content-disposition",
     "x-loja-id",
     "x-tenant-slug",
+    "x-documento-original",
 ]
 
 # Permitir métodos HTTP

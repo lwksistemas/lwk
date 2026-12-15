@@ -528,6 +528,10 @@ export type RelatorioHistorico = {
   gerado_em: string;
   usuario: string | null;
   reenvio_de: number | null;
+  versao: number;
+  versao_de: number | null;
+  /** null = registro antigo, sem o PDF original guardado. */
+  documento: { sha256: string; tamanho: number | null; gerado_em: string | null } | null;
   itens: {
     contato: string;
     canal: "whatsapp" | "email";
@@ -544,9 +548,11 @@ export type RelatorioHistorico = {
 export const RelatorioHistoricoAPI = {
   listar: async (pessoaId: number) => (await apiClient.get<RelatorioHistorico[]>(`${BASE}/pessoas/${pessoaId}/relatorios-enviados/`)).data,
   reenviar: async (id: number) => (await apiClient.post<RelatorioHistorico>(`${BASE}/relatorios-enviados/${id}/reenviar/`)).data,
+  novaVersao: async (id: number) => (await apiClient.post<RelatorioHistorico>(`${BASE}/relatorios-enviados/${id}/nova-versao/`)).data,
   /** Abre (ver) ou baixa o PDF gerado de novo com o mesmo período e indicadores. */
-  pdf: async (id: number, ver: boolean) => {
+  pdf: async (id: number, ver: boolean): Promise<boolean> => {
     const resposta = await apiClient.get<Blob>(`${BASE}/relatorios-enviados/${id}/pdf/`, { params: ver ? { ver: 1 } : {}, responseType: "blob" });
+    const original = String(resposta.headers?.["x-documento-original"] ?? "") === "sim";
     const url = URL.createObjectURL(resposta.data);
     if (ver) {
       window.open(url, "_blank", "noopener");
@@ -560,5 +566,6 @@ export const RelatorioHistoricoAPI = {
       a.remove();
     }
     setTimeout(() => URL.revokeObjectURL(url), 30000);
+    return original;
   },
 };

@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Download, Eye, History, Mail, MessageCircle, RotateCw } from "lucide-react";
+import { Download, Eye, FilePlus2, History, Mail, MessageCircle, RotateCw, ShieldCheck } from "lucide-react";
 import { Cartao } from "@/components/lwk-saude/SaudeShell";
 import { mensagemErro, RelatorioHistoricoAPI, type RelatorioHistorico } from "@/lib/lwk-saude-api";
 
@@ -29,6 +29,7 @@ export function HistoricoRelatorios({ pessoaId }: { pessoaId: number | null }) {
   const [aberto, setAberto] = useState<number | null>(null);
   const [ocupado, setOcupado] = useState<number | null>(null);
   const [erro, setErro] = useState("");
+  const [aviso, setAviso] = useState("");
 
   const carregar = useCallback(async () => {
     if (!pessoaId) return;
@@ -64,6 +65,7 @@ export function HistoricoRelatorios({ pessoaId }: { pessoaId: number | null }) {
         <p className="text-sm text-gray-500">Cada relatório enviado, com a situação por contato e canal. O PDF é gerado de novo com o mesmo período e indicadores.</p>
       </div>
       {erro ? <p className="rounded-xl bg-red-50 p-3 text-sm text-red-700">{erro}</p> : null}
+      {aviso ? <p className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900">{aviso}</p> : null}
       {lista === null ? <p className="text-sm text-gray-500">Carregando…</p> : null}
       {lista?.length === 0 ? <p className="text-sm text-gray-500">Nenhum relatório enviado ainda.</p> : null}
       <ul className="divide-y divide-[#E2E8EC]">
@@ -75,14 +77,32 @@ export function HistoricoRelatorios({ pessoaId }: { pessoaId: number | null }) {
                 <button type="button" onClick={() => setAberto((a) => (a === r.id ? null : r.id))} className="min-w-0 flex-1 text-left text-sm">
                   <p className="font-semibold text-gray-900">
                     {r.tipo} · {dia(r.desde)} a {dia(r.ate)}
+                    {r.versao > 1 ? <span className="ml-2 rounded-full bg-indigo-50 px-2 py-0.5 text-xs font-normal text-indigo-800">versão {r.versao}</span> : null}
                     <span className="ml-2 rounded-full bg-gray-100 px-2 py-0.5 text-xs font-normal text-gray-600">{ORIGEM[r.origem]}</span>
                   </p>
                   <p className="text-xs text-gray-500">
                     Gerado em {dh(r.gerado_em)}{r.usuario ? ` por ${r.usuario}` : ""} · {ok} de {r.itens.length} envios aceitos
                   </p>
+                  {r.documento ? (
+                    <p className="mt-0.5 inline-flex items-center gap-1 text-xs text-emerald-800">
+                      <ShieldCheck size={12} /> Documento original guardado · código {r.documento.sha256.slice(0, 12)}
+                    </p>
+                  ) : (
+                    <p className="mt-0.5 text-xs text-amber-800">Documento original não armazenado (envio anterior a 15/12/2026).</p>
+                  )}
                 </button>
                 <div className="flex flex-wrap gap-2">
-                  <button type="button" onClick={() => acao(r.id, () => RelatorioHistoricoAPI.pdf(r.id, true))} disabled={ocupado !== null} className="inline-flex min-h-[44px] items-center gap-1 rounded-xl border border-[#E2E8EC] px-3 text-sm disabled:opacity-50">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      acao(r.id, async () => {
+                        const original = await RelatorioHistoricoAPI.pdf(r.id, true);
+                        setAviso(original ? "" : "Documento original não armazenado. Esta visualização foi gerada novamente com os dados disponíveis.");
+                      })
+                    }
+                    disabled={ocupado !== null}
+                    className="inline-flex min-h-[44px] items-center gap-1 rounded-xl border border-[#E2E8EC] px-3 text-sm disabled:opacity-50"
+                  >
                     <Eye size={14} /> Ver
                   </button>
                   <button type="button" onClick={() => acao(r.id, () => RelatorioHistoricoAPI.pdf(r.id, false))} disabled={ocupado !== null} className="inline-flex min-h-[44px] items-center gap-1 rounded-xl border border-[#E2E8EC] px-3 text-sm disabled:opacity-50">
@@ -97,6 +117,18 @@ export function HistoricoRelatorios({ pessoaId }: { pessoaId: number | null }) {
                     className="inline-flex min-h-[44px] items-center gap-1 rounded-xl border border-[#E2E8EC] px-3 text-sm disabled:opacity-50"
                   >
                     <RotateCw size={14} /> {ocupado === r.id ? "Aguarde…" : "Reenviar"}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={ocupado !== null}
+                    onClick={() => {
+                      if (window.confirm("Gerar uma nova versão com os dados atuais? O documento original continua guardado e não é enviado automaticamente.")) {
+                        acao(r.id, () => RelatorioHistoricoAPI.novaVersao(r.id));
+                      }
+                    }}
+                    className="inline-flex min-h-[44px] items-center gap-1 rounded-xl border border-[#E2E8EC] px-3 text-sm disabled:opacity-50"
+                  >
+                    <FilePlus2 size={14} /> Nova versão
                   </button>
                 </div>
               </div>

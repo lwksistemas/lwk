@@ -71,7 +71,7 @@ class CorsFallbackMiddleware(MiddlewareMixin):
         response["Access-Control-Allow-Origin"] = origin
         response["Access-Control-Allow-Credentials"] = "true"
         response["Access-Control-Expose-Headers"] = (
-            "Content-Type, Authorization, Content-Disposition"
+            "Content-Type, Authorization, Content-Disposition, X-Documento-Original"
         )
         return response
 

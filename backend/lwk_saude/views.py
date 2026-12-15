@@ -1056,16 +1056,20 @@ class RelatorioEnviadoPdfView(GetObjectMixin, _DonoView):
     not_found_message = "Relatório não encontrado."
 
     def get(self, request, pk):
-        from .relatorio_envio_service import _gerar
+        from .relatorio_envio_service import DocumentoIndisponivel, pdf_para_ver
 
         rel, erro = self.object_or_404(pk)
         if erro:
             return erro
         try:
-            pdf, nome, _ = _gerar(contexto_saude(request), rel)
+            pdf, nome, original = pdf_para_ver(contexto_saude(request), rel)
+        except DocumentoIndisponivel as exc:
+            return _erro(str(exc), status.HTTP_409_CONFLICT)
         except Exception as exc:
             return resposta_erro_interno(logger, "PDF do histórico LWK Saúde", exc, error=MSG_ERRO_PDF)
         r = HttpResponse(pdf, content_type="application/pdf")
+        # A tela avisa quando não é o documento original.
+        r["X-Documento-Original"] = "sim" if original else "nao"
         disp = "inline" if request.query_params.get("ver") == "1" else "attachment"
         r["Content-Disposition"] = f'{disp}; filename="{nome}"'
         r["Cache-Control"] = "no-store"
@@ -1089,3 +1093,22 @@ class RelatorioEnviadoReenviarView(GetObjectMixin, _DonoView):
         if novo is None:
             return _erro("Este relatório não tem destinatários para reenviar.")
         return Response(registro_dict(novo), status=status.HTTP_201_CREATED)
+
+
+class RelatorioEnviadoNovaVersaoView(GetObjectMixin, _DonoView):
+    """Gera uma versão atualizada do relatório (não substitui nem envia)."""
+
+    model_class = RelatorioEnviado
+    not_found_message = "Relatório não encontrado."
+
+    def post(self, request, pk):
+        from .relatorio_envio_service import nova_versao, registro_dict
+
+        rel, erro = self.object_or_404(pk)
+        if erro:
+            return erro
+        try:
+            nova = nova_versao(contexto_saude(request), rel, _usuario(request))
+        except Exception as exc:
+            return resposta_erro_interno(logger, "Nova versão de relatório LWK Saúde", exc, error=MSG_ERRO_PDF)
+        return Response(registro_dict(nova), status=status.HTTP_201_CREATED)

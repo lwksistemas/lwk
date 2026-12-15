@@ -199,14 +199,104 @@ def _enviar_pdf_whatsapp(config, telefone, pdf: bytes, nome: str, legenda: str, 
     return _enviar_whatsapp(config, telefone, f"{legenda}\n\nAbrir o PDF: {link}\nO link vale {DIAS_LINK} dias.")
 
 
-def _gerar(loja, rel):
-    """PDF do registro (mesmo período e indicadores do agendamento) e nome do arquivo."""
-    from .relatorio_service import gerar_pdf, nome_arquivo
+class DocumentoIndisponivel(Exception):
+    """O PDF original existe no registro, mas não pôde ser lido (ou não bate com o hash)."""
+
+
+AVISO_RECONSTRUIDO = "Documento original não armazenado. Esta visualização foi gerada novamente com os dados disponíveis."
+PASTA_RELATORIOS = "lwk-saude/relatorios"
+
+
+def _dias(rel) -> int:
+    return max(1, round((rel.ate - rel.desde).total_seconds() / 86400))
+
+
+def _gerar_novo(loja, rel, aviso: str = "") -> bytes:
+    from .relatorio_service import gerar_pdf
     from .resumo_service import resumo_pessoa
 
-    dias = max(1, round((rel.ate - rel.desde).total_seconds() / 86400))
-    pdf = gerar_pdf(loja, rel.pessoa, resumo_pessoa(rel.pessoa, dias, rel.desde, rel.ate), rel.indicadores)
-    return pdf, nome_arquivo(rel.pessoa, rel.desde, rel.ate), dias
+    return gerar_pdf(loja, rel.pessoa, resumo_pessoa(rel.pessoa, _dias(rel), rel.desde, rel.ate), rel.indicadores, aviso=aviso)
+
+
+def _guardar(loja, rel, pdf: bytes) -> None:
+    """Guarda o PDF original na pasta privada da conta no servidor de mídia.
+    Mesmo conteúdo (mesmo SHA-256) já guardado nesta conta: reaproveita, sem cópia nova."""
+    import hashlib
+
+    from core.media_storage import media_upload
+
+    from .models import RelatorioEnviado
+
+    sha = hashlib.sha256(pdf).hexdigest()
+    igual = RelatorioEnviado.objects.filter(documento_sha256=sha).exclude(documento_url="").exclude(pk=rel.pk).first()
+    url = igual.documento_url if igual else media_upload(loja, pdf, filename=f"{sha[:32]}.pdf", folder=f"{PASTA_RELATORIOS}/p{rel.pessoa_id}")
+    if not url:
+        # Sem servidor de mídia: envia mesmo assim, mas o histórico avisa que o original não ficou guardado.
+        logger.error("LWK Saúde: PDF do relatório %s não foi guardado no servidor de mídia", rel.id)
+        return
+    rel.documento_url, rel.documento_sha256, rel.documento_tamanho = url, sha, len(pdf)
+    rel.documento_gerado_em = timezone.now()
+    rel.save(update_fields=["documento_url", "documento_sha256", "documento_tamanho", "documento_gerado_em"])
+
+
+def documento(rel) -> bytes:
+    """PDF original guardado, conferido pelo SHA-256. Erro se não puder ser lido como estava."""
+    import hashlib
+
+    from core.media_storage import media_baixar_arquivo
+
+    pdf = media_baixar_arquivo(rel.documento_url)
+    if not pdf:
+        raise DocumentoIndisponivel("Não foi possível ler o documento original no servidor de mídia.")
+    if hashlib.sha256(pdf).hexdigest() != rel.documento_sha256:
+        raise DocumentoIndisponivel("O documento guardado não confere com o original (hash diferente).")
+    return pdf
+
+
+def _gerar(loja, rel):
+    """PDF a enviar e nome do arquivo. Já tem original: usa o original (reenvio e novas tentativas mandam o mesmo).
+    Primeira vez: gera, guarda e usa."""
+    from .relatorio_service import nome_arquivo
+
+    nome = nome_arquivo(rel.pessoa, rel.desde, rel.ate)
+    if rel.versao > 1:
+        nome = nome.replace(".pdf", f"_v{rel.versao}.pdf")
+    if rel.documento_url:
+        return documento(rel), nome, _dias(rel)
+    pdf = _gerar_novo(loja, rel)
+    _guardar(loja, rel, pdf)
+    return pdf, nome, _dias(rel)
+
+
+def pdf_para_ver(loja, rel) -> tuple[bytes, str, bool]:
+    """(PDF, nome, é o original?). Registro antigo sem original: gera de novo COM o aviso no topo."""
+    from .relatorio_service import nome_arquivo
+
+    if rel.documento_url:
+        pdf, nome, _ = _gerar(loja, rel)
+        return pdf, nome, True
+    return _gerar_novo(loja, rel, aviso=AVISO_RECONSTRUIDO), nome_arquivo(rel.pessoa, rel.desde, rel.ate), False
+
+
+def nova_versao(loja, rel, usuario: str = ""):
+    """Gera uma versão atualizada (mesmo período e indicadores), sem tocar no original nem enviar."""
+    from .models import RelatorioEnviado
+
+    raiz = rel.versao_de or rel
+    ultima = RelatorioEnviado.objects.filter(models_q_versao(raiz)).order_by("-versao").values_list("versao", flat=True).first() or 1
+    nova = RelatorioEnviado.objects.create(
+        pessoa=rel.pessoa, agendamento=rel.agendamento, origem="manual", periodicidade=rel.periodicidade, desde=rel.desde, ate=rel.ate,
+        indicadores=rel.indicadores, usuario=(usuario or "")[:150], versao=ultima + 1, versao_de=raiz, teste=rel.teste, loja_id=rel.loja_id,
+    )
+    pdf = _gerar_novo(loja, nova)
+    _guardar(loja, nova, pdf)
+    return nova
+
+
+def models_q_versao(raiz):
+    from django.db.models import Q
+
+    return Q(pk=raiz.pk) | Q(versao_de=raiz)
 
 
 def _autorizado_relatorio(item) -> str:
@@ -270,7 +360,15 @@ def processar_registro(loja, rel, agora=None) -> list[dict]:
             else:
                 validos.append(item)
         if validos:
-            pdf, nome, dias = _gerar(loja, rel)
+            try:
+                pdf, nome, dias = _gerar(loja, rel)
+            except DocumentoIndisponivel as exc:
+                for item in validos:
+                    item.estado, item.erro, item.proxima_tentativa_em = "aguardando", str(exc)[:300], agora + timedelta(minutes=15)
+                    item.historico = [*item.historico, {"em": agora.isoformat(), "ok": False, "erro": str(exc)}]
+                    item.save(update_fields=["estado", "erro", "proxima_tentativa_em", "historico"])
+                validos = []
+        if validos:
             base = {
                 "tipo_relatorio": NOME_PERIODICIDADE.get(rel.periodicidade, rel.periodicidade),
                 "periodo": f"{timezone.localtime(rel.desde):%d/%m/%Y} a {timezone.localtime(rel.ate):%d/%m/%Y}",
@@ -336,6 +434,11 @@ def reenviar_registro(loja, rel, usuario: str = ""):
     if not contatos or not canais:
         return None
     novo = criar_registro(rel.agendamento, timezone.now(), "reenvio", usuario, reenvio_de=rel, contatos=contatos, canais=canais)
+    # Mesmo documento original (não gera outro).
+    novo.versao, novo.versao_de = rel.versao, rel.versao_de
+    novo.documento_url, novo.documento_sha256 = rel.documento_url, rel.documento_sha256
+    novo.documento_tamanho, novo.documento_gerado_em, novo.teste = rel.documento_tamanho, rel.documento_gerado_em, rel.teste
+    novo.save(update_fields=["versao", "versao_de", "documento_url", "documento_sha256", "documento_tamanho", "documento_gerado_em", "teste"])
     processar_registro(loja, novo)
     return novo
 
@@ -356,6 +459,12 @@ def registro_dict(rel) -> dict:
         "gerado_em": rel.gerado_em.isoformat(),
         "usuario": rel.usuario or None,
         "reenvio_de": rel.reenvio_de_id,
+        "versao": rel.versao,
+        "versao_de": rel.versao_de_id,
+        "documento": (
+            {"sha256": rel.documento_sha256, "tamanho": rel.documento_tamanho, "gerado_em": rel.documento_gerado_em.isoformat() if rel.documento_gerado_em else None}
+            if rel.documento_url else None
+        ),
         "itens": [
             {
                 "contato": i.contato_nome,

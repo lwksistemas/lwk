@@ -524,6 +524,13 @@ class RelatorioEnviado(LojaIsolationMixin, models.Model):
     usuario = models.CharField(max_length=150, blank=True, default="")
     reenvio_de = models.ForeignKey("self", on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
     teste = models.BooleanField(default=False)
+    # Documento original (servidor de mídia, pasta privada da conta). Vazio = registros antigos (antes de 15/12/2026).
+    versao = models.PositiveSmallIntegerField(default=1)
+    versao_de = models.ForeignKey("self", on_delete=models.SET_NULL, null=True, blank=True, related_name="versoes")
+    documento_url = models.CharField(max_length=500, blank=True, default="")
+    documento_sha256 = models.CharField(max_length=64, blank=True, default="", db_index=True)
+    documento_tamanho = models.PositiveIntegerField(null=True, blank=True)
+    documento_gerado_em = models.DateTimeField(null=True, blank=True)
 
     objects = LojaIsolationManager()
 

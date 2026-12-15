@@ -29,9 +29,9 @@ def _envio(pk, canal="whatsapp", prioritario=True, tipo="queda", tentativas=0):
 
 
 class RoteamentoTests(SimpleTestCase):
-    def test_prioritario_vai_para_a_fila_de_alertas_nos_dois_canais(self):
+    def test_prioritario_tem_filas_proprias_por_canal(self):
         self.assertEqual(es.fila_do_envio(_envio(1, "whatsapp")), filas.FILA_SAUDE_ALERTAS)
-        self.assertEqual(es.fila_do_envio(_envio(2, "email")), filas.FILA_SAUDE_ALERTAS)
+        self.assertEqual(es.fila_do_envio(_envio(2, "email")), filas.FILA_SAUDE_ALERTAS_EMAIL)
 
     def test_tecnico_vai_para_a_fila_tecnica(self):
         self.assertEqual(es.fila_do_envio(_envio(1, prioritario=False, tipo="bateria_relogio")), filas.FILA_SAUDE_TECNICO)
@@ -58,7 +58,7 @@ class DespacharTests(SimpleTestCase):
             # Rodada de recuperação logo depois: já estão na fila, não enfileira de novo.
             self.assertEqual(es.despachar(self.loja, alerta, envios), 0)
         self.assertEqual(enf.call_count, 3)
-        self.assertEqual({c.args[0] for c in enf.call_args_list}, {filas.FILA_SAUDE_ALERTAS})
+        self.assertEqual([c.args[0] for c in enf.call_args_list], [filas.FILA_SAUDE_ALERTAS, filas.FILA_SAUDE_ALERTAS_EMAIL, filas.FILA_SAUDE_ALERTAS])
         self.assertEqual([c.args[4] for c in enf.call_args_list], [1, 2, 3])
 
     def test_sem_fila_envia_na_hora(self):

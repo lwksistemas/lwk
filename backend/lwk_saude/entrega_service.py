@@ -425,11 +425,11 @@ def processar_alerta(loja, alerta: AlertaEnviado, envios=None) -> None:
 # --- Filas: cada envio é uma tarefa própria, na fila do seu tipo -----------------------------
 
 def fila_do_envio(envio: EnvioNotificacao, alerta: AlertaEnviado | None = None) -> str:
-    """Prioritário (queda, FC, SpO2, PA) tem fila e processos próprios, para WhatsApp e e-mail."""
-    from .filas import FILA_SAUDE_ALERTAS, FILA_SAUDE_EMAIL, FILA_SAUDE_TECNICO, FILA_SAUDE_WHATSAPP
+    """Prioritário (queda, FC, SpO2, PA) tem filas e processos próprios: um para WhatsApp, outro para e-mail."""
+    from .filas import FILA_SAUDE_ALERTAS, FILA_SAUDE_ALERTAS_EMAIL, FILA_SAUDE_EMAIL, FILA_SAUDE_TECNICO, FILA_SAUDE_WHATSAPP
 
     if envio.prioritario:
-        return FILA_SAUDE_ALERTAS
+        return FILA_SAUDE_ALERTAS_EMAIL if envio.canal == "email" else FILA_SAUDE_ALERTAS
     alerta = alerta or envio.alerta
     if grupo_prazo(alerta.tipo) == "tecnico":
         return FILA_SAUDE_TECNICO

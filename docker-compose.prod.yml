@@ -150,7 +150,7 @@ services:
       - REDIS_URL=redis://:${REDIS_PASSWORD}@redis:6379/0
       - LWK_PROCESS_ROLE=worker
       - TENANT_CONN_MAX_AGE=0
-      - LWK_Q_FILAS=saude_alertas
+      - LWK_Q_FILAS=saude_alertas saude_alertas_email
       # Envio é espera de rede (provedor): 20 processos usam ~20% de 1 CPU e ~0,8 GB.
       - LWK_SAUDE_ALERTAS_WORKERS=20
     command: bash scripts/start_worker_saude.sh

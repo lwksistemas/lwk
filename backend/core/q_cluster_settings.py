@@ -78,6 +78,8 @@ def build_q_cluster(*, workers: int = 4, redis_url: str | None = None) -> dict:
 # relatórios, PDFs, NFS-e, lembretes ou mensagens dos outros apps.
 # Sobe com: Q_CLUSTER_NAME=<nome> python manage.py qcluster
 FILA_SAUDE_ALERTAS = "saude_alertas"
+# E-mail dos prioritários em processos à parte: WhatsApp lento não atrasa o e-mail do mesmo alerta.
+FILA_SAUDE_ALERTAS_EMAIL = "saude_alertas_email"
 FILA_SAUDE_WHATSAPP = "saude_whatsapp"
 FILA_SAUDE_EMAIL = "saude_email"
 FILA_SAUDE_TECNICO = "saude_tecnico"
@@ -99,6 +101,7 @@ def filas_lwk_saude() -> dict:
     base = {"max_attempts": 1, "recycle": 200, "catch_up": False}
     return {
         FILA_SAUDE_ALERTAS: {**base, "workers": _workers("LWK_SAUDE_ALERTAS_WORKERS", 6), "timeout": 90, "retry": 120},
+        FILA_SAUDE_ALERTAS_EMAIL: {**base, "workers": _workers("LWK_SAUDE_ALERTAS_EMAIL_WORKERS", 8), "timeout": 90, "retry": 120},
         FILA_SAUDE_WHATSAPP: {**base, "workers": _workers("LWK_SAUDE_WHATSAPP_WORKERS", 2), "timeout": 90, "retry": 120},
         FILA_SAUDE_EMAIL: {**base, "workers": _workers("LWK_SAUDE_EMAIL_WORKERS", 2), "timeout": 90, "retry": 120},
         FILA_SAUDE_TECNICO: {**base, "workers": _workers("LWK_SAUDE_TECNICO_WORKERS", 2), "timeout": 90, "retry": 120},

@@ -9,6 +9,7 @@ import logging
 
 from core.q_cluster_settings import (  # noqa: F401  (reexporta os nomes das filas)
     FILA_SAUDE_ALERTAS,
+    FILA_SAUDE_ALERTAS_EMAIL,
     FILA_SAUDE_EMAIL,
     FILA_SAUDE_RELATORIOS,
     FILA_SAUDE_TECNICO,

@@ -5,7 +5,8 @@
 #
 # Subir:   docker compose up -d
 # Logs:    docker compose logs -f evolution
-# Versão:  use evoapicloud/evolution-api v2.3.7+ (atendai v2.2.3 quebra o /connect)
+# Versão:  v2.3.8 fixada por digest. Padrão: a Evolution não guarda conversas (docs/PADRAO_EVOLUTION_API.md).
+# Recriar só a Evolution: docker compose up -d --no-deps evolution
 
 services:
   evolution:
@@ -30,8 +31,19 @@ services:
       - CACHE_REDIS_PREFIX_KEY=evolution
       - CACHE_LOCAL_ENABLED=false
       - QRCODE_LIMIT=30
-      - LOG_LEVEL=WARN
+      # Etiquetas do WhatsApp Business: nenhum app da LWK usa (o .env da imagem liga).
+      - DATABASE_SAVE_DATA_LABELS=false
+      # WARN só despejava "Message ignored" com a mensagem inteira (nome, telefone, às vezes o texto).
+      # Falhas de conexão e de descriptografia continuam no LOG_BAILEYS=error.
+      - LOG_LEVEL=ERROR
+      - LOG_COLOR=false
       - LOG_BAILEYS=error
+    # Log com teto de 100 MB (5 × 20 MB); o mais antigo é descartado.
+    logging:
+      driver: json-file
+      options:
+        max-size: "20m"
+        max-file: "5"
     depends_on:
       postgres:
         condition: service_healthy

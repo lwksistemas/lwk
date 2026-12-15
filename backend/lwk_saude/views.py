@@ -968,6 +968,9 @@ class ConfirmarPublicoView(_CelularView):
         r["X-Robots-Tag"] = "noindex, nofollow"
         r["Referrer-Policy"] = "no-referrer"
         r["X-Frame-Options"] = "DENY"
+        from .confirmacao_service import CSP_PAGINA
+
+        r["Content-Security-Policy"] = CSP_PAGINA
         return r
 
     def _link(self, loja_id, token):
@@ -1001,6 +1004,22 @@ class ConfirmarPublicoView(_CelularView):
             if registrar(link, acao) is None:
                 return self._resposta(pagina_link(link), 400)
             return self._resposta(pagina_obrigado(acao))
+
+
+class ConfirmarCurtoView(ConfirmarPublicoView):
+    """Mesmo link, endereço curto: /api/c/<conta>.<token>/."""
+
+    def get(self, request, codigo):
+        from .confirmacao_service import separar_codigo
+
+        loja_id, token = separar_codigo(codigo)
+        return super().get(request, loja_id or 0, token)
+
+    def post(self, request, codigo):
+        from .confirmacao_service import separar_codigo
+
+        loja_id, token = separar_codigo(codigo)
+        return super().post(request, loja_id or 0, token)
 
 
 def validar_em(loja, token, validar):

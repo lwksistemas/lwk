@@ -71,6 +71,8 @@ def api_root(request):
         payload["swagger_ui"] = "/api/schema/swagger-ui/"
     return JsonResponse(payload)
 
+from lwk_saude.views import ConfirmarCurtoView  # noqa: E402  link curto do familiar
+
 urlpatterns = [
     path("favicon.ico", favicon_empty, name="favicon"),
     path("r/<str:code>/", short_link_redirect, name="short_link_redirect"),
@@ -93,6 +95,8 @@ urlpatterns = [
     path("api/clinica-beleza/", include("clinica_beleza.urls")),
     path("api/salao-cabeleireiro/", include("salao_cabeleireiro.urls")),
     path("api/lwk-saude/", include("lwk_saude.urls")),
+    # Link curto de confirmação do familiar (LWK Saúde).
+    path("api/c/<str:codigo>/", ConfirmarCurtoView.as_view(), name="saude-confirmar-curto"),
     path("api/whatsapp/", include("whatsapp.urls")),
     path("api/notificacoes/", include("notificacoes.urls")),
     path("api/push/", include("push.urls")),

@@ -47,6 +47,7 @@ class DespacharTests(SimpleTestCase):
         from django.core.cache import cache
 
         cache.clear()
+        filas._redis_falhou_em = 0.0
         self.loja = SimpleNamespace(id=19)
 
     def test_um_por_envio_em_paralelo_e_sem_duplicar(self):
@@ -80,16 +81,17 @@ class DespacharTests(SimpleTestCase):
 
 
 class EnfileirarTests(SimpleTestCase):
-    def test_fila_indisponivel_roda_na_hora(self):
+    def test_fila_desligada_roda_na_hora(self):
         chamado = []
-        with patch("core.task_queue.task_queue_enabled", return_value=True), \
-                patch("django_q.tasks.async_task", side_effect=ConnectionError("redis")), \
+        with patch("core.task_queue.task_queue_enabled", return_value=False), \
                 patch("core.task_queue._resolve_callable", return_value=lambda *a: chamado.append(a)):
             self.assertFalse(filas.enfileirar("saude_alertas", "n", "x.y", 19, 7))
         self.assertEqual(chamado, [(19, 7)])
 
     def test_vai_para_a_fila_certa(self):
+        filas._redis_falhou_em = 0.0
         with patch("core.task_queue.task_queue_enabled", return_value=True), \
+                patch("core.task_queue._resolve_callable", return_value=lambda *a: None), \
                 patch("django_q.tasks.async_task") as at:
             self.assertTrue(filas.enfileirar("saude_alertas", "n", "x.y", 19, 7))
         self.assertEqual(at.call_args.kwargs["cluster"], "saude_alertas")
@@ -102,9 +104,20 @@ class TentativaTests(SimpleTestCase):
         from django.core.cache import cache
 
         cache.clear()
+        filas._redis_falhou_em = 0.0
         for nome in ("_autorizado", "_situacao_resolvida", "_restabelecimento_isolado"):
             patch.object(es, nome, return_value="").start()
         patch.object(es, "_texto_envio", return_value=("texto", "")).start()
+        self.reservas = set()
+
+        def reservar(envio, agora):
+            if envio.id in self.reservas:
+                return False
+            self.reservas.add(envio.id)
+            envio.estado, envio.tentativas = "enviando", envio.tentativas + 1
+            return True
+
+        patch.object(es, "_reservar", side_effect=reservar).start()
         self.addCleanup(patch.stopall)
 
     def _tentar(self, envio, resultado):
@@ -160,6 +173,14 @@ class TentativaTests(SimpleTestCase):
         self.assertEqual(e.provedor_id, "SIM1")
 
 
+    def test_reserva_no_banco_impede_dois_processos_no_mesmo_envio(self):
+        e = _envio(9)
+        self.reservas.add(9)  # outro processo já reservou (sem Redis, a trava de cache libera)
+        with patch("lwk_saude.alerta_service._enviar_whatsapp") as wa:
+            es._tentar(SimpleNamespace(id=19), e, None)
+        wa.assert_not_called()
+
+
 class ClassificacaoProvedorTests(SimpleTestCase):
     def test_evolution_tempo_esgotado_depois_do_pedido_e_incerto(self):
         from whatsapp import evolution_client as ec
@@ -194,3 +215,52 @@ class ClassificacaoProvedorTests(SimpleTestCase):
     def test_esperas_prioritarias_mais_curtas(self):
         self.assertEqual(es.ESPERAS_PRIORITARIO[0], timedelta(seconds=15))
         self.assertLess(sum(es.ESPERAS_PRIORITARIO, timedelta()), timedelta(minutes=20))
+
+
+class ContingenciaTests(SimpleTestCase):
+    def setUp(self):
+        filas._redis_falhou_em = 0.0
+        self.addCleanup(setattr, filas, "_redis_falhou_em", 0.0)
+
+    def test_fila_fora_do_ar_nao_prende_quem_chamou(self):
+        import threading
+        import time
+
+        liberar = threading.Event()
+        feito = []
+
+        def lento(*a):
+            liberar.wait(5)
+            feito.append(a)
+
+        with patch("core.task_queue.task_queue_enabled", return_value=True), \
+                patch("django_q.tasks.async_task", side_effect=ConnectionError("redis")), \
+                patch("core.task_queue._resolve_callable", return_value=lento):
+            t0 = time.monotonic()
+            self.assertFalse(filas.enfileirar("saude_alertas", "n", "x.y", 19, 7))
+            self.assertLess(time.monotonic() - t0, 0.5)  # não esperou o "provedor"
+            self.assertTrue(filas.redis_em_pausa())
+        liberar.set()
+        for _ in range(50):
+            if feito:
+                break
+            time.sleep(0.05)
+        self.assertEqual(feito, [(19, 7)])
+
+    def test_redis_em_pausa_nem_tenta_a_fila(self):
+        filas.marcar_falha_redis()
+        with patch("core.task_queue.task_queue_enabled", return_value=True), \
+                patch("django_q.tasks.async_task") as at, \
+                patch("core.task_queue._resolve_callable", return_value=lambda *a: None):
+            filas.enfileirar("saude_alertas", "n", "x.y", 1)
+        at.assert_not_called()
+
+    def test_limite_do_evento_libera_sem_cache(self):
+        from lwk_saude.throttles import EventoThrottle
+
+        t = EventoThrottle()
+        req = MagicMock()
+        req.headers = {"X-Dispositivo-Token": "abc"}
+        with patch.object(t, "cache") as c:
+            c.get.side_effect = ConnectionError("redis")
+            self.assertTrue(t.allow_request(req, None))

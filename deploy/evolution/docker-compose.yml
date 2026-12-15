@@ -108,7 +108,10 @@ services:
     image: redis:7.4-alpine
     container_name: evolution-redis
     restart: always
-    command: redis-server --maxmemory 256mb --maxmemory-policy allkeys-lru
+    # volatile-lru: só chaves com prazo (cache de reenvio) podem ser descartadas; as chaves das
+    # sessões (evolution:instance:*, sem prazo) nunca. Memória cheia sem chave descartável = erro
+    # visível na gravação (OOM), não perda silenciosa. AOF everysec: perde no máximo ~1 s.
+    command: redis-server --maxmemory 256mb --maxmemory-policy volatile-lru --appendonly yes --appendfsync everysec
     volumes:
       - evolution_redis:/data
     healthcheck:

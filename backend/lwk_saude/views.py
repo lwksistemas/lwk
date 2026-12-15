@@ -42,7 +42,7 @@ from .models import (
 from .permissions import IsSaudeDono, contexto_saude
 from .pessoa_service import aplicar_dados
 from .resumo_service import painel, pessoa_dict, resumo_pessoa
-from .throttles import ConfirmacaoThrottle, DispositivoThrottle, PareamentoThrottle, RelatorioLinkThrottle, RelogioConsultaThrottle
+from .throttles import ConfirmacaoThrottle, DispositivoThrottle, EventoThrottle, PareamentoThrottle, RelatorioLinkThrottle, RelogioConsultaThrottle
 
 logger = logging.getLogger(__name__)
 
@@ -716,7 +716,9 @@ class RelogioConsultarView(_CelularView):
 
 
 class CelularEventoView(_CelularAutenticadoView):
-    """Evento do relógio (queda): avisa os contatos na hora."""
+    """Evento do relógio (queda): grava, enfileira e responde. Não espera os envios terminarem."""
+
+    throttle_classes = [EventoThrottle]
 
     def post(self, request):
         from .relogio_service import registrar_evento

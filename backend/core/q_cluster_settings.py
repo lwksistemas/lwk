@@ -64,7 +64,9 @@ def build_q_cluster(*, workers: int = 4, redis_url: str | None = None) -> dict:
         "retry": 360,
     }
     if redis_url:
-        cluster["redis"] = parse_redis_url(redis_url)
+        # Redis fora do ar: enfileirar falha em ~2 s em vez de travar quem chamou
+        # (a leitura da fila usa BLPOP de 1 s, abaixo do socket_timeout).
+        cluster["redis"] = {**parse_redis_url(redis_url), "socket_connect_timeout": 2, "socket_timeout": 5}
     else:
         cluster["redis"] = None
         cluster["orm"] = "default"

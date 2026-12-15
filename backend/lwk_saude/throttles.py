@@ -16,7 +16,17 @@ class PareamentoThrottle(SimpleRateThrottle):
         return self.cache_format % {"scope": self.scope, "ident": _get_client_ip(request)}
 
 
-class DispositivoThrottle(SimpleRateThrottle):
+class _SemCacheLibera:
+    """Cache (Redis) fora do ar: libera a requisição em vez de responder erro ao aparelho."""
+
+    def allow_request(self, request, view):
+        try:
+            return super().allow_request(request, view)
+        except Exception:
+            return True
+
+
+class DispositivoThrottle(_SemCacheLibera, SimpleRateThrottle):
     """Envio de medições: o app manda a cada 15 min; 120/h cobre reenvios e o histórico inicial."""
 
     scope = "saude_dispositivo"
@@ -56,3 +66,16 @@ class ConfirmacaoThrottle(SimpleRateThrottle):
 
     def get_cache_key(self, request, view):
         return self.cache_format % {"scope": self.scope, "ident": _get_client_ip(request)}
+
+
+class EventoThrottle(_SemCacheLibera, SimpleRateThrottle):
+    """Evento do relógio (queda): limite próprio, separado das medições, e alto.
+    Um evento de segurança não pode ser recusado porque o aparelho mandou muitas medições."""
+
+    scope = "saude_evento"
+    rate = "600/hour"
+
+    def get_cache_key(self, request, view):
+        token = (request.headers.get("X-Dispositivo-Token") or "").strip()
+        ident = hashlib.sha256(token.encode()).hexdigest()[:32] if token else _get_client_ip(request)
+        return self.cache_format % {"scope": self.scope, "ident": ident}

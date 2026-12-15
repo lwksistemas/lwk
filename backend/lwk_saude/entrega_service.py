@@ -287,18 +287,40 @@ def _md(texto: str) -> str:
 
 def _trava(chave: str, ttl: int) -> bool:
     """cache.add que não derruba o envio se o Redis cair: sem Redis, segue (risco de duplicar < risco de não avisar)."""
+    from .filas import marcar_falha_redis, redis_em_pausa
+
+    if redis_em_pausa():
+        return True
     try:
         return bool(cache.add(chave, 1, ttl))
     except Exception as exc:
+        marcar_falha_redis()
         logger.warning("LWK Saúde: cache indisponível (%s); seguindo sem trava %s", exc, chave)
         return True
 
 
 def _soltar(chave: str) -> None:
+    from .filas import redis_em_pausa
+
+    if redis_em_pausa():
+        return
     try:
         cache.delete(chave)
     except Exception:
         pass
+
+
+def _reservar(envio: EnvioNotificacao, agora) -> bool:
+    """aguardando -> enviando numa única atualização condicional. False se outro processo pegou antes."""
+    from django.db.models import F
+
+    n = EnvioNotificacao.objects.filter(pk=envio.pk, estado="aguardando").update(
+        estado="enviando", tentativas=F("tentativas") + 1, proxima_tentativa_em=agora, destino=envio.destino,
+    )
+    if not n:
+        return False
+    envio.estado, envio.tentativas, envio.proxima_tentativa_em = "enviando", envio.tentativas + 1, agora
+    return True
 
 
 def _tentar(loja, envio: EnvioNotificacao, config) -> None:
@@ -321,9 +343,10 @@ def _tentar(loja, envio: EnvioNotificacao, config) -> None:
             envio.historico = [*envio.historico, {"em": agora.isoformat(), "ok": False, "erro": motivo}]
             envio.save(update_fields=["estado", "erro", "proxima_tentativa_em", "historico"])
             return
-        # Marca antes de chamar o provedor: se o servidor cair aqui, fica "enviando" e vira "incerto".
-        envio.estado, envio.tentativas, envio.proxima_tentativa_em = "enviando", envio.tentativas + 1, agora
-        envio.save(update_fields=["estado", "tentativas", "proxima_tentativa_em", "destino"])
+        # Reserva no banco antes de chamar o provedor: só um processo passa daqui (vale mesmo sem Redis).
+        # Se o servidor cair depois, fica "enviando" e vira "incerto".
+        if not _reservar(envio, agora):
+            return
         alerta = envio.alerta
         texto, html = _texto_envio(envio, agora)
         envio.mensagem = texto

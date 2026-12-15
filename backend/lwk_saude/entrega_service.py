@@ -23,8 +23,49 @@ logger = logging.getLogger(__name__)
 CRITICOS = frozenset({"queda", "queda_atrasada", "queda_local", "fc_alta", "fc_baixa", "spo2_baixa", "pa_alta", "pa_baixa"})
 # Espera antes da 2ª, 3ª e 4ª tentativa.
 ESPERAS = (timedelta(minutes=1), timedelta(minutes=5), timedelta(minutes=15))
-VALIDADE_CRITICO = timedelta(hours=2)
-VALIDADE_PADRAO = timedelta(hours=12)
+
+# --- Prazo máximo de envio (validade), aprovado em 15/12/2026. Não é espera: o envio continua imediato. ---
+# Queda conta do horário ORIGINAL da ocorrência; os demais, da geração do alerta.
+TIPOS_QUEDA = frozenset({"queda", "queda_atrasada", "queda_local"})
+TIPOS_SAUDE = frozenset({"fc_alta", "fc_baixa", "spo2_baixa", "pa_alta", "pa_baixa"})
+TIPOS_TECNICOS = frozenset({
+    "celular_sem_sinal", "relogio_sem_sinal", "sem_comunicacao", "sem_sinal", "sem_medicao", "bateria_celular", "bateria_relogio",
+})
+TIPOS_INFORMATIVOS = frozenset({"comunicacao_ok", "medicao_ok", "bateria_ok"})
+VALIDADE = {
+    "queda": timedelta(hours=24),
+    "saude": timedelta(hours=2),
+    "tecnico": timedelta(hours=6),
+    "informativo": timedelta(hours=2),
+    # Não definidos no documento: área segura e teste seguem o prazo dos informativos.
+    "outro": timedelta(hours=2),
+    "relatorio": timedelta(hours=24),
+}
+# Reenvio manual: a pessoa decidiu mandar agora; vale a partir do pedido.
+VALIDADE_REENVIO = timedelta(hours=2)
+# Depois disso parado na fila, a mensagem ganha o aviso "enviado com atraso".
+AVISO_ATRASO_FILA = timedelta(minutes=10)
+
+
+def grupo_prazo(tipo: str) -> str:
+    if tipo in TIPOS_QUEDA:
+        return "queda"
+    if tipo in TIPOS_SAUDE:
+        return "saude"
+    if tipo in TIPOS_TECNICOS:
+        return "tecnico"
+    if tipo in TIPOS_INFORMATIVOS:
+        return "informativo"
+    return "outro"
+
+
+def prazo_final(alerta, envio=None):
+    """Até quando o envio ainda vale."""
+    if envio is not None and envio.sequencia:
+        return envio.criado_em + VALIDADE_REENVIO
+    grupo = grupo_prazo(alerta.tipo)
+    base = alerta.medido_em if grupo == "queda" and alerta.medido_em else alerta.criado_em
+    return base + VALIDADE[grupo]
 # "enviando" há mais que isso: o servidor parou no meio da chamada ao provedor.
 SEM_RESPOSTA = timedelta(minutes=5)
 # A tarefa nova espera isso antes de a rodada de reprocesso pegar (o envio imediato vem primeiro).
@@ -96,6 +137,7 @@ def criar_envios(alerta: AlertaEnviado, destinos) -> list[EnvioNotificacao]:
                 alerta=alerta,
                 contato=c,
                 canal=canal,
+                sequencia=0,
                 defaults={
                     "contato_nome": c.nome[:120],
                     "destino": endereco[:254],
@@ -130,8 +172,100 @@ def _autorizado(envio: EnvioNotificacao) -> str:
 
 
 def _expirado(envio: EnvioNotificacao, agora) -> bool:
-    validade = VALIDADE_CRITICO if envio.prioritario else VALIDADE_PADRAO
-    return agora - envio.alerta.criado_em > validade
+    return agora > prazo_final(envio.alerta, envio)
+
+
+def _situacao_resolvida(envio: EnvioNotificacao) -> str:
+    """Alerta técnico/localização que já se resolveu antes do envio: não manda mensagem desatualizada."""
+    from .models import Dispositivo
+
+    alerta = envio.alerta
+    ids = (alerta.contexto or {}).get("dispositivo_ids") or []
+    if alerta.tipo in ("bateria_relogio", "bateria_celular") and ids:
+        campo = "alerta_bateria_relogio_enviado" if alerta.tipo == "bateria_relogio" else "alerta_bateria_celular_enviado"
+        if not Dispositivo.objects.filter(id__in=ids, **{campo: True}).exists():
+            return "A bateria já tinha sido restabelecida antes do envio."
+    if alerta.tipo in ("celular_sem_sinal", "relogio_sem_sinal", "sem_comunicacao") and ids:
+        if not Dispositivo.objects.filter(id__in=ids, alerta_sem_sinal_enviado=True).exists():
+            return "A comunicação já tinha sido restabelecida antes do envio."
+    if alerta.tipo == "sem_medicao" and alerta.ocorrencia_id and alerta.ocorrencia.encerrada_em:
+        return "As medições já tinham voltado antes do envio."
+    if alerta.tipo == "fora_area" and not alerta.pessoa.fora_da_area_desde:
+        return "A pessoa já tinha voltado para a área segura antes do envio."
+    return ""
+
+
+ORIGINAL_DO_RESTABELECIMENTO = {
+    "comunicacao_ok": ("celular_sem_sinal", "relogio_sem_sinal", "sem_comunicacao", "sem_sinal"),
+    "medicao_ok": ("sem_medicao",),
+    "bateria_ok": ("bateria_relogio", "bateria_celular"),
+}
+
+
+def _restabelecimento_isolado(envio: EnvioNotificacao) -> str:
+    """Não manda "restabelecido" para quem não recebeu o aviso original (confunde o destinatário)."""
+    tipos = ORIGINAL_DO_RESTABELECIMENTO.get(envio.alerta.tipo)
+    if not tipos:
+        return ""
+    original = (
+        AlertaEnviado.objects.filter(pessoa_id=envio.alerta.pessoa_id, tipo__in=tipos, criado_em__lt=envio.alerta.criado_em)
+        .order_by("-criado_em")
+        .first()
+    )
+    # Aviso original de antes do registro por contato (sem tarefas): não dá para saber; manda.
+    if original is None or not original.notificacoes.exists():
+        return ""
+    recebeu = original.notificacoes.filter(contato_id=envio.contato_id, canal=envio.canal, estado__in=("enviado", "entregue", "lido")).exists()
+    return "" if recebeu else "O aviso original não chegou a este contato; o restabelecimento não foi enviado sozinho."
+
+
+def _texto_envio(envio: EnvioNotificacao, agora) -> tuple[str, str]:
+    """Texto e HTML deste envio: aviso de reenvio, aviso de atraso na fila e link de confirmação do contato."""
+    from .confirmacao_service import TIPOS_COM_CONFIRMACAO, link_confirmacao
+    from .mensagem_service import data_hora
+
+    alerta = envio.alerta
+    texto, html = alerta.mensagem, alerta.mensagem_html or ""
+    topo = []
+    if envio.sequencia:
+        topo = [
+            "🔁 *Mensagem reenviada*",
+            f"*Horário original da ocorrência:* {data_hora(alerta.medido_em or alerta.criado_em)}",
+            f"*Horário do reenvio:* {data_hora(agora)}",
+        ]
+        if agora - (alerta.medido_em or alerta.criado_em) > timedelta(hours=1):
+            topo.append("⚠️ Esta ocorrência é antiga e pode não representar a situação atual da pessoa monitorada.")
+    elif agora - alerta.criado_em >= AVISO_ATRASO_FILA and grupo_prazo(alerta.tipo) in ("queda", "saude"):
+        topo = [
+            "⚠️ *Aviso enviado com atraso.*",
+            f"*Ocorrência / medição:* {data_hora(alerta.medido_em or alerta.criado_em)}",
+            f"*Envio desta mensagem:* {data_hora(agora)}",
+        ]
+    link = ""
+    if alerta.tipo in TIPOS_COM_CONFIRMACAO and envio.contato_id:
+        link = link_confirmacao(alerta, envio.contato)
+    if topo:
+        titulo, _, resto = texto.partition("\n")
+        texto = titulo + "\n\n" + "\n".join(topo) + "\n" + resto
+        bloco = "".join(f"<p style=\"margin:0 0 4px;font-size:14px;color:#92400E\">{_md(t)}</p>" for t in topo)
+        html = html.replace("<!--LWK_TOPO-->", f"<div style=\"margin:0 0 16px;padding:10px 14px;background:#FFFBEB;border-radius:8px\">{bloco}</div>", 1)
+    if link:
+        marca = "\n\n*Conta:*"
+        extra = f"\n\n✅ *Confirmar recebimento do alerta:*\n{link}"
+        texto = texto.replace(marca, extra + marca, 1) if marca in texto else texto + extra
+        html = html.replace(
+            "<!--LWK_EXTRA-->",
+            f"<p style=\"margin:20px 0 0\"><a href=\"{link}\" style=\"display:inline-block;padding:12px 18px;background:#0F766E;color:#fff;"
+            "text-decoration:none;border-radius:8px;font-size:15px;font-weight:bold\">Confirmar recebimento do alerta</a></p>",
+            1,
+        )
+    return texto, html
+
+
+def _md(texto: str) -> str:
+    from .mensagem_service import _md_html
+
+    return _md_html(texto)
 
 
 def _tentar(loja, envio: EnvioNotificacao, config) -> None:
@@ -145,11 +279,11 @@ def _tentar(loja, envio: EnvioNotificacao, config) -> None:
         envio.refresh_from_db()
         if envio.estado != "aguardando":
             return
-        motivo = "Expirou na fila: o alerta ficou antigo demais para ser enviado." if _expirado(envio, agora) else _autorizado(envio)
+        expirou = _expirado(envio, agora)
+        motivo = PRAZO_EXCEDIDO if expirou else (_autorizado(envio) or _situacao_resolvida(envio) or _restabelecimento_isolado(envio))
         if motivo:
-            envio.estado = "expirado" if motivo.startswith("Expirou") else "cancelado"
-            if envio.estado == "expirado":
-                motivo = PRAZO_EXCEDIDO
+            envio.estado = "expirado" if expirou else "cancelado"
+            # Guarda o último erro do provedor no histórico antes de trocar pelo motivo do cancelamento.
             envio.erro, envio.proxima_tentativa_em = motivo[:300], None
             envio.historico = [*envio.historico, {"em": agora.isoformat(), "ok": False, "erro": motivo}]
             envio.save(update_fields=["estado", "erro", "proxima_tentativa_em", "historico"])
@@ -158,18 +292,20 @@ def _tentar(loja, envio: EnvioNotificacao, config) -> None:
         envio.estado, envio.tentativas, envio.proxima_tentativa_em = "enviando", envio.tentativas + 1, agora
         envio.save(update_fields=["estado", "tentativas", "proxima_tentativa_em", "destino"])
         alerta = envio.alerta
+        texto, html = _texto_envio(envio, agora)
+        envio.mensagem = texto
         resposta = None
         if envio.canal == "whatsapp":
             from whatsapp.services import ultima_resposta_evolution
 
             marca = ultima_resposta_evolution.set(None)
             try:
-                ok, erro = _enviar_whatsapp(config, envio.destino, alerta.mensagem)
+                ok, erro = _enviar_whatsapp(config, envio.destino, texto)
                 resposta = ultima_resposta_evolution.get()
             finally:
                 ultima_resposta_evolution.reset(marca)
         else:
-            ok, erro = _enviar_email(envio.destino, _assunto(alerta), alerta.mensagem, alerta.mensagem_html or None)
+            ok, erro = _enviar_email(envio.destino, _assunto(alerta), texto, html or None)
         fim = timezone.now()
         envio.historico = [*envio.historico, {"inicio": agora.isoformat(), "em": fim.isoformat(), "ok": bool(ok), "erro": erro or ""}]
         if ok and resposta:
@@ -183,7 +319,7 @@ def _tentar(loja, envio: EnvioNotificacao, config) -> None:
         else:
             envio.estado, envio.erro = "aguardando", (erro or "Falha temporária.")[:300]
             envio.proxima_tentativa_em = fim + ESPERAS[envio.tentativas - 1]
-        envio.save(update_fields=["estado", "erro", "enviado_em", "proxima_tentativa_em", "historico", "provedor_id", "instancia"])
+        envio.save(update_fields=["estado", "erro", "enviado_em", "proxima_tentativa_em", "historico", "provedor_id", "instancia", "mensagem"])
     except Exception:
         logger.exception("LWK Saúde: envio %s falhou de forma inesperada", envio.id)
     finally:
@@ -316,3 +452,63 @@ def status_whatsapp(loja_id: int, instancia: str, data: dict, data_hora=None) ->
         envio.save(update_fields=["estado", "erro", "enviado_em", "entregue_em", "lido_em", "historico"])
         atualizar_resumo(envio.alerta)
         return True
+
+
+# --- Reenvio manual ----------------------------------------------------------------------------
+
+class ErroReenvio(Exception):
+    def __init__(self, mensagem: str, codigo: str = "invalido"):
+        super().__init__(mensagem)
+        self.codigo = codigo
+
+
+def reenviar(loja, alerta: AlertaEnviado, contato_id, canais, motivo: str, usuario: str, aceitar_risco: bool = False) -> list[EnvioNotificacao]:
+    """Novo envio do mesmo alerta para um contato (não cria ocorrência nova).
+
+    - Confere de novo se o contato pode receber (ativo, ligado à pessoa, canal ligado).
+    - Envio anterior ainda em andamento: recusa. Envio "incerto": só com aceitar_risco (pode duplicar;
+      a Evolution desta instalação não guarda as mensagens, então não dá para consultar o provedor).
+    """
+    try:
+        contato_id = int(contato_id)
+    except (TypeError, ValueError) as exc:
+        raise ErroReenvio("Escolha o contato.") from exc
+    canais = [c for c in (canais or []) if c in ("whatsapp", "email")]
+    if not canais:
+        raise ErroReenvio("Escolha WhatsApp, e-mail ou os dois.")
+    motivo = (motivo or "").strip()[:300]
+    if len(motivo) < 3:
+        raise ErroReenvio("Informe o motivo do reenvio.")
+    destino = DestinoAlerta.objects.select_related("contato").filter(pessoa_id=alerta.pessoa_id, contato_id=contato_id).first()
+    if destino is None or not destino.contato.ativo:
+        raise ErroReenvio("Este contato não está autorizado a receber os alertas desta pessoa.")
+    c = destino.contato
+    for canal in canais:
+        if canal == "whatsapp" and not (destino.por_whatsapp and c.whatsapp):
+            raise ErroReenvio(f"O WhatsApp está desligado ou sem número para {c.nome}.")
+        if canal == "email" and not (destino.por_email and c.email):
+            raise ErroReenvio(f"O e-mail está desligado ou sem endereço para {c.nome}.")
+    anteriores = EnvioNotificacao.objects.filter(alerta=alerta, contato=c, canal__in=canais)
+    if anteriores.filter(estado__in=("aguardando", "enviando")).exists():
+        raise ErroReenvio("Ainda há um envio deste alerta em andamento para este contato. Aguarde o resultado.", "em_andamento")
+    if anteriores.filter(estado="incerto").exists() and not aceitar_risco:
+        raise ErroReenvio(
+            "O envio anterior ficou incerto: a mensagem pode ter chegado. Reenviar pode duplicar. Confirme para continuar.",
+            "incerto",
+        )
+    agora = timezone.now()
+    criados = []
+    for canal in canais:
+        seq = (EnvioNotificacao.objects.filter(alerta=alerta, contato=c, canal=canal).order_by("-sequencia").values_list("sequencia", flat=True).first() or 0) + 1
+        criados.append(EnvioNotificacao.objects.create(
+            alerta=alerta, contato=c, canal=canal, sequencia=seq,
+            contato_nome=c.nome[:120], destino=(c.whatsapp if canal == "whatsapp" else c.email)[:254],
+            prioritario=alerta.tipo in CRITICOS, proxima_tentativa_em=agora,
+            reenvio_por=(usuario or "")[:150], motivo_reenvio=motivo,
+            historico=[{"em": agora.isoformat(), "acao": "reenvio solicitado", "por": usuario, "motivo": motivo}],
+            loja_id=alerta.loja_id,
+        ))
+    processar_alerta(loja, alerta)
+    for e in criados:
+        e.refresh_from_db()
+    return criados

@@ -470,7 +470,7 @@ def html_email(m: Mensagem) -> str:
 <p style="margin:0;color:#CCFBF1;font-size:13px;letter-spacing:.5px">LWK SAÚDE</p>
 <p style="margin:4px 0 0;color:#fff;font-size:20px;font-weight:bold">{_e(m.icone)} {_e(m.titulo)}</p>
 </td></tr>
-<tr><td style="padding:20px 24px">{"".join(partes)}</td></tr>
+<tr><td style="padding:20px 24px"><!--LWK_TOPO-->{"".join(partes)}<!--LWK_EXTRA--></td></tr>
 <tr><td style="padding:14px 24px;background:#F9FAFB;border-top:1px solid #E2E8EC;font-size:12px;color:#6B7280">
 {conta}{_br(_e(m.rodape))}<br><a href="https://lwksistemas.com.br" style="color:{COR_SAUDE}">lwksistemas.com.br</a>
 </td></tr></table></td></tr></table></body></html>"""

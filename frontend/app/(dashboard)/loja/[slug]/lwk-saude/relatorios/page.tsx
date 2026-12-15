@@ -4,6 +4,7 @@ import { useParams } from "next/navigation";
 import { useState } from "react";
 import { FileDown } from "lucide-react";
 import { EnvioAutomatico } from "@/components/lwk-saude/EnvioAutomatico";
+import { HistoricoRelatorios } from "@/components/lwk-saude/HistoricoRelatorios";
 import { EscolherPessoa, usePessoas } from "@/components/lwk-saude/EscolherPessoa";
 import { FiltroPeriodo, rotuloPeriodo } from "@/components/lwk-saude/pessoa/FiltroPeriodo";
 import { BotaoPrimario, Cartao, Titulo } from "@/components/lwk-saude/SaudeShell";
@@ -67,6 +68,7 @@ export default function RelatoriosSaudePage() {
           </BotaoPrimario>
         </Cartao>
         <EnvioAutomatico pessoaId={escolhida} contatosHref={`/loja/${slug}/lwk-saude/contatos`} />
+        <HistoricoRelatorios pessoaId={escolhida} />
       </div>
     </>
   );

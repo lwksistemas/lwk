@@ -30,19 +30,27 @@ from .models import (
     NOME_ALERTA,
     AlertaEnviado,
     AreaSegura,
+    ConfirmacaoLink,
     ContatoAlerta,
     DestinoAlerta,
     Dispositivo,
     EnvioRelatorio,
     Medicao,
     PessoaMonitorada,
+    RelatorioEnviado,
 )
 from .permissions import IsSaudeDono, contexto_saude
 from .pessoa_service import aplicar_dados
 from .resumo_service import painel, pessoa_dict, resumo_pessoa
-from .throttles import DispositivoThrottle, PareamentoThrottle, RelatorioLinkThrottle, RelogioConsultaThrottle
+from .throttles import ConfirmacaoThrottle, DispositivoThrottle, PareamentoThrottle, RelatorioLinkThrottle, RelogioConsultaThrottle
 
 logger = logging.getLogger(__name__)
+
+def _usuario(request) -> str:
+    u = getattr(request, "user", None)
+    nome = (getattr(u, "get_full_name", lambda: "")() or getattr(u, "email", "") or getattr(u, "username", "")) if u else ""
+    return str(nome)[:150]
+
 
 def _erro(mensagem, codigo=status.HTTP_400_BAD_REQUEST):
     return Response({"error": mensagem}, status=codigo)
@@ -876,7 +884,7 @@ class EnvioRelatorioAgoraView(GetObjectMixin, _DonoView):
         if erro:
             return erro
         try:
-            enviar_agora(contexto_saude(request), envio)
+            enviar_agora(contexto_saude(request), envio, usuario=_usuario(request))
         except Exception as exc:
             return resposta_erro_interno(logger, "Relatório automático LWK Saúde", exc, error=MSG_ERRO_PDF)
         return Response(envio_dict(envio))
@@ -906,3 +914,159 @@ class RelatorioLinkView(_CelularView):
         resposta["Cache-Control"] = "no-store"
         resposta["X-Robots-Tag"] = "noindex"
         return resposta
+
+
+# ---------- Etapa B2: reenvio, confirmação do familiar, histórico de relatórios ----------
+
+class AlertaReenviarView(GetObjectMixin, _DonoView):
+    """POST {contato_id, canais: ["whatsapp","email"], motivo, aceitar_risco}: reenvia o alerta (mesma ocorrência)."""
+
+    model_class = AlertaEnviado
+    not_found_message = "Alerta não encontrado."
+
+    def post(self, request, pk):
+        from .entrega_service import ErroReenvio, reenviar
+        from .historico_service import detalhe_alerta
+
+        alerta, erro = self.object_or_404(pk)
+        if erro:
+            return erro
+        dados = request.data if isinstance(request.data, dict) else {}
+        try:
+            reenviar(
+                contexto_saude(request), alerta, dados.get("contato_id"), dados.get("canais"), dados.get("motivo"),
+                _usuario(request), aceitar_risco=dados.get("aceitar_risco") is True,
+            )
+        except ErroReenvio as exc:
+            return Response({"error": str(exc), "codigo": exc.codigo}, status=status.HTTP_409_CONFLICT if exc.codigo != "invalido" else status.HTTP_400_BAD_REQUEST)
+        alerta.refresh_from_db()
+        return Response(detalhe_alerta(alerta))
+
+
+class ConfirmacaoRevogarView(GetObjectMixin, _DonoView):
+    model_class = ConfirmacaoLink
+    not_found_message = "Link não encontrado."
+
+    def post(self, request, pk):
+        from .confirmacao_service import revogar
+
+        link, erro = self.object_or_404(pk)
+        if erro:
+            return erro
+        revogar(link, f"Revogado por {_usuario(request) or 'quem administra a conta'}.")
+        return Response({"revogado_em": link.revogado_em.isoformat()})
+
+
+class ConfirmarPublicoView(_CelularView):
+    """Página do familiar (sem login). GET só mostra; registrar exige POST com a ação escolhida."""
+
+    throttle_classes = [ConfirmacaoThrottle]
+
+    def _resposta(self, html, codigo=200):
+        r = HttpResponse(html, status=codigo, content_type="text/html; charset=utf-8")
+        r["Cache-Control"] = "no-store"
+        r["X-Robots-Tag"] = "noindex, nofollow"
+        r["Referrer-Policy"] = "no-referrer"
+        r["X-Frame-Options"] = "DENY"
+        return r
+
+    def _link(self, loja_id, token):
+        from superadmin.models import Loja
+
+        from .confirmacao_service import validar
+        from .permissions import loja_e_saude
+
+        loja = Loja.objects.select_related("tipo_loja").filter(id=loja_id, is_active=True).first()
+        if loja is None or not loja_e_saude(loja):
+            return None, None, "Link inválido."
+        return (loja, *validar_em(loja, token, validar))
+
+    def get(self, request, loja_id, token):
+        from .confirmacao_service import pagina_erro, pagina_link
+
+        loja, link, motivo = self._link(loja_id, token)
+        if link is None:
+            return self._resposta(pagina_erro(motivo), 404)
+        with contexto_da_loja(loja):
+            return self._resposta(pagina_link(link))
+
+    def post(self, request, loja_id, token):
+        from .confirmacao_service import pagina_erro, pagina_link, pagina_obrigado, registrar
+
+        loja, link, motivo = self._link(loja_id, token)
+        if link is None:
+            return self._resposta(pagina_erro(motivo), 404)
+        acao = str((request.data or {}).get("acao") or "")
+        with contexto_da_loja(loja):
+            if registrar(link, acao) is None:
+                return self._resposta(pagina_link(link), 400)
+            return self._resposta(pagina_obrigado(acao))
+
+
+def validar_em(loja, token, validar):
+    """Valida o token dentro do schema da conta."""
+    with contexto_da_loja(loja):
+        link, motivo = validar(token)
+        if link is not None:
+            # Carrega o que a página usa antes de sair do contexto.
+            _ = link.alerta.pessoa.nome
+        return link, motivo
+
+
+class PessoaRelatoriosEnviadosView(GetObjectMixin, _DonoView):
+    """Histórico de envios de relatório da pessoa (últimos 100)."""
+
+    model_class = PessoaMonitorada
+    not_found_message = "Pessoa não encontrada."
+
+    def get(self, request, pk):
+        from .models import RelatorioEnviado
+        from .relatorio_envio_service import registro_dict
+
+        pessoa, erro = self.object_or_404(pk)
+        if erro:
+            return erro
+        qs = RelatorioEnviado.objects.filter(pessoa=pessoa).select_related("pessoa").prefetch_related("itens")[:100]
+        return Response([registro_dict(r) for r in qs])
+
+
+class RelatorioEnviadoPdfView(GetObjectMixin, _DonoView):
+    """PDF do relatório enviado (gerado de novo com o mesmo período e indicadores)."""
+
+    model_class = RelatorioEnviado
+    not_found_message = "Relatório não encontrado."
+
+    def get(self, request, pk):
+        from .relatorio_envio_service import _gerar
+
+        rel, erro = self.object_or_404(pk)
+        if erro:
+            return erro
+        try:
+            pdf, nome, _ = _gerar(contexto_saude(request), rel)
+        except Exception as exc:
+            return resposta_erro_interno(logger, "PDF do histórico LWK Saúde", exc, error=MSG_ERRO_PDF)
+        r = HttpResponse(pdf, content_type="application/pdf")
+        disp = "inline" if request.query_params.get("ver") == "1" else "attachment"
+        r["Content-Disposition"] = f'{disp}; filename="{nome}"'
+        r["Cache-Control"] = "no-store"
+        return r
+
+
+class RelatorioEnviadoReenviarView(GetObjectMixin, _DonoView):
+    model_class = RelatorioEnviado
+    not_found_message = "Relatório não encontrado."
+
+    def post(self, request, pk):
+        from .relatorio_envio_service import registro_dict, reenviar_registro
+
+        rel, erro = self.object_or_404(pk)
+        if erro:
+            return erro
+        try:
+            novo = reenviar_registro(contexto_saude(request), rel, _usuario(request))
+        except Exception as exc:
+            return resposta_erro_interno(logger, "Reenvio de relatório LWK Saúde", exc, error=MSG_ERRO_PDF)
+        if novo is None:
+            return _erro("Este relatório não tem destinatários para reenviar.")
+        return Response(registro_dict(novo), status=status.HTTP_201_CREATED)

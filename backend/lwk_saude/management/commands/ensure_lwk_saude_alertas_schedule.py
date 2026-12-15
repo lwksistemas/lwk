@@ -38,6 +38,17 @@ class Command(BaseCommand):
             },
         )
         self.stdout.write(self.style.SUCCESS(f"Schedule lwk_saude_relatorios {'criado' if criado else 'atualizado'} (5 min)"))
+        # Novas tentativas dos relatórios: rodada própria, separada da fila de alertas.
+        _, criado = Schedule.objects.update_or_create(
+            name="lwk_saude_relatorios_reenvio",
+            defaults={
+                "func": "lwk_saude.relatorio_envio_service.reprocessar_relatorios",
+                "schedule_type": Schedule.MINUTES,
+                "minutes": 5,
+                "repeats": -1,
+            },
+        )
+        self.stdout.write(self.style.SUCCESS(f"Schedule lwk_saude_relatorios_reenvio {'criado' if criado else 'atualizado'} (5 min)"))
 
     def _webhook_status(self):
         """Contas LWK Saúde com WhatsApp: registra de novo o webhook para receber entregue/lido (MESSAGES_UPDATE)."""

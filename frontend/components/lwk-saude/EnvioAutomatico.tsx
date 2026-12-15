@@ -27,6 +27,7 @@ const INDICADORES: { tipo: string; nome: string }[] = [
   { tipo: "temp_pele", nome: "Temperatura da pele" },
   { tipo: "temp_corporal", nome: "Temperatura corporal" },
   { tipo: "exercicio", nome: "Exercício" },
+  { tipo: "quedas", nome: "Possíveis quedas" },
 ];
 const NOME_INDICADOR = Object.fromEntries(INDICADORES.map((i) => [i.tipo, i.nome]));
 const DIAS_SEMANA = ["Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado", "Domingo"];

@@ -114,6 +114,10 @@ def _envio(e) -> dict:
         "lido_em": _iso(e.lido_em),
         "historico": e.historico,
         "eventos_provedor": eventos,
+        "sequencia": e.sequencia,
+        "reenvio_por": e.reenvio_por or None,
+        "motivo_reenvio": e.motivo_reenvio or None,
+        "mensagem": e.mensagem or None,
     }
 
 
@@ -173,6 +177,7 @@ def _tempos(alerta: AlertaEnviado, envios: list[dict]) -> dict:
 
 
 def detalhe_alerta(alerta: AlertaEnviado) -> dict:
+    from .confirmacao_service import confirmacoes_do_alerta
     from .views import _categoria
 
     envios = [_envio(e) for e in alerta.notificacoes.select_related("contato").order_by("contato_nome", "canal")]
@@ -203,4 +208,9 @@ def detalhe_alerta(alerta: AlertaEnviado) -> dict:
         "linha_do_tempo": linha,
         "horario_inconsistente": inconsistente,
         "tempos": _tempos(alerta, envios),
+        "confirmacoes": confirmacoes_do_alerta(alerta),
+        "pode_reenviar": [
+            {"contato_id": d.contato_id, "nome": d.contato.nome, "whatsapp": bool(d.por_whatsapp and d.contato.whatsapp), "email": bool(d.por_email and d.contato.email)}
+            for d in alerta.pessoa.destinos.select_related("contato").filter(contato__ativo=True).order_by("ordem")
+        ],
     }

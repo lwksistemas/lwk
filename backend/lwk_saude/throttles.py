@@ -46,3 +46,13 @@ class RelatorioLinkThrottle(SimpleRateThrottle):
 
     def get_cache_key(self, request, view):
         return self.cache_format % {"scope": self.scope, "ident": _get_client_ip(request)}
+
+
+class ConfirmacaoThrottle(SimpleRateThrottle):
+    """Link de confirmação do familiar (sem login): 60 acessos por hora por IP."""
+
+    scope = "saude_confirmacao"
+    rate = "60/hour"
+
+    def get_cache_key(self, request, view):
+        return self.cache_format % {"scope": self.scope, "ident": _get_client_ip(request)}

@@ -447,6 +447,12 @@ class EnvioNotificacao(LojaIsolationMixin, models.Model):
     # Id da mensagem no provedor (WhatsApp: key.id da Evolution) e instância que enviou.
     provedor_id = models.CharField(max_length=120, blank=True, default="", db_index=True)
     instancia = models.CharField(max_length=80, blank=True, default="")
+    # 0 = envio original; 1, 2... = reenvios manuais do mesmo alerta para o mesmo contato e canal.
+    sequencia = models.PositiveSmallIntegerField(default=0)
+    reenvio_por = models.CharField(max_length=150, blank=True, default="")
+    motivo_reenvio = models.CharField(max_length=300, blank=True, default="")
+    # Texto realmente enviado (com link de confirmação, aviso de atraso ou de reenvio).
+    mensagem = models.TextField(blank=True, default="")
     criado_em = models.DateTimeField(auto_now_add=True)
     proxima_tentativa_em = models.DateTimeField(null=True, blank=True, db_index=True)
     enviado_em = models.DateTimeField(null=True, blank=True)
@@ -458,4 +464,93 @@ class EnvioNotificacao(LojaIsolationMixin, models.Model):
     class Meta:
         verbose_name = "Envio de notificação"
         ordering = ["id"]
-        constraints = [models.UniqueConstraint(fields=["alerta", "contato", "canal"], name="saude_envio_unico")]
+        constraints = [models.UniqueConstraint(fields=["alerta", "contato", "canal", "sequencia"], name="saude_envio_unico_seq")]
+
+
+ACOES_CONFIRMACAO = (
+    ("recebido", "Confirmou o recebimento"),
+    ("contato", "Está tentando entrar em contato"),
+    ("assistencia", "Está prestando assistência"),
+)
+
+
+class ConfirmacaoLink(LojaIsolationMixin, models.Model):
+    """Link individual (alerta + contato) para o familiar confirmar que recebeu. Guarda só o hash do token."""
+
+    alerta = models.ForeignKey(AlertaEnviado, on_delete=models.CASCADE, related_name="confirmacoes")
+    contato = models.ForeignKey(ContatoAlerta, on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
+    contato_nome = models.CharField(max_length=120)
+    token_hash = models.CharField(max_length=64, unique=True)
+    criado_em = models.DateTimeField(auto_now_add=True)
+    expira_em = models.DateTimeField()
+    revogado_em = models.DateTimeField(null=True, blank=True)
+    revogado_motivo = models.CharField(max_length=200, blank=True, default="")
+
+    objects = LojaIsolationManager()
+
+    class Meta:
+        verbose_name = "Link de confirmação"
+        constraints = [models.UniqueConstraint(fields=["alerta", "contato"], name="saude_confirmacao_unica")]
+
+
+class ConfirmacaoAcao(LojaIsolationMixin, models.Model):
+    """Cada ação escolhida no link (o mesmo familiar pode registrar mais de uma)."""
+
+    link = models.ForeignKey(ConfirmacaoLink, on_delete=models.CASCADE, related_name="acoes")
+    acao = models.CharField(max_length=12, choices=ACOES_CONFIRMACAO)
+    em = models.DateTimeField(auto_now_add=True)
+
+    objects = LojaIsolationManager()
+
+    class Meta:
+        verbose_name = "Ação de confirmação"
+        ordering = ["em"]
+
+
+ORIGENS_RELATORIO = (("automatico", "Automático"), ("manual", "Enviar agora"), ("reenvio", "Reenvio"))
+
+
+class RelatorioEnviado(LojaIsolationMixin, models.Model):
+    """Histórico de cada relatório enviado. O PDF não fica guardado: é gerado de novo com o mesmo período e indicadores."""
+
+    pessoa = models.ForeignKey(PessoaMonitorada, on_delete=models.CASCADE, related_name="relatorios_enviados")
+    agendamento = models.ForeignKey(EnvioRelatorio, on_delete=models.SET_NULL, null=True, blank=True, related_name="historico")
+    origem = models.CharField(max_length=10, choices=ORIGENS_RELATORIO, default="automatico")
+    periodicidade = models.CharField(max_length=10, choices=PERIODICIDADES)
+    desde = models.DateTimeField()
+    ate = models.DateTimeField()
+    indicadores = models.JSONField(default=list, blank=True)
+    gerado_em = models.DateTimeField(auto_now_add=True)
+    usuario = models.CharField(max_length=150, blank=True, default="")
+    reenvio_de = models.ForeignKey("self", on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
+    teste = models.BooleanField(default=False)
+
+    objects = LojaIsolationManager()
+
+    class Meta:
+        verbose_name = "Relatório enviado"
+        ordering = ["-gerado_em"]
+
+
+class RelatorioEnvio(LojaIsolationMixin, models.Model):
+    """Uma tarefa por relatório + contato + canal (mesma lógica dos alertas, em fila própria)."""
+
+    relatorio = models.ForeignKey(RelatorioEnviado, on_delete=models.CASCADE, related_name="itens")
+    contato = models.ForeignKey(ContatoAlerta, on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
+    contato_nome = models.CharField(max_length=120)
+    canal = models.CharField(max_length=10)
+    destino = models.CharField(max_length=254)
+    estado = models.CharField(max_length=10, choices=ESTADOS_ENVIO, default="aguardando", db_index=True)
+    tentativas = models.PositiveSmallIntegerField(default=0)
+    historico = models.JSONField(default=list, blank=True)
+    erro = models.CharField(max_length=300, blank=True, default="")
+    proxima_tentativa_em = models.DateTimeField(null=True, blank=True, db_index=True)
+    enviado_em = models.DateTimeField(null=True, blank=True)
+    provedor_id = models.CharField(max_length=120, blank=True, default="")
+
+    objects = LojaIsolationManager()
+
+    class Meta:
+        verbose_name = "Envio de relatório"
+        ordering = ["id"]
+        constraints = [models.UniqueConstraint(fields=["relatorio", "contato", "canal"], name="saude_relatorio_envio_unico")]

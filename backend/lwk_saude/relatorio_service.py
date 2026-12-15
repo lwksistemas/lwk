@@ -136,7 +136,7 @@ def _bateria(pareados) -> str:
     return " · ".join(partes) or "—"
 
 
-def html_relatorio(loja, pessoa, resumo, indicadores=None) -> str:
+def html_relatorio(loja, pessoa, resumo, indicadores=None, quedas=None) -> str:
     """indicadores: tipos de medição que entram no relatório (vazio ou None = todos)."""
     if indicadores:
         resumo = {**resumo, "tipos": [t for t in resumo["tipos"] if t["tipo"] in indicadores]}
@@ -178,8 +178,80 @@ def html_relatorio(loja, pessoa, resumo, indicadores=None) -> str:
 {_linhas_tipos(resumo)}</table>
 <div class="nota">Intervalo típico: tempo mais comum entre duas medições. Atraso até o LWK: tempo entre a medição no relógio e a chegada ao servidor (mediana).</div>
 {_tabela_dias(resumo, colunas)}
+{_secao_quedas(quedas)}
 <div class="rodape-aviso">{_e(AVISO)}</div>
 </div></body></html>"""
+
+
+FORA_DA_JANELA = "Ocorrência recebida fora da janela de notificação automática."
+PRAZO_EXCEDIDO = "Notificação não enviada — prazo de envio excedido."
+
+
+def quedas_do_periodo(pessoa, desde, ate) -> list[dict]:
+    """Possíveis quedas pelo horário ORIGINAL da ocorrência, com atraso, localização e situação da notificação.
+    Testes controlados ([TESTE]) ficam de fora."""
+    from .models import Ocorrencia
+
+    saida = []
+    for o in Ocorrencia.objects.filter(pessoa=pessoa, tipo="queda", referencia_em__gte=desde, referencia_em__lte=ate).order_by("referencia_em"):
+        alertas = list(o.alertas.all().order_by("criado_em"))
+        principal = next((a for a in alertas if a.tipo in ("queda", "queda_atrasada", "queda_historica")), None)
+        if principal is not None and (principal.contexto or {}).get("teste"):
+            continue
+        local = {}
+        for a in alertas:
+            local = (a.contexto or {}).get("localizacao") or local
+        tipo = o.dados.get("tipo_alerta") or (principal.tipo if principal else "")
+        if tipo == "queda_historica":
+            situacao = FORA_DA_JANELA
+        elif principal is None:
+            situacao = "Não registrado"
+        else:
+            estados = list(principal.notificacoes.values_list("estado", flat=True))
+            aceitos = sum(1 for e in estados if e in ("enviado", "entregue", "lido"))
+            if aceitos:
+                situacao = f"Notificação enviada ({aceitos} de {len(estados)} envios aceitos pelo provedor)"
+            elif estados and all(e == "expirado" for e in estados):
+                situacao = PRAZO_EXCEDIDO
+            elif estados:
+                situacao = "Notificação não enviada (falha ou cancelamento)"
+            elif principal.envios:
+                situacao = "Notificação enviada (registro anterior ao detalhamento)"
+            else:
+                situacao = "Sem envio (nenhum contato ativo)"
+        atraso = (o.aberta_em - o.referencia_em).total_seconds() if o.referencia_em else None
+        saida.append({
+            "ocorrencia": o.referencia_em,
+            "recebido": o.aberta_em,
+            "atraso_min": round(atraso / 60) if atraso is not None and atraso >= 0 else None,
+            "local": local.get("endereco") or ("posição sem endereço" if local.get("mapa") else ""),
+            "local_antiga": bool(local.get("posicao_antiga")),
+            "situacao": situacao,
+        })
+    return saida
+
+
+def _secao_quedas(quedas) -> str:
+    if quedas is None:
+        return ""
+    if not quedas:
+        return '<h2>Possíveis quedas</h2><div class="nota">Nenhuma possível queda registrada no período.</div>'
+    linhas = []
+    for q in quedas:
+        atraso = "—" if q["atraso_min"] is None else ("menos de 1 min" if q["atraso_min"] < 1 else _duracao(q["atraso_min"]))
+        local = q["local"] or "Não registrada"
+        if q["local"] and q["local_antiga"]:
+            local = f"Última localização conhecida: {local}"
+        classe = ' class="fora"' if q["situacao"] in (FORA_DA_JANELA, PRAZO_EXCEDIDO) else ""
+        linhas.append(
+            f'<tr><td class="n">{_e(_data_hora(q["ocorrencia"].isoformat()))}</td><td>{_e(_data_hora(q["recebido"].isoformat()))}</td>'
+            f"<td>{_e(atraso)}</td><td>{_e(local)}</td><td{classe}>{_e(q['situacao'])}</td></tr>"
+        )
+    return (
+        '<h2>Possíveis quedas</h2><table class="t"><tr><th>Ocorrência (horário original)</th><th>Recebida pelo sistema</th>'
+        "<th>Atraso</th><th>Localização</th><th>Notificação</th></tr>" + "".join(linhas) + "</table>"
+        '<div class="nota">Quedas recebidas com atraso ficam no histórico e não representam a situação atual da pessoa.</div>'
+    )
 
 
 def _tabela_dias(resumo, colunas) -> str:
@@ -215,4 +287,10 @@ def nome_arquivo(pessoa, desde, ate) -> str:
 def gerar_pdf(loja, pessoa, resumo, indicadores=None) -> bytes:
     from weasyprint import HTML
 
-    return HTML(string=html_relatorio(loja, pessoa, resumo, indicadores)).write_pdf()
+    from django.utils.dateparse import parse_datetime
+
+    quedas = None
+    if not indicadores or "quedas" in indicadores:
+        desde, ate = parse_datetime(resumo["desde"]), parse_datetime(resumo["ate"])
+        quedas = quedas_do_periodo(pessoa, desde, ate)
+    return HTML(string=html_relatorio(loja, pessoa, resumo, indicadores, quedas)).write_pdf()

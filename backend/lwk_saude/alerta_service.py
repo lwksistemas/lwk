@@ -150,6 +150,7 @@ def _contexto(pessoa, extra: dict, ocorrencia) -> dict:
         "limites": {c: getattr(pessoa, c, None) for c in CAMPOS_LIMITE},
         "dispositivo": origem,
         "localizacao": {c: _json(extra[c]) for c in CAMPOS_LOCAL if extra.get(c) not in (None, "")},
+        "dispositivo_ids": list(extra.get("dispositivo_ids") or []),
         "teste": bool(extra.get("teste")),
     }
 
@@ -219,7 +220,7 @@ def _alertas_bateria(pessoa, agora):
             if tipo == "bateria_celular" and d.tipo == "relogio":
                 continue
             ja_avisou = getattr(d, flag)
-            extra = {"dispositivo": _nome_aparelho(d, "relogio" if tipo == "bateria_relogio" else "celular")}
+            extra = {"dispositivo": _nome_aparelho(d, "relogio" if tipo == "bateria_relogio" else "celular"), "dispositivo_ids": [d.id]}
             recente = agora - em <= BATERIA_VALIDA
             if ja_avisou and nivel >= min(pessoa.bateria_minima + MARGEM_BATERIA, 100):
                 # Voltou acima do limite (com margem): avisa que normalizou.
@@ -271,7 +272,7 @@ def _alertas_comunicacao(pessoa, agora):
             qual = "relogio" if d.tipo == "relogio" else "celular"
             alertas.append((
                 "comunicacao_ok", qual, d.ultimo_contato_em, None,
-                {"aparelho": "relógio" if qual == "relogio" else "celular", "desde": d.sem_sinal_desde},
+                {"aparelho": "relógio" if qual == "relogio" else "celular", "desde": d.sem_sinal_desde, "dispositivo_ids": [d.id]},
             ))
             d.alerta_sem_sinal_enviado = False
             d.sem_sinal_desde = None
@@ -282,15 +283,19 @@ def _alertas_comunicacao(pessoa, agora):
     if len(dispositivos) > 1 and len(parados) == len(dispositivos):
         alertas.append((
             "sem_comunicacao", "", max(d.ultimo_contato_em for d in dispositivos), None,
-            {"celular_em": celular.ultimo_contato_em if celular else None, "relogio_em": relogio.ultimo_contato_em if relogio else None},
+            {
+                "celular_em": celular.ultimo_contato_em if celular else None,
+                "relogio_em": relogio.ultimo_contato_em if relogio else None,
+                "dispositivo_ids": [d.id for d in dispositivos],
+            },
         ))
     else:
         for d in novos:
             if d.tipo == "relogio":
                 bateria = f"{d.bateria_relogio}% em {data_hora(d.bateria_relogio_em)}" if d.bateria_relogio is not None else ""
-                alertas.append(("relogio_sem_sinal", "", d.ultimo_contato_em, None, {"bateria": bateria, "outro": _situacao(celular, agora)}))
+                alertas.append(("relogio_sem_sinal", "", d.ultimo_contato_em, None, {"bateria": bateria, "outro": _situacao(celular, agora), "dispositivo_ids": [d.id]}))
             else:
-                alertas.append(("celular_sem_sinal", "", d.ultimo_contato_em, None, {"outro": _situacao(relogio, agora) if relogio else ""}))
+                alertas.append(("celular_sem_sinal", "", d.ultimo_contato_em, None, {"outro": _situacao(relogio, agora) if relogio else "", "dispositivo_ids": [d.id]}))
     for d in novos:
         d.alerta_sem_sinal_enviado = True
         d.sem_sinal_desde = d.ultimo_contato_em

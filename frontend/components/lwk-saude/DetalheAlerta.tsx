@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { ExternalLink, Mail, MessageCircle, X } from "lucide-react";
+import { CircleCheck, ExternalLink, Mail, MessageCircle, RotateCw, X } from "lucide-react";
 import { AlertaDetalheAPI, mensagemErro, type AlertaDetalhe, type EnvioDetalhe } from "@/lib/lwk-saude-api";
 
 const NAO = "Não registrado";
@@ -52,8 +52,16 @@ function Linha({ rotulo, valor }: { rotulo: string; valor: React.ReactNode }) {
 
 function Envio({ e }: { e: EnvioDetalhe }) {
   const Icone = e.canal === "whatsapp" ? MessageCircle : Mail;
+  const [ver, setVer] = useState(false);
   return (
     <li className="rounded-xl border border-[#E2E8EC] p-3 text-sm">
+      {e.sequencia ? (
+        <p className="mb-1 text-xs font-semibold text-indigo-800">
+          🔁 Reenvio {e.sequencia}
+          {e.reenvio_por ? ` · por ${e.reenvio_por}` : ""}
+          {e.motivo_reenvio ? ` · motivo: ${e.motivo_reenvio}` : ""}
+        </p>
+      ) : null}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="inline-flex items-center gap-1.5 font-semibold">
           <Icone size={15} className={e.canal === "whatsapp" ? "text-emerald-700" : "text-sky-700"} />
@@ -71,7 +79,88 @@ function Envio({ e }: { e: EnvioDetalhe }) {
         <p className="sm:col-span-2">Id no provedor: <b className="break-all font-mono">{e.provedor_id ?? NAO}</b></p>
       </dl>
       {e.erro ? <p className="mt-2 rounded-lg bg-red-50 px-2 py-1 text-xs text-red-800">{e.erro}</p> : null}
+      {e.mensagem ? (
+        <>
+          <button type="button" onClick={() => setVer((v) => !v)} className="mt-2 text-xs font-semibold text-[#0F766E] underline">
+            {ver ? "Ocultar texto enviado" : "Ver texto enviado a este contato"}
+          </button>
+          {ver ? <pre className="mt-1 whitespace-pre-wrap rounded-lg bg-[#F3F6F8] p-2 text-xs">{e.mensagem}</pre> : null}
+        </>
+      ) : null}
     </li>
+  );
+}
+
+function Reenviar({ d, aoReenviar }: { d: AlertaDetalhe; aoReenviar: (novo: AlertaDetalhe) => void }) {
+  const [contato, setContato] = useState<number | "">("");
+  const [canais, setCanais] = useState<string[]>([]);
+  const [motivo, setMotivo] = useState("");
+  const [erro, setErro] = useState("");
+  const [enviando, setEnviando] = useState(false);
+  const opcao = d.pode_reenviar.find((c) => c.contato_id === contato);
+  const incerto = d.envios.some((e) => e.estado === "incerto" && e.contato === opcao?.nome && canais.includes(e.canal));
+
+  async function enviar() {
+    if (!opcao) return;
+    const canalTxt = canais.map((c) => (c === "whatsapp" ? "WhatsApp" : "e-mail")).join(" e ");
+    const aviso = incerto ? "\n\nATENÇÃO: o envio anterior ficou incerto e a mensagem pode ter chegado. Reenviar pode duplicar." : "";
+    if (!window.confirm(`Reenviar este alerta para ${opcao.nome} por ${canalTxt}?\n\nA mensagem sai marcada como reenvio, com o horário original da ocorrência.${aviso}`)) return;
+    setEnviando(true);
+    setErro("");
+    try {
+      aoReenviar(await AlertaDetalheAPI.reenviar(d.id, { contato_id: opcao.contato_id, canais, motivo, aceitar_risco: incerto }));
+      setContato("");
+      setCanais([]);
+      setMotivo("");
+    } catch (e) {
+      setErro(mensagemErro(e, "Não foi possível reenviar."));
+    } finally {
+      setEnviando(false);
+    }
+  }
+
+  if (!d.pode_reenviar.length) return <p className="text-sm text-gray-500">Nenhum contato ativo recebe os alertas desta pessoa.</p>;
+  return (
+    <div className="space-y-3 rounded-xl border border-[#E2E8EC] p-3">
+      <label className="block text-sm">
+        <span className="text-gray-700">Contato</span>
+        <select
+          className="mt-1 min-h-[44px] w-full rounded-xl border border-[#E2E8EC] bg-white px-3 text-sm"
+          value={contato}
+          onChange={(e) => {
+            setContato(e.target.value ? Number(e.target.value) : "");
+            setCanais([]);
+          }}
+        >
+          <option value="">Escolha…</option>
+          {d.pode_reenviar.map((c) => <option key={c.contato_id} value={c.contato_id}>{c.nome}</option>)}
+        </select>
+      </label>
+      {opcao ? (
+        <div className="flex flex-wrap gap-2 text-sm">
+          {(["whatsapp", "email"] as const).filter((c) => opcao[c]).map((c) => (
+            <label key={c} className="inline-flex min-h-[44px] items-center gap-2 rounded-xl px-3 ring-1 ring-[#E2E8EC]">
+              <input type="checkbox" checked={canais.includes(c)} onChange={() => setCanais((l) => (l.includes(c) ? l.filter((x) => x !== c) : [...l, c]))} />
+              {c === "whatsapp" ? "WhatsApp" : "E-mail"}
+            </label>
+          ))}
+        </div>
+      ) : null}
+      <label className="block text-sm">
+        <span className="text-gray-700">Motivo do reenvio</span>
+        <input className="mt-1 min-h-[44px] w-full rounded-xl border border-[#E2E8EC] px-3 text-sm" value={motivo} onChange={(e) => setMotivo(e.target.value)} maxLength={300} placeholder="Ex.: o familiar não recebeu" />
+      </label>
+      {incerto ? <p className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-900">O envio anterior ficou incerto: a mensagem pode ter chegado. Reenviar pode duplicar.</p> : null}
+      {erro ? <p className="rounded-lg bg-red-50 px-3 py-2 text-xs text-red-800">{erro}</p> : null}
+      <button
+        type="button"
+        onClick={enviar}
+        disabled={!opcao || !canais.length || motivo.trim().length < 3 || enviando}
+        className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-[#0F766E] px-4 text-sm font-semibold text-white disabled:opacity-50"
+      >
+        <RotateCw size={15} /> {enviando ? "Reenviando…" : "Reenviar mensagem"}
+      </button>
+    </div>
   );
 }
 
@@ -194,6 +283,53 @@ export function DetalheAlerta({ id, aoFechar }: { id: number; aoFechar: () => vo
               <p className="mt-2 text-xs text-gray-500">
                 “Aceito pelo provedor” não é entrega. “Entregue” e “Lido” só aparecem com confirmação do WhatsApp. No e-mail não há confirmação de caixa de entrada.
               </p>
+            </section>
+
+            <section>
+              <h3 className="mb-2 flex items-center gap-1.5 font-semibold text-[#0F766E]"><CircleCheck size={16} /> Confirmação pelos familiares</h3>
+              {d.confirmacoes.length ? (
+                <ul className="space-y-2 text-sm">
+                  {d.confirmacoes.map((c) => (
+                    <li key={c.id} className="rounded-xl border border-[#E2E8EC] p-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <b>{c.contato}</b>
+                        {c.revogado_em ? (
+                          <span className="text-xs text-gray-500">Link desativado em {dataHora(c.revogado_em, false)}</span>
+                        ) : (
+                          <button
+                            type="button"
+                            className="text-xs font-semibold text-red-700 underline"
+                            onClick={async () => {
+                              if (!window.confirm(`Desativar o link de confirmação de ${c.contato}?`)) return;
+                              await AlertaDetalheAPI.revogarConfirmacao(c.id);
+                              setD(await AlertaDetalheAPI.obter(d.id));
+                            }}
+                          >
+                            Desativar link
+                          </button>
+                        )}
+                      </div>
+                      {c.acoes.length ? (
+                        <ul className="mt-1 text-xs text-gray-700">
+                          {c.acoes.map((a, i) => <li key={i}>{dataHora(a.em)} — {a.nome}</li>)}
+                        </ul>
+                      ) : (
+                        <p className="mt-1 text-xs text-gray-500">Sem resposta. Link válido até {dataHora(c.expira_em, false)}.</p>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="text-sm text-gray-500">Este alerta não tem link de confirmação (só os alertas de saúde e segurança têm).</p>
+              )}
+              <p className="mt-2 text-xs text-gray-500">
+                A confirmação é feita pelo link enviado ao contato. Ela não encerra o alerta e não prova a identidade de quem respondeu (o link pode ser encaminhado).
+              </p>
+            </section>
+
+            <section>
+              <h3 className="mb-2 flex items-center gap-1.5 font-semibold text-[#0F766E]"><RotateCw size={16} /> Reenviar mensagem</h3>
+              <Reenviar d={d} aoReenviar={setD} />
             </section>
 
             <section>

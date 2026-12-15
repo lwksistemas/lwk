@@ -144,7 +144,7 @@ def _alertas_por_dia(pessoa, desde, ate) -> dict:
     from .models import AlertaEnviado
 
     contagem = Counter()
-    for criado in AlertaEnviado.objects.filter(pessoa=pessoa, criado_em__gte=desde, criado_em__lte=ate).exclude(tipo__in=NAO_CONTAM_COMO_ALERTA).values_list("criado_em", flat=True):
+    for criado in AlertaEnviado.objects.filter(pessoa=pessoa, criado_em__gte=desde, criado_em__lte=ate).exclude(tipo__in=NAO_CONTAM_COMO_ALERTA).exclude(contexto__teste=True).values_list("criado_em", flat=True):
         contagem[timezone.localtime(criado).date()] += 1
     return contagem
 
@@ -418,7 +418,7 @@ def painel(pessoas: list[PessoaMonitorada]) -> list[dict]:
 
     alertas_24h = Counter(
         AlertaEnviado.objects.filter(pessoa_id__in=ids, criado_em__gte=timezone.now() - timedelta(hours=24))
-        .exclude(tipo__in=NAO_CONTAM_COMO_ALERTA)
+        .exclude(tipo__in=NAO_CONTAM_COMO_ALERTA).exclude(contexto__teste=True)
         .values_list("pessoa_id", flat=True),
     )
     desde = timezone.now() - timedelta(hours=24)

@@ -455,6 +455,10 @@ export type EnvioDetalhe = {
   proxima_tentativa_em: string | null;
   provedor_id: string | null;
   erro: string | null;
+  sequencia: number;
+  reenvio_por: string | null;
+  motivo_reenvio: string | null;
+  mensagem: string | null;
   criado_em: string | null;
   enviado_em: string | null;
   entregue_em: string | null;
@@ -491,6 +495,15 @@ export type AlertaDetalhe = {
   envios_antigos: EnvioAlerta[];
   linha_do_tempo: { etapa: string; em: string | null; fora_de_ordem?: boolean }[];
   horario_inconsistente: boolean;
+  confirmacoes: {
+    id: number;
+    contato: string;
+    criado_em: string;
+    expira_em: string;
+    revogado_em: string | null;
+    acoes: { acao: string; nome: string; em: string }[];
+  }[];
+  pode_reenviar: { contato_id: number; nome: string; whatsapp: boolean; email: boolean }[];
   tempos: Record<
     "ocorrencia_ate_servidor" | "aparelho_ate_servidor" | "processamento" | "espera_na_fila" | "aceitacao_provedor" | "ate_entrega" | "ate_leitura" | "total_ate_entrega",
     number | null
@@ -499,4 +512,53 @@ export type AlertaDetalhe = {
 
 export const AlertaDetalheAPI = {
   obter: async (id: number) => (await apiClient.get<AlertaDetalhe>(`${BASE}/alertas/${id}/`)).data,
+  reenviar: async (id: number, dados: { contato_id: number; canais: string[]; motivo: string; aceitar_risco?: boolean }) =>
+    (await apiClient.post<AlertaDetalhe>(`${BASE}/alertas/${id}/reenviar/`, dados)).data,
+  revogarConfirmacao: async (id: number) => (await apiClient.post(`${BASE}/confirmacoes/${id}/revogar/`)).data,
+};
+
+export type RelatorioHistorico = {
+  id: number;
+  pessoa: string;
+  origem: "automatico" | "manual" | "reenvio";
+  tipo: string;
+  desde: string;
+  ate: string;
+  indicadores: string[];
+  gerado_em: string;
+  usuario: string | null;
+  reenvio_de: number | null;
+  itens: {
+    contato: string;
+    canal: "whatsapp" | "email";
+    destino: string;
+    estado: string;
+    estado_nome: string;
+    tentativas: number;
+    enviado_em: string | null;
+    proxima_tentativa_em: string | null;
+    erro: string | null;
+  }[];
+};
+
+export const RelatorioHistoricoAPI = {
+  listar: async (pessoaId: number) => (await apiClient.get<RelatorioHistorico[]>(`${BASE}/pessoas/${pessoaId}/relatorios-enviados/`)).data,
+  reenviar: async (id: number) => (await apiClient.post<RelatorioHistorico>(`${BASE}/relatorios-enviados/${id}/reenviar/`)).data,
+  /** Abre (ver) ou baixa o PDF gerado de novo com o mesmo período e indicadores. */
+  pdf: async (id: number, ver: boolean) => {
+    const resposta = await apiClient.get<Blob>(`${BASE}/relatorios-enviados/${id}/pdf/`, { params: ver ? { ver: 1 } : {}, responseType: "blob" });
+    const url = URL.createObjectURL(resposta.data);
+    if (ver) {
+      window.open(url, "_blank", "noopener");
+    } else {
+      const disposicao = String(resposta.headers?.["content-disposition"] ?? "");
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = disposicao.match(/filename="?([^";]+)"?/)?.[1] ?? `relatorio_${id}.pdf`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+    }
+    setTimeout(() => URL.revokeObjectURL(url), 30000);
+  },
 };

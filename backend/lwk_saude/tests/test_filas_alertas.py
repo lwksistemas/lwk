@@ -299,3 +299,20 @@ class VigiaAvisoTests(SimpleTestCase):
             r = self.v.rodar(0)
         self.assertEqual(sinais, [False])
         self.assertEqual(len(r["problemas"]), 1)
+
+
+class TentativasComFalhaTests(SimpleTestCase):
+    def test_historico_antigo_recuperado_conta(self):
+        e = SimpleNamespace(estado="enviado", historico=[{"em": "x", "ok": False, "erro": "e"}] * 3 + [{"em": "y", "ok": True}])
+        self.assertEqual(es.tentativas_com_falha(e), 3)
+
+    def test_cancelamento_sem_inicio_nao_conta_em_tarefa_cancelada(self):
+        e = SimpleNamespace(estado="cancelado", historico=[{"em": "x", "ok": False, "erro": "Contato desativado."}])
+        self.assertEqual(es.tentativas_com_falha(e), 0)
+
+    def test_reenvio_e_webhook_nao_contam(self):
+        e = SimpleNamespace(estado="entregue", historico=[
+            {"em": "a", "acao": "reenvio solicitado"}, {"inicio": "b", "em": "b", "ok": False, "erro": "x"},
+            {"inicio": "c", "em": "c", "ok": True}, {"em": "d", "evento": "DELIVERY_ACK", "origem": "webhook"},
+        ])
+        self.assertEqual(es.tentativas_com_falha(e), 1)

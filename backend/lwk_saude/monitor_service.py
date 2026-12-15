@@ -22,7 +22,7 @@ from django.utils import timezone
 
 from core.q_cluster_settings import filas_lwk_saude
 
-from .entrega_service import CRITICOS
+from .entrega_service import CRITICOS, tentativas_com_falha
 from .models import AlertaEnviado, ConfirmacaoAcao, EnvioNotificacao
 
 # Fila sem batimento há mais que isso: processos parados.
@@ -158,7 +158,7 @@ def _coletar(agora, desde) -> dict:
         if e.entregue_em:
             ate_entrega.append(max(0.0, (e.entregue_em - base).total_seconds()))
     for e in periodo.filter(estado__in=("enviado", "entregue", "lido")).only("historico", "estado"):
-        if any(h.get("ok") is False for h in (e.historico or []) if "inicio" in h):
+        if tentativas_com_falha(e):
             if e.estado in ("entregue", "lido"):
                 recuperadas_entregues += 1
             else:

@@ -145,7 +145,7 @@ ANTIGA = 7  # dias: só a idade; a situação final é outra coisa
 def _falhas_lwk_saude(db_name, desde, agora) -> list[dict]:
     """Falhas de envio do LWK Saúde pela tarefa (EnvioNotificacao): sabe se recuperou e se entregou.
     Sem texto do alerta, sem nome, só o fim do telefone."""
-    from lwk_saude.entrega_service import grupo_prazo
+    from lwk_saude.entrega_service import grupo_prazo, tentativas_com_falha
     from lwk_saude.models import EnvioNotificacao
 
     linhas = []
@@ -158,11 +158,10 @@ def _falhas_lwk_saude(db_name, desde, agora) -> list[dict]:
         .order_by("-criado_em")[:2000]
     )
     for e in qs:
-        tent = [h for h in (e.historico or []) if "inicio" in h]
-        falhou_alguma = any(h.get("ok") is False for h in tent)
-        if not falhou_alguma and e.estado not in ("falhou", "incerto", "expirado"):
+        falhas = tentativas_com_falha(e)
+        if not falhas and e.estado not in ("falhou", "incerto", "expirado"):
             continue
-        erro = next((h.get("erro") for h in reversed(tent) if h.get("ok") is False), "") or e.erro
+        erro = next((h.get("erro") for h in reversed(e.historico or []) if h.get("ok") is False and not h.get("acao")), "") or e.erro
         motivo = _motivo_falha({"error": erro})
         if e.estado in ("enviado", "entregue", "lido"):
             situacao = "recuperada_entregue" if e.estado in ("entregue", "lido") else "recuperada_aceita"
@@ -182,7 +181,7 @@ def _falhas_lwk_saude(db_name, desde, agora) -> list[dict]:
             "mensagem_id": f"…{e.provedor_id[-6:]}" if e.provedor_id else None,
             "codigo": _codigo_falha(motivo),
             "motivo": motivo,
-            "tentativas": len(tent) or e.tentativas,
+            "tentativas": e.tentativas or falhas,
             "proxima_tentativa": e.proxima_tentativa_em.isoformat() if e.estado == "aguardando" and e.proxima_tentativa_em else None,
             "situacao": situacao,
             "recuperada": situacao.startswith("recuperada"),
@@ -273,6 +272,7 @@ def _qualidade_lwk_saude(db_name, desde) -> dict:
     """Mensagens únicas e situação final pelas tarefas do LWK Saúde (há recibo de entrega/leitura)."""
     from django.db.models import Count, Q
 
+    from lwk_saude.entrega_service import tentativas_com_falha
     from lwk_saude.models import EnvioNotificacao
     from lwk_saude.monitor_service import _percentis
 
@@ -294,7 +294,7 @@ def _qualidade_lwk_saude(db_name, desde) -> dict:
             aceite.append(max(0.0, (e.enviado_em - e.criado_em).total_seconds()))
         if e.entregue_em:
             entrega.append(max(0.0, (e.entregue_em - e.criado_em).total_seconds()))
-        if any(h.get("ok") is False for h in (e.historico or []) if "inicio" in h):
+        if tentativas_com_falha(e):
             if e.estado in ("entregue", "lido"):
                 rec_entregues += 1
             else:

@@ -285,6 +285,21 @@ def _md(texto: str) -> str:
     return _md_html(texto)
 
 
+def tentativas_com_falha(envio) -> int:
+    """Tentativas que falharam antes do resultado atual (histórico novo ou antigo).
+
+    Entradas de reenvio manual não contam. Numa tarefa que acabou aceita/entregue, todo registro
+    de falha anterior é uma tentativa (cancelamento e expiração encerram a tarefa).
+    """
+    n = 0
+    for h in envio.historico or []:
+        if h.get("acao") or h.get("origem") == "webhook" or h.get("ok") is not False:
+            continue
+        if "inicio" in h or envio.estado in ("enviado", "entregue", "lido"):
+            n += 1
+    return n
+
+
 def _trava(chave: str, ttl: int) -> bool:
     """cache.add que não derruba o envio se o Redis cair: sem Redis, segue (risco de duplicar < risco de não avisar)."""
     from .filas import marcar_falha_redis, redis_em_pausa

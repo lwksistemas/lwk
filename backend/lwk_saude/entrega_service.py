@@ -33,6 +33,41 @@ CARENCIA = timedelta(seconds=45)
 DEFINITIVOS = ("inválido", "invalido", "plano", "não permite", "sem whatsapp", "sem e-mail")
 
 
+# Ordem dos estados: um evento antigo (ou repetido) nunca volta um estado mais avançado.
+ORDEM = {"aguardando": 0, "enviando": 1, "incerto": 1, "enviado": 2, "entregue": 3, "lido": 4}
+# Status da Evolution (texto ou número do Baileys) -> estado.
+STATUS_EVOLUTION = {
+    "SERVER_ACK": "enviado", "2": "enviado",
+    "DELIVERY_ACK": "entregue", "3": "entregue",
+    "READ": "lido", "4": "lido", "PLAYED": "lido", "5": "lido",
+}
+PRAZO_EXCEDIDO = "Notificação não enviada — prazo de envio excedido."
+
+
+def rotulo_estado(envio_ou_estado, canal: str = "", tentativas: int = 0, erro: str = "") -> str:
+    """Nome da situação para a tela. Fonte única (lista, detalhe e histórico de relatórios)."""
+    if not isinstance(envio_ou_estado, str):
+        e = envio_ou_estado
+        return rotulo_estado(e.estado, e.canal, e.tentativas, e.erro)
+    estado = envio_ou_estado
+    if estado == "aguardando":
+        return "Aguardando nova tentativa" if tentativas else "Aguardando envio"
+    if estado == "enviando":
+        return "Processando"
+    if estado == "enviado":
+        # Aceitar não é entregar: no e-mail não há confirmação de caixa de entrada.
+        return "Aceito pelo servidor de e-mail" if canal == "email" else "Aceito pelo provedor"
+    if estado == "falhou":
+        return "Falha definitiva" if canal == "email" else "Falha no envio"
+    return {
+        "entregue": "Entregue",
+        "lido": "Lido",
+        "cancelado": "Cancelado",
+        "expirado": "Não enviada — prazo de envio excedido",
+        "incerto": "Envio incerto",
+    }.get(estado, estado)
+
+
 def _definitivo(erro: str) -> bool:
     texto = (erro or "").lower()
     return any(p in texto for p in DEFINITIVOS)
@@ -112,7 +147,10 @@ def _tentar(loja, envio: EnvioNotificacao, config) -> None:
             return
         motivo = "Expirou na fila: o alerta ficou antigo demais para ser enviado." if _expirado(envio, agora) else _autorizado(envio)
         if motivo:
-            envio.estado, envio.erro, envio.proxima_tentativa_em = "cancelado", motivo[:300], None
+            envio.estado = "expirado" if motivo.startswith("Expirou") else "cancelado"
+            if envio.estado == "expirado":
+                motivo = PRAZO_EXCEDIDO
+            envio.erro, envio.proxima_tentativa_em = motivo[:300], None
             envio.historico = [*envio.historico, {"em": agora.isoformat(), "ok": False, "erro": motivo}]
             envio.save(update_fields=["estado", "erro", "proxima_tentativa_em", "historico"])
             return
@@ -120,12 +158,24 @@ def _tentar(loja, envio: EnvioNotificacao, config) -> None:
         envio.estado, envio.tentativas, envio.proxima_tentativa_em = "enviando", envio.tentativas + 1, agora
         envio.save(update_fields=["estado", "tentativas", "proxima_tentativa_em", "destino"])
         alerta = envio.alerta
+        resposta = None
         if envio.canal == "whatsapp":
-            ok, erro = _enviar_whatsapp(config, envio.destino, alerta.mensagem)
+            from whatsapp.services import ultima_resposta_evolution
+
+            marca = ultima_resposta_evolution.set(None)
+            try:
+                ok, erro = _enviar_whatsapp(config, envio.destino, alerta.mensagem)
+                resposta = ultima_resposta_evolution.get()
+            finally:
+                ultima_resposta_evolution.reset(marca)
         else:
             ok, erro = _enviar_email(envio.destino, _assunto(alerta), alerta.mensagem, alerta.mensagem_html or None)
         fim = timezone.now()
-        envio.historico = [*envio.historico, {"em": fim.isoformat(), "ok": bool(ok), "erro": erro or ""}]
+        envio.historico = [*envio.historico, {"inicio": agora.isoformat(), "em": fim.isoformat(), "ok": bool(ok), "erro": erro or ""}]
+        if ok and resposta:
+            chave = (resposta.get("resposta") or {}).get("key") if isinstance(resposta.get("resposta"), dict) else None
+            envio.provedor_id = str((chave or {}).get("id") or "")[:120]
+            envio.instancia = str(resposta.get("instancia") or "")[:80]
         if ok:
             envio.estado, envio.erro, envio.enviado_em, envio.proxima_tentativa_em = "enviado", "", fim, None
         elif _definitivo(erro) or envio.tentativas > len(ESPERAS):
@@ -133,7 +183,7 @@ def _tentar(loja, envio: EnvioNotificacao, config) -> None:
         else:
             envio.estado, envio.erro = "aguardando", (erro or "Falha temporária.")[:300]
             envio.proxima_tentativa_em = fim + ESPERAS[envio.tentativas - 1]
-        envio.save(update_fields=["estado", "erro", "enviado_em", "proxima_tentativa_em", "historico"])
+        envio.save(update_fields=["estado", "erro", "enviado_em", "proxima_tentativa_em", "historico", "provedor_id", "instancia"])
     except Exception:
         logger.exception("LWK Saúde: envio %s falhou de forma inesperada", envio.id)
     finally:
@@ -149,6 +199,7 @@ def atualizar_resumo(alerta: AlertaEnviado) -> None:
             "ok": e.estado in ("enviado", "entregue", "lido"),
             "erro": e.erro,
             "estado": e.estado,
+            "estado_nome": rotulo_estado(e),
             "tentativas": e.tentativas,
         }
         for e in alerta.notificacoes.order_by("canal", "id")
@@ -205,3 +256,61 @@ def reprocessar_pendentes() -> int:
         except Exception:
             logger.exception("LWK Saúde: reprocesso de envios falhou na loja %s", loja.id)
     return total
+
+
+# --- Confirmação de entrega (webhook messages.update da Evolution) ---------------------------
+
+def status_whatsapp(loja_id: int, instancia: str, data: dict, data_hora=None) -> bool:
+    """Atualiza o envio pelo status que a Evolution mandou. True se mudou algo.
+
+    - Autenticidade: a view do webhook já validou a chave; aqui só aceita contas LWK Saúde.
+    - Isolamento: procura o id só dentro da conta da instância (e confere a instância gravada no envio).
+    - Duplicado / fora de ordem: só avança (ORDEM); evento igual ou anterior não muda nada.
+    """
+    from django.utils.dateparse import parse_datetime
+    from superadmin.models import Loja
+
+    from .dispositivo_service import contexto_da_loja
+    from .permissions import loja_e_saude
+
+    chave = data.get("key") if isinstance(data.get("key"), dict) else {}
+    if chave.get("fromMe") is False or data.get("fromMe") is False:
+        return False
+    msg_id = str(data.get("keyId") or chave.get("id") or data.get("messageId") or "").strip()
+    bruto = str(data.get("status") or (data.get("update") or {}).get("status") or "").strip().upper()
+    novo = STATUS_EVOLUTION.get(bruto)
+    if not msg_id or not novo and bruto != "ERROR":
+        return False
+    loja = Loja.objects.select_related("tipo_loja").filter(id=loja_id).first()
+    if loja is None or not loja_e_saude(loja):
+        return False
+    quando = None
+    if isinstance(data_hora, str):
+        quando = parse_datetime(data_hora)
+    quando = quando if quando and abs((timezone.now() - quando).total_seconds()) < 3600 else timezone.now()
+    with contexto_da_loja(loja):
+        envio = EnvioNotificacao.objects.select_related("alerta").filter(canal="whatsapp", provedor_id=msg_id).first()
+        if envio is None or (envio.instancia and instancia and envio.instancia != instancia):
+            return False
+        registro = {"em": quando.isoformat(), "evento": bruto, "origem": "webhook"}
+        if bruto == "ERROR":
+            # Erro depois de aceito só vale se ainda não foi entregue.
+            if ORDEM.get(envio.estado, 0) >= ORDEM["entregue"]:
+                return False
+            envio.estado, envio.erro = "falhou", "O WhatsApp informou erro na entrega."
+        elif ORDEM[novo] <= ORDEM.get(envio.estado, -1):
+            return False
+        else:
+            envio.estado = novo
+            if novo in ("enviado", "entregue", "lido") and not envio.enviado_em:
+                envio.enviado_em = quando
+            if novo in ("entregue", "lido") and not envio.entregue_em:
+                envio.entregue_em = quando
+            if novo == "lido":
+                envio.lido_em = quando
+            if envio.erro and novo in ("entregue", "lido"):
+                envio.erro = ""
+        envio.historico = [*envio.historico, registro]
+        envio.save(update_fields=["estado", "erro", "enviado_em", "entregue_em", "lido_em", "historico"])
+        atualizar_resumo(envio.alerta)
+        return True

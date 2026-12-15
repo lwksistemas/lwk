@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { CircleCheck, HeartPulse, MapPin, Wrench } from "lucide-react";
+import { DetalheAlerta } from "@/components/lwk-saude/DetalheAlerta";
 import { usePessoas } from "@/components/lwk-saude/EscolherPessoa";
 import { FiltroPeriodo } from "@/components/lwk-saude/pessoa/FiltroPeriodo";
 import { quando } from "@/components/lwk-saude/pessoa/situacao";
@@ -69,6 +70,7 @@ export default function AlertasSaudePage() {
   const [pagina, setPagina] = useState(1);
   const [dados, setDados] = useState<Paginado<AlertaSaude> | null>(null);
   const [erro, setErro] = useState("");
+  const [aberto, setAberto] = useState<number | null>(null);
 
   const filtros = useMemo(
     () => ({
@@ -111,7 +113,10 @@ export default function AlertasSaudePage() {
       celular: "titulo",
       render: (a) => (
         <span className="flex flex-col">
-          <span className="font-semibold">{a.tipo_nome}</span>
+          <span className="font-semibold">
+            {a.teste ? <span className="mr-1 rounded bg-indigo-100 px-1.5 py-0.5 text-[10px] text-indigo-800">TESTE</span> : null}
+            {a.tipo_nome}
+          </span>
           <Link href={`/loja/${slug}/lwk-saude/pessoas/${a.pessoa_id}`} className="text-xs text-[#0F766E] hover:underline">{a.pessoa}</Link>
         </span>
       ),
@@ -137,7 +142,7 @@ export default function AlertasSaudePage() {
           <span className={`w-fit rounded-full px-2 py-0.5 text-xs font-semibold ${SITUACOES[a.situacao].classe}`}>{SITUACOES[a.situacao].nome}</span>
           {a.envios.map((e, i) => (
             <span key={i} className="text-xs text-gray-600" title={e.erro}>
-              {e.contato} · {e.canal === "whatsapp" ? "WhatsApp" : "e-mail"} {e.ok ? "✓" : `✗ ${e.erro}`}
+              {e.contato} · {e.canal === "whatsapp" ? "WhatsApp" : "e-mail"}: {e.estado_nome ?? (e.ok ? "aceito" : `falhou ${e.erro}`)}
             </span>
           ))}
         </span>
@@ -192,10 +197,17 @@ export default function AlertasSaudePage() {
         </div>
       </div>
       {erro ? <p className="mb-4 rounded-xl bg-red-50 p-3 text-sm text-red-700">{erro}</p> : null}
-      <TabelaResponsiva colunas={colunas} itens={dados?.results ?? null} chave={(a) => a.id} vazio="Nenhum alerta com esses filtros." />
+      <TabelaResponsiva
+        colunas={colunas}
+        itens={dados?.results ?? null}
+        chave={(a) => a.id}
+        vazio="Nenhum alerta com esses filtros."
+        aoClicar={(a) => setAberto(a.id)}
+      />
       <p className="mt-2 text-xs text-gray-500">
-        “Enviado” = o WhatsApp e o e-mail aceitaram a mensagem. A confirmação de leitura pelo destinatário ainda não é verificada.
+        Toque no alerta para ver os detalhes e a linha do tempo. “Aceito” é a aceitação pelo provedor; “Entregue” e “Lido” só aparecem com confirmação do WhatsApp.
       </p>
+      {aberto !== null ? <DetalheAlerta id={aberto} aoFechar={() => setAberto(null)} /> : null}
       {dados && dados.total_pages > 1 ? (
         <div className="mt-3 flex items-center justify-end gap-2 text-sm">
           <button type="button" disabled={pagina <= 1} onClick={() => setPagina((p) => p - 1)} className="min-h-[44px] rounded-xl border border-[#E2E8EC] bg-white px-3 disabled:opacity-40">Anterior</button>

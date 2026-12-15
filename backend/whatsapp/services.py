@@ -1,5 +1,6 @@
 """Serviço de envio WhatsApp (Meta Cloud API ou Evolution WhatsApp Web) e templates de mensagem (ETAPA 4).
 """
+import contextvars
 import logging
 import re
 import uuid
@@ -192,6 +193,10 @@ def _evolution_ready(config):
     return True, instance
 
 
+# Resposta da Evolution do último envio nesta execução (quem precisa do id da mensagem lê daqui).
+ultima_resposta_evolution: contextvars.ContextVar = contextvars.ContextVar("ultima_resposta_evolution", default=None)
+
+
 def _send_whatsapp_evolution(telefone, mensagem, user=None, config=None, log_label=None):
     from .evolution_client import EvolutionAPIError, evolution_send_error_message, send_text
 
@@ -225,6 +230,7 @@ def _send_whatsapp_evolution(telefone, mensagem, user=None, config=None, log_lab
 
     try:
         data = send_text(instance_or_err, phone, mensagem)
+        ultima_resposta_evolution.set({"instancia": instance_or_err, "resposta": data})
         _write_whatsapp_log(
             loja_id=loja_id,
             telefone=phone,
@@ -277,6 +283,7 @@ def _send_whatsapp_document_evolution(
             caption=caption,
             mimetype=mimetype or "application/pdf",
         )
+        ultima_resposta_evolution.set({"instancia": instance_or_err, "resposta": data})
         _write_whatsapp_log(
             loja_id=loja_id,
             telefone=phone,

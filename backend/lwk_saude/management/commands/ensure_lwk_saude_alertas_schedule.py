@@ -16,6 +16,7 @@ class Command(BaseCommand):
             },
         )
         self.stdout.write(self.style.SUCCESS(f"Schedule lwk_saude_alertas {'criado' if criado else 'atualizado'} (1 min)"))
+        self._webhook_status()
         # Novas tentativas dos envios e tarefas que ficaram para trás depois de reiniciar o servidor.
         _, criado = Schedule.objects.update_or_create(
             name="lwk_saude_envios",
@@ -37,3 +38,33 @@ class Command(BaseCommand):
             },
         )
         self.stdout.write(self.style.SUCCESS(f"Schedule lwk_saude_relatorios {'criado' if criado else 'atualizado'} (5 min)"))
+
+    def _webhook_status(self):
+        """Contas LWK Saúde com WhatsApp: registra de novo o webhook para receber entregue/lido (MESSAGES_UPDATE)."""
+        try:
+            from lwk_saude.permissions import loja_e_saude
+            from superadmin.models import Loja
+            from whatsapp.evolution_client import evolution_instance_name, set_instance_webhook
+            from whatsapp.models import WhatsAppConfig
+        except Exception as exc:
+            self.stdout.write(f"Webhook de status: ignorado ({exc})")
+            return
+        for loja in Loja.objects.filter(is_active=True).select_related("tipo_loja"):
+            if not loja_e_saude(loja):
+                continue
+            from lwk_saude.dispositivo_service import contexto_da_loja
+
+            # Mesmo caminho dos alertas (alerta_service._config_whatsapp): dentro da conta.
+            try:
+                with contexto_da_loja(loja):
+                    config = WhatsAppConfig.objects.filter(loja_id=loja.id).first()
+            except Exception:
+                config = None
+            if config is None or getattr(config, "whatsapp_provider", "") != WhatsAppConfig.PROVIDER_EVOLUTION:
+                continue
+            instancia = (getattr(config, "evolution_instance_name", "") or "").strip() or evolution_instance_name(loja.id)
+            try:
+                set_instance_webhook(instancia)
+                self.stdout.write(self.style.SUCCESS(f"Webhook de status registrado: {instancia}"))
+            except Exception as exc:
+                self.stdout.write(f"Webhook de status {instancia}: {exc}")

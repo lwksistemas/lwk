@@ -128,6 +128,32 @@ def _recente(pessoa, tipo, agora) -> bool:
     return AlertaEnviado.objects.filter(pessoa=pessoa, tipo=tipo, criado_em__gte=agora - INTERVALO_REPETICAO).exists()
 
 
+CAMPOS_LIMITE = (
+    "fc_maxima", "fc_minima", "spo2_minima", "pa_sistolica_max", "pa_sistolica_min",
+    "pa_diastolica_max", "pa_diastolica_min", "bateria_minima", "sem_medicao_horas",
+)
+CAMPOS_LOCAL = ("mapa", "endereco", "posicao_em", "precisao_m", "aparelho_local", "posicao_antiga")
+
+
+def _json(v):
+    return v.isoformat() if hasattr(v, "isoformat") else v
+
+
+def _contexto(pessoa, extra: dict, ocorrencia) -> dict:
+    """Foto do momento: limites vigentes, aparelho de origem e localização. Não muda depois."""
+    origem = extra.get("dispositivo_origem") or extra.get("dispositivo") or ""
+    if not origem and ocorrencia is not None and ocorrencia.dados.get("dispositivo_id"):
+        d = Dispositivo.objects.filter(id=ocorrencia.dados["dispositivo_id"]).first()
+        if d is not None:
+            origem = d.relogio_nome or d.nome or d.modelo or ""
+    return {
+        "limites": {c: getattr(pessoa, c, None) for c in CAMPOS_LIMITE},
+        "dispositivo": origem,
+        "localizacao": {c: _json(extra[c]) for c in CAMPOS_LOCAL if extra.get(c) not in (None, "")},
+        "teste": bool(extra.get("teste")),
+    }
+
+
 def disparar(
     loja, pessoa, tipo, valor="", medido_em=None, destinos=None, recebido_em=None, extra=None,
     ocorrencia=None, enviado_aparelho_em=None, enviar=True,
@@ -148,6 +174,7 @@ def disparar(
         pessoa=pessoa, tipo=tipo, valor=valor[:80], medido_em=medido_em, recebido_em=recebido_em,
         mensagem=texto_whatsapp(m), mensagem_html=html_email(m), envios=[],
         ocorrencia=ocorrencia, enviado_aparelho_em=enviado_aparelho_em, loja_id=pessoa.loja_id,
+        contexto=_contexto(pessoa, extra, ocorrencia),
     )
     alerta.save()
     if enviar:
@@ -344,25 +371,28 @@ def verificar_pessoa(loja, pessoa: PessoaMonitorada, agora=None, enviado_aparelh
             tipo__in=("frequencia_cardiaca", "spo2", "pressao"),
             importacao=False,
             momento__gte=agora - JANELA_ALERTA,
-        ).only("tipo", "valor", "valor2", "momento", "recebido_em", "origem"),
+        ).only("tipo", "valor", "valor2", "momento", "recebido_em", "origem", "aparelho"),
     )
     recebidas.filter(verificado_em__isnull=True).update(verificado_em=agora)
     fc = [m for m in novas if m.tipo == "frequencia_cardiaca"]
     spo2 = [m for m in novas if m.tipo == "spo2"]
     candidatos = []
     alta = _pior([m for m in fc if m.valor > pessoa.fc_maxima], lambda m: m.valor, reverso=True)
+    def origem(m):
+        return {"dispositivo_origem": m.aparelho or m.origem}
+
     if alta:
-        candidatos.append(("fc_alta", formatar_valor("frequencia_cardiaca", alta.valor), alta.momento, alta.recebido_em))
+        candidatos.append(("fc_alta", formatar_valor("frequencia_cardiaca", alta.valor), alta.momento, alta.recebido_em, origem(alta)))
     baixa = _pior([m for m in fc if m.valor < pessoa.fc_minima], lambda m: m.valor)
     if baixa:
-        candidatos.append(("fc_baixa", formatar_valor("frequencia_cardiaca", baixa.valor), baixa.momento, baixa.recebido_em))
+        candidatos.append(("fc_baixa", formatar_valor("frequencia_cardiaca", baixa.valor), baixa.momento, baixa.recebido_em, origem(baixa)))
     oxi = _pior([m for m in spo2 if m.valor < pessoa.spo2_minima], lambda m: m.valor)
     if oxi:
-        candidatos.append(("spo2_baixa", formatar_valor("spo2", oxi.valor), oxi.momento, oxi.recebido_em))
+        candidatos.append(("spo2_baixa", formatar_valor("spo2", oxi.valor), oxi.momento, oxi.recebido_em, origem(oxi)))
     for m in sorted((m for m in novas if m.tipo == "pressao"), key=lambda m: m.valor, reverse=True):
         tipo_pa = pressao_fora(pessoa, m.valor, m.valor2)
         if tipo_pa and not any(c[0] == tipo_pa for c in candidatos):
-            extra = {"limite": _limite_pressao(pessoa, tipo_pa, m.valor, m.valor2), "origem": m.origem}
+            extra = {"limite": _limite_pressao(pessoa, tipo_pa, m.valor, m.valor2), "origem": m.origem, "dispositivo_origem": m.aparelho or m.origem}
             candidatos.append((tipo_pa, formatar_valor("pressao", m.valor, m.valor2), m.momento, m.recebido_em, extra))
 
     alertas_comunicacao, dispositivos_salvar = _alertas_comunicacao(pessoa, agora)

@@ -1,0 +1,239 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { ExternalLink, Mail, MessageCircle, X } from "lucide-react";
+import { AlertaDetalheAPI, mensagemErro, type AlertaDetalhe, type EnvioDetalhe } from "@/lib/lwk-saude-api";
+
+const NAO = "Não registrado";
+const CATEGORIA: Record<string, string> = {
+  saude: "Saúde e segurança",
+  seguranca: "Localização",
+  tecnico: "Técnico",
+  informativo: "Informativo",
+  teste: "Teste",
+};
+const COR_ESTADO: Record<string, string> = {
+  lido: "bg-emerald-100 text-emerald-800",
+  entregue: "bg-emerald-50 text-emerald-800",
+  enviado: "bg-sky-50 text-sky-800",
+  aguardando: "bg-amber-50 text-amber-800",
+  enviando: "bg-amber-50 text-amber-800",
+  incerto: "bg-amber-100 text-amber-900",
+  falhou: "bg-red-50 text-red-800",
+  expirado: "bg-red-100 text-red-900",
+  cancelado: "bg-gray-100 text-gray-700",
+};
+
+function dataHora(iso: string | null | undefined, segundos = true) {
+  if (!iso) return NAO;
+  return new Date(iso).toLocaleString("pt-BR", {
+    day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit", ...(segundos ? { second: "2-digit" } : {}),
+  });
+}
+
+function duracao(s: number | null) {
+  if (s === null || s === undefined) return "—";
+  if (s < 1) return `${Math.round(s * 1000)} ms`;
+  if (s < 60) return `${s.toFixed(1).replace(".", ",")} s`;
+  const min = Math.floor(s / 60);
+  if (min < 60) return `${min} min ${Math.round(s % 60)} s`;
+  const h = Math.floor(min / 60);
+  return `${h} h ${min % 60} min`;
+}
+
+function Linha({ rotulo, valor }: { rotulo: string; valor: React.ReactNode }) {
+  return (
+    <div className="flex flex-col gap-0.5 py-1.5 sm:flex-row sm:gap-3">
+      <dt className="text-xs text-gray-500 sm:w-52 sm:shrink-0 sm:text-sm">{rotulo}</dt>
+      <dd className="min-w-0 break-words text-sm font-medium text-gray-900">{valor ?? NAO}</dd>
+    </div>
+  );
+}
+
+function Envio({ e }: { e: EnvioDetalhe }) {
+  const Icone = e.canal === "whatsapp" ? MessageCircle : Mail;
+  return (
+    <li className="rounded-xl border border-[#E2E8EC] p-3 text-sm">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="inline-flex items-center gap-1.5 font-semibold">
+          <Icone size={15} className={e.canal === "whatsapp" ? "text-emerald-700" : "text-sky-700"} />
+          {e.canal === "whatsapp" ? "WhatsApp" : "E-mail"} · {e.destino}
+        </span>
+        <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${COR_ESTADO[e.estado] ?? "bg-gray-100"}`}>{e.estado_nome}</span>
+      </div>
+      <dl className="mt-2 grid grid-cols-1 gap-x-4 text-xs text-gray-600 sm:grid-cols-2">
+        <p>Primeira tentativa: <b>{dataHora(e.primeira_tentativa_em)}</b></p>
+        <p>Última tentativa: <b>{dataHora(e.ultima_tentativa_em)}</b></p>
+        <p>Tentativas: <b>{e.tentativas}</b></p>
+        {e.proxima_tentativa_em ? <p>Próxima tentativa: <b>{dataHora(e.proxima_tentativa_em)}</b></p> : null}
+        {e.entregue_em ? <p>Entregue: <b>{dataHora(e.entregue_em)}</b></p> : null}
+        {e.lido_em ? <p>Lido: <b>{dataHora(e.lido_em)}</b></p> : null}
+        <p className="sm:col-span-2">Id no provedor: <b className="break-all font-mono">{e.provedor_id ?? NAO}</b></p>
+      </dl>
+      {e.erro ? <p className="mt-2 rounded-lg bg-red-50 px-2 py-1 text-xs text-red-800">{e.erro}</p> : null}
+    </li>
+  );
+}
+
+/** Detalhe do alerta: dados da ocorrência, limites da época, envios e linha do tempo. */
+export function DetalheAlerta({ id, aoFechar }: { id: number; aoFechar: () => void }) {
+  const [d, setD] = useState<AlertaDetalhe | null>(null);
+  const [erro, setErro] = useState("");
+  const [verMensagem, setVerMensagem] = useState(false);
+
+  useEffect(() => {
+    AlertaDetalheAPI.obter(id).then(setD).catch((e) => setErro(mensagemErro(e, "Não foi possível abrir o alerta.")));
+  }, [id]);
+
+  useEffect(() => {
+    const esc = (e: KeyboardEvent) => e.key === "Escape" && aoFechar();
+    window.addEventListener("keydown", esc);
+    return () => window.removeEventListener("keydown", esc);
+  }, [aoFechar]);
+
+  const porContato = d
+    ? Object.entries(
+        d.envios.reduce<Record<string, EnvioDetalhe[]>>((acc, e) => {
+          (acc[e.contato] ||= []).push(e);
+          return acc;
+        }, {}),
+      )
+    : [];
+  const t = d?.tempos;
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-end justify-center sm:items-center" role="dialog" aria-modal="true" aria-label="Detalhes do alerta">
+      <button type="button" className="absolute inset-0 bg-black/40" aria-label="Fechar" onClick={aoFechar} />
+      <div className="relative max-h-[92vh] w-full overflow-y-auto rounded-t-2xl bg-white p-4 shadow-xl sm:max-w-3xl sm:rounded-2xl sm:p-6">
+        <div className="mb-3 flex items-start justify-between gap-3">
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-wide text-gray-400">{d ? CATEGORIA[d.categoria] ?? d.categoria : "Alerta"}</p>
+            <h2 className="text-lg font-semibold text-gray-900">
+              {d?.teste ? <span className="mr-2 rounded bg-indigo-100 px-1.5 py-0.5 text-xs text-indigo-800">TESTE</span> : null}
+              {d?.tipo_nome ?? "Carregando…"}
+            </h2>
+            {d ? <p className="text-sm text-gray-600">{d.pessoa}</p> : null}
+          </div>
+          <button type="button" onClick={aoFechar} aria-label="Fechar" className="grid h-11 w-11 shrink-0 place-items-center rounded-xl hover:bg-gray-100"><X size={18} /></button>
+        </div>
+
+        {erro ? <p className="rounded-xl bg-red-50 p-3 text-sm text-red-700">{erro}</p> : null}
+        {d ? (
+          <div className="space-y-5">
+            <section>
+              <h3 className="mb-1 font-semibold text-[#0F766E]">Ocorrência</h3>
+              <dl className="divide-y divide-[#F1F5F9]">
+                <Linha rotulo="Valor registrado" valor={d.valor} />
+                <Linha rotulo="Dispositivo de origem" valor={d.dispositivo} />
+                <Linha
+                  rotulo="Limite na data do alerta"
+                  valor={d.limites === null ? NAO : d.limites.length ? d.limites.map((l) => `${l.nome}: ${l.valor ?? "não configurado"}`).join(" · ") : "Não se aplica"}
+                />
+                <Linha rotulo={d.tipo.startsWith("queda") ? "Horário da ocorrência" : "Medição / referência"} valor={dataHora(d.medido_em)} />
+                <Linha rotulo="Enviado pelo dispositivo" valor={dataHora(d.enviado_aparelho_em)} />
+                <Linha rotulo="Recebido pelo servidor" valor={dataHora(d.recebido_em)} />
+                <Linha rotulo="Alerta gerado" valor={dataHora(d.criado_em)} />
+                {d.ocorrencia ? (
+                  <>
+                    <Linha
+                      rotulo="Situação da ocorrência"
+                      valor={d.ocorrencia.situacao === "ativa" ? "Ativa" : d.ocorrencia.situacao === "resolvida" ? "Resolvida" : "Registrada"}
+                    />
+                    {d.ocorrencia.encerrada_em ? <Linha rotulo="Encerrada em" valor={dataHora(d.ocorrencia.encerrada_em)} /> : null}
+                    {d.ocorrencia.encerrada_por ? (
+                      <Linha
+                        rotulo="Medição que restabeleceu"
+                        valor={`${d.ocorrencia.encerrada_por.valor} às ${dataHora(d.ocorrencia.encerrada_por.momento)} (${d.ocorrencia.encerrada_por.origem})`}
+                      />
+                    ) : null}
+                  </>
+                ) : (
+                  <Linha rotulo="Situação da ocorrência" valor="Não se aplica" />
+                )}
+              </dl>
+            </section>
+
+            {d.localizacao ? (
+              <section className="rounded-xl border border-[#BAE6FD] bg-[#F0F9FF] p-3 text-sm">
+                <h3 className="mb-1 font-semibold text-sky-900">{d.localizacao.posicao_antiga ? "Última localização conhecida" : "Localização aproximada"}</h3>
+                <p>{d.localizacao.endereco ?? "Endereço não identificado"}</p>
+                <p className="text-xs text-gray-600">
+                  Capturada: {dataHora(d.localizacao.posicao_em)}
+                  {d.localizacao.precisao_m != null ? ` · precisão de cerca de ${Math.round(d.localizacao.precisao_m)} m` : ""}
+                  {d.localizacao.aparelho_local ? ` · ${d.localizacao.aparelho_local}` : ""}
+                </p>
+                {d.localizacao.mapa ? (
+                  <a href={d.localizacao.mapa} target="_blank" rel="noopener noreferrer" className="mt-1 inline-flex items-center gap-1 text-xs font-semibold text-[#0F766E] underline">
+                    Abrir no mapa <ExternalLink size={12} />
+                  </a>
+                ) : null}
+              </section>
+            ) : null}
+
+            <section>
+              <h3 className="mb-2 font-semibold text-[#0F766E]">Envios por contato</h3>
+              {porContato.length ? (
+                <div className="space-y-3">
+                  {porContato.map(([contato, lista]) => (
+                    <div key={contato}>
+                      <p className="mb-1 text-sm font-semibold text-gray-800">{contato}</p>
+                      <ul className="space-y-2">{lista.map((e) => <Envio key={e.id} e={e} />)}</ul>
+                    </div>
+                  ))}
+                </div>
+              ) : d.envios_antigos.length ? (
+                <ul className="space-y-1 text-sm">
+                  {d.envios_antigos.map((e, i) => (
+                    <li key={i}>{e.contato} · {e.canal === "whatsapp" ? "WhatsApp" : "e-mail"}: {e.ok ? "aceito pelo provedor" : `falhou (${e.erro})`}</li>
+                  ))}
+                  <li className="text-xs text-gray-500">Alerta anterior ao registro detalhado: sem tentativas, ids e horários por envio.</li>
+                </ul>
+              ) : (
+                <p className="text-sm text-gray-500">Nenhum envio (sem contatos ativos ou só registro no histórico).</p>
+              )}
+              <p className="mt-2 text-xs text-gray-500">
+                “Aceito pelo provedor” não é entrega. “Entregue” e “Lido” só aparecem com confirmação do WhatsApp. No e-mail não há confirmação de caixa de entrada.
+              </p>
+            </section>
+
+            <section>
+              <h3 className="mb-2 font-semibold text-[#0F766E]">Linha do tempo</h3>
+              {d.horario_inconsistente ? (
+                <p className="mb-2 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-900">
+                  O horário do dispositivo parece fora de hora em relação ao servidor. Os tempos afetados não foram calculados.
+                </p>
+              ) : null}
+              <ol className="space-y-1 border-l-2 border-[#99F6E4] pl-4 text-sm">
+                {d.linha_do_tempo.map((l, i) => (
+                  <li key={i} className={l.em ? "" : "text-gray-400"}>
+                    <span className="font-mono text-xs">{l.em ? dataHora(l.em) : NAO}</span> — {l.etapa}
+                    {l.fora_de_ordem ? <span className="ml-1 text-xs text-amber-700">(horário inconsistente)</span> : null}
+                  </li>
+                ))}
+              </ol>
+              {t ? (
+                <dl className="mt-3 grid grid-cols-1 gap-x-4 text-xs text-gray-600 sm:grid-cols-2">
+                  <p>Ocorrência → servidor: <b>{duracao(t.ocorrencia_ate_servidor)}</b></p>
+                  <p>Dispositivo → servidor: <b>{duracao(t.aparelho_ate_servidor)}</b></p>
+                  <p>Processamento no servidor: <b>{duracao(t.processamento)}</b></p>
+                  <p>Espera na fila: <b>{duracao(t.espera_na_fila)}</b></p>
+                  <p>Aceitação pelo provedor: <b>{duracao(t.aceitacao_provedor)}</b></p>
+                  <p>Até a entrega: <b>{duracao(t.ate_entrega)}</b></p>
+                  <p>Até a leitura: <b>{duracao(t.ate_leitura)}</b></p>
+                  <p>Total (ocorrência → entrega): <b>{duracao(t.total_ate_entrega)}</b></p>
+                </dl>
+              ) : null}
+            </section>
+
+            <section>
+              <button type="button" onClick={() => setVerMensagem((v) => !v)} className="text-sm font-semibold text-[#0F766E] underline">
+                {verMensagem ? "Ocultar mensagem enviada" : "Ver mensagem completa enviada"}
+              </button>
+              {verMensagem ? <pre className="mt-2 whitespace-pre-wrap rounded-xl bg-[#F3F6F8] p-3 text-xs text-gray-800">{d.mensagem}</pre> : null}
+            </section>
+          </div>
+        ) : null}
+      </div>
+    </div>
+  );
+}

@@ -1,6 +1,7 @@
 from django.urls import path
 
 from .views import (
+    AlertaDetailView,
     AlertaListView,
     AreaDetailView,
     BuscarEnderecoView,
@@ -56,6 +57,7 @@ urlpatterns = [
     path("medicoes/<int:pk>/", MedicaoDetailView.as_view(), name="saude-medicao"),
     path("pessoas/<int:pk>/sincronizacao/", PessoaSincronizacaoView.as_view(), name="saude-pessoa-sincronizacao"),
     path("alertas/", AlertaListView.as_view(), name="saude-alertas"),
+    path("alertas/<int:pk>/", AlertaDetailView.as_view(), name="saude-alerta"),
     path("pessoas/<int:pk>/relogio/", PessoaRelogioView.as_view(), name="saude-pessoa-relogio"),
     path("pessoas/<int:pk>/localizacao/", PessoaLocalizacaoView.as_view(), name="saude-pessoa-localizacao"),
     path("pessoas/<int:pk>/areas/", PessoaAreasView.as_view(), name="saude-pessoa-areas"),

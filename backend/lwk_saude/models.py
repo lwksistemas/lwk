@@ -327,6 +327,8 @@ class AlertaEnviado(LojaIsolationMixin, models.Model):
     # Quando o aparelho mandou o dado ao servidor (linha do tempo do alerta).
     enviado_aparelho_em = models.DateTimeField(null=True, blank=True)
     ocorrencia = models.ForeignKey("Ocorrencia", on_delete=models.SET_NULL, null=True, blank=True, related_name="alertas")
+    # Foto do momento do alerta: limites vigentes, aparelho de origem e localização (não muda depois).
+    contexto = models.JSONField(default=dict, blank=True)
 
     objects = LojaIsolationManager()
 
@@ -423,6 +425,7 @@ ESTADOS_ENVIO = (
     ("falhou", "Falha no envio"),
     ("incerto", "Resposta incerta do provedor"),
     ("cancelado", "Cancelado"),
+    ("expirado", "Não enviada — prazo de envio excedido"),
 )
 
 
@@ -441,6 +444,9 @@ class EnvioNotificacao(LojaIsolationMixin, models.Model):
     # [{"em": iso, "ok": bool, "erro": str}]
     historico = models.JSONField(default=list, blank=True)
     erro = models.CharField(max_length=300, blank=True, default="")
+    # Id da mensagem no provedor (WhatsApp: key.id da Evolution) e instância que enviou.
+    provedor_id = models.CharField(max_length=120, blank=True, default="", db_index=True)
+    instancia = models.CharField(max_length=80, blank=True, default="")
     criado_em = models.DateTimeField(auto_now_add=True)
     proxima_tentativa_em = models.DateTimeField(null=True, blank=True, db_index=True)
     enviado_em = models.DateTimeField(null=True, blank=True)

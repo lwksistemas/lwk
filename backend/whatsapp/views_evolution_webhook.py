@@ -125,10 +125,13 @@ def _parse_webhook_payload(body) -> list[dict]:
         return [body]
 
     if isinstance(data, list):
+        nome = event_name if event_name == "messages.update" else "messages.upsert"
         return [
-            {"event": "messages.upsert", "instance": body.get("instance"), "data": item}
+            {"event": nome, "instance": body.get("instance"), "data": item, "date_time": body.get("date_time")}
             for item in data if isinstance(item, dict)
         ]
+    if event_name == "messages.update":
+        return [body]
 
     return []
 
@@ -242,6 +245,15 @@ class EvolutionWebhookView(View):
                 logger.exception("Evolution webhook connection.update loja=%s: %s", loja_id, exc)
             return
 
+        if event_name == "messages.update":
+            if loja_id and isinstance(event.get("data"), dict):
+                try:
+                    from lwk_saude.entrega_service import status_whatsapp
+
+                    status_whatsapp(loja_id, instance, event["data"], event.get("date_time"))
+                except Exception as exc:
+                    logger.exception("Evolution webhook messages.update loja=%s: %s", loja_id, exc)
+            return
         if event_name not in ("messages.upsert", ""):
             return
         if not loja_id:

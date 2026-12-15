@@ -659,6 +659,21 @@ def partner_evolution_webhook_url():
     return f"{base}/api/whatsapp/v1/webhook/"
 
 
+def _instancia_lwk_saude(instance_name) -> bool:
+    """Conta LWK Saúde: recebe também MESSAGES_UPDATE (confirmação de entrega dos alertas)."""
+    loja_id = loja_id_from_evolution_instance(instance_name)
+    if not loja_id:
+        return False
+    try:
+        from lwk_saude.permissions import loja_e_saude
+        from superadmin.models import Loja
+
+        loja = Loja.objects.select_related("tipo_loja").filter(id=loja_id).first()
+        return bool(loja and loja_e_saude(loja))
+    except Exception:
+        return False
+
+
 def set_instance_webhook(instance_name):
     from django.conf import settings
 
@@ -673,7 +688,7 @@ def set_instance_webhook(instance_name):
         "url": url,
         "webhookByEvents": False,
         "webhookBase64": False,
-        "events": ["MESSAGES_UPSERT", "CONNECTION_UPDATE"],
+        "events": ["MESSAGES_UPSERT", "CONNECTION_UPDATE"] + (["MESSAGES_UPDATE"] if _instancia_lwk_saude(instance_name) else []),
     }
     if key:
         webhook_cfg["headers"] = {"Apikey": key}

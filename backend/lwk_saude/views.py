@@ -491,6 +491,7 @@ def _alerta_dict(a: AlertaEnviado) -> dict:
         "medido_em": a.medido_em.isoformat() if a.medido_em else None,
         "criado_em": a.criado_em.isoformat(),
         "envios": a.envios,
+        "teste": bool((a.contexto or {}).get("teste")),
     }
 
 
@@ -534,6 +535,21 @@ class AlertaListView(_DonoView):
         elif situacao == "parcial":
             qs = qs.filter(envios__contains=[{"ok": False}]).filter(envios__contains=[{"ok": True}])
         return paginate_queryset(qs, request, to_representation=_alerta_dict)
+
+
+class AlertaDetailView(GetObjectMixin, _DonoView):
+    """Detalhe do alerta: ocorrência, limites da época, envios por contato e canal e linha do tempo."""
+
+    model_class = AlertaEnviado
+    not_found_message = "Alerta não encontrado."
+
+    def get(self, request, pk):
+        from .historico_service import detalhe_alerta
+
+        alerta, erro = self.object_or_404(pk)
+        if erro:
+            return erro
+        return Response(detalhe_alerta(alerta))
 
 
 # ---------- rotas do celular (sem JWT) ----------

@@ -320,7 +320,7 @@ export type DestinoAlerta = {
   por_email: boolean;
 };
 
-export type EnvioAlerta = { contato: string; canal: "whatsapp" | "email"; ok: boolean; erro: string };
+export type EnvioAlerta = { contato: string; canal: "whatsapp" | "email"; ok: boolean; erro: string; estado?: string; estado_nome?: string; tentativas?: number };
 
 export type AlertaSaude = {
   categoria: "saude" | "seguranca" | "tecnico" | "informativo" | "teste";
@@ -335,6 +335,7 @@ export type AlertaSaude = {
   medido_em: string | null;
   criado_em: string;
   envios: EnvioAlerta[];
+  teste?: boolean;
 };
 
 export type Paginado<T> = { count: number; page: number; page_size: number; total_pages: number; results: T[] };
@@ -438,4 +439,64 @@ export const RelatorioAutoAPI = {
     await apiClient.delete(`${BASE}/envios-relatorio/${id}/`);
   },
   enviarAgora: async (id: number) => (await apiClient.post<EnvioRelatorio>(`${BASE}/envios-relatorio/${id}/enviar-agora/`)).data,
+};
+
+/** Detalhe de um alerta (Etapa B): campos nulos = "Não registrado". */
+export type EnvioDetalhe = {
+  id: number;
+  contato: string;
+  canal: "whatsapp" | "email";
+  destino: string;
+  estado: string;
+  estado_nome: string;
+  tentativas: number;
+  primeira_tentativa_em: string | null;
+  ultima_tentativa_em: string | null;
+  proxima_tentativa_em: string | null;
+  provedor_id: string | null;
+  erro: string | null;
+  criado_em: string | null;
+  enviado_em: string | null;
+  entregue_em: string | null;
+  lido_em: string | null;
+};
+export type AlertaDetalhe = {
+  id: number;
+  tipo: string;
+  tipo_nome: string;
+  categoria: AlertaSaude["categoria"];
+  teste: boolean;
+  pessoa_id: number;
+  pessoa: string;
+  valor: string | null;
+  dispositivo: string | null;
+  limites: { nome: string; valor: string | null }[] | null;
+  medido_em: string | null;
+  enviado_aparelho_em: string | null;
+  recebido_em: string | null;
+  criado_em: string;
+  ocorrencia: {
+    tipo: string;
+    aberta_em: string | null;
+    referencia_em: string | null;
+    encerrada_em: string | null;
+    situacao: "ativa" | "resolvida" | "registrada";
+    encerrada_por: { valor: string; momento: string | null; recebido_em: string | null; origem: string } | null;
+    atraso_s?: number | null;
+    localizacao_enviada?: boolean;
+  } | null;
+  localizacao: { mapa?: string; endereco?: string; posicao_em?: string; precisao_m?: number; aparelho_local?: string; posicao_antiga?: boolean } | null;
+  mensagem: string;
+  envios: EnvioDetalhe[];
+  envios_antigos: EnvioAlerta[];
+  linha_do_tempo: { etapa: string; em: string | null; fora_de_ordem?: boolean }[];
+  horario_inconsistente: boolean;
+  tempos: Record<
+    "ocorrencia_ate_servidor" | "aparelho_ate_servidor" | "processamento" | "espera_na_fila" | "aceitacao_provedor" | "ate_entrega" | "ate_leitura" | "total_ate_entrega",
+    number | null
+  >;
+};
+
+export const AlertaDetalheAPI = {
+  obter: async (id: number) => (await apiClient.get<AlertaDetalhe>(`${BASE}/alertas/${id}/`)).data,
 };

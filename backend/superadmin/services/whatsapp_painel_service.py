@@ -126,7 +126,7 @@ def _codigo_falha(motivo: str) -> str:
     m = (motivo or "").lower()
     if "sem whatsapp" in m or "inválido" in m:
         return "sem_whatsapp"
-    if "desconect" in m:
+    if "desconect" in m or "não está conectado" in m or "nao esta conectado" in m:
         return "desconectado"
     if "timeout" in m or "incerto" in m:
         return "tempo_esgotado"

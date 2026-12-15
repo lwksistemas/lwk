@@ -740,12 +740,44 @@ def msg_cobranca(paciente, valor):
 
 # --- Integração com agendamentos (chamar ao confirmar / lembrete / cobrança) ---
 
-def enviar_confirmacao_agendamento(agendamento, user=None, config=None, reagendado=False):
+def enviar_confirmacao_agendamento(agendamento, user=None, config=None, reagendado=False, origem="manual"):
     """Envia solicitação de confirmação por WhatsApp ao paciente.
-    Evolution: tenta botões interativos (URL ou reply) antes de fallback texto.
-    Meta: envia texto formatado com link.
+    Evolution: texto com link. Meta: texto formatado com link.
+    Registra o pedido (id da mensagem, geração, horário) para validar a resposta.
     Retorna (True, None) ou (False, mensagem_erro).
     """
+    marca = ultima_resposta_evolution.set(None)
+    try:
+        ok, err = _enviar_confirmacao_agendamento(agendamento, user=user, config=config, reagendado=reagendado)
+        if ok:
+            _registrar_pedido_confirmacao(agendamento, config, origem, ultima_resposta_evolution.get())
+        return ok, err
+    finally:
+        ultima_resposta_evolution.reset(marca)
+
+
+def _registrar_pedido_confirmacao(agendamento, config, origem, envio) -> None:
+    """Grava o pedido no schema da loja. Falha aqui não desfaz o envio."""
+    try:
+        from .models import WhatsAppConfirmacaoPedido
+
+        resposta = (envio or {}).get("resposta") if isinstance(envio, dict) else None
+        chave = resposta.get("key") if isinstance(resposta, dict) and isinstance(resposta.get("key"), dict) else {}
+        loja_id = getattr(agendamento, "loja_id", None) or _config_loja_id(config)
+        origens = {c[0] for c in WhatsAppConfirmacaoPedido.ORIGEM_CHOICES}
+        WhatsAppConfirmacaoPedido.objects.using(_whatsapp_log_db(loja_id)).create(
+            modulo=getattr(agendamento, "whatsapp_modulo", None) or "clinica_beleza",
+            appointment_id=agendamento.id,
+            geracao=max(1, int(getattr(agendamento, "confirmacao_generation", 1) or 1)),
+            origem=origem if origem in origens else WhatsAppConfirmacaoPedido.ORIGEM_MANUAL,
+            instancia=str((envio or {}).get("instancia") or "")[:64] if isinstance(envio, dict) else "",
+            provedor_id=str(chave.get("id") or "")[:100],
+        )
+    except Exception as exc:
+        logger.warning("Pedido de confirmação não registrado (agendamento %s): %s", getattr(agendamento, "id", "?"), exc)
+
+
+def _enviar_confirmacao_agendamento(agendamento, user=None, config=None, reagendado=False):
     phone = getattr(agendamento.patient, "phone", None) or getattr(agendamento.patient, "telefone", None)
     if not phone:
         return False, "Paciente sem telefone cadastrado."
@@ -810,6 +842,7 @@ def _send_confirmacao_evolution(telefone, mensagem, agendamento, user=None, conf
     ap_id = agendamento.id
     try:
         data = send_text(instance_or_err, phone, mensagem)
+        ultima_resposta_evolution.set({"instancia": instance_or_err, "resposta": data})
         _write_whatsapp_log(
             loja_id=loja_id, telefone=phone,
             mensagem=mensagem, status="enviado", response=data, user=user,

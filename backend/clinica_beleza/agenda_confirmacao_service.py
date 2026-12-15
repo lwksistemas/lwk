@@ -371,13 +371,19 @@ def _parse_acao_botao(button_id: str) -> tuple[str | None, int | None]:
 
 def processar_resposta_whatsapp(
     loja_id: int,
-    telefone: str,
+    msg,
     *,
     texto: str | None = None,
     button_id: str | None = None,
 ) -> RespostaConfirmacao | None:
     """Processa resposta via WhatsApp (texto ou botão).
-    Retorna None se a mensagem não for reconhecida como confirmação de agenda.
+
+    `msg` é um whatsapp.mensagem_recebida.MensagemRecebida (id, horário original,
+    mensagem citada, telefone). Retorna None se o texto não for confirmação.
+
+    Só confirma ou cancela quando dá para ligar a resposta, com segurança, ao
+    pedido de confirmação daquele agendamento. Na dúvida o agendamento fica
+    aguardando e a secretária confere no WhatsApp. Nada é enviado ao paciente.
     """
     acao = None
     appointment_id = None
@@ -394,60 +400,217 @@ def processar_resposta_whatsapp(
     if not _loja_elegivel_confirmacao_agenda(loja_id):
         return None
 
+    if msg.original_em is None:
+        return _resposta_ignorada(loja_id, msg, MOTIVO_HORARIO)
+    if msg.atrasada(atraso_maximo_resposta()):
+        return _resposta_ignorada(loja_id, msg, MOTIVO_ATRASADA)
+    if not msg.telefone:
+        return _resposta_ignorada(loja_id, msg, MOTIVO_SEM_TELEFONE)
+
     err = _configurar_tenant(loja_id)
     if err:
         return RespostaConfirmacao(False, err)
 
+    if not _instancia_da_loja(loja_id, msg.instancia):
+        return _resposta_ignorada(loja_id, msg, MOTIVO_INSTANCIA)
+
+    from whatsapp.mensagem_recebida import primeira_vez
+
+    if not primeira_vez(msg, "agenda"):
+        return _resposta_ignorada(loja_id, msg, MOTIVO_DUPLICADA)
+
     from django.db.utils import ProgrammingError
 
-    from .models import Appointment
-
-    appointment = None
     try:
-        if appointment_id:
-            appointment = Appointment.objects.select_related("patient").filter(pk=appointment_id).first()
-            # SEGURANÇA: validar que o telefone do remetente é do paciente vinculado
-            if appointment:
-                patient_phone = getattr(appointment.patient, "telefone", "") or ""
-                if not _phones_match(telefone, patient_phone):
-                    logger.warning(
-                        "processar_resposta_whatsapp: telefone %s não pertence ao paciente do agendamento %s",
-                        telefone[-4:], appointment_id,
-                    )
-                    appointment = None  # Bloqueia — não permite alterar sem match
-
-        if not appointment:
-            phone_digits = _normalize_phone_digits(telefone)
-            if not phone_digits:
-                return None
-            qs = (
-                Appointment.objects
-                .select_related("patient")
-                .filter(status__in=STATUS_ACIONAVEIS, date__gte=timezone.now())
-                .order_by("date")
-            )
-            for ag in qs[:50]:
-                pt = getattr(ag.patient, "telefone", "") or getattr(ag.patient, "phone", "")
-                if _phones_match(phone_digits, pt):
-                    appointment = ag
-                    break
+        alvo, motivo, pedido_citado = _pedido_da_resposta(msg, appointment_id)
     except ProgrammingError as exc:
-        logger.warning(
-            "processar_resposta_whatsapp: erro de schema loja %s: %s",
-            loja_id,
-            exc,
-        )
+        logger.warning("processar_resposta_whatsapp: erro de schema loja %s: %s", loja_id, exc)
         return None
 
-    if not appointment:
-        return RespostaConfirmacao(
-            False,
-            "Não encontramos agendamento pendente para confirmar ou cancelar.",
-        )
+    if alvo is None:
+        return _resposta_ignorada(loja_id, msg, motivo, pedido_citado, acao)
 
-    token = gerar_token_confirmacao(
-        loja_id,
-        appointment.id,
-        generation=geracao_do_agendamento(appointment),
+    appointment, pedido = alvo
+    geracao = pedido.geracao if pedido.geracao else geracao_do_agendamento(appointment)
+    token = gerar_token_confirmacao(loja_id, appointment.id, generation=geracao)
+    resultado = processar_resposta_confirmacao(token, acao)
+    _anotar_pedido(
+        pedido.registro, msg, acao,
+        "aplicada" if resultado.ok and not resultado.already_done else "ignorada",
+        "" if resultado.ok else (resultado.codigo or "nao_alterado"),
     )
-    return processar_resposta_confirmacao(token, acao)
+    return resultado
+
+
+# --- Validação da resposta pelo WhatsApp -------------------------------------
+
+MOTIVO_HORARIO = "horario_nao_confiavel"
+MOTIVO_ATRASADA = "resposta_atrasada"
+MOTIVO_SEM_TELEFONE = "remetente_sem_telefone"
+MOTIVO_INSTANCIA = "instancia_divergente"
+MOTIVO_DUPLICADA = "mensagem_duplicada"
+MOTIVO_CITOU_OUTRA = "citou_outra_mensagem"
+MOTIVO_SEM_PEDIDO = "sem_pedido_do_paciente"
+MOTIVO_ANTERIOR = "anterior_ao_pedido"
+MOTIVO_SUBSTITUIDO = "pedido_substituido"
+MOTIVO_ENCERRADO = "agendamento_ja_resolvido"
+MOTIVO_VARIOS = "varios_agendamentos"
+MOTIVO_OUTRO_PEDIDO = "ultimo_pedido_de_outro_agendamento"
+
+MSG_AGUARDANDO = "Resposta não aplicada automaticamente; agendamento segue aguardando confirmação."
+
+# Relógio do servidor x horário do WhatsApp: o pedido pode constar até 1 min depois da resposta.
+TOLERANCIA_PEDIDO = timedelta(minutes=1)
+LIMITE_PEDIDOS = 2000
+
+
+def atraso_maximo_resposta() -> timedelta:
+    """Atraso máximo entre o envio da resposta pelo paciente e a chegada no sistema."""
+    from django.conf import settings
+
+    horas = getattr(settings, "CONFIRMACAO_AGENDA_ATRASO_MAX_HORAS", 6)
+    return timedelta(hours=float(horas))
+
+
+@dataclass
+class _Pedido:
+    appointment_id: int
+    enviado_em: object
+    geracao: int | None
+    registro: object | None  # WhatsAppConfirmacaoPedido; None para envio antigo (sem registro)
+
+
+def _instancia_da_loja(loja_id: int, instancia: str) -> bool:
+    """A instância que entregou a mensagem é a configurada nesta loja."""
+    try:
+        from whatsapp.models import WhatsAppConfig
+
+        config = WhatsAppConfig.objects.filter(loja_id=loja_id).only("evolution_instance_name").first()
+    except Exception:
+        return False
+    esperado = (getattr(config, "evolution_instance_name", "") or "").strip()
+    return bool(esperado) and esperado == (instancia or "").strip()
+
+
+def _pedidos_recentes(msg, appointment_id: int | None) -> list[_Pedido]:
+    from whatsapp.models import WhatsAppConfirmacaoEnvio, WhatsAppConfirmacaoPedido
+
+    desde = msg.original_em - timedelta(days=TOKEN_EXPIRACAO_DIAS)
+    qs = WhatsAppConfirmacaoPedido.objects.filter(modulo="clinica_beleza", enviado_em__gte=desde)
+    legado = WhatsAppConfirmacaoEnvio.objects.filter(modulo="clinica_beleza", enviado_em__gte=desde)
+    if appointment_id:
+        qs = qs.filter(appointment_id=appointment_id)
+        legado = legado.filter(appointment_id=appointment_id)
+    pedidos = [
+        _Pedido(p.appointment_id, p.enviado_em, p.geracao, p)
+        for p in qs.order_by("-enviado_em")[:LIMITE_PEDIDOS]
+    ]
+    # Envios anteriores ao registro de pedidos: o reagendamento apaga essas linhas,
+    # então as que existem são da geração atual.
+    pedidos += [
+        _Pedido(e.appointment_id, e.enviado_em, None, None)
+        for e in legado.order_by("-enviado_em")[:LIMITE_PEDIDOS]
+    ]
+    return pedidos
+
+
+def _pedido_citado(citada_id: str):
+    from whatsapp.models import WhatsAppConfirmacaoPedido
+
+    return (
+        WhatsAppConfirmacaoPedido.objects
+        .filter(modulo="clinica_beleza", provedor_id=citada_id)
+        .order_by("-enviado_em")
+        .first()
+    )
+
+
+def _carregar_agendamentos(ids: set[int]) -> dict:
+    from .models import Appointment
+
+    if not ids:
+        return {}
+    return {ag.id: ag for ag in Appointment.objects.select_related("patient").filter(pk__in=ids)}
+
+
+def _pedido_da_resposta(msg, appointment_id: int | None):
+    """(appointment, pedido) da resposta, ou (None, motivo, pedido_citado)."""
+    citado = None
+    if msg.citada_id:
+        citado = _pedido_citado(msg.citada_id)
+        if citado is None:
+            return None, MOTIVO_CITOU_OUTRA, None
+        pedidos = [_Pedido(citado.appointment_id, citado.enviado_em, citado.geracao, citado)]
+    else:
+        pedidos = _pedidos_recentes(msg, appointment_id)
+
+    agendamentos = _carregar_agendamentos({p.appointment_id for p in pedidos})
+
+    def do_paciente(ag) -> bool:
+        pt = getattr(ag.patient, "telefone", "") or getattr(ag.patient, "phone", "")
+        return _phones_match(msg.telefone, pt)
+
+    pedidos = [p for p in pedidos if p.appointment_id in agendamentos and do_paciente(agendamentos[p.appointment_id])]
+    if not pedidos:
+        # Não anota o pedido citado: a resposta não veio do paciente dele.
+        return None, MOTIVO_SEM_PEDIDO, None
+
+    anteriores = [p for p in pedidos if p.enviado_em <= msg.original_em + TOLERANCIA_PEDIDO]
+    if not anteriores:
+        return None, MOTIVO_ANTERIOR, citado
+
+    # Pedido a anotar quando a resposta não for aplicada: o citado ou o último antes dela.
+    ultimo = max(anteriores, key=lambda p: (p.enviado_em, p.registro is not None))
+    anotar = citado if citado is not None else ultimo.registro
+
+    agora = timezone.now()
+    validos = [
+        p for p in anteriores
+        if (p.geracao is None or p.geracao == geracao_do_agendamento(agendamentos[p.appointment_id]))
+        and agendamentos[p.appointment_id].status in STATUS_ACIONAVEIS
+        and agendamentos[p.appointment_id].date >= agora
+    ]
+    if not validos:
+        substituido = any(
+            p.geracao is not None and p.geracao != geracao_do_agendamento(agendamentos[p.appointment_id])
+            for p in anteriores
+        )
+        return None, MOTIVO_SUBSTITUIDO if substituido else MOTIVO_ENCERRADO, anotar
+
+    if len({p.appointment_id for p in validos}) > 1:
+        return None, MOTIVO_VARIOS, anotar
+
+    escolhido = max(validos, key=lambda p: (p.enviado_em, p.registro is not None))
+    # Sem citação, a resposta vale para o último pedido que o paciente recebeu antes dela.
+    if citado is None and ultimo.appointment_id != escolhido.appointment_id:
+        return None, MOTIVO_OUTRO_PEDIDO, anotar
+    return (agendamentos[escolhido.appointment_id], escolhido), "", citado
+
+
+def _anotar_pedido(registro, msg, acao: str, resultado: str, motivo: str) -> None:
+    if registro is None:
+        return
+    try:
+        registro.resposta_acao = acao or ""
+        registro.resposta_msg_id = msg.msg_id
+        registro.resposta_original_em = msg.original_em
+        registro.resposta_recebida_em = msg.recebida_em
+        registro.resultado = resultado
+        registro.motivo = (motivo or "")[:40]
+        registro.save(update_fields=[
+            "resposta_acao", "resposta_msg_id", "resposta_original_em",
+            "resposta_recebida_em", "resultado", "motivo",
+        ])
+    except Exception as exc:
+        logger.warning("Pedido de confirmação %s não anotado: %s", getattr(registro, "pk", "?"), exc)
+
+
+def _resposta_ignorada(loja_id, msg, motivo: str, registro=None, acao: str = "") -> RespostaConfirmacao:
+    atraso = msg.atraso
+    logger.info(
+        "Confirmação WhatsApp não aplicada loja=%s tel=…%s msg=…%s motivo=%s atraso_min=%s",
+        loja_id, (msg.telefone or "")[-4:], (msg.msg_id or "")[-6:], motivo,
+        int(atraso.total_seconds() // 60) if atraso is not None else "?",
+    )
+    _anotar_pedido(registro, msg, acao, "ignorada", motivo)
+    return RespostaConfirmacao(False, MSG_AGUARDANDO, codigo=motivo)

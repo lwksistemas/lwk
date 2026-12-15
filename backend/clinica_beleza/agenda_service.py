@@ -716,7 +716,7 @@ def enviar_confirmacao_reagendamento(appointment_id: int, loja_id: int) -> None:
             return
         if not getattr(config, "enviar_confirmacao", False):
             return
-        ok, err = enviar_confirmacao_agendamento(appointment, config=config, reagendado=True)
+        ok, err = enviar_confirmacao_agendamento(appointment, config=config, reagendado=True, origem="reagendamento")
         if not ok:
             logger.warning(
                 "Re-envio confirmação após mudança de data agendamento %s falhou: %s",

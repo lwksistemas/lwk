@@ -194,7 +194,7 @@ def enviar_confirmacao_da_regra(agendamento, regra_dias: int, *, config, user=No
     modulo = _modulo_agendamento(agendamento)
     if not registrar_envio(ap_id, regra_dias, modulo=modulo):
         return False
-    ok, err = enviar_confirmacao_agendamento(agendamento, user=user, config=config)
+    ok, err = enviar_confirmacao_agendamento(agendamento, user=user, config=config, origem="regra")
     if not ok:
         logger.warning(
             "Confirmação agenda %s regra %sd falhou: %s",

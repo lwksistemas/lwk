@@ -154,6 +154,53 @@ class WhatsAppConfirmacaoEnvio(models.Model):
         return f"{self.modulo} #{self.appointment_id} {self.regra_dias}d"
 
 
+class WhatsAppConfirmacaoPedido(models.Model):
+    """Cada pedido de confirmação enviado e o que aconteceu com a resposta.
+
+    Guarda só identificadores e horários, nunca o texto da conversa. A resposta
+    automática só vale para o pedido certo (id da mensagem citada, geração do
+    agendamento e horário original da resposta).
+    """
+
+    ORIGEM_REGRA = "regra"
+    ORIGEM_REAGENDAMENTO = "reagendamento"
+    ORIGEM_MANUAL = "manual"
+    ORIGEM_CHOICES = [
+        (ORIGEM_REGRA, "Regra de antecedência"),
+        (ORIGEM_REAGENDAMENTO, "Reagendamento"),
+        (ORIGEM_MANUAL, "Reenvio manual"),
+    ]
+    RESULTADO_APLICADA = "aplicada"
+    RESULTADO_IGNORADA = "ignorada"
+
+    modulo = models.CharField(max_length=32, default="clinica_beleza")
+    appointment_id = models.PositiveIntegerField()
+    geracao = models.PositiveIntegerField(default=1)
+    origem = models.CharField(max_length=16, choices=ORIGEM_CHOICES, default=ORIGEM_MANUAL)
+    instancia = models.CharField(max_length=64, blank=True, default="")
+    provedor_id = models.CharField(max_length=100, blank=True, default="")
+    enviado_em = models.DateTimeField(auto_now_add=True)
+    resposta_acao = models.CharField(max_length=16, blank=True, default="")
+    resposta_msg_id = models.CharField(max_length=100, blank=True, default="")
+    resposta_original_em = models.DateTimeField(null=True, blank=True)
+    resposta_recebida_em = models.DateTimeField(null=True, blank=True)
+    resultado = models.CharField(max_length=16, blank=True, default="")
+    motivo = models.CharField(max_length=40, blank=True, default="")
+
+    class Meta:
+        app_label = "whatsapp"
+        verbose_name = "Pedido de confirmação de agenda"
+        verbose_name_plural = "Pedidos de confirmação de agenda"
+        indexes = [
+            models.Index(fields=["modulo", "appointment_id"], name="wa_conf_pedido_appt_idx"),
+            models.Index(fields=["provedor_id"], name="wa_conf_pedido_prov_idx"),
+            models.Index(fields=["enviado_em"], name="wa_conf_pedido_env_idx"),
+        ]
+
+    def __str__(self):
+        return f"{self.modulo} #{self.appointment_id} g{self.geracao} {self.origem}"
+
+
 class WhatsAppLog(models.Model):
     """Log de cada mensagem enviada via WhatsApp (LGPD / auditoria), por loja."""
 

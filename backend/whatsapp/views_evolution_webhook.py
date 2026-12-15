@@ -219,14 +219,12 @@ class EvolutionWebhookView(View):
         if key.get("fromMe") is True:
             return
         remote_jid = key.get("remoteJid") or data.get("remoteJid") or ""
-        if remote_jid.endswith("@g.us"):
+        if remote_jid.endswith("@g.us") or remote_jid.endswith("@broadcast"):
             return
-        telefone = _extract_phone_from_jid(remote_jid)
-        if not telefone:
-            sender = event.get("sender") or data.get("sender") or ""
-            telefone = _extract_phone_from_jid(str(sender))
-        if not telefone:
-            return
+        from whatsapp.mensagem_recebida import extrair
+
+        recebida = extrair((event.get("instance") or "").strip(), data, event)
+        telefone = recebida.telefone
         message = _message_dict_from_data(data)
         button_id = _extract_button_id(message)
         texto = _extract_message_text(message)
@@ -239,14 +237,17 @@ class EvolutionWebhookView(View):
             return
         from clinica_beleza.agenda_confirmacao_service import processar_resposta_whatsapp
         try:
-            result = processar_resposta_whatsapp(loja_id, telefone, texto=texto, button_id=button_id)
+            result = processar_resposta_whatsapp(loja_id, recebida, texto=texto, button_id=button_id)
         except Exception as exc:
             logger.exception("Evolution webhook loja=%s tel=…%s erro ao processar confirmação: %s", loja_id, telefone[-4:], exc)
             return
         if not result:
-            logger.debug("Evolution webhook loja=%s tel=…%s: não é confirmação (texto=%r button=%r)", loja_id, telefone[-4:], texto[:40] if texto else "", button_id[:40] if button_id else "")
+            logger.debug("Evolution webhook loja=%s tel=…%s: não é confirmação", loja_id, telefone[-4:])
             return
-        logger.info("Evolution webhook loja=%s tel=…%s ok=%s status=%s appt=%s msg=%s", loja_id, telefone[-4:], result.ok, result.status, result.appointment_id, result.message[:80])
+        logger.info(
+            "Evolution webhook loja=%s tel=…%s ok=%s status=%s appt=%s codigo=%s",
+            loja_id, telefone[-4:], result.ok, result.status, result.appointment_id, result.codigo or "",
+        )
 
     def _handle_event(self, event: dict):
         event_name = (event.get("event") or "messages.upsert").lower().replace("_", ".")

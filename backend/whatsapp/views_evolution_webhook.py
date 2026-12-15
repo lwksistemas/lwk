@@ -99,6 +99,28 @@ def _message_dict_from_data(data: dict) -> dict:
     return {}
 
 
+def _registrar_diagnostico(event_name: str, instance: str, data) -> None:
+    """Últimos 50 eventos (tipo, instância, status e fim do id) no cache por 24 h. Sem conteúdo nem telefone."""
+    try:
+        from django.core.cache import cache
+        from django.utils import timezone
+
+        d = data if isinstance(data, dict) else {}
+        chave = d.get("key") if isinstance(d.get("key"), dict) else {}
+        item = {
+            "em": timezone.now().isoformat(timespec="seconds"),
+            "evento": event_name,
+            "instancia": instance,
+            "status": str(d.get("status") or "")[:20],
+            "id": str(d.get("keyId") or chave.get("id") or "")[-6:],
+            "fromMe": d.get("fromMe", chave.get("fromMe")),
+        }
+        lista = (cache.get("evolution:diagnostico") or [])[-49:]
+        cache.set("evolution:diagnostico", [*lista, item], 86400)
+    except Exception:
+        pass
+
+
 def _parse_webhook_payload(body) -> list[dict]:
     """Normaliza payload Evolution em lista de eventos."""
     if isinstance(body, list):
@@ -230,6 +252,7 @@ class EvolutionWebhookView(View):
         event_name = (event.get("event") or "messages.upsert").lower().replace("_", ".")
         instance = (event.get("instance") or "").strip()
         loja_id = _loja_id_from_instance(instance)
+        _registrar_diagnostico(event_name, instance, event.get("data"))
 
         if event_name == "connection.update":
             if not loja_id:

@@ -278,6 +278,8 @@ def status_whatsapp(loja_id: int, instancia: str, data: dict, data_hora=None) ->
         return False
     msg_id = str(data.get("keyId") or chave.get("id") or data.get("messageId") or "").strip()
     bruto = str(data.get("status") or (data.get("update") or {}).get("status") or "").strip().upper()
+    # Sem conteúdo nem telefone: só o fim do id e o status, para diagnosticar se a Evolution está mandando.
+    logger.info("LWK Saúde: status WhatsApp loja=%s id=…%s status=%s", loja_id, msg_id[-6:], bruto or "?")
     novo = STATUS_EVOLUTION.get(bruto)
     if not msg_id or not novo and bruto != "ERROR":
         return False

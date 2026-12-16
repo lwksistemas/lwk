@@ -270,7 +270,7 @@ def config_relogio(pessoa) -> dict:
             "id": a.id, "latitude": a.latitude, "longitude": a.longitude, "raio_m": a.raio_m,
             "dias": a.dias or [], "hora_inicio": a.hora_inicio.strftime("%H:%M") if a.hora_inicio else "",
             "hora_fim": a.hora_fim.strftime("%H:%M") if a.hora_fim else "", "avisar_saida": a.avisar_saida,
-            "individual": a.saida_individual,
+            "individual": a.saida_individual, "reforco": a.reforco,
         }
         for a in AreaSegura.objects.filter(pessoa=pessoa, ativo=True).order_by("id")
     ] if pessoa.localizacao_ativa else []
@@ -279,6 +279,11 @@ def config_relogio(pessoa) -> dict:
         "intervalo_s": modo(pessoa)["intervalo_s"],
         "areas": areas,
         "reforco": {"intervalo_s": pessoa.reforco_intervalo_s, "ate": pessoa.reforco_ate.isoformat()} if reforco else None,
+        # Para o relógio já começar o reforço na saída detectada nele (sem esperar o servidor responder).
+        "reforco_padrao": {
+            "ligado": bool(pessoa.reforco_ligado), "intervalo_s": pessoa.reforco_intervalo_s, "duracao_min": pessoa.reforco_duracao_min,
+            "areas": [a["id"] for a in areas if a.get("reforco")],
+        },
     }
     base["versao"] = hashlib.sha256(json.dumps(base, sort_keys=True).encode()).hexdigest()[:12]
     return base

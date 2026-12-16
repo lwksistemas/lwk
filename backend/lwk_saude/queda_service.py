@@ -140,6 +140,15 @@ def agendar_complemento(loja, ocorrencia) -> None:
 
 def enviar_complemento(loja_id: int, ocorrencia_id: int) -> int:
     """Tarefa da fila: manda "Localização da possível queda" uma vez por ocorrência."""
+    from .filas import liberar_conexoes
+
+    try:
+        return _enviar_complemento(loja_id, ocorrencia_id)
+    finally:
+        liberar_conexoes()
+
+
+def _enviar_complemento(loja_id: int, ocorrencia_id: int) -> int:
     from superadmin.models import Loja
 
     from .alerta_service import disparar

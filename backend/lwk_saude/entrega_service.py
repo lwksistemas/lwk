@@ -525,6 +525,9 @@ def enviar_tarefa(loja_id: int, envio_id: int) -> str:
             return envio.estado
     finally:
         _soltar(_chave_enfileirado(loja_id, envio_id))
+        from .filas import liberar_conexoes
+
+        liberar_conexoes()
 
 
 def _reprocessar_loja(loja, agora) -> int:

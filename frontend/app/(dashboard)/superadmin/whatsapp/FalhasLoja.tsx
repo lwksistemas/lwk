@@ -7,6 +7,8 @@ export type LinhaFalha = {
   data: string;
   aplicativo: string;
   categoria: string | null;
+  categoria_nome?: string;
+  tentativas_com_falha?: number;
   mensagem_id: string | null;
   codigo: string;
   motivo: string;
@@ -26,6 +28,14 @@ export type RelatorioFalhas = {
   dias: number;
   fonte: "tarefas_de_envio" | "tentativas" | null;
   por_situacao: Record<string, number>;
+  por_categoria?: Record<string, number>;
+  conciliacao?: {
+    tentativas_com_falha: number;
+    em_mensagens_de_alerta: number;
+    em_relatorios: number;
+    em_testes_de_contato: number;
+    nao_classificadas: number;
+  } | null;
   antigas?: number;
   por_motivo: { motivo: string; qtd: number }[];
   recentes: LinhaFalha[];
@@ -49,12 +59,21 @@ const ABAS: [string, string, (l: LinhaFalha) => boolean][] = [
   ["antigas", "Antigas (7+ dias)", (l) => l.antiga],
 ];
 
+const CATEGORIAS: [string, string][] = [
+  ["alerta_prioritario", "Alertas prioritários"],
+  ["aviso_tecnico", "Avisos técnicos"],
+  ["mensagem_comum", "Mensagens comuns"],
+  ["relatorio", "Relatórios"],
+  ["teste_contato", "Testes de contato"],
+];
+
 export default function FalhasLoja({ dados, carregando }: { dados: RelatorioFalhas | null; carregando: boolean }) {
   const [aba, setAba] = useState("todas");
+  const [categoria, setCategoria] = useState("");
   const linhas = useMemo(() => {
     const filtro = ABAS.find((a) => a[0] === aba)?.[2] ?? (() => true);
-    return (dados?.recentes ?? []).filter(filtro);
-  }, [dados, aba]);
+    return (dados?.recentes ?? []).filter(filtro).filter((l) => !categoria || l.categoria === categoria);
+  }, [dados, aba, categoria]);
 
   if (carregando) return <p className="text-xs text-gray-500">Carregando relatório...</p>;
   if (!dados) return <p className="text-xs text-red-600">Não foi possível carregar as falhas.</p>;
@@ -85,6 +104,25 @@ export default function FalhasLoja({ dados, carregando }: { dados: RelatorioFalh
           </button>
         ))}
       </div>
+      {dados.por_categoria && Object.keys(dados.por_categoria).length > 0 && (
+        <div className="flex flex-wrap gap-1.5">
+          <button type="button" onClick={() => setCategoria("")} className={`text-xs px-2.5 py-1 rounded-full ${!categoria ? "bg-green-800 text-white" : "bg-gray-100 text-gray-700 dark:bg-gray-700 dark:text-gray-200"}`}>
+            Todas as categorias
+          </button>
+          {CATEGORIAS.filter(([id]) => dados.por_categoria?.[id]).map(([id, nome]) => (
+            <button key={id} type="button" onClick={() => setCategoria(id)} className={`text-xs px-2.5 py-1 rounded-full ${categoria === id ? "bg-green-800 text-white" : "bg-gray-100 text-gray-700 dark:bg-gray-700 dark:text-gray-200"}`}>
+              {nome} {dados.por_categoria?.[id]}
+            </button>
+          ))}
+        </div>
+      )}
+      {dados.conciliacao && (
+        <p className="text-[11px] text-gray-500">
+          Tentativas com falha registradas: {dados.conciliacao.tentativas_com_falha} = {dados.conciliacao.em_mensagens_de_alerta} em mensagens de alerta
+          {" + "}{dados.conciliacao.em_relatorios} em relatórios{" + "}{dados.conciliacao.em_testes_de_contato} em testes de contato
+          {dados.conciliacao.nao_classificadas > 0 ? ` + ${dados.conciliacao.nao_classificadas} não classificadas` : ""}. A tabela lista mensagens, não tentativas.
+        </p>
+      )}
       <div className="overflow-x-auto">
         <table className="w-full text-xs">
           <thead>
@@ -106,7 +144,8 @@ export default function FalhasLoja({ dados, carregando }: { dados: RelatorioFalh
                   <td className="py-1 pr-2 whitespace-nowrap text-gray-500">{dataHoraCurta(l.data)}</td>
                   <td className="py-1 pr-2">
                     {l.aplicativo || "—"}
-                    {l.categoria ? ` · ${l.categoria}` : ""}
+                    {l.categoria_nome || l.categoria ? ` · ${l.categoria_nome || l.categoria}` : ""}
+                    {(l.tentativas_com_falha ?? 0) > 1 ? ` · ${l.tentativas_com_falha} tentativas com falha` : ""}
                   </td>
                   <td className="py-1 pr-2 font-mono">{l.mensagem_id || "—"}</td>
                   <td className="py-1 pr-2">

@@ -77,3 +77,34 @@ def enfileirar(fila: str, nome: str, func_path: str, *args) -> bool:
         logger.warning("LWK Saúde: fila %s indisponível (%s); contingência em segundo plano: %s", fila, exc, nome)
         _em_segundo_plano(nome, func, args)
         return False
+
+
+def liberar_conexoes() -> int:
+    """Fecha as conexões do banco ao fim de uma tarefa prioritária, só em processo de worker.
+
+    - Só fecha conexão fora de transação (nunca no meio de uma): se houver transação aberta, ela é
+      desfeita antes (a tarefa já terminou), e então a conexão fecha.
+    - Roda em `finally`: libera mesmo quando a tarefa levantou exceção.
+    - A próxima tarefa reabre pelo settings (inclusive o search_path da loja): isolamento preservado.
+    - Fora de worker (requisição web, testes, contingência), não faz nada.
+    """
+    import os
+
+    if os.getenv("LWK_PROCESS_ROLE") != "worker" or os.getenv("LWK_SAUDE_FECHAR_CONEXOES", "1") == "0":
+        return 0
+    from django.db import connections
+
+    fechadas = 0
+    for conn in list(connections.all()):
+        try:
+            if conn.connection is None:
+                continue
+            if conn.in_atomic_block:
+                continue  # não é nossa transação: deixa quem abriu terminar
+            if not conn.get_autocommit():
+                conn.rollback()
+            conn.close()
+            fechadas += 1
+        except Exception:
+            logger.warning("LWK Saúde: conexão não pôde ser fechada", exc_info=True)
+    return fechadas

@@ -520,6 +520,15 @@ def _trava_pessoa(loja_id: int, pessoa_id: int, esperar: float = 0):
 
 def verificar_pessoa_agora(loja_id: int, pessoa_id: int, enviado_aparelho_em: str | None = None) -> int:
     """Tarefa da fila: verifica uma pessoa logo após chegar medição (pressão manual, relógio, celular)."""
+    from .filas import liberar_conexoes
+
+    try:
+        return _verificar_pessoa_agora(loja_id, pessoa_id, enviado_aparelho_em)
+    finally:
+        liberar_conexoes()
+
+
+def _verificar_pessoa_agora(loja_id: int, pessoa_id: int, enviado_aparelho_em: str | None = None) -> int:
     from superadmin.models import Loja
 
     from .dispositivo_service import contexto_da_loja

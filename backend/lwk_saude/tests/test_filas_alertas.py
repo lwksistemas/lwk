@@ -332,3 +332,49 @@ class ContatosDeTesteTests(SimpleTestCase):
 
         with patch.dict("os.environ", {"LWK_SAUDE_TESTE_CONTATOS": ""}):
             self.assertIsNone(destinos_de_teste(SimpleNamespace(loja_id=19)))
+
+
+class LiberarConexoesTests(SimpleTestCase):
+    def _conn(self, atomic=False, autocommit=True, aberta=True):
+        c = MagicMock()
+        c.connection = object() if aberta else None
+        c.in_atomic_block = atomic
+        c.get_autocommit.return_value = autocommit
+        return c
+
+    def test_fora_de_worker_nao_faz_nada(self):
+        with patch.dict("os.environ", {"LWK_PROCESS_ROLE": "web"}):
+            self.assertEqual(filas.liberar_conexoes(), 0)
+
+    def test_fecha_conexoes_abertas_e_desfaz_transacao_pendente(self):
+        a, b, c = self._conn(), self._conn(autocommit=False), self._conn(aberta=False)
+        with patch.dict("os.environ", {"LWK_PROCESS_ROLE": "worker"}), \
+                patch("django.db.connections") as cs:
+            cs.all.return_value = [a, b, c]
+            self.assertEqual(filas.liberar_conexoes(), 2)
+        a.close.assert_called_once()
+        b.rollback.assert_called_once()
+        b.close.assert_called_once()
+        c.close.assert_not_called()
+
+    def test_nao_fecha_dentro_de_transacao_de_outro(self):
+        d = self._conn(atomic=True)
+        with patch.dict("os.environ", {"LWK_PROCESS_ROLE": "worker"}), patch("django.db.connections") as cs:
+            cs.all.return_value = [d]
+            self.assertEqual(filas.liberar_conexoes(), 0)
+        d.close.assert_not_called()
+
+    def test_erro_ao_fechar_nao_derruba_a_tarefa(self):
+        e = self._conn()
+        e.close.side_effect = RuntimeError("x")
+        with patch.dict("os.environ", {"LWK_PROCESS_ROLE": "worker"}), patch("django.db.connections") as cs:
+            cs.all.return_value = [e]
+            self.assertEqual(filas.liberar_conexoes(), 0)
+
+    def test_libera_mesmo_com_excecao_na_tarefa(self):
+        with patch.object(es, "cache"), patch("lwk_saude.filas.liberar_conexoes") as lib, \
+                patch("superadmin.models.Loja.objects") as lojas:
+            lojas.filter.return_value.first.side_effect = RuntimeError("falha")
+            with self.assertRaises(RuntimeError):
+                es.enviar_tarefa(19, 1)
+        lib.assert_called_once()

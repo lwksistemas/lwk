@@ -203,6 +203,13 @@ class EnvioWorker(contexto: Context, parametros: WorkerParameters) : CoroutineWo
         runCatching { Sensores.registrar(c) }
         // Urgente (FC fora do limite) não espera o GPS (até 50 s): a posição vai no próximo envio normal.
         val urgente = inputData.getBoolean(URGENTE, false)
+        // Dentro do intervalo mínimo: o trabalho já começou (prioritário) e espera aqui só o que falta,
+        // em vez de pedir ao Android um atraso (que ele cumpre com folga de segundos ou minutos).
+        val esperaMs = inputData.getLong(ESPERA_MS, 0L)
+        if (urgente && esperaMs > 0) {
+            kotlinx.coroutines.delay(esperaMs.coerceAtMost(INTERVALO_MAXIMO_MS))
+            Estado.marcarEnvioUrgente(c)
+        }
         val posicoes = JSONArray().apply { if (!urgente) lerPosicao(c)?.let { put(it) } }
         return try {
             val localizacao = ApiRelogio.enviar(conta, FilaRelogio(c), bateriaParaEnvio(c), posicoes, Permissoes.localizacaoCompleta(c)) {
@@ -230,6 +237,9 @@ class EnvioWorker(contexto: Context, parametros: WorkerParameters) : CoroutineWo
         private const val AGORA = "lwk-saude-relogio-envio-agora"
         private const val URGENTE_ADIADO = "lwk-saude-relogio-envio-urgente-adiado"
         const val URGENTE = "urgente"
+        const val ESPERA_MS = "espera_ms"
+        // Nunca espera mais que o intervalo configurado, mesmo com relógio do aparelho alterado.
+        private const val INTERVALO_MAXIMO_MS = 35_000L
         private val rede = Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
 
         fun agendar(c: Context) {
@@ -241,17 +251,16 @@ class EnvioWorker(contexto: Context, parametros: WorkerParameters) : CoroutineWo
         }
 
         /** urgente = valor fora do limite (prioritário, roda em Doze). App aberto e carregador: envio comum. */
-        /** Envio urgente: já (espera 0) ou assim que o intervalo mínimo terminar. */
+        /**
+         * Envio urgente: já (espera 0) ou assim que o intervalo mínimo terminar.
+         * Sempre trabalho prioritário (expedited) que começa na hora; a espera é do próprio worker.
+         * KEEP: se já há um aguardando a janela, ele leva esta medição junto (a fila do relógio guarda tudo).
+         */
         fun urgente(c: Context, esperaMs: Long) {
             if (esperaMs <= 0) return agora(c, urgente = true)
-            // KEEP: se já há um adiado na fila, ele levará esta medição junto (a fila do relógio guarda tudo).
-            WorkManager.getInstance(c).enqueueUniqueWork(
-                URGENTE_ADIADO,
-                ExistingWorkPolicy.KEEP,
-                OneTimeWorkRequestBuilder<EnvioWorker>().setConstraints(rede)
-                    .setInputData(workDataOf(URGENTE to true))
-                    .setInitialDelay(esperaMs, TimeUnit.MILLISECONDS).build(),
-            )
+            val pedido = OneTimeWorkRequestBuilder<EnvioWorker>().setConstraints(rede)
+                .setInputData(workDataOf(URGENTE to true, ESPERA_MS to esperaMs))
+            WorkManager.getInstance(c).enqueueUniqueWork(URGENTE_ADIADO, ExistingWorkPolicy.KEEP, pedidoUrgente(pedido))
         }
 
         fun agora(c: Context, urgente: Boolean = false) {

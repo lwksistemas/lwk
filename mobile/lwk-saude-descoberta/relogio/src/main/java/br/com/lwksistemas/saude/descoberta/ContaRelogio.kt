@@ -83,6 +83,8 @@ object Estado {
         return 0
     }
 
+    /** O envio urgente adiado começa agora: o intervalo mínimo conta a partir daqui. */
+    fun marcarEnvioUrgente(c: Context) = p(c).edit().putLong("ultimo_urgente", System.currentTimeMillis()).apply()
     /** Código mostrado na tela e o segredo que só o relógio conhece. Vale 10 minutos. */
     fun pedido(c: Context): Pair<String, String>? {
         val codigo = p(c).getString("codigo", null) ?: return null

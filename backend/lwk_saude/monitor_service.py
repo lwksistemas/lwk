@@ -142,7 +142,8 @@ def _coletar(agora, desde) -> dict:
     inicio_pend = aguardando.filter(tentativas=0)
     prioritarios_pend = inicio_pend.filter(prioritario=True)
     mais_antigo = prioritarios_pend.order_by("criado_em").values_list("criado_em", flat=True).first()
-    periodo = EnvioNotificacao.objects.filter(criado_em__gte=desde)
+    # Reais: testes e eventos simulados ficam de fora (nunca misturar com a confiabilidade real).
+    periodo = EnvioNotificacao.objects.filter(criado_em__gte=desde).exclude(alerta__tipo="teste").exclude(alerta__contexto__simulado=True)
 
     ate_inicio, ate_aceite, ate_entrega = [], [], []
     recuperadas_aceitas = recuperadas_entregues = 0

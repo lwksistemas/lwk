@@ -142,54 +142,109 @@ def _codigo_falha(motivo: str) -> str:
 ANTIGA = 7  # dias: só a idade; a situação final é outra coisa
 
 
-def _falhas_lwk_saude(db_name, desde, agora) -> list[dict]:
-    """Falhas de envio do LWK Saúde pela tarefa (EnvioNotificacao): sabe se recuperou e se entregou.
-    Sem texto do alerta, sem nome, só o fim do telefone."""
-    from lwk_saude.entrega_service import grupo_prazo, tentativas_com_falha
-    from lwk_saude.models import EnvioNotificacao
+CATEGORIAS_FALHA = {
+    "alerta_prioritario": "Alerta prioritário",
+    "aviso_tecnico": "Aviso técnico",
+    "mensagem_comum": "Mensagem comum",
+    "relatorio": "Relatório",
+    "teste_contato": "Teste de contato",
+}
+TEXTO_TESTE_CONTATO = "mensagem de teste do sistema lwk"
 
-    linhas = []
+
+def _categoria_alerta(alerta) -> str:
+    """Alerta real por tipo; teste e evento simulado ficam à parte (não contam como alerta real)."""
+    from lwk_saude.entrega_service import CRITICOS, grupo_prazo
+
+    if alerta.tipo == "teste" or (alerta.contexto or {}).get("simulado"):
+        return "teste_contato"
+    if alerta.tipo in CRITICOS:
+        return "alerta_prioritario"
+    return "aviso_tecnico" if grupo_prazo(alerta.tipo) == "tecnico" else "mensagem_comum"
+
+
+def _situacao_tarefa(estado: str) -> str:
+    if estado in ("entregue", "lido"):
+        return "recuperada_entregue"
+    if estado == "enviado":
+        return "recuperada_aceita"
+    if estado in ("aguardando", "enviando"):
+        return "pendente"
+    return {"incerto": "incerta", "expirado": "expirada"}.get(estado, "definitiva")
+
+
+def _linha_tarefa(e, categoria: str, falhas: int, agora) -> dict:
+    tent = [h for h in (e.historico or []) if "inicio" in h]
+    erro = next((h.get("erro") for h in reversed(e.historico or []) if h.get("ok") is False and not h.get("acao")), "") or e.erro
+    motivo = _motivo_falha({"error": erro})
+    situacao = _situacao_tarefa(e.estado)
+    return {
+        "data": e.criado_em.isoformat() if hasattr(e, "criado_em") else None,
+        "aplicativo": "LWK Saúde",
+        "categoria": categoria,
+        "categoria_nome": CATEGORIAS_FALHA[categoria],
+        "mensagem_id": f"…{e.provedor_id[-6:]}" if e.provedor_id else None,
+        "codigo": _codigo_falha(motivo),
+        "motivo": motivo,
+        "tentativas": e.tentativas or len(tent),
+        "tentativas_com_falha": falhas,
+        "proxima_tentativa": e.proxima_tentativa_em.isoformat() if e.estado == "aguardando" and e.proxima_tentativa_em else None,
+        "situacao": situacao,
+        "recuperada": situacao.startswith("recuperada"),
+        "entrega_posterior": e.entregue_em.isoformat() if situacao == "recuperada_entregue" and e.entregue_em else None,
+        "antiga": (agora - (e.criado_em if hasattr(e, "criado_em") else agora)).days >= ANTIGA,
+        "telefone": mascarar_telefone(e.destino),
+    }
+
+
+def _falhas_lwk_saude(db_name, desde, agora) -> tuple[list[dict], dict]:
+    """Falhas do LWK Saúde por categoria, pelas tarefas de envio (sabem recuperação e entrega).
+    Devolve (linhas, conciliação com as tentativas registradas). Sem texto, sem nome, telefone mascarado."""
+    from lwk_saude.entrega_service import tentativas_com_falha
+    from lwk_saude.models import EnvioNotificacao, RelatorioEnvio
+    from whatsapp.models import WhatsAppLog
+
+    linhas: list[dict] = []
+    falhas_em_alertas = falhas_em_relatorios = 0
     qs = (
-        EnvioNotificacao.objects
-        .filter(canal="whatsapp", criado_em__gte=desde)
-        .select_related("alerta")
-        .only("criado_em", "estado", "tentativas", "historico", "erro", "provedor_id", "proxima_tentativa_em",
-              "destino", "prioritario", "entregue_em", "enviado_em", "alerta__tipo")
-        .order_by("-criado_em")[:2000]
+        EnvioNotificacao.objects.filter(canal="whatsapp", criado_em__gte=desde)
+        .select_related("alerta").order_by("-criado_em")[:2000]
     )
     for e in qs:
         falhas = tentativas_com_falha(e)
         if not falhas and e.estado not in ("falhou", "incerto", "expirado"):
             continue
-        erro = next((h.get("erro") for h in reversed(e.historico or []) if h.get("ok") is False and not h.get("acao")), "") or e.erro
-        motivo = _motivo_falha({"error": erro})
-        if e.estado in ("enviado", "entregue", "lido"):
-            situacao = "recuperada_entregue" if e.estado in ("entregue", "lido") else "recuperada_aceita"
-        elif e.estado in ("aguardando", "enviando"):
-            situacao = "pendente"
-        elif e.estado == "incerto":
-            situacao = "incerta"
-        elif e.estado == "expirado":
-            situacao = "expirada"
-        else:
-            situacao = "definitiva"
-        categoria = "prioritário" if e.prioritario else grupo_prazo(e.alerta.tipo)
+        falhas_em_alertas += falhas
+        linhas.append(_linha_tarefa(e, _categoria_alerta(e.alerta), falhas, agora))
+    for r in RelatorioEnvio.objects.filter(canal="whatsapp", relatorio__gerado_em__gte=desde).select_related("relatorio")[:1000]:
+        falhas = tentativas_com_falha(r)
+        if not falhas and r.estado not in ("falhou", "incerto", "expirado"):
+            continue
+        falhas_em_relatorios += falhas
+        r.criado_em = r.relatorio.gerado_em
+        linhas.append(_linha_tarefa(r, "relatorio", falhas, agora))
+    log = WhatsAppLog.objects.using(db_name).filter(status="falhou", created_at__gte=desde)
+    total_log = log.count()
+    testes = list(log.filter(mensagem__icontains=TEXTO_TESTE_CONTATO).order_by("-created_at").values("created_at", "telefone", "response"))
+    for t in testes:
+        motivo = _motivo_falha(t["response"])
         linhas.append({
-            "data": e.criado_em.isoformat(),
-            "aplicativo": "LWK Saúde",
-            "categoria": categoria,
-            "mensagem_id": f"…{e.provedor_id[-6:]}" if e.provedor_id else None,
-            "codigo": _codigo_falha(motivo),
-            "motivo": motivo,
-            "tentativas": e.tentativas or falhas,
-            "proxima_tentativa": e.proxima_tentativa_em.isoformat() if e.estado == "aguardando" and e.proxima_tentativa_em else None,
-            "situacao": situacao,
-            "recuperada": situacao.startswith("recuperada"),
-            "entrega_posterior": e.entregue_em.isoformat() if situacao == "recuperada_entregue" and e.entregue_em else None,
-            "antiga": (agora - e.criado_em).days >= ANTIGA,
-            "telefone": mascarar_telefone(e.destino),
+            "data": t["created_at"].isoformat(), "aplicativo": "LWK Saúde", "categoria": "teste_contato",
+            "categoria_nome": CATEGORIAS_FALHA["teste_contato"], "mensagem_id": None, "codigo": _codigo_falha(motivo),
+            "motivo": motivo, "tentativas": 1, "tentativas_com_falha": 1, "proxima_tentativa": None,
+            "situacao": "definitiva", "recuperada": False, "entrega_posterior": None,
+            "antiga": (agora - t["created_at"]).days >= ANTIGA, "telefone": mascarar_telefone(t["telefone"]),
         })
-    return linhas
+    classificadas = falhas_em_alertas + falhas_em_relatorios + len(testes)
+    concilia = {
+        "tentativas_com_falha": total_log,
+        "em_mensagens_de_alerta": falhas_em_alertas,
+        "em_relatorios": falhas_em_relatorios,
+        "em_testes_de_contato": len(testes),
+        "nao_classificadas": max(0, total_log - classificadas),
+    }
+    linhas.sort(key=lambda x: x["data"] or "", reverse=True)
+    return linhas, concilia
 
 
 def relatorio_falhas_loja(loja, *, dias: int = 30, limite_lista: int = 50) -> dict:
@@ -205,7 +260,7 @@ def relatorio_falhas_loja(loja, *, dias: int = 30, limite_lista: int = 50) -> di
     from core.db_config import ensure_loja_database_config
     from whatsapp.models import WhatsAppLog
 
-    vazio = {"total": 0, "dias": dias, "por_situacao": {}, "por_motivo": [], "recentes": [], "fonte": None}
+    vazio = {"total": 0, "dias": dias, "por_situacao": {}, "por_categoria": {}, "conciliacao": None, "por_motivo": [], "recentes": [], "fonte": None}
     db_name = getattr(loja, "database_name", None)
     if not db_name or not ensure_loja_database_config(db_name, conn_max_age=0):
         return vazio
@@ -218,10 +273,11 @@ def relatorio_falhas_loja(loja, *, dias: int = 30, limite_lista: int = 50) -> di
             from lwk_saude.dispositivo_service import contexto_da_loja
 
             with contexto_da_loja(loja):
-                linhas = _falhas_lwk_saude(db_name, desde, agora)
+                linhas, conciliacao = _falhas_lwk_saude(db_name, desde, agora)
             fonte = "tarefas_de_envio"
         else:
             fonte = "tentativas"
+            conciliacao = None
             linhas = []
             for f in (
                 WhatsAppLog.objects.using(db_name)
@@ -253,6 +309,8 @@ def relatorio_falhas_loja(loja, *, dias: int = 30, limite_lista: int = 50) -> di
         "dias": dias,
         "fonte": fonte,
         "por_situacao": dict(Counter(lin["situacao"] for lin in linhas)),
+        "por_categoria": dict(Counter(lin.get("categoria") or "outros" for lin in linhas)),
+        "conciliacao": conciliacao,
         "antigas": sum(1 for lin in linhas if lin["antiga"]),
         "por_motivo": [{"motivo": m, "qtd": q} for m, q in Counter(lin["motivo"] for lin in linhas).most_common()],
         "recentes": linhas[:limite_lista],
@@ -276,7 +334,10 @@ def _qualidade_lwk_saude(db_name, desde) -> dict:
     from lwk_saude.models import EnvioNotificacao
     from lwk_saude.monitor_service import _percentis
 
-    qs = EnvioNotificacao.objects.filter(canal="whatsapp", criado_em__gte=desde)
+    todos = EnvioNotificacao.objects.filter(canal="whatsapp", criado_em__gte=desde)
+    # Alertas reais separados de testes e eventos simulados: os testes não entram na confiabilidade real.
+    qs = todos.exclude(alerta__tipo="teste").exclude(alerta__contexto__simulado=True)
+    testes = todos.count() - qs.count()
     agg = qs.aggregate(
         unicas=Count("id"),
         entregues=Count("id", filter=Q(estado__in=("entregue", "lido"))),
@@ -303,6 +364,7 @@ def _qualidade_lwk_saude(db_name, desde) -> dict:
         **{k: v or 0 for k, v in agg.items()},
         "recuperadas_aceitas": rec_aceitas,
         "recuperadas_entregues": rec_entregues,
+        "testes_fora_da_conta": testes,
         "aceite": _percentis(aceite),
         "entrega": _percentis(entrega),
         "com_recibo": True,

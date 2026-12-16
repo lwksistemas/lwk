@@ -186,11 +186,20 @@ def disparar(
     from .mensagem_service import construir, html_email, texto_whatsapp
 
     extra = dict(extra or {})
+    filtro_bateria = extra.pop("filtro_bateria", None)
     if destinos is None:
         destinos = list(DestinoAlerta.objects.filter(pessoa=pessoa).select_related("contato"))
+    # Alerta real (não simulado nem teste de contato): vale para a lista completa, venha ela pronta
+    # (rodada de 1 min) ou buscada aqui. Antes isso só valia quando destinos=None (a rodada nunca passava).
+    if not extra.get("teste"):
+        if filtro_bateria:
+            # Nível de bateria: só os contatos e canais configurados para ele.
+            from .bateria_service import filtrar_destinos
+
+            destinos = filtrar_destinos(destinos, filtro_bateria)
         # Modo de teste (temporário e visível): SÓ avisos técnicos e informativos vão primeiro aos contatos de teste.
         # Saúde (queda, FC, SpO2, PA) e segurança (área segura) nunca são limitados. Aviso técnico real que
-        # continua ativo é liberado a todos depois de RETENCAO_MAXIMA_MIN ou no fim do modo (revisar_modo_teste).
+        # continua ativo é liberado a todos depois do prazo ou no fim do modo (revisar_modo_teste).
         from .entrega_service import TIPOS_INFORMATIVOS, TIPOS_TECNICOS
 
         if tipo in TIPOS_TECNICOS or tipo in TIPOS_INFORMATIVOS:
@@ -248,17 +257,21 @@ def _alertas_bateria(pessoa, agora):
     Um aviso por descarga: depois de avisar, só avisa de novo quando a bateria subir
     MARGEM_BATERIA acima do mínimo (aí sai também o "bateria restabelecida").
     """
+    from .bateria_service import faixa, limite_recuperacao, niveis
+
     alertas, salvar = [], []
-    if not pessoa.bateria_minima:
-        return alertas, salvar
+    lista = niveis(pessoa)
+    recuperada_em = limite_recuperacao(lista, MARGEM_BATERIA)
+    if recuperada_em is None:
+        return alertas, salvar  # nenhum nível avisa os contatos
     dispositivos = list(Dispositivo.objects.filter(pessoa=pessoa, revogado_em__isnull=True))
     # Com relógio direto, a bateria dele vem dele mesmo; a cópia que passa pelo celular não avisa de novo.
     tem_relogio_direto = any(d.tipo == "relogio" for d in dispositivos)
     for d in dispositivos:
         mudou = []
-        for tipo, nivel, carregando, em, flag in (
-            ("bateria_relogio", d.bateria_relogio, d.relogio_carregando, d.bateria_relogio_em, "alerta_bateria_relogio_enviado"),
-            ("bateria_celular", d.bateria_celular, d.celular_carregando, d.bateria_celular_em, "alerta_bateria_celular_enviado"),
+        for tipo, nivel, carregando, em, flag, campo_faixa in (
+            ("bateria_relogio", d.bateria_relogio, d.relogio_carregando, d.bateria_relogio_em, "alerta_bateria_relogio_enviado", "faixa_bateria_relogio"),
+            ("bateria_celular", d.bateria_celular, d.celular_carregando, d.bateria_celular_em, "alerta_bateria_celular_enviado", "faixa_bateria_celular"),
         ):
             if nivel is None or em is None:
                 continue
@@ -266,21 +279,29 @@ def _alertas_bateria(pessoa, agora):
                 continue
             if tipo == "bateria_celular" and d.tipo == "relogio":
                 continue
-            ja_avisou = getattr(d, flag)
+            avisada = getattr(d, campo_faixa)  # % do nível mais grave já avisado nesta descarga
+            if avisada is None and getattr(d, flag):
+                avisada = 20  # aviso antigo (antes dos níveis) conta como "baixa"
             extra = {"dispositivo": _nome_aparelho(d, "relogio" if tipo == "bateria_relogio" else "celular"), "dispositivo_ids": [d.id]}
             recente = agora - em <= BATERIA_VALIDA
-            if ja_avisou and nivel >= min(pessoa.bateria_minima + MARGEM_BATERIA, 100):
-                # Voltou acima do limite (com margem): avisa que normalizou.
+            atual = faixa(lista, nivel)
+            if avisada is not None and nivel >= recuperada_em:
+                # Subiu acima do maior nível com margem: avisa que normalizou (carregador ligado sozinho não basta).
+                setattr(d, campo_faixa, None)
                 setattr(d, flag, False)
-                mudou.append(flag)
+                mudou += [campo_faixa, flag]
                 if recente:
                     alertas.append(("bateria_ok", f"{nivel}%", em, None, extra))
-            elif not ja_avisou and not carregando and nivel < pessoa.bateria_minima and recente:
+            elif atual is not None and not carregando and recente and (avisada is None or atual["pct"] < avisada):
+                # Faixa nova e mais grave: um aviso só, da mais grave (pulou faixas = não manda as intermediárias).
+                setattr(d, campo_faixa, atual["pct"])
                 setattr(d, flag, True)
-                mudou.append(flag)
-                alertas.append((tipo, f"{nivel}%", em, None, extra))
+                mudou += [campo_faixa, flag]
+                alertas.append((tipo, f"{nivel}%", em, None, {
+                    **extra, "nivel_bateria": atual["nome"], "limite_bateria": atual["pct"], "filtro_bateria": atual,
+                }))
         if mudou:
-            salvar.append((d, mudou))
+            salvar.append((d, list(dict.fromkeys(mudou))))
     return alertas, salvar
 
 

@@ -130,12 +130,61 @@ def motivo_atraso(pessoa, ocorrido_em, recebido_em, rede_no_evento=None, lido_ap
     return ""
 
 
+CHAVE_ENERGIA = "lwk_saude:energia:{}"
+
+
+def registrar_energia(dispositivo_id: int, economia, economia_desde, baixa_sistema, nivel, agora) -> None:
+    """Economia de energia (PowerManager.isPowerSaveMode) e o percentual em que o sistema marcou bateria baixa
+    (BatteryManager.EXTRA_BATTERY_LOW). Só o que o relógio informou; sem relato, nada é presumido."""
+    try:
+        chave = CHAVE_ENERGIA.format(dispositivo_id)
+        d = cache.get(chave) or {}
+        if isinstance(economia, bool):
+            if economia and not d.get("economia"):
+                d["economia_desde"] = economia_desde if isinstance(economia_desde, str) else agora.isoformat()
+            if not economia:
+                d.pop("economia_desde", None)
+            d["economia"] = economia
+            d["economia_em"] = agora.isoformat()
+        if baixa_sistema is True and nivel is not None and not d.get("baixa_sistema_pct_atual"):
+            # Primeiro relato da descarga com o aviso oficial de bateria baixa: guarda o percentual.
+            d["baixa_sistema_pct_atual"] = nivel
+            d["baixa_sistema_observado"] = [*(d.get("baixa_sistema_observado") or [])[-9:], {"pct": nivel, "em": agora.isoformat()}]
+        elif baixa_sistema is False:
+            d.pop("baixa_sistema_pct_atual", None)
+        cache.set(chave, d, 30 * 24 * 3600)
+    except Exception:
+        pass
+
+
+def energia_dispositivo(dispositivo_id: int) -> dict:
+    try:
+        return cache.get(CHAVE_ENERGIA.format(dispositivo_id)) or {}
+    except Exception:
+        return {}
+
+
 def _no_pulso(dispositivo_id: int):
     try:
         d = cache.get(CHAVE_NO_PULSO.format(dispositivo_id)) or {}
     except Exception:
         return None
     return {"valor": d.get("valor"), "em": parse_datetime(d.get("em") or ""), "desde": parse_datetime(d.get("desde") or "")} if d else None
+
+
+def _energia_saida(dispositivo_id: int, agora) -> dict:
+    e = energia_dispositivo(dispositivo_id)
+    em = parse_datetime(e.get("economia_em") or "")
+    if not isinstance(e.get("economia"), bool) or em is None:
+        return {"economia": None}  # o relógio ainda não informou (app antigo)
+    return {
+        "economia": e["economia"],
+        "economia_desde": e.get("economia_desde"),
+        "economia_em": e.get("economia_em"),
+        # Relato antigo: o painel mostra "informado às HH:MM", não como situação atual.
+        "economia_atual": agora - em <= RELATO_VALIDO,
+        "bateria_baixa_sistema_pct": [o["pct"] for o in e.get("baixa_sistema_observado") or []],
+    }
 
 
 def estado_relogio(pessoa, agora=None) -> dict:
@@ -167,6 +216,8 @@ def estado_relogio(pessoa, agora=None) -> dict:
         "carregando": bool(relogio.relogio_carregando),
         "bateria_em": relogio.bateria_relogio_em.isoformat() if relogio.bateria_relogio_em else None,
         "bateria_atual": bool(relogio.bateria_relogio_em and agora - relogio.bateria_relogio_em <= RELATO_VALIDO),
+        # Informação complementar (não muda o estado): economia de energia relatada pelo relógio.
+        **_energia_saida(relogio.id, agora),
     }
     if relogio.ultimo_contato_em is None:
         return saida("desconhecido")

@@ -293,6 +293,12 @@ def _ultima_do_relogio(pessoa):
     )
 
 
+def _niveis_bateria(pessoa) -> list:
+    from .bateria_service import niveis
+
+    return niveis(pessoa)
+
+
 def _modo_teste(pessoa) -> dict:
     """Indicador visível do modo de teste (início, fim, responsável, contatos de teste). Falha nunca derruba a tela."""
     try:
@@ -492,6 +498,7 @@ def pessoa_dict(p: PessoaMonitorada) -> dict:
         "fc_minima": p.fc_minima,
         "spo2_minima": p.spo2_minima,
         "bateria_minima": p.bateria_minima,
+        "bateria_niveis": _niveis_bateria(p),
         "pa_sistolica_max": p.pa_sistolica_max,
         "pa_sistolica_min": p.pa_sistolica_min,
         "pa_diastolica_max": p.pa_diastolica_max,

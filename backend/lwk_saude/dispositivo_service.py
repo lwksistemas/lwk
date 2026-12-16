@@ -306,6 +306,13 @@ def aplicar_bateria(dispositivo: Dispositivo, dados, agora) -> list[str]:
                 from .estado_relogio import registrar_no_pulso
 
                 registrar_no_pulso(dispositivo.id, relogio.get("no_pulso"), agora)
+            if "economia" in relogio or "baixa_sistema" in relogio:
+                from .estado_relogio import registrar_energia
+
+                registrar_energia(
+                    dispositivo.id, relogio.get("economia"), relogio.get("economia_desde"),
+                    relogio.get("baixa_sistema"), _nivel(relogio.get("nivel")), agora,
+                )
             dispositivo.bateria_relogio_em = min(em, agora)
             nome = _texto(relogio.get("nome"), 80)
             if nome:
@@ -399,8 +406,21 @@ def receber_medicoes(
         # O relógio só coleta posição quando o responsável autorizou no painel.
         "localizacao": bool(pessoa.localizacao_ativa),
         # O relógio confere cada leitura e, fora destes limites, envia na hora (sem esperar os 15 min).
-        "limites": {"fc_maxima": pessoa.fc_maxima, "fc_minima": pessoa.fc_minima, "spo2_minima": pessoa.spo2_minima},
+        "limites": {
+            "fc_maxima": pessoa.fc_maxima, "fc_minima": pessoa.fc_minima, "spo2_minima": pessoa.spo2_minima,
+            # Níveis de bateria: o relógio avisa na própria tela e envia na hora ao entrar em cada faixa.
+            "bateria": _niveis_bateria_relogio(pessoa),
+        },
     }
+
+
+def _niveis_bateria_relogio(pessoa) -> list:
+    try:
+        from .bateria_service import para_relogio
+
+        return para_relogio(pessoa)
+    except Exception:
+        return []
 
 
 def revogar_dispositivo(dispositivo: Dispositivo) -> None:

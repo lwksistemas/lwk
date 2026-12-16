@@ -104,6 +104,26 @@ def aplicar_dados(pessoa: PessoaMonitorada, dados, parcial: bool) -> str | None:
             return f"A {rotulo} mínima precisa ser menor que a máxima."
     if pessoa.fc_minima >= pessoa.fc_maxima:
         return "A FC mínima precisa ser menor que a FC máxima."
+    if "bateria_niveis" in dados:
+        from .bateria_service import validar
+
+        niveis, erro = validar(dados.get("bateria_niveis"))
+        if erro:
+            return erro
+        pessoa.bateria_niveis = niveis
+    elif "bateria_minima" in dados:
+        # Tela antiga (campo único): 0 desliga o aviso aos contatos; outro valor liga e ajusta a faixa "baixa".
+        from .bateria_service import niveis as niveis_atuais
+
+        lista = niveis_atuais(pessoa)
+        for n in lista:
+            if n["nome"] != "preventivo":
+                n["contatos"] = bool(pessoa.bateria_minima)
+            if n["nome"] == "baixa" and pessoa.bateria_minima:
+                vizinhos = [m["pct"] for m in lista if m["nome"] in ("preventivo", "critica")]
+                if all(pessoa.bateria_minima != v for v in vizinhos) and (not vizinhos or min(vizinhos) < pessoa.bateria_minima < max(vizinhos)):
+                    n["pct"] = pessoa.bateria_minima
+        pessoa.bateria_niveis = lista
     if "ativo" in dados:
         pessoa.ativo = dados.get("ativo") in (True, "true", "1", 1)
     return None

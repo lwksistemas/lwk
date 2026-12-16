@@ -69,8 +69,11 @@ class PessoaMonitorada(LojaIsolationMixin, models.Model):
     atualizado_em = models.DateTimeField(auto_now=True)
     # Até onde (recebido_em das medições) a verificação de alertas já olhou.
     alertas_verificados_ate = models.DateTimeField(null=True, blank=True)
-    # Bateria (celular e relógio) abaixo disto avisa os contatos. 0 desliga.
+    # Legado (antes dos níveis): 0 = aviso desligado. Mantido para preservar a escolha de quem desligou.
     bateria_minima = models.PositiveSmallIntegerField(default=10)
+    # Níveis de aviso de bateria (bateria_service): percentual, se avisa os contatos, canais e contatos.
+    # Vazio = padrão aprovado (30/20/10/5).
+    bateria_niveis = models.JSONField(null=True, blank=True)
     # Horas sem nenhuma frequência cardíaca do relógio para avisar (relógio descarregado ou fora do pulso). 0 desliga.
     sem_medicao_horas = models.PositiveSmallIntegerField(default=2)
     # Limites de pressão (mmHg). Vazio = sem alerta: o responsável define com o médico.
@@ -124,6 +127,9 @@ class Dispositivo(LojaIsolationMixin, models.Model):
     # Um aviso por descarga: volta a valer quando a bateria sobe ou começa a carregar.
     alerta_bateria_celular_enviado = models.BooleanField(default=False)
     alerta_bateria_relogio_enviado = models.BooleanField(default=False)
+    # Percentual do nível mais grave já avisado aos contatos nesta descarga (None = nenhum).
+    faixa_bateria_celular = models.PositiveSmallIntegerField(null=True, blank=True)
+    faixa_bateria_relogio = models.PositiveSmallIntegerField(null=True, blank=True)
     # Um aviso de "sem comunicação" por parada; volta a valer quando o aparelho fala de novo.
     alerta_sem_sinal_enviado = models.BooleanField(default=False)
     sem_sinal_desde = models.DateTimeField(null=True, blank=True)

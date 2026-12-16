@@ -339,12 +339,23 @@ def construir(pessoa, tipo: str, valor: str = "", medido_em=None, conta: str = "
         )
     elif tipo in ("bateria_relogio", "bateria_celular"):
         aparelho = "relógio" if tipo == "bateria_relogio" else "celular"
+        nivel = x.get("nivel_bateria") or "baixa"
+        titulos = {
+            "baixa": (f"Bateria baixa do {aparelho}", "O dispositivo da pessoa monitorada está com bateria baixa.",
+                      "coloque o dispositivo para carregar assim que possível, evitando a interrupção do monitoramento."),
+            "critica": (f"Bateria crítica do {aparelho}", "A bateria do dispositivo da pessoa monitorada está crítica.",
+                        "coloque o dispositivo para carregar agora: o monitoramento pode ser interrompido em breve."),
+            "desligamento": (f"Risco de desligamento do {aparelho}", "O dispositivo da pessoa monitorada pode desligar a qualquer momento.",
+                             "coloque o dispositivo para carregar imediatamente. Se ele desligar, o monitoramento fica interrompido até ser ligado de novo."),
+        }
+        titulo, intro, orientacao = titulos.get(nivel, titulos["baixa"])
+        limite = x.get("limite_bateria") or pessoa.bateria_minima
         m = Mensagem(
-            tipo, "🔋", f"Bateria baixa do {aparelho}", "O dispositivo da pessoa monitorada está com bateria abaixo do limite configurado.",
+            tipo, "🔋", titulo, intro,
             [pessoa_campo]
             + ([("Dispositivo", x["dispositivo"])] if x.get("dispositivo") else [])
-            + [("Bateria", valor or "—"), ("Limite configurado", f"{pessoa.bateria_minima}%"), ("Data e horário", data_hora(medido_em))],
-            orientacao=("Orientação", "coloque o dispositivo para carregar assim que possível, evitando a interrupção do monitoramento."),
+            + [("Bateria", valor or "—"), ("Nível do aviso", f"{limite}% ou menos"), ("Data e horário da leitura", data_hora(medido_em))],
+            orientacao=("Orientação", orientacao),
         )
     elif tipo == "fora_area":
         campos = [pessoa_campo]

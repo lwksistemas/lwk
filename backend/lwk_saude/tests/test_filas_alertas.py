@@ -723,3 +723,93 @@ class RetencaoPorGravidadeTests(SimpleTestCase):
 
         self.assertEqual(ts._prazo_retencao(SimpleNamespace(tipo="relogio_sem_sinal", contexto={})), ts.RETENCAO_GRAVE_MIN)
         self.assertEqual(ts._prazo_retencao(SimpleNamespace(tipo="bateria_relogio", contexto={})), ts.RETENCAO_MAXIMA_MIN)
+
+
+class NiveisBateriaTests(SimpleTestCase):
+    """Níveis de bateria: um aviso por faixa, só a mais grave ao pular faixas, recuperação com margem."""
+
+    def test_padrao_e_aviso_desligado_preservado(self):
+        from lwk_saude import bateria_service as bs
+
+        padrao = bs.niveis(SimpleNamespace(bateria_niveis=None, bateria_minima=10))
+        self.assertEqual([n["pct"] for n in padrao], [30, 20, 10, 5])
+        self.assertFalse(padrao[0]["contatos"])  # 30%: só no aparelho
+        self.assertTrue(all(n["contatos"] for n in padrao[1:]))
+        desligado = bs.niveis(SimpleNamespace(bateria_niveis=None, bateria_minima=0))
+        self.assertFalse(any(n["contatos"] for n in desligado))
+
+    def test_faixa_mais_grave(self):
+        from lwk_saude import bateria_service as bs
+
+        lista = bs.niveis(SimpleNamespace(bateria_niveis=None, bateria_minima=10))
+        self.assertIsNone(bs.faixa(lista, 25))  # 30% não avisa contatos
+        self.assertEqual(bs.faixa(lista, 25, so_contatos=False)["nome"], "preventivo")
+        self.assertEqual(bs.faixa(lista, 20)["nome"], "baixa")
+        self.assertEqual(bs.faixa(lista, 4)["nome"], "desligamento")  # pulou 20 e 10: só a mais grave
+        self.assertEqual(bs.limite_recuperacao(lista, 5), 25)
+
+    def test_validacao(self):
+        from lwk_saude import bateria_service as bs
+
+        ok, erro = bs.validar([
+            {"nome": "preventivo", "pct": 35, "contatos": False, "canais": []},
+            {"nome": "baixa", "pct": 20, "contatos": True, "canais": ["whatsapp"], "contato_ids": [3]},
+        ])
+        self.assertIsNone(erro)
+        self.assertEqual(ok[1]["contato_ids"], [3])
+        _, erro = bs.validar([{"nome": "baixa", "pct": 10, "contatos": True, "canais": ["email"]},
+                              {"nome": "critica", "pct": 20, "contatos": True, "canais": ["email"]}])
+        self.assertIn("diminuir", erro)
+        _, erro = bs.validar([{"nome": "baixa", "pct": 20, "contatos": True, "canais": []}])
+        self.assertIn("WhatsApp ou e-mail", erro)
+
+    def _rodar(self, nivel, avisada=None, carregando=False, idade_min=1, niveis=None):
+        from lwk_saude import alerta_service as al
+
+        agora = timezone.now()
+        d = SimpleNamespace(
+            id=7, tipo="relogio", nome="Relógio", modelo="", relogio_nome="", bateria_relogio=nivel, relogio_carregando=carregando,
+            bateria_relogio_em=agora - timedelta(minutes=idade_min), alerta_bateria_relogio_enviado=avisada is not None,
+            faixa_bateria_relogio=avisada, bateria_celular=None, celular_carregando=False, bateria_celular_em=None,
+            alerta_bateria_celular_enviado=False, faixa_bateria_celular=None,
+        )
+        qs = MagicMock()
+        qs.filter.return_value = [d]
+        pessoa = SimpleNamespace(bateria_niveis=niveis, bateria_minima=10)
+        with patch.object(al.Dispositivo, "objects", qs):
+            alertas, _ = al._alertas_bateria(pessoa, agora)
+        return alertas, d
+
+    def test_primeiro_aviso_e_sem_repeticao_na_mesma_faixa(self):
+        alertas, d = self._rodar(18)
+        self.assertEqual([(a[0], a[4]["nivel_bateria"]) for a in alertas], [("bateria_relogio", "baixa")])
+        self.assertEqual(d.faixa_bateria_relogio, 20)
+        alertas, _ = self._rodar(15, avisada=20)
+        self.assertEqual(alertas, [])
+
+    def test_faixa_mais_grave_avisa_de_novo(self):
+        alertas, d = self._rodar(9, avisada=20)
+        self.assertEqual(alertas[0][4]["nivel_bateria"], "critica")
+        self.assertEqual(d.faixa_bateria_relogio, 10)
+
+    def test_carregando_nao_avisa_e_nao_restabelece_cedo(self):
+        self.assertEqual(self._rodar(8, carregando=True)[0], [])
+        self.assertEqual(self._rodar(22, avisada=10, carregando=True)[0], [])  # carregador ligado não é recuperação
+
+    def test_recuperada_com_margem(self):
+        alertas, d = self._rodar(26, avisada=10, carregando=True)
+        self.assertEqual([a[0] for a in alertas], ["bateria_ok"])
+        self.assertIsNone(d.faixa_bateria_relogio)
+
+    def test_leitura_antiga_nao_avisa(self):
+        self.assertEqual(self._rodar(9, idade_min=90)[0], [])
+
+    def test_filtro_de_destinos_respeita_canais_e_contatos(self):
+        from lwk_saude.bateria_service import filtrar_destinos
+
+        a = SimpleNamespace(contato="A", contato_id=1, por_whatsapp=True, por_email=True)
+        b = SimpleNamespace(contato="B", contato_id=2, por_whatsapp=False, por_email=True)
+        saida = filtrar_destinos([a, b], {"canais": ["whatsapp"], "contato_ids": None})
+        self.assertEqual([(s.contato, s.por_whatsapp, s.por_email) for s in saida], [("A", True, False)])
+        saida = filtrar_destinos([a, b], {"canais": ["email"], "contato_ids": [2]})
+        self.assertEqual([s.contato for s in saida], ["B"])

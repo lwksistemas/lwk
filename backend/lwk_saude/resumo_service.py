@@ -293,6 +293,16 @@ def _ultima_do_relogio(pessoa):
     )
 
 
+def _modo_teste(pessoa) -> dict:
+    """Indicador visível do modo de teste (início, fim, responsável, contatos de teste). Falha nunca derruba a tela."""
+    try:
+        from .teste_service import situacao_modo_teste
+
+        return situacao_modo_teste(pessoa)
+    except Exception:
+        return {"ativo": False}
+
+
 def _monitoramento(pessoa) -> dict | None:
     """Estado do monitoramento pelo relógio (com horário de início). Falha aqui nunca derruba a tela."""
     try:
@@ -318,6 +328,7 @@ def resumo_pessoa(pessoa: PessoaMonitorada, dias: int = 7, desde=None, ate=None)
         "ate": ate.isoformat(),
         "dias": dias,
         "monitoramento_relogio": _monitoramento(pessoa),
+        "modo_teste": _modo_teste(pessoa),
         "tipos": tipos,
         "com_dados": sum(1 for t in tipos if t["registros"]),
         "por_dia": _dias(pessoa, por_tipo, desde, ate, _alertas_por_dia(pessoa, desde, ate), dias),

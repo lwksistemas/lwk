@@ -186,16 +186,19 @@ def disparar(
     extra = dict(extra or {})
     if destinos is None:
         destinos = list(DestinoAlerta.objects.filter(pessoa=pessoa).select_related("contato"))
-        # Modo de teste (temporário e visível): avisos técnicos e informativos vão só aos contatos de teste.
-        # Alertas prioritários reais (queda, FC, SpO2, PA) nunca são limitados.
-        if tipo not in CRITICOS_TESTE:
+        # Modo de teste (temporário e visível): SÓ avisos técnicos e informativos vão primeiro aos contatos de teste.
+        # Saúde (queda, FC, SpO2, PA) e segurança (área segura) nunca são limitados. Aviso técnico real que
+        # continua ativo é liberado a todos depois de RETENCAO_MAXIMA_MIN ou no fim do modo (revisar_modo_teste).
+        from .entrega_service import TIPOS_INFORMATIVOS, TIPOS_TECNICOS
+
+        if tipo in TIPOS_TECNICOS or tipo in TIPOS_INFORMATIVOS:
             from .teste_service import destinos_em_modo_teste
 
             limitado = destinos_em_modo_teste(pessoa)
-            if limitado is not None:
+            # Sem contato de teste configurado: o modo não limita nada (ninguém fica sem aviso).
+            if limitado:
                 destinos = limitado
                 extra["modo_teste"] = True
-                enviar = enviar and bool(limitado)
     # "texto|link do mapa|endereço": link e endereço vão só na mensagem.
     valor, _, resto = (valor or "").partition("|")
     mapa, _, endereco = resto.partition("|")
@@ -514,6 +517,13 @@ def verificar_loja(loja) -> int:
                     total += len(verificar_pessoa(loja, pessoa))
         except Exception:
             logger.exception("LWK Saúde: verificação de alertas falhou loja=%s pessoa=%s", loja.id, pessoa.id)
+        try:
+            # Modo de teste: falha técnica real prolongada ou ainda ativa no fim do modo vai a todos os contatos.
+            from .teste_service import revisar_modo_teste
+
+            total += revisar_modo_teste(loja, pessoa)
+        except Exception:
+            logger.exception("LWK Saúde: revisão do modo de teste falhou loja=%s pessoa=%s", loja.id, pessoa.id)
     return total
 
 

@@ -94,26 +94,67 @@ def fc_simulada(loja, dispositivo, item: dict, enviado_em) -> dict:
 # --- Modo de teste da conta: avisos técnicos só aos contatos de teste, com prazo ---------------
 
 CHAVE_MODO = "lwk_saude:modo_teste:{}:{}"
+# Sessão do modo (início, fim, responsável, contatos). Fica depois do fim para a checagem de encerramento.
+CHAVE_SESSAO = "lwk_saude:modo_teste_sessao:{}:{}"
 MODO_MAXIMO_MIN = 240
+# Aviso técnico REAL retido no modo de teste por mais que isso, e ainda ativo, vai a todos os contatos.
+RETENCAO_MAXIMA_MIN = 30
 
 
-def ativar_modo_teste(loja_id: int, pessoa_id: int, minutos: int = 120):
+def _auditar(acao: str, loja_id: int, pessoa_id: int, **detalhes) -> None:
+    """Registro permanente das ativações e encerramentos (sem dado de saúde: só ids, horários e responsável)."""
+    try:
+        from superadmin.models import AuditLog
+
+        AuditLog.objects.create(
+            acao="outro", usuario_nome=str(detalhes.get("responsavel") or "")[:200],
+            descricao=f"LWK Saúde: modo de teste {acao} (loja {loja_id}, pessoa {pessoa_id})"[:500],
+            detalhes={"tipo": "lwk_saude_modo_teste", "acao": acao, "loja_id": loja_id, "pessoa_id": pessoa_id, **detalhes},
+        )
+    except Exception:
+        logger.exception("LWK Saúde: auditoria do modo de teste não gravada")
+
+
+def ativar_modo_teste(loja_id: int, pessoa_id: int, minutos: int = 120, responsavel: str = ""):
     from datetime import timedelta
 
     from django.core.cache import cache
 
     minutos = max(1, min(int(minutos), MODO_MAXIMO_MIN))
-    ate = timezone.now() + timedelta(minutes=minutos)
+    agora = timezone.now()
+    ate = agora + timedelta(minutes=minutos)
+    anterior = sessao_modo_teste(loja_id, pessoa_id) or {}
+    sessao = {
+        # Prorrogação mantém o início original (os avisos retidos contam desde lá).
+        "inicio": anterior.get("inicio") or agora.isoformat(),
+        "ate": ate.isoformat(),
+        "responsavel": (responsavel or anterior.get("responsavel") or "manutenção (comando)")[:120],
+        "contatos_teste": sorted(contatos_de_teste(loja_id)),
+    }
     cache.set(CHAVE_MODO.format(loja_id, pessoa_id), ate.isoformat(), minutos * 60)
+    cache.set(CHAVE_SESSAO.format(loja_id, pessoa_id), sessao, (minutos + 7 * 24 * 60) * 60)
     logger.warning("LWK Saúde: MODO DE TESTE ligado loja=%s pessoa=%s até %s", loja_id, pessoa_id, ate.isoformat())
+    _auditar("prorrogado" if anterior else "ativado", loja_id, pessoa_id, **sessao)
     return ate
 
 
-def desativar_modo_teste(loja_id: int, pessoa_id: int) -> None:
+def desativar_modo_teste(loja_id: int, pessoa_id: int, responsavel: str = "") -> None:
+    """Encerramento manual. A checagem dos avisos técnicos reais retidos roda na próxima rodada (até 1 min)."""
     from django.core.cache import cache
 
     cache.delete(CHAVE_MODO.format(loja_id, pessoa_id))
     logger.warning("LWK Saúde: modo de teste desligado loja=%s pessoa=%s", loja_id, pessoa_id)
+    _auditar("encerrado_manual", loja_id, pessoa_id, responsavel=responsavel or "manutenção (comando)", em=timezone.now().isoformat())
+
+
+def sessao_modo_teste(loja_id: int, pessoa_id: int) -> dict | None:
+    from django.core.cache import cache
+
+    try:
+        s = cache.get(CHAVE_SESSAO.format(loja_id, pessoa_id))
+    except Exception:
+        return None
+    return s if isinstance(s, dict) else None
 
 
 def modo_teste_ate(loja_id: int, pessoa_id: int):
@@ -125,6 +166,88 @@ def modo_teste_ate(loja_id: int, pessoa_id: int):
     except Exception:
         return None  # sem Redis: modo desligado (falha para o lado seguro: todos recebem)
     return ate if ate and ate > timezone.now() else None
+
+
+def situacao_modo_teste(pessoa) -> dict:
+    """Para o painel do LWK Saúde: indicador visível, início, fim, responsável e contatos de teste."""
+    from .models import ContatoAlerta
+
+    ate = modo_teste_ate(pessoa.loja_id, pessoa.id)
+    s = sessao_modo_teste(pessoa.loja_id, pessoa.id) or {}
+    if ate is None:
+        return {"ativo": False}
+    ids = s.get("contatos_teste") or sorted(contatos_de_teste(pessoa.loja_id))
+    return {
+        "ativo": True, "inicio": s.get("inicio"), "ate": ate.isoformat(), "responsavel": s.get("responsavel") or "",
+        "contatos_teste": list(ContatoAlerta.objects.filter(id__in=ids).values_list("nome", flat=True)),
+        "retencao_maxima_min": RETENCAO_MAXIMA_MIN,
+    }
+
+
+def _ainda_ativo(alerta) -> bool:
+    """O aviso técnico retido ainda descreve uma situação real em andamento?"""
+    from .entrega_service import ORIGINAL_DO_RESTABELECIMENTO, TIPOS_INFORMATIVOS
+    from .models import AlertaEnviado
+
+    if alerta.tipo in TIPOS_INFORMATIVOS:
+        return False  # "restabelecido" isolado só confunde quem não recebeu o aviso original
+    if alerta.ocorrencia_id:
+        return alerta.ocorrencia.encerrada_em is None
+    restauro = [r for r, originais in ORIGINAL_DO_RESTABELECIMENTO.items() if alerta.tipo in originais]
+    return not AlertaEnviado.objects.filter(pessoa_id=alerta.pessoa_id, tipo__in=restauro, criado_em__gt=alerta.criado_em).exists()
+
+
+def revisar_modo_teste(loja, pessoa) -> int:
+    """Rodada de 1 min (dentro da conta). Libera para TODOS os contatos os avisos técnicos REAIS retidos que:
+    - continuam ativos há mais de RETENCAO_MAXIMA_MIN (falha prolongada não fica oculta), ou
+    - continuam ativos quando o modo termina (manual ou por expiração).
+    Devolve quantos avisos foram liberados."""
+    from datetime import timedelta
+
+    from django.core.cache import cache
+    from django.db.models import Q
+
+    from .entrega_service import criar_envios, despachar
+    from .models import AlertaEnviado, DestinoAlerta
+
+    sessao = sessao_modo_teste(loja.id, pessoa.id)
+    if not sessao:
+        return 0
+    agora = timezone.now()
+    ativo = modo_teste_ate(loja.id, pessoa.id) is not None
+    inicio = sessao.get("inicio") or agora.isoformat()
+    retidos = (
+        AlertaEnviado.objects.filter(pessoa=pessoa, criado_em__gte=inicio)
+        .filter(contexto__contains={"modo_teste": True})
+        .exclude(contexto__has_key="modo_teste_liberado")
+        .exclude(Q(contexto__has_key="simulado") | Q(tipo="teste"))
+        .select_related("ocorrencia")
+        .order_by("criado_em")
+    )
+    liberados = resolvidos = 0
+    for alerta in retidos:
+        if ativo and agora - alerta.criado_em < timedelta(minutes=RETENCAO_MAXIMA_MIN):
+            continue
+        if _ainda_ativo(alerta):
+            destinos = list(DestinoAlerta.objects.filter(pessoa=pessoa).select_related("contato"))
+            novos = criar_envios(alerta, destinos)  # só cria o que falta (quem já recebeu não recebe de novo)
+            if novos:
+                despachar(loja, alerta, novos)
+            alerta.contexto = {**(alerta.contexto or {}), "modo_teste_liberado": {"em": agora.isoformat(), "envios": len(novos)}}
+            liberados += 1
+        else:
+            alerta.contexto = {**(alerta.contexto or {}), "modo_teste_liberado": {"em": agora.isoformat(), "resolvido": True}}
+            resolvidos += 1
+        alerta.save(update_fields=["contexto"])
+    if not ativo:
+        cache.delete(CHAVE_SESSAO.format(loja.id, pessoa.id))
+        _auditar("checagem_de_encerramento", loja.id, pessoa.id, inicio=inicio, fim=sessao.get("ate"),
+                 avisos_liberados=liberados, avisos_ja_resolvidos=resolvidos, em=agora.isoformat())
+    elif liberados:
+        _auditar("aviso_prolongado_liberado", loja.id, pessoa.id, avisos_liberados=liberados, em=agora.isoformat())
+    if liberados:
+        logger.warning("LWK Saúde: modo de teste liberou %s aviso(s) técnico(s) real(is) loja=%s pessoa=%s", liberados, loja.id, pessoa.id)
+    return liberados
 
 
 def destinos_em_modo_teste(pessoa):

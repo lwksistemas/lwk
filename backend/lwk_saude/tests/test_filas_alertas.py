@@ -594,3 +594,84 @@ class LocalizacaoDepoisTests(SimpleTestCase):
         self.assertIn("11 min", wa)
         self.assertIn("pode ter se deslocado", wa)
         self.assertNotIn("Última localização conhecida", wa)
+
+
+@override_settings(CACHES=CACHE)
+class ModoTesteTests(SimpleTestCase):
+    """Modo de teste: não limita saúde nem segurança; aviso técnico real prolongado ou ainda ativo vai a todos."""
+
+    def setUp(self):
+        from django.core.cache import cache
+
+        cache.clear()
+
+    def test_sem_contato_de_teste_nao_limita(self):
+        from lwk_saude import teste_service as ts
+
+        with patch.object(ts, "modo_teste_ate", return_value=timezone.now()), patch.object(ts, "destinos_de_teste", return_value=None):
+            self.assertEqual(ts.destinos_em_modo_teste(SimpleNamespace(loja_id=19, id=1)), [])
+        # alerta_service só limita com lista não vazia (if limitado:)
+
+    def test_area_segura_e_saude_fora_do_modo_de_teste(self):
+        from lwk_saude.entrega_service import TIPOS_INFORMATIVOS, TIPOS_TECNICOS
+
+        for tipo in ("queda", "fc_alta", "spo2_baixa", "pa_alta", "fora_area", "queda_local"):
+            self.assertNotIn(tipo, TIPOS_TECNICOS | TIPOS_INFORMATIVOS)
+
+    def test_ativacao_guarda_sessao_e_prorrogacao_mantem_inicio(self):
+        from lwk_saude import teste_service as ts
+
+        with patch.object(ts, "_auditar") as aud, patch.object(ts, "contatos_de_teste", return_value={1}):
+            ts.ativar_modo_teste(19, 1, 30, "Fulano")
+            inicio = ts.sessao_modo_teste(19, 1)["inicio"]
+            ts.ativar_modo_teste(19, 1, 60)
+            s = ts.sessao_modo_teste(19, 1)
+        self.assertEqual(s["inicio"], inicio)
+        self.assertEqual(s["responsavel"], "Fulano")
+        self.assertEqual(s["contatos_teste"], [1])
+        self.assertEqual([c.args[0] for c in aud.call_args_list], ["ativado", "prorrogado"])
+
+    def _revisar(self, ativo, idade_min, ainda_ativo):
+        from lwk_saude import teste_service as ts
+
+        agora = timezone.now()
+        alerta = MagicMock(tipo="sem_medicao", criado_em=agora - timedelta(minutes=idade_min), contexto={"modo_teste": True})
+        qs = MagicMock()
+        qs.filter.return_value = qs
+        qs.exclude.return_value = qs
+        qs.select_related.return_value = qs
+        qs.order_by.return_value = [alerta]
+        sessao = {"inicio": (agora - timedelta(hours=1)).isoformat(), "ate": agora.isoformat()}
+        with patch.object(ts, "sessao_modo_teste", return_value=sessao), \
+                patch.object(ts, "modo_teste_ate", return_value=agora if ativo else None), \
+                patch.object(ts, "_ainda_ativo", return_value=ainda_ativo), patch.object(ts, "_auditar"), \
+                patch("lwk_saude.models.AlertaEnviado.objects", qs), \
+                patch("lwk_saude.models.DestinoAlerta.objects") as dest, \
+                patch("lwk_saude.entrega_service.criar_envios", return_value=[1, 2]) as criar, \
+                patch("lwk_saude.entrega_service.despachar") as desp:
+            dest.filter.return_value.select_related.return_value = ["d1", "d2"]
+            n = ts.revisar_modo_teste(SimpleNamespace(id=19), SimpleNamespace(id=1))
+        return n, alerta, criar, desp
+
+    def test_recente_com_modo_ligado_continua_retido(self):
+        n, alerta, criar, _ = self._revisar(ativo=True, idade_min=5, ainda_ativo=True)
+        self.assertEqual(n, 0)
+        criar.assert_not_called()
+
+    def test_prolongado_ainda_ativo_vai_a_todos(self):
+        n, alerta, criar, desp = self._revisar(ativo=True, idade_min=31, ainda_ativo=True)
+        self.assertEqual(n, 1)
+        criar.assert_called_once()
+        desp.assert_called_once()
+        self.assertIn("modo_teste_liberado", alerta.contexto)
+
+    def test_fim_do_modo_libera_situacao_ainda_ativa(self):
+        n, _, criar, _ = self._revisar(ativo=False, idade_min=2, ainda_ativo=True)
+        self.assertEqual(n, 1)
+        criar.assert_called_once()
+
+    def test_fim_do_modo_nao_reenvia_situacao_resolvida(self):
+        n, alerta, criar, _ = self._revisar(ativo=False, idade_min=2, ainda_ativo=False)
+        self.assertEqual(n, 0)
+        criar.assert_not_called()
+        self.assertTrue(alerta.contexto["modo_teste_liberado"]["resolvido"])

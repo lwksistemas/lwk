@@ -813,3 +813,28 @@ class NiveisBateriaTests(SimpleTestCase):
         self.assertEqual([(s.contato, s.por_whatsapp, s.por_email) for s in saida], [("A", True, False)])
         saida = filtrar_destinos([a, b], {"canais": ["email"], "contato_ids": [2]})
         self.assertEqual([s.contato for s in saida], ["B"])
+
+
+class RodadaRecarregaPessoaTests(SimpleTestCase):
+    """A rodada de 1 min recarrega a pessoa dentro da trava (evita alerta repetido com estado velho)."""
+
+    def test_refresh_dentro_da_trava(self):
+        from contextlib import contextmanager
+
+        from lwk_saude import alerta_service as al
+
+        ordem = []
+        pessoa = MagicMock(id=1, ativo=True)
+        pessoa.refresh_from_db.side_effect = lambda: ordem.append("refresh")
+
+        @contextmanager
+        def trava(*a, **k):
+            ordem.append("trava")
+            yield True
+
+        with patch.object(al.PessoaMonitorada, "objects") as objs, patch.object(al, "_trava_pessoa", trava), \
+                patch.object(al, "verificar_pessoa", side_effect=lambda *a, **k: ordem.append("verificar") or []), \
+                patch("lwk_saude.localizacao_service.limpar_antigas"), patch("lwk_saude.teste_service.revisar_modo_teste", return_value=0):
+            objs.filter.return_value = [pessoa]
+            al.verificar_loja(SimpleNamespace(id=19))
+        self.assertEqual(ordem, ["trava", "refresh", "verificar"])

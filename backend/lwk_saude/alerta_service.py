@@ -539,6 +539,12 @@ def verificar_loja(loja) -> int:
         try:
             with _trava_pessoa(loja.id, pessoa.id) as livre:
                 if livre:
+                    # A lista foi lida antes da trava: a verificação imediata pode ter mudado a pessoa nesse meio-tempo
+                    # (fora_da_area_desde, alertas_verificados_ate). Sem recarregar, a rodada repetia o alerta
+                    # (ex.: saída de área 382 e 383 com a mesma posição, 15/12).
+                    pessoa.refresh_from_db()
+                    if not pessoa.ativo:
+                        continue
                     total += len(verificar_pessoa(loja, pessoa))
         except Exception:
             logger.exception("LWK Saúde: verificação de alertas falhou loja=%s pessoa=%s", loja.id, pessoa.id)
@@ -624,6 +630,8 @@ def _verificar_pessoa_agora(loja_id: int, pessoa_id: int, enviado_aparelho_em: s
             if not livre:
                 logger.warning("LWK Saúde: verificação imediata sem trava loja=%s pessoa=%s", loja_id, pessoa_id)
                 return 0
+            # Pode ter esperado a rodada terminar: lê o estado atual (senão repete o alerta que ela acabou de mandar).
+            pessoa.refresh_from_db()
             from django.utils.dateparse import parse_datetime
 
             enviado = parse_datetime(enviado_aparelho_em) if enviado_aparelho_em else None

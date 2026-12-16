@@ -66,6 +66,8 @@ ROTAS = {
     "sem_conexao": "Sem conexão",
 }
 MAX_INTERRUPCOES = 30
+# Oscilação de segundos não explica atraso de minutos: só conta período sem conexão a partir disso.
+INTERRUPCAO_MINIMA = timedelta(seconds=30)
 
 
 def _iso(v):
@@ -120,7 +122,7 @@ def motivo_atraso(pessoa, ocorrido_em, recebido_em, rede_no_evento=None, lido_ap
         for p in reversed(rede_dispositivo(relogio.id).get("interrupcoes", [])):
             ini, fim = parse_datetime(p.get("inicio") or ""), parse_datetime(p.get("fim") or "")
             # O período sem conexão cobre parte do caminho entre a ocorrência e o recebimento.
-            if ini and fim and ini <= recebido_em and fim >= ocorrido_em:
+            if ini and fim and ini <= recebido_em and fim >= ocorrido_em and (fim - ini) >= INTERRUPCAO_MINIMA:
                 return f"o relógio ficou sem conexão com a internet entre {hora_seg(ini)} e {hora_seg(fim)}"
     lido = parse_datetime(lido_app_em) if isinstance(lido_app_em, str) else lido_app_em
     if lido and (lido - ocorrido_em).total_seconds() >= 120:

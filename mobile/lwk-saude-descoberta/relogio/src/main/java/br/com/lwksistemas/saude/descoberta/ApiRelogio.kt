@@ -86,6 +86,22 @@ object ApiRelogio {
         localizacaoPermitida: Boolean,
         rede: JSONObject? = null,
         aoResponder: (JSONObject) -> Unit = {},
+    ): Boolean = synchronized(TRAVA_ENVIO) {
+        // Um envio por vez: na volta da internet o envio urgente e o comum rodavam juntos e liam a mesma fila
+        // (a mesma medição saía duas vezes). Com a trava, o segundo encontra a fila já esvaziada.
+        enviarSemTrava(conta, fila, bateria, posicoes, localizacaoPermitida, rede, aoResponder)
+    }
+
+    private val TRAVA_ENVIO = Any()
+
+    private fun enviarSemTrava(
+        conta: ContaRelogio,
+        fila: FilaRelogio,
+        bateria: JSONObject?,
+        posicoes: JSONArray?,
+        localizacaoPermitida: Boolean,
+        rede: JSONObject?,
+        aoResponder: (JSONObject) -> Unit,
     ): Boolean {
         var primeira = true
         var localizacao = false

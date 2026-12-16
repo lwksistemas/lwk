@@ -19,14 +19,16 @@ import java.util.concurrent.TimeUnit
 /** Rota de internet que o relógio está usando agora (o Android escolhe sozinho; o usuário não precisa escolher). */
 object Rede {
     /** "wifi", "bluetooth" (internet do celular), "celular" (rede móvel do relógio), "outra" ou "sem_conexao". */
+    /**
+     * O Wear OS às vezes não informa a rede padrão ao app em segundo plano (activeNetwork nulo por instantes).
+     * Por isso: rede padrão primeiro; senão, qualquer rede com internet validada. "sem_conexao" só se nenhuma tiver.
+     */
+    @Suppress("DEPRECATION")
     fun rota(c: Context): String = runCatching {
-        val cm = c.getSystemService(ConnectivityManager::class.java) ?: return "sem_conexao"
-        val rede = cm.activeNetwork ?: return "sem_conexao"
-        val cap = cm.getNetworkCapabilities(rede) ?: return "sem_conexao"
-        // Sem internet validada pelo Android: não conta como conectado.
-        if (!cap.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) ||
-            !cap.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
-        ) return "sem_conexao"
+        val cm = c.getSystemService(ConnectivityManager::class.java) ?: return "outra"
+        val padrao = cm.activeNetwork?.let { cm.getNetworkCapabilities(it) }?.takeIf(::comInternet)
+        val cap = padrao ?: cm.allNetworks.mapNotNull { cm.getNetworkCapabilities(it) }.firstOrNull(::comInternet)
+            ?: return "sem_conexao"
         when {
             cap.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> "wifi"
             cap.hasTransport(NetworkCapabilities.TRANSPORT_BLUETOOTH) -> "bluetooth"
@@ -34,6 +36,9 @@ object Rede {
             else -> "outra"
         }
     }.getOrDefault("outra")
+
+    private fun comInternet(cap: NetworkCapabilities) =
+        cap.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) && cap.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
 }
 
 /**

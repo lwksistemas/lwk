@@ -66,6 +66,16 @@ def fc_simulada(loja, dispositivo, item: dict, enviado_em) -> dict:
     except (TypeError, ValueError):
         return {"simulado": False, "motivo": "valor_invalido"}
     em = _data(item.get("inicio")) or timezone.now()
+    # Mesma FC simulada reenviada (ex.: dois envios do relógio juntos na volta da internet): um alerta só.
+    chave = str(item.get("chave") or "")[:80]
+    if chave:
+        from django.core.cache import cache
+
+        try:
+            if not cache.add(f"lwk_saude:fc_simulada:{dispositivo.id}:{chave}", 1, 24 * 3600):
+                return {"simulado": True, "repetido": True}
+        except Exception:
+            pass  # Redis fora: prefere alertar (pode repetir) a perder o teste.
     tipo = "fc_baixa" if pessoa.fc_minima and bpm < pessoa.fc_minima else "fc_alta"
     destinos = destinos_de_teste(pessoa)
     alerta = disparar(

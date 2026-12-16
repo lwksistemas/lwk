@@ -104,6 +104,7 @@ class CarregadorReceiver : BroadcastReceiver() {
     override fun onReceive(contexto: Context, intent: Intent) {
         BateriaWorker.agendar(contexto)
         BateriaWorker.agora(contexto)
+        runCatching { EnergiaRelogio.verificar(contexto) }
         // Envio direto: reagenda e religa a medição (o envio registra os sensores de novo).
         if (Contas.ler(contexto) != null) {
             EnvioWorker.agendar(contexto)

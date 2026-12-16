@@ -76,6 +76,7 @@ object Estado {
     /** Limites da pessoa que o servidor devolve a cada envio (0 = ainda não sabe). */
     fun guardarLimites(c: Context, resposta: org.json.JSONObject) {
         val limites = resposta.optJSONObject("limites") ?: return
+        EnergiaRelogio.guardarNiveis(c, limites.optJSONArray("bateria"))
         p(c).edit()
             .putInt("fc_maxima", limites.optInt("fc_maxima", 0))
             .putInt("fc_minima", limites.optInt("fc_minima", 0))

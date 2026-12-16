@@ -149,6 +149,8 @@ class MedicoesService : PassiveListenerService() {
             itens += item("passos", "relogio-passos-$dia", inicio, fim, ponto.value.toDouble(), agora)
         }
         FilaRelogio(this).adicionar(itens)
+        // A cada lote de medições (alguns minutos): faixa de bateria e economia, sem esperar os 15 min.
+        if (runCatching { EnergiaRelogio.verificar(this) }.getOrDefault(false) && !urgente) EnvioWorker.agora(this, urgente = true)
         // Fora do limite: manda já para o servidor avisar os contatos (não espera os 15 min).
         // Dentro do intervalo mínimo: agenda para quando a janela abrir (não espera o ciclo de 15 min).
         if (urgente) {
@@ -207,6 +209,9 @@ fun bateriaParaEnvio(c: Context, comPulso: Boolean = false): JSONObject? {
         .apply { if (comPulso) ForaDoPulso.noPulso(c)?.let { put("no_pulso", it) } }
         // Economia de energia do sistema (PowerManager.isPowerSaveMode): informação complementar no painel.
         .put("economia", c.getSystemService(android.os.PowerManager::class.java)?.isPowerSaveMode == true)
+        .apply { EnergiaRelogio.economiaDesde(c)?.let { put("economia_desde", it) } }
+        // Aviso oficial de bateria baixa do sistema (BatteryManager.EXTRA_BATTERY_LOW): registra o percentual.
+        .apply { EnergiaRelogio.ler(c)?.let { put("baixa_sistema", it.baixaSistema) } }
 }
 
 /** Rota do envio e, se houve, desde quando o relógio estava sem internet (o servidor usa no motivo do atraso). */
@@ -224,6 +229,7 @@ class EnvioWorker(contexto: Context, parametros: WorkerParameters) : CoroutineWo
         val conta = Contas.ler(c) ?: return Result.success()
         // Garante a medição ligada (o Android pode desfazer após atualização do app).
         runCatching { Sensores.registrar(c) }
+        runCatching { EnergiaRelogio.verificar(c) }
         // Urgente (FC fora do limite) não espera o GPS (até 50 s): a posição vai no próximo envio normal.
         val urgente = inputData.getBoolean(URGENTE, false)
         // Dentro do intervalo mínimo: o trabalho já começou (prioritário) e espera aqui só o que falta,

@@ -425,7 +425,8 @@ def construir(pessoa, tipo: str, valor: str = "", medido_em=None, conta: str = "
             queda = tipo != "fora_area"
             if x.get("posicao_em"):
                 # Horário da ocorrência junto da localização (se a mensagem ainda não mostra com segundos).
-                if medido_em and queda and not any(r == "Horário da ocorrência" for r, _ in m.campos):
+                ja_mostra = any(r == "Horário da ocorrência" for r, _ in m.campos) or "Horário da ocorrência:" in (m.nota or "")
+                if medido_em and queda and not ja_mostra:
                     m.campos_local.append(("Horário da ocorrência", data_hora_seg(medido_em)))
                 m.campos_local.append(("Horário da captura da localização", data_hora_seg(x["posicao_em"])))
                 if medido_em and queda:

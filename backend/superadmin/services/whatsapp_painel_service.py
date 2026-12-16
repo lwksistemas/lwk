@@ -150,7 +150,9 @@ CATEGORIAS_FALHA = {
     "teste_contato": "Teste de contato",
 }
 # Trechos do texto padrão da mensagem de teste (só para classificar; o texto nunca é exibido).
-TEXTOS_TESTE_CONTATO = ("teste de notificação", "mensagem de teste do sistema", "teste controlado")
+TEXTOS_TESTE_CONTATO = (
+    "teste de notificação", "mensagem de teste do sistema", "teste controlado", "alerta de teste", "teste de alerta",
+)
 
 
 def _categoria_alerta(alerta) -> str:

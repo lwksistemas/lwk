@@ -3,7 +3,7 @@ from collections import Counter, defaultdict
 from datetime import datetime, timedelta
 from statistics import median
 
-from django.db.models import Max
+from django.db.models import Max, Q
 from django.utils import timezone
 
 from .models import NOME_TIPO, TIPOS_MEDICAO, UNIDADE_TIPO, Dispositivo, Medicao, PessoaMonitorada
@@ -137,14 +137,18 @@ def _resumo_tipo(pessoa, tipo, linhas) -> dict:
 
 
 # Teste e avisos de "restabelecido" não são alarmes: não entram na contagem de alertas.
-NAO_CONTAM_COMO_ALERTA = ("teste", "comunicacao_ok", "medicao_ok", "bateria_ok")
+# queda_local: complemento de uma queda já contada (não é nova ocorrência).
+NAO_CONTAM_COMO_ALERTA = ("teste", "comunicacao_ok", "medicao_ok", "bateria_ok", "queda_local")
+# Testes e simulados fora dos indicadores reais. "contains" e não "contexto__teste=True": alerta sem a chave
+# "teste" daria NULL no exclude e o alerta REAL sumiria da contagem (32 alertas antigos sem a chave em 16/12/2026).
+SO_TESTE = Q(contexto__contains={"teste": True})
 
 
 def _alertas_por_dia(pessoa, desde, ate) -> dict:
     from .models import AlertaEnviado
 
     contagem = Counter()
-    for criado in AlertaEnviado.objects.filter(pessoa=pessoa, criado_em__gte=desde, criado_em__lte=ate).exclude(tipo__in=NAO_CONTAM_COMO_ALERTA).exclude(contexto__teste=True).values_list("criado_em", flat=True):
+    for criado in AlertaEnviado.objects.filter(pessoa=pessoa, criado_em__gte=desde, criado_em__lte=ate).exclude(tipo__in=NAO_CONTAM_COMO_ALERTA).exclude(SO_TESTE).values_list("criado_em", flat=True):
         contagem[timezone.localtime(criado).date()] += 1
     return contagem
 
@@ -429,7 +433,7 @@ def painel(pessoas: list[PessoaMonitorada]) -> list[dict]:
 
     alertas_24h = Counter(
         AlertaEnviado.objects.filter(pessoa_id__in=ids, criado_em__gte=timezone.now() - timedelta(hours=24))
-        .exclude(tipo__in=NAO_CONTAM_COMO_ALERTA).exclude(contexto__teste=True)
+        .exclude(tipo__in=NAO_CONTAM_COMO_ALERTA).exclude(SO_TESTE)
         .values_list("pessoa_id", flat=True),
     )
     desde = timezone.now() - timedelta(hours=24)

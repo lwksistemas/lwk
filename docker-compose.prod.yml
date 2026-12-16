@@ -151,6 +151,8 @@ services:
       - LWK_PROCESS_ROLE=worker
       - TENANT_CONN_MAX_AGE=0
       - LWK_Q_FILAS=saude_alertas saude_alertas_email
+      # Conexão do banco renovada a cada 60 s (o .env usa 600 s): menos conexões ociosas presas.
+      - CONN_MAX_AGE=60
       # Envio é espera de rede (provedor): 20 processos usam ~20% de 1 CPU e ~0,8 GB.
       - LWK_SAUDE_ALERTAS_WORKERS=20
     command: bash scripts/start_worker_saude.sh
@@ -177,6 +179,8 @@ services:
       - LWK_PROCESS_ROLE=worker
       - TENANT_CONN_MAX_AGE=0
       - LWK_Q_FILAS=saude_whatsapp saude_email saude_tecnico saude_relatorios
+      # Conexão do banco renovada a cada 60 s (o .env usa 600 s): menos conexões ociosas presas.
+      - CONN_MAX_AGE=60
     command: bash scripts/start_worker_saude.sh
     stop_grace_period: 30s
     volumes:

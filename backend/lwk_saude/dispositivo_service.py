@@ -245,6 +245,29 @@ def _nivel(valor):
     return int(round(numero))
 
 
+CHAVE_CARREGADOR = "lwk_saude:carregador:{}"
+
+
+def _lembrar_carregador(dispositivo_id: int, agora) -> None:
+    """Último momento em que o relógio esteve (ou saiu) do carregador. Sem Redis: some e o aviso volta ao normal."""
+    from django.core.cache import cache
+
+    try:
+        cache.set(CHAVE_CARREGADOR.format(dispositivo_id), agora.isoformat(), 7 * 24 * 3600)
+    except Exception:
+        pass
+
+
+def ultimo_carregador(dispositivo_id: int):
+    from django.core.cache import cache
+    from django.utils.dateparse import parse_datetime
+
+    try:
+        return parse_datetime(cache.get(CHAVE_CARREGADOR.format(dispositivo_id)) or "")
+    except Exception:
+        return None
+
+
 def aplicar_bateria(dispositivo: Dispositivo, dados, agora) -> list[str]:
     """Grava a bateria do celular e do relógio. dados: {"celular": {nivel, carregando}, "relogio": {nivel, carregando, em, nome}}."""
     if not isinstance(dados, dict):
@@ -260,8 +283,11 @@ def aplicar_bateria(dispositivo: Dispositivo, dados, agora) -> list[str]:
     if isinstance(relogio, dict) and _nivel(relogio.get("nivel")) is not None:
         em = _data(relogio.get("em")) or agora
         if em <= agora + TOLERANCIA_FUTURO and (dispositivo.bateria_relogio_em is None or em >= dispositivo.bateria_relogio_em):
+            estava = dispositivo.relogio_carregando
             dispositivo.bateria_relogio = _nivel(relogio.get("nivel"))
             dispositivo.relogio_carregando = relogio.get("carregando") is True
+            if dispositivo.relogio_carregando or estava:
+                _lembrar_carregador(dispositivo.id, agora)
             dispositivo.bateria_relogio_em = min(em, agora)
             nome = _texto(relogio.get("nome"), 80)
             if nome:

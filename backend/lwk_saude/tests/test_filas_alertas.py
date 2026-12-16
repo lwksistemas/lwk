@@ -378,3 +378,61 @@ class LiberarConexoesTests(SimpleTestCase):
             with self.assertRaises(RuntimeError):
                 es.enviar_tarefa(19, 1)
         lib.assert_called_once()
+
+
+@override_settings(CACHES=CACHE)
+class ModoTesteTests(SimpleTestCase):
+    def setUp(self):
+        from django.core.cache import cache
+
+        cache.clear()
+        self.pessoa = SimpleNamespace(id=1, loja_id=19)
+
+    def test_desligado_envia_a_todos(self):
+        from lwk_saude.teste_service import destinos_em_modo_teste
+
+        self.assertIsNone(destinos_em_modo_teste(self.pessoa))
+
+    def test_ligado_limita_aos_contatos_de_teste_e_expira(self):
+        from lwk_saude import teste_service as t
+
+        with patch.dict("os.environ", {"LWK_SAUDE_TESTE_CONTATOS": "19:1"}), \
+                patch.object(t, "destinos_de_teste", return_value=["d1"]):
+            t.ativar_modo_teste(19, 1, 30)
+            self.assertEqual(t.destinos_em_modo_teste(self.pessoa), ["d1"])
+            t.desativar_modo_teste(19, 1)
+            self.assertIsNone(t.destinos_em_modo_teste(self.pessoa))
+
+    def test_ligado_sem_contato_de_teste_nao_envia_a_ninguem(self):
+        from lwk_saude import teste_service as t
+
+        with patch.object(t, "destinos_de_teste", return_value=None):
+            t.ativar_modo_teste(19, 1, 30)
+            self.assertEqual(t.destinos_em_modo_teste(self.pessoa), [])
+
+    def test_prazo_maximo_de_4_horas(self):
+        from lwk_saude import teste_service as t
+
+        ate = t.ativar_modo_teste(19, 1, 9999)
+        self.assertLessEqual((ate - timezone.now()).total_seconds(), 4 * 3600 + 5)
+
+    def test_sem_redis_modo_fica_desligado(self):
+        from lwk_saude import teste_service as t
+
+        with patch("django.core.cache.cache") as c:
+            c.get.side_effect = ConnectionError("x")
+            self.assertIsNone(t.modo_teste_ate(19, 1))
+
+
+@override_settings(CACHES=CACHE)
+class CarregadorTests(SimpleTestCase):
+    def test_lembra_e_le(self):
+        from django.core.cache import cache
+
+        from lwk_saude import dispositivo_service as ds
+
+        cache.clear()
+        agora = timezone.now()
+        self.assertIsNone(ds.ultimo_carregador(7))
+        ds._lembrar_carregador(7, agora)
+        self.assertEqual(ds.ultimo_carregador(7).replace(microsecond=0), agora.replace(microsecond=0))

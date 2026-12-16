@@ -15,6 +15,7 @@ from datetime import timedelta
 from django.core.cache import cache
 from django.utils import timezone
 
+from .entrega_service import CRITICOS as CRITICOS_TESTE
 from .filas import liberando_conexoes
 from .models import AlertaEnviado, DestinoAlerta, Dispositivo, Medicao, Ocorrencia, PessoaMonitorada
 from .resumo_service import formatar_valor, pressao_fora
@@ -160,6 +161,7 @@ def _contexto(pessoa, extra: dict, ocorrencia) -> dict:
         "teste": bool(extra.get("teste")),
         # Evento simulado pelo relógio (versão de depuração): separado dos reais nas medições de tempo.
         **({"simulado": True} if extra.get("simulado") else {}),
+        **({"modo_teste": True} if extra.get("modo_teste") else {}),
         **({"tempos_aparelho": extra["tempos_aparelho"]} if isinstance(extra.get("tempos_aparelho"), dict) else {}),
         # Só o comando lwk_saude_teste_capacidade grava isto: provedor simulado, nada sai para fora.
         **({"simulacao": extra["simulacao"]} if isinstance(extra.get("simulacao"), dict) else {}),
@@ -175,8 +177,19 @@ def disparar(
     from .entrega_service import criar_envios, despachar
     from .mensagem_service import construir, html_email, texto_whatsapp
 
+    extra = dict(extra or {})
     if destinos is None:
         destinos = list(DestinoAlerta.objects.filter(pessoa=pessoa).select_related("contato"))
+        # Modo de teste (temporário e visível): avisos técnicos e informativos vão só aos contatos de teste.
+        # Alertas prioritários reais (queda, FC, SpO2, PA) nunca são limitados.
+        if tipo not in CRITICOS_TESTE:
+            from .teste_service import destinos_em_modo_teste
+
+            limitado = destinos_em_modo_teste(pessoa)
+            if limitado is not None:
+                destinos = limitado
+                extra["modo_teste"] = True
+                enviar = enviar and bool(limitado)
     # "texto|link do mapa|endereço": link e endereço vão só na mensagem.
     valor, _, resto = (valor or "").partition("|")
     mapa, _, endereco = resto.partition("|")
@@ -361,7 +374,18 @@ def _ocorrencia_sem_medicao(pessoa, agora, celular_vivo: bool) -> list:
         return []
     ultima = validas.order_by("-momento").values_list("momento", flat=True).first()
     # Sem nenhuma medição ainda: o relógio nem começou; não incomoda os contatos.
-    if ultima is None or agora - ultima < timedelta(hours=pessoa.sem_medicao_horas):
+    if ultima is None:
+        return []
+    # Relógio no carregador não mede: não é "sem medições". A janela conta a partir de quando saiu de lá.
+    from .dispositivo_service import ultimo_carregador
+
+    for d in Dispositivo.objects.filter(pessoa=pessoa, tipo="relogio", revogado_em__isnull=True):
+        if d.relogio_carregando and d.bateria_relogio_em and agora - d.bateria_relogio_em <= timedelta(hours=2):
+            return []
+        saiu = ultimo_carregador(d.id)
+        if saiu is not None and saiu > ultima:
+            ultima = saiu
+    if agora - ultima < timedelta(hours=pessoa.sem_medicao_horas):
         return []
     ocorrencia = Ocorrencia.objects.create(
         pessoa=pessoa, tipo="sem_medicao", chave=agora.strftime("%Y%m%d%H%M%S%f"), aberta_em=agora, referencia_em=ultima, loja_id=pessoa.loja_id,

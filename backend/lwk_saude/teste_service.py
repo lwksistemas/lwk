@@ -64,3 +64,46 @@ def fc_simulada(loja, dispositivo, item: dict, enviado_em) -> dict:
     )
     logger.info("LWK Saúde: FC simulada loja=%s alerta=%s enviado=%s", loja.id, alerta.id, destinos is not None)
     return {"simulado": True, "alerta": alerta.id, "enviado": destinos is not None}
+
+
+# --- Modo de teste da conta: avisos técnicos só aos contatos de teste, com prazo ---------------
+
+CHAVE_MODO = "lwk_saude:modo_teste:{}:{}"
+MODO_MAXIMO_MIN = 240
+
+
+def ativar_modo_teste(loja_id: int, pessoa_id: int, minutos: int = 120):
+    from datetime import timedelta
+
+    from django.core.cache import cache
+
+    minutos = max(1, min(int(minutos), MODO_MAXIMO_MIN))
+    ate = timezone.now() + timedelta(minutes=minutos)
+    cache.set(CHAVE_MODO.format(loja_id, pessoa_id), ate.isoformat(), minutos * 60)
+    logger.warning("LWK Saúde: MODO DE TESTE ligado loja=%s pessoa=%s até %s", loja_id, pessoa_id, ate.isoformat())
+    return ate
+
+
+def desativar_modo_teste(loja_id: int, pessoa_id: int) -> None:
+    from django.core.cache import cache
+
+    cache.delete(CHAVE_MODO.format(loja_id, pessoa_id))
+    logger.warning("LWK Saúde: modo de teste desligado loja=%s pessoa=%s", loja_id, pessoa_id)
+
+
+def modo_teste_ate(loja_id: int, pessoa_id: int):
+    from django.core.cache import cache
+    from django.utils.dateparse import parse_datetime
+
+    try:
+        ate = parse_datetime(cache.get(CHAVE_MODO.format(loja_id, pessoa_id)) or "")
+    except Exception:
+        return None  # sem Redis: modo desligado (falha para o lado seguro: todos recebem)
+    return ate if ate and ate > timezone.now() else None
+
+
+def destinos_em_modo_teste(pessoa):
+    """None = modo desligado (envia a todos). Lista (pode ser vazia) = só estes contatos de teste."""
+    if modo_teste_ate(pessoa.loja_id, pessoa.id) is None:
+        return None
+    return destinos_de_teste(pessoa) or []

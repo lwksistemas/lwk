@@ -152,9 +152,13 @@ class MedicoesService : PassiveListenerService() {
         // Fora do limite: manda já para o servidor avisar os contatos (não espera os 15 min).
         // Dentro do intervalo mínimo: agenda para quando a janela abrir (não espera o ciclo de 15 min).
         if (urgente) {
-            if (rota == "sem_conexao") Estado.marcarSemConexao(this)
+            Estado.marcarUrgentePendente(this)
             Diario.registrar(this, "fc_fora_limite_guardada")
             EnvioWorker.urgente(this, Estado.esperaEnvioUrgente(this))
+            if (rota == "sem_conexao") {
+                Estado.marcarSemConexao(this)
+                WifiUrgenteWorker.pedir(this)
+            }
         }
     }
 
@@ -201,6 +205,8 @@ fun bateriaParaEnvio(c: Context, comPulso: Boolean = false): JSONObject? {
         .put("em", Instant.now().toString())
         .put("nome", Build.MODEL)
         .apply { if (comPulso) ForaDoPulso.noPulso(c)?.let { put("no_pulso", it) } }
+        // Economia de energia do sistema (PowerManager.isPowerSaveMode): informação complementar no painel.
+        .put("economia", c.getSystemService(android.os.PowerManager::class.java)?.isPowerSaveMode == true)
 }
 
 /** Rota do envio e, se houve, desde quando o relógio estava sem internet (o servidor usa no motivo do atraso). */
@@ -239,6 +245,7 @@ class EnvioWorker(contexto: Context, parametros: WorkerParameters) : CoroutineWo
             }
             Estado.envioOk(c, localizacao)
             Estado.limparSemConexao(c, desde)
+            Estado.limparUrgentePendente(c)
             if (urgente || desde > 0) Diario.registrar(c, "envio_ok")
             // Ligaram a localização no painel e o relógio ainda não tem permissão: avisa na tela do relógio.
             if (localizacao && !Permissoes.localizacaoCompleta(c)) Aviso.faltaLocalizacao(c) else Aviso.limpar(c)
@@ -314,27 +321,11 @@ class EventoWorker(contexto: Context, parametros: WorkerParameters) : CoroutineW
     override suspend fun doWork(): Result {
         val c = applicationContext
         val conta = Contas.ler(c) ?: return Result.success()
-        val fila = FilaRelogio(c, FILA_EVENTOS)
-        val pendentesLocal = FilaRelogio(c, FILA_LOCAL)
-        val desde = Estado.semConexaoDesde(c)
         return try {
-            // 1) Alerta primeiro. Id e horário original ("em") nunca mudam: o servidor não duplica.
-            for (linha in fila.primeiras(20)) {
-                val evento = runCatching { JSONObject(linha) }.getOrNull()
-                if (evento != null) {
-                    val id = evento.optString("id")
-                    Diario.registrar(c, "evento_envio", id, "tentativa ${runAttemptCount + 1}")
-                    val corpo = JSONObject(evento.toString()).put("enviado_em", Instant.now().toString()).put("rota_envio", Rede.rota(c))
-                    if (desde > 0) corpo.put("sem_conexao_desde", Instant.ofEpochMilli(desde).toString())
-                    ApiRelogio.evento(conta, corpo)
-                    Diario.registrar(c, "evento_ok", id)
-                    if (Estado.localizacaoLigada(c)) pendentesLocal.adicionar(listOf(evento.put("tentativas_local", 0)))
-                }
-                fila.remover(1)
-            }
-            Estado.limparSemConexao(c, desde)
+            // 1) Alerta primeiro.
+            enviarFila(c, conta, runAttemptCount + 1)
             // 2) Localização depois (não atrasa o alerta).
-            enviarLocalizacao(c, conta, pendentesLocal)
+            enviarLocalizacao(c, conta, FilaRelogio(c, FILA_LOCAL))
             Result.success()
         } catch (e: ErroApi) {
             Diario.registrar(c, "evento_falhou", detalhe = e.message ?: "")
@@ -382,6 +373,31 @@ class EventoWorker(contexto: Context, parametros: WorkerParameters) : CoroutineW
         const val FILA_EVENTOS = "fila_eventos.jsonl"
         const val FILA_LOCAL = "fila_local_queda.jsonl"
         private const val MAX_TENTATIVAS_LOCAL = 5
+        private val TRAVA_EVENTOS = Any()
+
+        /**
+         * Envia os eventos guardados (um envio por vez: o pedido de Wi-Fi e o envio comum podem rodar juntos).
+         * Id e horário original ("em") nunca mudam: o servidor não duplica. Erro: lança (quem chamou tenta de novo).
+         */
+        fun enviarFila(c: Context, conta: ContaRelogio, tentativa: Int = 1) = synchronized(TRAVA_EVENTOS) {
+            val fila = FilaRelogio(c, FILA_EVENTOS)
+            val pendentesLocal = FilaRelogio(c, FILA_LOCAL)
+            val desde = Estado.semConexaoDesde(c)
+            for (linha in fila.primeiras(20)) {
+                val evento = runCatching { JSONObject(linha) }.getOrNull()
+                if (evento != null) {
+                    val id = evento.optString("id")
+                    Diario.registrar(c, "evento_envio", id, "tentativa $tentativa")
+                    val corpo = JSONObject(evento.toString()).put("enviado_em", Instant.now().toString()).put("rota_envio", Rede.rota(c))
+                    if (desde > 0) corpo.put("sem_conexao_desde", Instant.ofEpochMilli(desde).toString())
+                    ApiRelogio.evento(conta, corpo)
+                    Diario.registrar(c, "evento_ok", id)
+                    if (Estado.localizacaoLigada(c)) pendentesLocal.adicionar(listOf(evento.put("tentativas_local", 0)))
+                }
+                fila.remover(1)
+            }
+            Estado.limparSemConexao(c, desde)
+        }
 
         /** Guarda o evento em arquivo (sobrevive a app encerrado e reinício) e pede o envio. */
         fun guardar(c: Context, evento: JSONObject, rota: String) {
@@ -391,6 +407,8 @@ class EventoWorker(contexto: Context, parametros: WorkerParameters) : CoroutineW
             FilaRelogio(c, FILA_EVENTOS).adicionar(listOf(evento))
             Diario.registrar(c, "evento_guardado", id, "fila ${FilaRelogio(c, FILA_EVENTOS).tamanho()}")
             agora(c)
+            // Sem nenhuma rota: pede o Wi-Fi ao sistema (o envio comum só roda quando houver rede).
+            if (rota == "sem_conexao") WifiUrgenteWorker.pedir(c)
         }
 
         fun agora(c: Context) {

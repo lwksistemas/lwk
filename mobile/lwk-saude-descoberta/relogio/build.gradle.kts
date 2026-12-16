@@ -15,8 +15,8 @@ android {
         // Wear OS 3 (Galaxy Watch4) em diante.
         minSdk = 30
         targetSdk = 36
-        versionCode = 12
-        versionName = "0.3.6"
+        versionCode = 13
+        versionName = "0.3.7"
         // O relógio fala direto com a API de produção (sem QR: o endereço não vem do pareamento).
         buildConfigField("String", "API_LWK", "\"https://api.lwksistemas.com.br\"")
     }

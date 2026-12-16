@@ -63,13 +63,17 @@ object TesteEventos {
             .put("inicio", agora).put("fim", agora).put("valor", bpm).put("origem", ORIGEM_RELOGIO)
             .put("aparelho", "${modeloRelogio()} (relógio)").put("lido_em", agora).put("gerado_em", agora)
             .put("importacao", false).put("simulado", true).put("rede_na_leitura", rota)
-        if (rota == "sem_conexao") Estado.marcarSemConexao(c)
         Diario.registrar(c, "fc_simulada_gerada", item.getString("chave"), "rede $rota")
         FilaRelogio(c).adicionar(listOf(item))
         Diario.registrar(c, "fc_simulada_guardada", item.getString("chave"))
-        // Mesmo caminho da FC real fora do limite (envio urgente, intervalo mínimo de 30 s).
+        // Mesmo caminho da FC real fora do limite (envio urgente, intervalo mínimo de 30 s, pedido de Wi-Fi sem rota).
+        Estado.marcarUrgentePendente(c)
         val espera = Estado.esperaEnvioUrgente(c)
         EnvioWorker.urgente(c, espera)
+        if (rota == "sem_conexao") {
+            Estado.marcarSemConexao(c)
+            WifiUrgenteWorker.pedir(c)
+        }
         Log.i("LWKTESTE", "FC simulada $bpm bpm $agora espera=${espera}ms")
     }
 

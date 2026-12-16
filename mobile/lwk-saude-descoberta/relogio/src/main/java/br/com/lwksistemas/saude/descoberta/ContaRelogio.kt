@@ -63,6 +63,11 @@ object Estado {
 
     fun semConexaoDesde(c: Context): Long = p(c).getLong("sem_conexao_desde", 0)
 
+    /** FC fora do limite guardada e ainda não enviada (para o pedido de Wi-Fi saber que há urgência). */
+    fun marcarUrgentePendente(c: Context) = p(c).edit().putBoolean("urgente_pendente", true).apply()
+    fun temUrgentePendente(c: Context) = p(c).getBoolean("urgente_pendente", false)
+    fun limparUrgentePendente(c: Context) = p(c).edit().putBoolean("urgente_pendente", false).apply()
+
     /** Envio deu certo: só limpa se ninguém marcou de novo depois do instante enviado. */
     fun limparSemConexao(c: Context, enviado: Long) {
         if (enviado != 0L && p(c).getLong("sem_conexao_desde", 0) == enviado) p(c).edit().remove("sem_conexao_desde").apply()

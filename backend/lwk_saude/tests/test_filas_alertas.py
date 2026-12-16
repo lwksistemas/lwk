@@ -450,7 +450,7 @@ class EstadoRelogioTests(SimpleTestCase):
     def _estado(self, **kw):
         from lwk_saude import estado_relogio as er
 
-        base = dict(id=9, ultimo_contato_em=self.agora - timedelta(minutes=5), bateria_relogio_em=self.agora - timedelta(minutes=5), relogio_carregando=False)
+        base = dict(id=9, ultimo_contato_em=self.agora - timedelta(minutes=5), bateria_relogio_em=self.agora - timedelta(minutes=5), relogio_carregando=False, bateria_relogio=80)
         base.update(kw)
         d = SimpleNamespace(**base)
         qs = MagicMock()
@@ -675,3 +675,51 @@ class ModoTesteTests(SimpleTestCase):
         self.assertEqual(n, 0)
         criar.assert_not_called()
         self.assertTrue(alerta.contexto["modo_teste_liberado"]["resolvido"])
+
+
+@override_settings(CACHES=CACHE)
+class RetencaoPorGravidadeTests(SimpleTestCase):
+    """Falha grave não prevista pelo teste nunca fica retida; leve e prevista ficam por prazo limitado."""
+
+    def setUp(self):
+        from django.core.cache import cache
+
+        cache.clear()
+        self.p = SimpleNamespace(loja_id=19, id=1)
+
+    def _ret(self, tipo, previstas=(), original=None):
+        from lwk_saude import teste_service as ts
+
+        qs = MagicMock()
+        qs.filter.return_value.order_by.return_value.only.return_value.first.return_value = original
+        with patch.object(ts, "destinos_em_modo_teste", return_value=["teste"]), \
+                patch.object(ts, "sessao_modo_teste", return_value={"falhas_previstas": list(previstas)}), \
+                patch("lwk_saude.models.AlertaEnviado.objects", qs):
+            return ts.retencao_do_aviso(self.p, tipo)
+
+    def test_grave_nao_prevista_vai_a_todos(self):
+        self.assertEqual(self._ret("relogio_sem_sinal"), (None, "grave_nao_prevista"))
+
+    def test_grave_prevista_fica_retida(self):
+        self.assertEqual(self._ret("relogio_sem_sinal", ["relogio_sem_sinal"]), (["teste"], "grave_prevista"))
+
+    def test_leve_fica_retida(self):
+        self.assertEqual(self._ret("bateria_relogio"), (["teste"], "leve"))
+
+    def test_restabelecido_de_aviso_enviado_a_todos_vai_a_todos(self):
+        original = SimpleNamespace(contexto={})
+        self.assertEqual(self._ret("comunicacao_ok", original=original), (None, "informativo_de_aviso_enviado"))
+
+    def test_restabelecido_de_aviso_retido_fica_retido(self):
+        original = SimpleNamespace(contexto={"modo_teste": True})
+        self.assertEqual(self._ret("comunicacao_ok", original=original), (["teste"], "informativo"))
+
+    def test_restabelecido_de_aviso_liberado_vai_a_todos(self):
+        original = SimpleNamespace(contexto={"modo_teste": True, "modo_teste_liberado": {"em": "x"}})
+        self.assertEqual(self._ret("comunicacao_ok", original=original)[0], None)
+
+    def test_prazo_grave_menor(self):
+        from lwk_saude import teste_service as ts
+
+        self.assertEqual(ts._prazo_retencao(SimpleNamespace(tipo="relogio_sem_sinal", contexto={})), ts.RETENCAO_GRAVE_MIN)
+        self.assertEqual(ts._prazo_retencao(SimpleNamespace(tipo="bateria_relogio", contexto={})), ts.RETENCAO_MAXIMA_MIN)

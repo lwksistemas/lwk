@@ -97,7 +97,12 @@ CHAVE_MODO = "lwk_saude:modo_teste:{}:{}"
 # Sessão do modo (início, fim, responsável, contatos). Fica depois do fim para a checagem de encerramento.
 CHAVE_SESSAO = "lwk_saude:modo_teste_sessao:{}:{}"
 MODO_MAXIMO_MIN = 240
-# Aviso técnico REAL retido no modo de teste por mais que isso, e ainda ativo, vai a todos os contatos.
+# Gravidade dos avisos técnicos durante o modo de teste:
+# - GRAVES (o monitoramento fica totalmente comprometido): só ficam retidos se o teste DECLAROU que vai provocar
+#   essa falha (falhas_previstas), e no máximo RETENCAO_GRAVE_MIN. Falha grave não prevista vai a todos na hora.
+# - LEVES (bateria): retidos no máximo RETENCAO_MAXIMA_MIN.
+TECNICOS_GRAVES = frozenset({"sem_comunicacao", "sem_sinal", "relogio_sem_sinal", "celular_sem_sinal", "sem_medicao"})
+RETENCAO_GRAVE_MIN = 15
 RETENCAO_MAXIMA_MIN = 30
 
 
@@ -115,21 +120,29 @@ def _auditar(acao: str, loja_id: int, pessoa_id: int, **detalhes) -> None:
         logger.exception("LWK Saúde: auditoria do modo de teste não gravada")
 
 
-def ativar_modo_teste(loja_id: int, pessoa_id: int, minutos: int = 120, responsavel: str = ""):
+def ativar_modo_teste(loja_id: int, pessoa_id: int, minutos: int = 120, responsavel: str = "", falhas_previstas=None):
+    """falhas_previstas: avisos técnicos GRAVES que o teste vai provocar de propósito (ex.: desligar a internet do
+    relógio = relogio_sem_sinal). Só esses podem ficar retidos; qualquer outra falha grave vai a todos na hora."""
     from datetime import timedelta
 
     from django.core.cache import cache
+
+    from .entrega_service import TIPOS_TECNICOS
 
     minutos = max(1, min(int(minutos), MODO_MAXIMO_MIN))
     agora = timezone.now()
     ate = agora + timedelta(minutes=minutos)
     anterior = sessao_modo_teste(loja_id, pessoa_id) or {}
+    previstas = anterior.get("falhas_previstas") or []
+    if falhas_previstas is not None:
+        previstas = sorted({t for t in falhas_previstas if t in TIPOS_TECNICOS})
     sessao = {
         # Prorrogação mantém o início original (os avisos retidos contam desde lá).
         "inicio": anterior.get("inicio") or agora.isoformat(),
         "ate": ate.isoformat(),
         "responsavel": (responsavel or anterior.get("responsavel") or "manutenção (comando)")[:120],
         "contatos_teste": sorted(contatos_de_teste(loja_id)),
+        "falhas_previstas": previstas,
     }
     cache.set(CHAVE_MODO.format(loja_id, pessoa_id), ate.isoformat(), minutos * 60)
     cache.set(CHAVE_SESSAO.format(loja_id, pessoa_id), sessao, (minutos + 7 * 24 * 60) * 60)
@@ -180,7 +193,9 @@ def situacao_modo_teste(pessoa) -> dict:
     return {
         "ativo": True, "inicio": s.get("inicio"), "ate": ate.isoformat(), "responsavel": s.get("responsavel") or "",
         "contatos_teste": list(ContatoAlerta.objects.filter(id__in=ids).values_list("nome", flat=True)),
+        "falhas_previstas": s.get("falhas_previstas") or [],
         "retencao_maxima_min": RETENCAO_MAXIMA_MIN,
+        "retencao_grave_min": RETENCAO_GRAVE_MIN,
     }
 
 
@@ -226,7 +241,7 @@ def revisar_modo_teste(loja, pessoa) -> int:
     )
     liberados = resolvidos = 0
     for alerta in retidos:
-        if ativo and agora - alerta.criado_em < timedelta(minutes=RETENCAO_MAXIMA_MIN):
+        if ativo and agora - alerta.criado_em < timedelta(minutes=_prazo_retencao(alerta)):
             continue
         if _ainda_ativo(alerta):
             destinos = list(DestinoAlerta.objects.filter(pessoa=pessoa).select_related("contato"))
@@ -255,3 +270,33 @@ def destinos_em_modo_teste(pessoa):
     if modo_teste_ate(pessoa.loja_id, pessoa.id) is None:
         return None
     return destinos_de_teste(pessoa) or []
+
+
+def retencao_do_aviso(pessoa, tipo: str) -> tuple[list | None, str]:
+    """Decide se um aviso técnico/informativo REAL fica retido no modo de teste.
+    Devolve (destinos_de_teste | None, classe). None = vai a todos os contatos agora."""
+    from .entrega_service import ORIGINAL_DO_RESTABELECIMENTO, TIPOS_INFORMATIVOS
+    from .models import AlertaEnviado
+
+    limitado = destinos_em_modo_teste(pessoa)
+    if not limitado:
+        return None, ""  # modo desligado ou sem contato de teste: ninguém fica sem aviso
+    sessao = sessao_modo_teste(pessoa.loja_id, pessoa.id) or {}
+    if tipo in TECNICOS_GRAVES:
+        if tipo not in (sessao.get("falhas_previstas") or []):
+            return None, "grave_nao_prevista"  # falha real inesperada: nunca fica oculta
+        return limitado, "grave_prevista"
+    if tipo in TIPOS_INFORMATIVOS:
+        # "Restabelecido": segue o aviso original. Se o original foi a todos (ou foi liberado), este também vai.
+        originais = ORIGINAL_DO_RESTABELECIMENTO.get(tipo, ())
+        original = AlertaEnviado.objects.filter(pessoa=pessoa, tipo__in=originais).order_by("-criado_em").only("contexto").first()
+        ctx = (original.contexto or {}) if original is not None else {}
+        if original is None or not ctx.get("modo_teste") or ctx.get("modo_teste_liberado"):
+            return None, "informativo_de_aviso_enviado"
+        return limitado, "informativo"
+    return limitado, "leve"
+
+
+def _prazo_retencao(alerta) -> int:
+    classe = (alerta.contexto or {}).get("modo_teste_classe")
+    return RETENCAO_GRAVE_MIN if classe == "grave_prevista" or alerta.tipo in TECNICOS_GRAVES else RETENCAO_MAXIMA_MIN

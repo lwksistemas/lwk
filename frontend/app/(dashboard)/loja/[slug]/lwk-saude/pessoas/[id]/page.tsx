@@ -13,6 +13,7 @@ import { FiltroPeriodo } from "@/components/lwk-saude/pessoa/FiltroPeriodo";
 import { HistoricoIndicador } from "@/components/lwk-saude/pessoa/HistoricoIndicador";
 import { ModalPareamento } from "@/components/lwk-saude/pessoa/ModalPareamento";
 import { ModalRelogio } from "@/components/lwk-saude/pessoa/ModalRelogio";
+import { ModoTesteFaixa } from "@/components/lwk-saude/pessoa/ModoTesteFaixa";
 import { ResumoDiario } from "@/components/lwk-saude/pessoa/ResumoDiario";
 import { quando, situacaoMonitoramento, SITUACAO } from "@/components/lwk-saude/pessoa/situacao";
 import { BotaoPrimario } from "@/components/lwk-saude/SaudeShell";
@@ -159,9 +160,22 @@ export default function PessoaSaudePage() {
 
       {erro ? <p className="rounded-xl bg-red-50 p-3 text-sm text-red-700">{erro}</p> : null}
 
+      <ModoTesteFaixa
+        modo={resumo.modo_teste}
+        aoEncerrar={async () => {
+          try {
+            await SaudeAPI.encerrarModoTeste(pessoaId);
+            carregar();
+          } catch (e) {
+            setErro(mensagemErro(e, "Não foi possível encerrar o modo de teste."));
+          }
+        }}
+      />
+
       <CardsIndicadores resumo={resumo} aoAbrir={setHistorico} />
 
       <DispositivosVinculados
+        monitoramento={resumo.monitoramento_relogio}
         dispositivos={resumo.dispositivos}
         ultimaDoRelogio={resumo.ultima_do_relogio}
         minimo={pessoa.bateria_minima}

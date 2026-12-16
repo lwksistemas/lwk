@@ -974,6 +974,24 @@ class AlertaReenviarView(GetObjectMixin, _DonoView):
         return Response(detalhe_alerta(alerta))
 
 
+class PessoaModoTesteEncerrarView(GetObjectMixin, _DonoView):
+    """POST: encerra agora o modo de teste da pessoa (quem administra a conta). Fica na auditoria com o nome.
+    Os avisos técnicos reais ainda ativos são enviados a todos na próxima rodada (até 1 min), sem duplicar."""
+
+    model_class = PessoaMonitorada
+    not_found_message = "Pessoa não encontrada."
+
+    def post(self, request, pk):
+        from .teste_service import desativar_modo_teste, modo_teste_ate, situacao_modo_teste
+
+        pessoa, erro = self.object_or_404(pk)
+        if erro:
+            return erro
+        if modo_teste_ate(pessoa.loja_id, pessoa.id) is not None:
+            desativar_modo_teste(pessoa.loja_id, pessoa.id, _usuario(request) or "quem administra a conta")
+        return Response(situacao_modo_teste(pessoa))
+
+
 class ConfirmacaoRevogarView(GetObjectMixin, _DonoView):
     model_class = ConfirmacaoLink
     not_found_message = "Link não encontrado."

@@ -164,6 +164,8 @@ def _contexto(pessoa, extra: dict, ocorrencia) -> dict:
         # Evento simulado pelo relógio (versão de depuração): separado dos reais nas medições de tempo.
         **({"simulado": True} if extra.get("simulado") else {}),
         **({"modo_teste": True} if extra.get("modo_teste") else {}),
+        # Por que ficou (ou não) retido no modo de teste: grave_prevista, grave_nao_prevista, leve, informativo...
+        **({"modo_teste_classe": str(extra["modo_teste_classe"])[:40]} if extra.get("modo_teste_classe") else {}),
         **({"tempos_aparelho": extra["tempos_aparelho"]} if isinstance(extra.get("tempos_aparelho"), dict) else {}),
         # Diagnóstico de comunicação informado pelo relógio (rota usada, rede no instante do evento) e motivo comprovado.
         **({"rede": {k: str(extra[k])[:40] for k in ("rede_no_evento", "rota_envio") if extra.get(k)}}
@@ -192,13 +194,15 @@ def disparar(
         from .entrega_service import TIPOS_INFORMATIVOS, TIPOS_TECNICOS
 
         if tipo in TIPOS_TECNICOS or tipo in TIPOS_INFORMATIVOS:
-            from .teste_service import destinos_em_modo_teste
+            from .teste_service import retencao_do_aviso
 
-            limitado = destinos_em_modo_teste(pessoa)
-            # Sem contato de teste configurado: o modo não limita nada (ninguém fica sem aviso).
+            # Falha grave não prevista pelo teste e "restabelecido" de aviso já enviado vão a todos na hora.
+            limitado, classe = retencao_do_aviso(pessoa, tipo)
             if limitado:
                 destinos = limitado
                 extra["modo_teste"] = True
+            if classe:
+                extra["modo_teste_classe"] = classe
     # "texto|link do mapa|endereço": link e endereço vão só na mensagem.
     valor, _, resto = (valor or "").partition("|")
     mapa, _, endereco = resto.partition("|")

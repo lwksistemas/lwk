@@ -182,6 +182,39 @@ export type ResumoPessoa = {
   ultima_do_relogio: string | null;
   dispositivos: DispositivoSaude[];
   ultimo_contato: string | null;
+  /** Estado atual do monitoramento pelo relógio (backend estado_relogio.py). */
+  monitoramento_relogio?: MonitoramentoRelogio | null;
+  modo_teste?: ModoTesteSaude;
+};
+
+export type EstadoRelogio = "ativo" | "carregando" | "fora_do_pulso" | "sem_comunicacao" | "sem_medicoes" | "desconhecido" | "sem_relogio";
+
+export type MonitoramentoRelogio = {
+  estado: EstadoRelogio;
+  rotulo: string;
+  /** Início da situação atual (null em "ativo": vale a última medição). */
+  desde: string | null;
+  monitoramento_disponivel: boolean;
+  ultima_medicao_em: string | null;
+  ultimo_contato_em: string | null;
+  rota?: string;
+  rota_em?: string | null;
+  bateria?: number | null;
+  carregando?: boolean;
+  bateria_em?: string | null;
+  /** false = relato de bateria antigo: não mostrar como atual. */
+  bateria_atual?: boolean;
+};
+
+export type ModoTesteSaude = {
+  ativo: boolean;
+  inicio?: string | null;
+  ate?: string;
+  responsavel?: string;
+  contatos_teste?: string[];
+  falhas_previstas?: string[];
+  retencao_maxima_min?: number;
+  retencao_grave_min?: number;
 };
 
 export type EstatEtapa = { n: number; mediana_min: number; p90_min: number; max_min: number } | null;
@@ -264,6 +297,7 @@ export const SaudeAPI = {
   sincronizacao: async (id: number, dias = 7) =>
     (await apiClient.get<Sincronizacao>(`${BASE}/pessoas/${id}/sincronizacao/`, { params: { dias } })).data,
   parear: async (id: number) => (await apiClient.post<Pareamento>(`${BASE}/pessoas/${id}/pareamento/`)).data,
+  encerrarModoTeste: async (id: number) => (await apiClient.post<ModoTesteSaude>(`${BASE}/pessoas/${id}/modo-teste/encerrar/`)).data,
   parearRelogio: async (id: number, codigo: string) =>
     (await apiClient.post<DispositivoSaude>(`${BASE}/pessoas/${id}/relogio/`, { codigo })).data,
   localizacao: async (id: number) => (await apiClient.get<LocalizacaoPessoa>(`${BASE}/pessoas/${id}/localizacao/`)).data,

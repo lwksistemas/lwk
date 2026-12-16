@@ -2,8 +2,39 @@
 
 import { BatteryCharging, BatteryLow, BatteryMedium, QrCode, RefreshCw, Smartphone, Watch } from "lucide-react";
 import { BotaoPrimario } from "@/components/lwk-saude/SaudeShell";
-import type { DispositivoSaude } from "@/lib/lwk-saude-api";
+import type { DispositivoSaude, EstadoRelogio, MonitoramentoRelogio } from "@/lib/lwk-saude-api";
 import { quando, situacaoCelularDispositivo, situacaoRelogioDispositivo, SITUACAO } from "./situacao";
+
+/** Estado do servidor (estado_relogio.py) → cor do selo. Só o estado ATUAL aparece no card. */
+const TIPO_ESTADO: Record<EstadoRelogio, keyof typeof SITUACAO> = {
+  ativo: "ok",
+  carregando: "neutro",
+  fora_do_pulso: "atencao",
+  sem_comunicacao: "erro",
+  sem_medicoes: "atencao",
+  desconhecido: "neutro",
+  sem_relogio: "neutro",
+};
+
+const DETALHE_ESTADO: Record<EstadoRelogio, string> = {
+  ativo: "O relógio está comunicando e enviando medições. Isso não garante que todos os sensores funcionam nem indica a condição de saúde da pessoa.",
+  carregando: "No carregador o relógio não mede: monitoramento indisponível até voltar ao pulso.",
+  fora_do_pulso: "O sensor de uso do relógio informou que ele não está no pulso: monitoramento indisponível.",
+  sem_comunicacao: "O relógio não fala com o servidor. Carregamento ou fora do pulso informados antes não valem mais.",
+  sem_medicoes: "O relógio comunica, mas não envia medições recentes.",
+  desconhecido: "Ainda não há dados suficientes para saber a situação. Não considere como normal.",
+  sem_relogio: "Nenhum relógio com o app LWK Saúde conectado.",
+};
+
+/** "há 2 h 10 min" a partir do início da situação. */
+function decorrido(iso: string | null | undefined) {
+  if (!iso) return "";
+  const min = Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 60_000));
+  if (min < 1) return "agora";
+  if (min < 60) return `há ${min} min`;
+  const h = Math.floor(min / 60);
+  return h < 24 ? `há ${h} h ${min % 60} min` : `há ${Math.floor(h / 24)} d ${h % 24} h`;
+}
 
 const HORA = 60 * 60 * 1000;
 
@@ -82,6 +113,7 @@ export function CardRelogio({
   semMedirHoras,
   aoParearRelogio,
   aoDesconectar,
+  monitoramento,
 }: {
   /** Aparelho de onde vem a bateria do relógio: o relógio direto ou o celular (que repassa). */
   d?: DispositivoSaude;
@@ -92,9 +124,21 @@ export function CardRelogio({
   semMedirHoras: number;
   aoParearRelogio?: () => void;
   aoDesconectar?: () => void;
+  /** Estado calculado no servidor (relógio direto). Sem ele, vale o cálculo antigo pelo celular. */
+  monitoramento?: MonitoramentoRelogio | null;
 }) {
   const fonte = direto ?? d;
-  const s = situacaoRelogioDispositivo(fonte, ultimaDoRelogio, semMedirHoras, direto);
+  const antigo = situacaoRelogioDispositivo(fonte, ultimaDoRelogio, semMedirHoras, direto);
+  const m = direto && monitoramento && monitoramento.estado !== "sem_relogio" ? monitoramento : null;
+  const s = m
+    ? {
+        texto: m.rotulo,
+        tipo: TIPO_ESTADO[m.estado],
+        detalhe: `${m.desde ? `Desde ${quando(m.desde)} (${decorrido(m.desde)}). ` : ""}${DETALHE_ESTADO[m.estado]}`,
+      }
+    : antigo;
+  // Bateria só como atual se o relato for recente; senão mostra de quando é.
+  const bateriaAntiga = m ? Boolean(m.bateria_em) && m.bateria_atual === false : false;
   return (
     <div className="flex h-full flex-col gap-3 rounded-2xl border border-[#E2E8EC] bg-white p-4">
       <div className="flex flex-wrap items-start gap-3">
@@ -109,13 +153,20 @@ export function CardRelogio({
       <p className="text-xs text-gray-500">{s.detalhe}</p>
       <div className="space-y-1">
         {direto ? <Linha rotulo="App LWK Saúde">{direto.versao_app ? `v${direto.versao_app}` : "—"}</Linha> : null}
-        <Linha rotulo="Bateria"><Bateria nivel={fonte?.bateria_relogio ?? null} carregando={Boolean(fonte?.relogio_carregando)} minimo={minimo} /></Linha>
+        <Linha rotulo="Bateria">
+          {bateriaAntiga ? (
+            <span className="text-gray-500">{m?.bateria ?? "—"}% em {quando(m?.bateria_em)} (relato antigo)</span>
+          ) : (
+            <Bateria nivel={fonte?.bateria_relogio ?? null} carregando={Boolean(fonte?.relogio_carregando)} minimo={minimo} />
+          )}
+        </Linha>
         {direto ? (
-          <Linha rotulo="Último envio">{quando(direto.ultimo_contato_em)}</Linha>
+          <Linha rotulo="Última comunicação">{quando(m?.ultimo_contato_em ?? direto.ultimo_contato_em)}</Linha>
         ) : (
           <Linha rotulo="Comunicação direta">{fonte?.bateria_relogio_em ? quando(fonte.bateria_relogio_em) : "não confirmada"}</Linha>
         )}
-        <Linha rotulo="Última medição do relógio">{quando(ultimaDoRelogio)}</Linha>
+        <Linha rotulo="Última medição do relógio">{quando(m?.ultima_medicao_em ?? ultimaDoRelogio)}</Linha>
+        {m ? <Linha rotulo="Última rota de comunicação">{m.rota ? `${m.rota}${m.rota_em ? ` · ${quando(m.rota_em)}` : ""}` : "não informada"}</Linha> : null}
       </div>
       {!direto && (fonte?.bateria_relogio === null || !fonte) ? (
         <p className="rounded-xl bg-amber-50 p-2 text-xs text-amber-800">
@@ -156,7 +207,9 @@ export function DispositivosVinculados({
   aoParear,
   aoParearRelogio,
   podeParear,
+  monitoramento,
 }: {
+  monitoramento?: MonitoramentoRelogio | null;
   dispositivos: DispositivoSaude[];
   ultimaDoRelogio: string | null;
   minimo: number;
@@ -191,6 +244,7 @@ export function DispositivosVinculados({
           semMedirHoras={semMedirHoras}
           aoParearRelogio={podeParear ? aoParearRelogio : undefined}
           aoDesconectar={relogio ? () => aoDesconectar(relogio.id) : undefined}
+          monitoramento={monitoramento}
         />
       </div>
       {celulares.length > 1 ? (

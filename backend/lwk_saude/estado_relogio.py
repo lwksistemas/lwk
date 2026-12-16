@@ -162,6 +162,11 @@ def estado_relogio(pessoa, agora=None) -> dict:
         # Diagnóstico: rota do último envio (Wi-Fi, celular via Bluetooth, rede móvel), quando o relógio informa.
         "rota": ROTAS.get(rede.get("rota"), "") if rede.get("rota") else "",
         "rota_em": rede.get("em"),
+        # Bateria com o horário do relato: "bateria_atual" falso = relato antigo (não mostrar como atual).
+        "bateria": relogio.bateria_relogio,
+        "carregando": bool(relogio.relogio_carregando),
+        "bateria_em": relogio.bateria_relogio_em.isoformat() if relogio.bateria_relogio_em else None,
+        "bateria_atual": bool(relogio.bateria_relogio_em and agora - relogio.bateria_relogio_em <= RELATO_VALIDO),
     }
     if relogio.ultimo_contato_em is None:
         return saida("desconhecido")

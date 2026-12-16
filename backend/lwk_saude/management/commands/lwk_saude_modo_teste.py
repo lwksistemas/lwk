@@ -19,6 +19,8 @@ class Command(BaseCommand):
         parser.add_argument("--minutos", type=int, default=0)
         parser.add_argument("--desligar", action="store_true")
         parser.add_argument("--responsavel", default="")
+        # Falhas graves que o teste vai provocar de propósito (ex.: relogio_sem_sinal). Outras vão a todos na hora.
+        parser.add_argument("--falhas-previstas", default=None, help="lista separada por vírgula")
 
     def handle(self, *args, **o):
         from lwk_saude.teste_service import (
@@ -32,7 +34,8 @@ class Command(BaseCommand):
         if o["minutos"]:
             if not contatos_de_teste(o["loja"]):
                 self.stderr.write("Nenhum contato de teste configurado (LWK_SAUDE_TESTE_CONTATOS): o modo não limitará nada.")
-            ate = ativar_modo_teste(o["loja"], o["pessoa"], o["minutos"], o["responsavel"])
+            previstas = None if o["falhas_previstas"] is None else [t.strip() for t in o["falhas_previstas"].split(",") if t.strip()]
+            ate = ativar_modo_teste(o["loja"], o["pessoa"], o["minutos"], o["responsavel"], previstas)
             self.stdout.write(f"modo de teste: LIGADO até {timezone.localtime(ate):%d/%m %H:%M}")
             return
         ate = modo_teste_ate(o["loja"], o["pessoa"])

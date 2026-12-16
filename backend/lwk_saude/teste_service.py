@@ -41,6 +41,20 @@ def tempos_do_aparelho(item: dict) -> dict:
     return {k: str(item[k])[:40] for k in ("gerado_em", "lido_em", "enfileirado_em", "enviado_em") if item.get(k)}
 
 
+def rede_do_item(item: dict) -> dict:
+    """Rede no instante do evento/leitura e rota do envio, como o relógio informou (só valores conhecidos)."""
+    from .estado_relogio import ROTAS
+
+    saida = {}
+    for chave_item, chave in (("rede_no_evento", "rede_no_evento"), ("rede_na_leitura", "rede_no_evento"), ("rota_envio", "rota_envio")):
+        valor = item.get(chave_item)
+        if isinstance(valor, str) and valor in ROTAS and chave not in saida:
+            saida[chave] = valor
+    if item.get("lido_em"):
+        saida["lido_app_em"] = str(item["lido_em"])[:40]
+    return saida
+
+
 def fc_simulada(loja, dispositivo, item: dict, enviado_em) -> dict:
     """FC fora do limite simulada: alerta de teste direto (sem gravar medição)."""
     from .alerta_service import _nome_aparelho, disparar
@@ -60,6 +74,7 @@ def fc_simulada(loja, dispositivo, item: dict, enviado_em) -> dict:
         extra={
             "teste": True, "simulado": True, "dispositivo": _nome_aparelho(dispositivo, "relogio"),
             "dispositivo_ids": [dispositivo.id], "tempos_aparelho": {**tempos_do_aparelho(item), "enviado_em": str(enviado_em or "")},
+            **rede_do_item(item),
         },
     )
     logger.info("LWK Saúde: FC simulada loja=%s alerta=%s enviado=%s", loja.id, alerta.id, destinos is not None)

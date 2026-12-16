@@ -509,3 +509,70 @@ class EstadoRelogioTests(SimpleTestCase):
         self._ultima = self.agora - timedelta(minutes=10)
         er.registrar_no_pulso(9, True, self.agora - timedelta(minutes=2))
         self.assertEqual(self._estado()["estado"], "ativo")
+
+
+@override_settings(CACHES=CACHE)
+class AtrasoMensagemTests(SimpleTestCase):
+    """Alerta atrasado: horário original, recebimento, atraso e motivo só quando comprovado."""
+
+    def setUp(self):
+        from django.core.cache import cache
+
+        cache.clear()
+        self.agora = timezone.now()
+        self.pessoa = SimpleNamespace(id=1, nome="Pessoa Teste", fc_maxima=120, fc_minima=40, spo2_minima=90)
+
+    def _texto(self, tipo, atraso_s, **x):
+        from lwk_saude.mensagem_service import construir, html_email, texto_whatsapp
+
+        em = self.agora - timedelta(seconds=atraso_s)
+        m = construir(self.pessoa, tipo, "150 bpm", em, extra={"recebido_em": self.agora, **x})
+        return texto_whatsapp(m), html_email(m)
+
+    def test_queda_com_poucos_minutos_de_atraso_informa_atraso(self):
+        wa, html = self._texto("queda", 200, motivo_atraso="o relógio ficou sem conexão com a internet entre 08:14:00 e 08:17:20")
+        self.assertIn("Alerta recebido com atraso", wa)
+        self.assertIn("Recebido pelo servidor", wa)
+        self.assertIn("3 min 20 s", wa)
+        self.assertIn("sem conexão", wa)
+        self.assertIn("Alerta recebido com atraso", html)
+
+    def test_sem_prova_motivo_nao_identificado(self):
+        wa, _ = self._texto("fc_alta", 300)
+        self.assertIn("Medição recebida com atraso", wa)
+        self.assertIn("não identificado", wa)
+        self.assertNotIn("internet", wa)
+
+    def test_entrega_rapida_sem_bloco(self):
+        wa, _ = self._texto("queda", 5)
+        self.assertNotIn("com atraso", wa)
+
+    def test_queda_atrasada_traz_motivo(self):
+        wa, _ = self._texto("queda_atrasada", 3600)
+        self.assertIn("Motivo do atraso", wa)
+
+    def _motivo(self, rede_no_evento=None, lido=None, interrupcao=None):
+        from lwk_saude import estado_relogio as er
+
+        if interrupcao:
+            er.registrar_rede(9, "wifi", interrupcao[0], interrupcao[1])
+        qs = MagicMock()
+        qs.filter.return_value.order_by.return_value.first.return_value = SimpleNamespace(id=9)
+        with patch.object(er.Dispositivo, "objects", qs):
+            return er.motivo_atraso(self.pessoa, self.agora - timedelta(minutes=4), self.agora, rede_no_evento, lido)
+
+    def test_motivo_rede_no_evento(self):
+        self.assertIn("sem conexão", self._motivo("sem_conexao"))
+
+    def test_motivo_periodo_relatado(self):
+        self.assertIn("entre", self._motivo(interrupcao=(self.agora - timedelta(minutes=5), self.agora - timedelta(seconds=5))))
+
+    def test_periodo_fora_do_intervalo_nao_conta(self):
+        antigo = (self.agora - timedelta(hours=3), self.agora - timedelta(hours=2))
+        self.assertEqual(self._motivo(interrupcao=antigo), "")
+
+    def test_motivo_lote_do_sistema(self):
+        self.assertIn("entregou a medição", self._motivo(lido=self.agora - timedelta(seconds=30)))
+
+    def test_sem_prova_vazio(self):
+        self.assertEqual(self._motivo(rede_no_evento="wifi"), "")

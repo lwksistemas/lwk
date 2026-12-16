@@ -89,7 +89,10 @@ def registrar_queda(
         tipo = "queda_atrasada"
     else:
         tipo = "queda_historica"
-    extra = {"recebido_em": agora}
+    from .teste_service import rede_do_item
+
+    # Rede no instante da queda e rota do envio (relatadas pelo relógio): diagnóstico e motivo do atraso.
+    extra = {"recebido_em": agora, **rede_do_item(tempos_aparelho or {})}
     destinos = None
     if simulado:
         from .teste_service import destinos_de_teste, tempos_do_aparelho

@@ -27,6 +27,8 @@ SEM_SINAL = timedelta(hours=1)
 # --- Regras de queda (um lugar só; a janela pode ser trocada em settings.LWK_SAUDE_JANELA_QUEDA_HORAS) ---
 # Menos que isso: alerta normal. Até a janela: alerta "recebida com atraso". Depois: só histórico.
 ATRASO_QUEDA_AVISO = timedelta(minutes=15)
+# Alertas em que a mensagem informa atraso e o motivo comprovado (mensagem_service._informar_atraso).
+TIPOS_ATRASO_MOTIVO = frozenset({"queda", "queda_atrasada", "queda_historica", "fc_alta", "fc_baixa", "spo2_baixa", "pa_alta", "pa_baixa"})
 
 
 def janela_queda_atrasada() -> timedelta:
@@ -163,6 +165,10 @@ def _contexto(pessoa, extra: dict, ocorrencia) -> dict:
         **({"simulado": True} if extra.get("simulado") else {}),
         **({"modo_teste": True} if extra.get("modo_teste") else {}),
         **({"tempos_aparelho": extra["tempos_aparelho"]} if isinstance(extra.get("tempos_aparelho"), dict) else {}),
+        # Diagnóstico de comunicação informado pelo relógio (rota usada, rede no instante do evento) e motivo comprovado.
+        **({"rede": {k: str(extra[k])[:40] for k in ("rede_no_evento", "rota_envio") if extra.get(k)}}
+           if any(extra.get(k) for k in ("rede_no_evento", "rota_envio")) else {}),
+        **({"motivo_atraso": extra["motivo_atraso"]} if extra.get("motivo_atraso") else {}),
         # Só o comando lwk_saude_teste_capacidade grava isto: provedor simulado, nada sai para fora.
         **({"simulacao": extra["simulacao"]} if isinstance(extra.get("simulacao"), dict) else {}),
     }
@@ -194,6 +200,16 @@ def disparar(
     valor, _, resto = (valor or "").partition("|")
     mapa, _, endereco = resto.partition("|")
     extra = {**(extra or {}), **({"recebido_em": recebido_em} if recebido_em and "recebido_em" not in (extra or {}) else {})}
+    if tipo in TIPOS_ATRASO_MOTIVO and medido_em and extra.get("recebido_em") and "motivo_atraso" not in extra:
+        from .estado_relogio import motivo_atraso
+
+        try:
+            extra["motivo_atraso"] = motivo_atraso(
+                pessoa, medido_em, extra["recebido_em"], extra.get("rede_no_evento"), extra.get("lido_app_em"),
+            )
+        except Exception:
+            logger.exception("LWK Saúde: motivo do atraso")
+            extra["motivo_atraso"] = ""
     m = construir(pessoa, tipo, valor, medido_em, getattr(loja, "nome", ""), mapa, endereco, extra)
     alerta = AlertaEnviado(
         pessoa=pessoa, tipo=tipo, valor=valor[:80], medido_em=medido_em, recebido_em=recebido_em,
@@ -419,7 +435,8 @@ def verificar_pessoa(loja, pessoa: PessoaMonitorada, agora=None, enviado_aparelh
     candidatos = []
     alta = _pior([m for m in fc if m.valor > pessoa.fc_maxima], lambda m: m.valor, reverso=True)
     def origem(m):
-        return {"dispositivo_origem": m.aparelho or m.origem}
+        # lido_app_em: quando o app recebeu a medição do sistema do relógio (explica atraso de lote).
+        return {"dispositivo_origem": m.aparelho or m.origem, **({"lido_app_em": m.lido_em} if m.lido_em else {})}
 
     if alta:
         candidatos.append(("fc_alta", formatar_valor("frequencia_cardiaca", alta.valor), alta.momento, alta.recebido_em, origem(alta)))

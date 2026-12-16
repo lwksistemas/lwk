@@ -55,6 +55,79 @@ def registrar_no_pulso(dispositivo_id: int, no_pulso, agora) -> None:
         pass
 
 
+# --- Rota de comunicação e períodos sem conexão (relatados pelo próprio relógio) -----------------
+
+CHAVE_REDE = "lwk_saude:rede:{}"
+ROTAS = {
+    "wifi": "Wi-Fi do relógio",
+    "bluetooth": "Internet do celular (Bluetooth)",
+    "celular": "Rede móvel do relógio",
+    "outra": "Outra conexão",
+    "sem_conexao": "Sem conexão",
+}
+MAX_INTERRUPCOES = 30
+
+
+def _iso(v):
+    return v.isoformat() if hasattr(v, "isoformat") else v
+
+
+def registrar_rede(dispositivo_id: int, rota, sem_conexao_desde, agora) -> None:
+    """Guarda a rota usada no envio e, se o relógio relatou que ficou sem internet, o período sem conexão.
+
+    sem_conexao_desde: primeiro instante em que o relógio tentou enviar e não tinha rede (vem só no envio
+    que deu certo depois da falha). O período vai de lá até este envio (reconexão).
+    """
+    if rota not in ROTAS and sem_conexao_desde is None:
+        return
+    try:
+        chave = CHAVE_REDE.format(dispositivo_id)
+        d = cache.get(chave) or {}
+        if rota in ROTAS:
+            d.update({"rota": rota, "em": agora.isoformat()})
+        inicio = parse_datetime(sem_conexao_desde) if isinstance(sem_conexao_desde, str) else sem_conexao_desde
+        if inicio and inicio <= agora:
+            lista = [p for p in d.get("interrupcoes", []) if p.get("inicio") != inicio.isoformat()]
+            lista.append({"inicio": inicio.isoformat(), "fim": agora.isoformat()})
+            d["interrupcoes"] = lista[-MAX_INTERRUPCOES:]
+        cache.set(chave, d, 7 * 24 * 3600)
+    except Exception:
+        pass
+
+
+def rede_dispositivo(dispositivo_id: int) -> dict:
+    try:
+        return cache.get(CHAVE_REDE.format(dispositivo_id)) or {}
+    except Exception:
+        return {}
+
+
+def motivo_atraso(pessoa, ocorrido_em, recebido_em, rede_no_evento=None, lido_app_em=None) -> str:
+    """Motivo do atraso só quando comprovado pelo relógio. Sem prova: "" (a mensagem diz "não identificado").
+
+    Nunca afirma falta de internet sem relato do relógio (rede no evento ou período sem conexão relatado).
+    """
+    from .mensagem_service import hora_seg
+
+    ocorrido_em = parse_datetime(ocorrido_em) if isinstance(ocorrido_em, str) else ocorrido_em
+    recebido_em = parse_datetime(recebido_em) if isinstance(recebido_em, str) else recebido_em
+    if not ocorrido_em or not recebido_em:
+        return ""
+    if rede_no_evento == "sem_conexao":
+        return "o relógio estava sem conexão com a internet no momento da ocorrência e enviou ao reconectar"
+    relogio = Dispositivo.objects.filter(pessoa=pessoa, tipo="relogio", revogado_em__isnull=True).order_by("-ultimo_contato_em").first()
+    if relogio is not None:
+        for p in reversed(rede_dispositivo(relogio.id).get("interrupcoes", [])):
+            ini, fim = parse_datetime(p.get("inicio") or ""), parse_datetime(p.get("fim") or "")
+            # O período sem conexão cobre parte do caminho entre a ocorrência e o recebimento.
+            if ini and fim and ini <= recebido_em and fim >= ocorrido_em:
+                return f"o relógio ficou sem conexão com a internet entre {hora_seg(ini)} e {hora_seg(fim)}"
+    lido = parse_datetime(lido_app_em) if isinstance(lido_app_em, str) else lido_app_em
+    if lido and (lido - ocorrido_em).total_seconds() >= 120:
+        return f"o sistema do relógio entregou a medição ao aplicativo LWK Saúde só às {hora_seg(lido)}"
+    return ""
+
+
 def _no_pulso(dispositivo_id: int):
     try:
         d = cache.get(CHAVE_NO_PULSO.format(dispositivo_id)) or {}
@@ -80,9 +153,13 @@ def estado_relogio(pessoa, agora=None) -> dict:
     if relogio is None:
         return saida("sem_relogio")
     ultima = _ultima_do_relogio(pessoa)
+    rede = rede_dispositivo(relogio.id)
     base = {
         "ultima_medicao_em": ultima.isoformat() if ultima else None,
         "ultimo_contato_em": relogio.ultimo_contato_em.isoformat() if relogio.ultimo_contato_em else None,
+        # Diagnóstico: rota do último envio (Wi-Fi, celular via Bluetooth, rede móvel), quando o relógio informa.
+        "rota": ROTAS.get(rede.get("rota"), "") if rede.get("rota") else "",
+        "rota_em": rede.get("em"),
     }
     if relogio.ultimo_contato_em is None:
         return saida("desconhecido")

@@ -652,8 +652,12 @@ class CelularMedicoesView(_CelularAutenticadoView):
         dados = request.data if isinstance(request.data, dict) else {}
 
         def acao(dispositivo):
+            from .estado_relogio import registrar_rede
             from .localizacao_service import receber as receber_posicoes
 
+            # Rota usada e período sem conexão relatado pelo relógio: antes dos alertas (motivo do atraso).
+            rede = dados.get("rede") if isinstance(dados.get("rede"), dict) else {}
+            registrar_rede(dispositivo.id, rede.get("rota"), rede.get("sem_conexao_desde"), timezone.now())
             # FC simulada pelo relógio de teste: alerta de teste, não vira medição.
             itens = dados.get("medicoes") if isinstance(dados.get("medicoes"), list) else []
             simulados = [i for i in itens if isinstance(i, dict) and i.get("simulado") is True]

@@ -131,6 +131,10 @@ def registrar_evento(loja, dispositivo: Dispositivo, dados) -> dict:
     com_id = bool(bruto and _ID_VALIDO.match(bruto))
     # App antigo (sem id): chave pelo horário; registrar_queda junta eventos a até 2 min.
     chave = bruto if com_id else f"t{int(em.timestamp())}"
+    from .estado_relogio import registrar_rede
+
+    # Antes do alerta: o período sem conexão relatado explica o atraso na mensagem.
+    registrar_rede(dispositivo.id, dados.get("rota_envio"), dados.get("sem_conexao_desde"), agora)
     return registrar_queda(
         loja, dispositivo.pessoa, dispositivo, chave, em, agora,
         localizacao=dados.get("localizacao"), enviado_em=_data(dados.get("enviado_em")), com_id=com_id,

@@ -14,6 +14,7 @@ import androidx.health.services.client.data.DataPointContainer
 import androidx.health.services.client.data.DataType
 import androidx.health.services.client.data.HealthEvent
 import androidx.health.services.client.data.PassiveListenerConfig
+import androidx.work.BackoffPolicy
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
@@ -129,13 +130,14 @@ class MedicoesService : PassiveListenerService() {
         if (Contas.ler(this) == null) return
         val boot = inicioDoBoot()
         val agora = Instant.now()
+        val rota = Rede.rota(this)
         val itens = mutableListOf<JSONObject>()
         var urgente = false
         for (ponto in dataPoints.getData(DataType.HEART_RATE_BPM)) {
             val em = ponto.getTimeInstant(boot)
             // 0 = sensor sem leitura (fora do pulso).
             if (ponto.value > 0) {
-                itens += item("frequencia_cardiaca", "relogio-fc-${em.toEpochMilli()}", em, em, ponto.value, agora)
+                itens += item("frequencia_cardiaca", "relogio-fc-${em.toEpochMilli()}", em, em, ponto.value, agora).put("rede_na_leitura", rota)
                 if (Estado.fcForaDoLimite(this, ponto.value)) urgente = true
             }
         }
@@ -149,15 +151,20 @@ class MedicoesService : PassiveListenerService() {
         FilaRelogio(this).adicionar(itens)
         // Fora do limite: manda já para o servidor avisar os contatos (não espera os 15 min).
         // Dentro do intervalo mínimo: agenda para quando a janela abrir (não espera o ciclo de 15 min).
-        if (urgente) EnvioWorker.urgente(this, Estado.esperaEnvioUrgente(this))
+        if (urgente) {
+            if (rota == "sem_conexao") Estado.marcarSemConexao(this)
+            Diario.registrar(this, "fc_fora_limite_guardada")
+            EnvioWorker.urgente(this, Estado.esperaEnvioUrgente(this))
+        }
     }
 
     override fun onHealthEventReceived(event: HealthEvent) {
         if (event.type != HealthEvent.Type.FALL_DETECTED || Contas.ler(this) == null) return
         // Id único da ocorrência: o servidor não duplica o alerta e liga a localização que vem depois.
+        val rota = Rede.rota(this)
         val evento = JSONObject().put("tipo", "queda").put("id", UUID.randomUUID().toString()).put("em", event.eventTime.toString())
-        FilaRelogio(this, EventoWorker.FILA_EVENTOS).adicionar(listOf(evento))
-        EventoWorker.agora(this)
+            .put("rede_no_evento", rota)
+        EventoWorker.guardar(this, evento, rota)
     }
 
     override fun onPermissionLost() {
@@ -185,14 +192,24 @@ fun lerPosicao(c: Context): JSONObject? {
         .put("em", Instant.ofEpochMilli(local.time).toString())
 }
 
-fun bateriaParaEnvio(c: Context): JSONObject? {
+/** comPulso: lê o sensor oficial de uso (até 1,5 s). Envio urgente não lê (não atrasa o alerta). */
+fun bateriaParaEnvio(c: Context, comPulso: Boolean = false): JSONObject? {
     val leitura = lerBateria(c) ?: return null
     return JSONObject()
         .put("nivel", leitura.nivel)
         .put("carregando", leitura.carregando)
         .put("em", Instant.now().toString())
         .put("nome", Build.MODEL)
+        .apply { if (comPulso) ForaDoPulso.noPulso(c)?.let { put("no_pulso", it) } }
 }
+
+/** Rota do envio e, se houve, desde quando o relógio estava sem internet (o servidor usa no motivo do atraso). */
+fun redeParaEnvio(c: Context, semConexaoDesde: Long): JSONObject = JSONObject().put("rota", Rede.rota(c))
+    .apply { if (semConexaoDesde > 0) put("sem_conexao_desde", Instant.ofEpochMilli(semConexaoDesde).toString()) }
+
+/** Nova tentativa a cada 10 s (mínimo do Android) para queda e FC fora do limite, em vez de 30 s dobrando. */
+fun OneTimeWorkRequest.Builder.tentativaRapida(): OneTimeWorkRequest.Builder =
+    setBackoffCriteria(BackoffPolicy.LINEAR, 10, TimeUnit.SECONDS)
 
 /** Envio direto ao LWK a cada 15 min (mínimo do Android) e quando o app abre. */
 class EnvioWorker(contexto: Context, parametros: WorkerParameters) : CoroutineWorker(contexto, parametros) {
@@ -211,11 +228,18 @@ class EnvioWorker(contexto: Context, parametros: WorkerParameters) : CoroutineWo
             Estado.marcarEnvioUrgente(c)
         }
         val posicoes = JSONArray().apply { if (!urgente) lerPosicao(c)?.let { put(it) } }
+        val desde = Estado.semConexaoDesde(c)
+        if (urgente) Diario.registrar(c, "envio_urgente_inicio", detalhe = "tentativa ${runAttemptCount + 1}")
         return try {
-            val localizacao = ApiRelogio.enviar(conta, FilaRelogio(c), bateriaParaEnvio(c), posicoes, Permissoes.localizacaoCompleta(c)) {
+            val localizacao = ApiRelogio.enviar(
+                conta, FilaRelogio(c), bateriaParaEnvio(c, comPulso = !urgente), posicoes, Permissoes.localizacaoCompleta(c),
+                redeParaEnvio(c, desde),
+            ) {
                 Estado.guardarLimites(c, it)
             }
             Estado.envioOk(c, localizacao)
+            Estado.limparSemConexao(c, desde)
+            if (urgente || desde > 0) Diario.registrar(c, "envio_ok")
             // Ligaram a localização no painel e o relógio ainda não tem permissão: avisa na tela do relógio.
             if (localizacao && !Permissoes.localizacaoCompleta(c)) Aviso.faltaLocalizacao(c) else Aviso.limpar(c)
             Result.success()
@@ -225,9 +249,13 @@ class EnvioWorker(contexto: Context, parametros: WorkerParameters) : CoroutineWo
                 return Result.success()
             }
             Estado.envioFalhou(c, e.message ?: "Falha ao enviar.")
+            Diario.registrar(c, "envio_falhou", detalhe = e.message ?: "")
             Result.retry()
         } catch (e: Exception) {
+            // Não chegou ao servidor: só marca "sem conexão" se o Android também não vê internet.
+            if (Rede.rota(c) == "sem_conexao") Estado.marcarSemConexao(c)
             Estado.envioFalhou(c, "Sem internet no relógio.")
+            Diario.registrar(c, "envio_sem_rede", detalhe = e.javaClass.simpleName)
             Result.retry()
         }
     }
@@ -258,13 +286,14 @@ class EnvioWorker(contexto: Context, parametros: WorkerParameters) : CoroutineWo
          */
         fun urgente(c: Context, esperaMs: Long) {
             if (esperaMs <= 0) return agora(c, urgente = true)
-            val pedido = OneTimeWorkRequestBuilder<EnvioWorker>().setConstraints(rede)
+            val pedido = OneTimeWorkRequestBuilder<EnvioWorker>().setConstraints(rede).tentativaRapida()
                 .setInputData(workDataOf(URGENTE to true, ESPERA_MS to esperaMs))
             WorkManager.getInstance(c).enqueueUniqueWork(URGENTE_ADIADO, ExistingWorkPolicy.KEEP, pedidoUrgente(pedido))
         }
 
         fun agora(c: Context, urgente: Boolean = false) {
             val pedido = OneTimeWorkRequestBuilder<EnvioWorker>().setConstraints(rede)
+                .apply { if (urgente) tentativaRapida() }
                 .setInputData(workDataOf(URGENTE to urgente))
             WorkManager.getInstance(c).enqueueUniqueWork(
                 AGORA,
@@ -287,23 +316,33 @@ class EventoWorker(contexto: Context, parametros: WorkerParameters) : CoroutineW
         val conta = Contas.ler(c) ?: return Result.success()
         val fila = FilaRelogio(c, FILA_EVENTOS)
         val pendentesLocal = FilaRelogio(c, FILA_LOCAL)
+        val desde = Estado.semConexaoDesde(c)
         return try {
-            // 1) Alerta primeiro.
+            // 1) Alerta primeiro. Id e horário original ("em") nunca mudam: o servidor não duplica.
             for (linha in fila.primeiras(20)) {
                 val evento = runCatching { JSONObject(linha) }.getOrNull()
                 if (evento != null) {
-                    ApiRelogio.evento(conta, JSONObject(evento.toString()).put("enviado_em", Instant.now().toString()))
+                    val id = evento.optString("id")
+                    Diario.registrar(c, "evento_envio", id, "tentativa ${runAttemptCount + 1}")
+                    val corpo = JSONObject(evento.toString()).put("enviado_em", Instant.now().toString()).put("rota_envio", Rede.rota(c))
+                    if (desde > 0) corpo.put("sem_conexao_desde", Instant.ofEpochMilli(desde).toString())
+                    ApiRelogio.evento(conta, corpo)
+                    Diario.registrar(c, "evento_ok", id)
                     if (Estado.localizacaoLigada(c)) pendentesLocal.adicionar(listOf(evento.put("tentativas_local", 0)))
                 }
                 fila.remover(1)
             }
+            Estado.limparSemConexao(c, desde)
             // 2) Localização depois (não atrasa o alerta).
             enviarLocalizacao(c, conta, pendentesLocal)
             Result.success()
         } catch (e: ErroApi) {
+            Diario.registrar(c, "evento_falhou", detalhe = e.message ?: "")
             if (e.desconectado) Contas.apagar(c)
             if (e.desconectado) Result.success() else Result.retry()
         } catch (e: Exception) {
+            if (Rede.rota(c) == "sem_conexao") Estado.marcarSemConexao(c)
+            Diario.registrar(c, "evento_sem_rede", detalhe = e.javaClass.simpleName)
             Result.retry()
         }
     }
@@ -344,12 +383,22 @@ class EventoWorker(contexto: Context, parametros: WorkerParameters) : CoroutineW
         const val FILA_LOCAL = "fila_local_queda.jsonl"
         private const val MAX_TENTATIVAS_LOCAL = 5
 
+        /** Guarda o evento em arquivo (sobrevive a app encerrado e reinício) e pede o envio. */
+        fun guardar(c: Context, evento: JSONObject, rota: String) {
+            val id = evento.optString("id")
+            Diario.registrar(c, "evento_gerado", id, "rede $rota")
+            if (rota == "sem_conexao") Estado.marcarSemConexao(c)
+            FilaRelogio(c, FILA_EVENTOS).adicionar(listOf(evento))
+            Diario.registrar(c, "evento_guardado", id, "fila ${FilaRelogio(c, FILA_EVENTOS).tamanho()}")
+            agora(c)
+        }
+
         fun agora(c: Context) {
             WorkManager.getInstance(c).enqueueUniqueWork(
                 "lwk-saude-relogio-evento",
                 ExistingWorkPolicy.APPEND_OR_REPLACE,
                 pedidoUrgente(
-                    OneTimeWorkRequestBuilder<EventoWorker>()
+                    OneTimeWorkRequestBuilder<EventoWorker>().tentativaRapida()
                         .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()),
                 ),
             )

@@ -56,6 +56,18 @@ object Estado {
 
     fun envioFalhou(c: Context, erro: String) = p(c).edit().putString("ultimo_erro", erro).apply()
 
+    /** Primeiro instante em que o relógio viu que estava sem internet (mantém o mais antigo até um envio dar certo). */
+    fun marcarSemConexao(c: Context) {
+        if (p(c).getLong("sem_conexao_desde", 0) == 0L) p(c).edit().putLong("sem_conexao_desde", System.currentTimeMillis()).apply()
+    }
+
+    fun semConexaoDesde(c: Context): Long = p(c).getLong("sem_conexao_desde", 0)
+
+    /** Envio deu certo: só limpa se ninguém marcou de novo depois do instante enviado. */
+    fun limparSemConexao(c: Context, enviado: Long) {
+        if (enviado != 0L && p(c).getLong("sem_conexao_desde", 0) == enviado) p(c).edit().remove("sem_conexao_desde").apply()
+    }
+
     /** Limites da pessoa que o servidor devolve a cada envio (0 = ainda não sabe). */
     fun guardarLimites(c: Context, resposta: org.json.JSONObject) {
         val limites = resposta.optJSONObject("limites") ?: return

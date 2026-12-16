@@ -99,6 +99,30 @@ def data_hora(valor) -> str:
     return v.strftime("%d/%m/%Y às %H:%M") if v else "—"
 
 
+def hora_seg(valor) -> str:
+    v = _instante(valor)
+    return v.strftime("%H:%M:%S") if v else "—"
+
+
+def data_hora_seg(valor) -> str:
+    v = _instante(valor)
+    return v.strftime("%d/%m/%Y às %H:%M:%S") if v else "—"
+
+
+def duracao_seg(inicio, fim) -> str:
+    """Atraso com segundos quando curto: '45 s', '3 min 25 s', '1 h 20 min'."""
+    a, b = _instante(inicio), _instante(fim)
+    if not a or not b:
+        return "—"
+    s = max(0, int((b - a).total_seconds()))
+    if s < 60:
+        return f"{s} s"
+    if s < 3600:
+        minutos, seg = divmod(s, 60)
+        return f"{minutos} min {seg} s" if seg else f"{minutos} min"
+    return duracao(a, b)
+
+
 def duracao(inicio, fim=None) -> str:
     """'45 min', '1 h 20 min', '2 dias e 3 h'."""
     a, b = _instante(inicio), _instante(fim) if fim else timezone.localtime()
@@ -120,6 +144,43 @@ def _num(v) -> str:
     except (TypeError, ValueError):
         return str(v or "")
     return str(int(f)) if f == int(f) else f"{f:.1f}".replace(".", ",")
+
+
+# --- Atraso (padrão único para WhatsApp e e-mail) -------------------------------------------
+
+# A partir disso a mensagem mostra horário original, recebimento, atraso e motivo (só informa;
+# a validade de cada ocorrência continua nas regras de alerta_service / entrega_service).
+ATRASO_INFORMAR_S = 120
+TIPOS_COM_ATRASO = ("queda", "fc_alta", "fc_baixa", "spo2_baixa", "pa_alta", "pa_baixa")
+SEM_MOTIVO = "não identificado"
+
+
+def _informar_atraso(m: "Mensagem", tipo: str, medido_em, x: dict) -> None:
+    recebido = _instante(x.get("recebido_em"))
+    inicio = _instante(medido_em)
+    if not recebido or not inicio:
+        return
+    motivo = x.get("motivo_atraso") or SEM_MOTIVO
+    if tipo in ("queda_atrasada", "queda_historica"):
+        # Já trazem horário e atraso nos campos: completa com segundos e motivo.
+        m.campos = [c for c in m.campos if c[0] not in ("Horário da ocorrência", "Recebido pelo sistema", "Atraso")] + [
+            ("Horário da ocorrência", data_hora_seg(inicio)),
+            ("Recebido pelo servidor", data_hora_seg(recebido)),
+            ("Atraso", duracao_seg(inicio, recebido)),
+            ("Motivo do atraso", motivo),
+        ]
+        return
+    if tipo not in TIPOS_COM_ATRASO or (recebido - inicio).total_seconds() < ATRASO_INFORMAR_S:
+        return
+    rotulo = "Horário da ocorrência" if tipo == "queda" else "Horário da medição"
+    bloco = (
+        f"⚠️ *{'Alerta recebido' if tipo == 'queda' else 'Medição recebida'} com atraso.*\n"
+        f"*{rotulo}:* {data_hora_seg(inicio)}\n"
+        f"*Recebido pelo servidor:* {data_hora_seg(recebido)}\n"
+        f"*Atraso:* {duracao_seg(inicio, recebido)}\n"
+        f"*Motivo:* {motivo}"
+    )
+    m.nota = f"{bloco}\n\n{m.nota}" if m.nota else bloco
 
 
 # --- Montagem por tipo ---------------------------------------------------------------------
@@ -324,15 +385,7 @@ def construir(pessoa, tipo: str, valor: str = "", medido_em=None, conta: str = "
             "*Não existe uma ocorrência de emergência associada a este teste.*",
         )
 
-    if medido_em and tipo in ("fc_alta", "fc_baixa", "spo2_baixa", "pa_alta", "pa_baixa"):
-        recebido = _instante(x.get("recebido_em") or timezone.now())
-        if recebido and (recebido - _instante(medido_em)).total_seconds() >= 15 * 60:
-            m.nota = (
-                "⚠️ *Medição recebida com atraso.*\n"
-                f"*Horário da medição:* {data_hora(medido_em)}\n"
-                f"*Horário do recebimento:* {data_hora(recebido)}\n"
-                f"*Atraso:* {duracao(medido_em, recebido)}"
-            )
+    _informar_atraso(m, tipo, medido_em, x)
     # Localização só onde é relevante: queda e área segura.
     if tipo in ("queda", "queda_atrasada", "queda_historica", "queda_local", "fora_area"):
         m.endereco, m.mapa = endereco or x.get("endereco", ""), mapa or x.get("mapa", "")

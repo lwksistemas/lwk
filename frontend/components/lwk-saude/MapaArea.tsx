@@ -43,9 +43,13 @@ export default function MapaArea({
   aoMover: (lat: number, lon: number) => void;
 }) {
   const centro = useMemo<[number, number]>(() => [latitude, longitude], [latitude, longitude]);
-  const posRelogio = useMemo<[number, number] | null>(() => (relogio ? [relogio.latitude, relogio.longitude] : null), [relogio]);
+  // Depende dos números (o objeto do relógio é recriado a cada render e reenquadrava o mapa a cada tecla).
+  const relLat = relogio?.latitude;
+  const relLon = relogio?.longitude;
+  const posRelogio = useMemo<[number, number] | null>(() => (relLat != null && relLon != null ? [relLat, relLon] : null), [relLat, relLon]);
   return (
-    <MapContainer center={centro} zoom={17} scrollWheelZoom={false} className="h-[320px] w-full rounded-xl" attributionControl>
+    // isolate: as camadas do Leaflet (z-index 400 a 1000) ficavam por cima do cabeçalho fixo e do menu ao rolar.
+    <MapContainer center={centro} zoom={17} scrollWheelZoom={false} className="isolate z-0 h-[320px] w-full rounded-xl" attributionControl>
       <TileLayer
         attribution='&copy; <a href="https://www.openstreetmap.org/copyright">colaboradores do OpenStreetMap</a>'
         url="https://tile.openstreetmap.org/{z}/{x}/{y}.png"

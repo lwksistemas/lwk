@@ -15,6 +15,7 @@ from datetime import timedelta
 from django.core.cache import cache
 from django.utils import timezone
 
+from .filas import liberando_conexoes
 from .models import AlertaEnviado, DestinoAlerta, Dispositivo, Medicao, Ocorrencia, PessoaMonitorada
 from .resumo_service import formatar_valor, pressao_fora
 
@@ -475,6 +476,7 @@ def verificar_loja(loja) -> int:
     return total
 
 
+@liberando_conexoes
 def verificar_todas() -> int:
     """Tarefa do worker: percorre só as contas LWK Saúde."""
     from superadmin.models import Loja

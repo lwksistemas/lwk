@@ -108,3 +108,17 @@ def liberar_conexoes() -> int:
         except Exception:
             logger.warning("LWK Saúde: conexão não pôde ser fechada", exc_info=True)
     return fechadas
+
+
+def liberando_conexoes(func):
+    """Decorador: libera as conexões ao fim da tarefa (também quando ela levanta exceção)."""
+    import functools
+
+    @functools.wraps(func)
+    def interno(*args, **kwargs):
+        try:
+            return func(*args, **kwargs)
+        finally:
+            liberar_conexoes()
+
+    return interno

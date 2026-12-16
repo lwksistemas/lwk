@@ -17,6 +17,7 @@ from datetime import timedelta
 from django.core.cache import cache
 from django.utils import timezone
 
+from .filas import liberando_conexoes
 from .models import AlertaEnviado, DestinoAlerta, EnvioNotificacao
 
 logger = logging.getLogger(__name__)
@@ -560,6 +561,7 @@ RODADA_PRIORITARIA_S = 50
 INTERVALO_PRIORITARIO_S = 5
 
 
+@liberando_conexoes
 def recuperar_prioritarios() -> int:
     """Tarefa da fila de alertas (a cada minuto): novas tentativas rápidas e tarefas perdidas dos
     prioritários. É a rede de segurança; o envio normal começa na hora, sem esperar por ela."""
@@ -591,6 +593,7 @@ def recuperar_prioritarios() -> int:
     return total
 
 
+@liberando_conexoes
 def reprocessar_pendentes() -> int:
     """Tarefa do worker (a cada minuto): novas tentativas e tarefas que ficaram para trás após reinício."""
     from superadmin.models import Loja

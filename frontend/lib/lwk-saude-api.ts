@@ -254,7 +254,63 @@ export type Pareamento = { qr: string; expira_em: string; validade_minutos: numb
 
 export type DadosPessoa = Partial<Omit<PessoaSaude, "id">>;
 
-export type AreaSegura = { id: number; nome: string; endereco: string; latitude: number; longitude: number; raio_m: number; ativo: boolean };
+export type AreaSegura = {
+  id: number;
+  nome: string;
+  endereco: string;
+  latitude: number;
+  longitude: number;
+  raio_m: number;
+  ativo: boolean;
+  avisar_saida?: boolean;
+  avisar_retorno?: boolean;
+  saida_individual?: boolean;
+  /** 0 = segunda ... 6 = domingo; vazio = todos os dias. */
+  dias?: number[];
+  /** "HH:MM"; vazio nos dois = 24 horas. */
+  hora_inicio?: string;
+  hora_fim?: string;
+  reforco?: boolean;
+  /** A área vale agora (ativa e no dia/horário). */
+  vigente?: boolean;
+};
+
+export type ModoLocalizacao = "economico" | "padrao" | "reforcado";
+
+export type MonitoramentoLocalizacao = {
+  modo: ModoLocalizacao;
+  modos: { chave: ModoLocalizacao; nome: string; intervalo_s: number; aviso_min: number }[];
+  aviso_sem_localizacao: boolean;
+  reforco_ligado: boolean;
+  reforco_intervalo_s: number;
+  reforco_duracao_min: number;
+  reforco_intervalos: number[];
+  reforco_duracoes: number[];
+  config: {
+    estado: "aplicada" | "aguardando" | "sem_relogio";
+    versao: string;
+    intervalo_configurado_s: number;
+    intervalo_aplicado_s: number | null;
+    aplicada_em: string | null;
+  };
+  estatisticas_24h: { posicoes: number; intervalo_mediano_s: number | null; intervalo_maior_s: number | null; ultima_em: string | null };
+};
+
+export type EstadoLocalizacao = {
+  estado: "dentro" | "fora" | "desatualizada" | "indisponivel" | "sem_comunicacao" | "desligada" | "sem_area";
+  area?: string;
+  desde?: string | null;
+  motivo?: string;
+};
+
+export type ReforcoLocalizacao = {
+  ativo: boolean;
+  desde: string | null;
+  ate: string | null;
+  motivo: string;
+  bateria: number | null;
+  economia: boolean | null;
+};
 
 export type PosicaoSaude = {
   latitude: number;
@@ -281,7 +337,18 @@ export type LocalizacaoPessoa = {
   relogio_permite: boolean | null;
   relogio_ultimo_envio: string | null;
   dias_guardados: number;
+  raio_padrao?: number;
+  raio_minimo?: number;
+  raio_maximo?: number;
+  raio_aviso_precisao?: number;
+  estado_localizacao?: EstadoLocalizacao;
+  monitoramento?: MonitoramentoLocalizacao;
+  reforco?: ReforcoLocalizacao;
 };
+
+export type DadosMonitoramento = Partial<
+  Pick<MonitoramentoLocalizacao, "modo" | "aviso_sem_localizacao" | "reforco_ligado" | "reforco_intervalo_s" | "reforco_duracao_min">
+>;
 
 export type DadosArea = Partial<Omit<AreaSegura, "id">>;
 
@@ -327,6 +394,10 @@ export const SaudeAPI = {
   localizacao: async (id: number) => (await apiClient.get<LocalizacaoPessoa>(`${BASE}/pessoas/${id}/localizacao/`)).data,
   autorizarLocalizacao: async (id: number, ativa: boolean, aceite = false) =>
     (await apiClient.patch<LocalizacaoPessoa>(`${BASE}/pessoas/${id}/localizacao/`, { ativa, aceite })).data,
+  salvarMonitoramento: async (id: number, monitoramento: DadosMonitoramento) =>
+    (await apiClient.patch<LocalizacaoPessoa>(`${BASE}/pessoas/${id}/localizacao/`, { monitoramento })).data,
+  encerrarReforco: async (id: number) =>
+    (await apiClient.patch<LocalizacaoPessoa>(`${BASE}/pessoas/${id}/localizacao/`, { encerrar_reforco: true })).data,
   criarArea: async (id: number, dados: DadosArea) => (await apiClient.post<AreaSegura>(`${BASE}/pessoas/${id}/areas/`, dados)).data,
   salvarArea: async (areaId: number, dados: DadosArea) => (await apiClient.patch<AreaSegura>(`${BASE}/areas/${areaId}/`, dados)).data,
   excluirArea: async (areaId: number) => {

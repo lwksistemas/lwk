@@ -54,6 +54,8 @@ function extraImgSrcOrigins() {
     "https://media.lwksistemas.com.br",
     "https://beta.lwksistemas.com.br",
     "https://i.pravatar.cc",
+    // Mapa do cadastro de áreas seguras (LWK Saúde): tiles do OpenStreetMap, uso interativo com atribuição.
+    "https://tile.openstreetmap.org",
   ]);
   const mediaUrl = process.env.NEXT_PUBLIC_MEDIA_URL || "";
   if (mediaUrl) {

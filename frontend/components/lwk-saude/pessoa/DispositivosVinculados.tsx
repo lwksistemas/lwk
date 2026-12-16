@@ -167,7 +167,25 @@ export function CardRelogio({
         )}
         <Linha rotulo="Última medição do relógio">{quando(m?.ultima_medicao_em ?? ultimaDoRelogio)}</Linha>
         {m ? <Linha rotulo="Última rota de comunicação">{m.rota ? `${m.rota}${m.rota_em ? ` · ${quando(m.rota_em)}` : ""}` : "não informada"}</Linha> : null}
+        {m && m.economia != null ? (
+          <Linha rotulo="Economia de energia">
+            {m.economia ? (
+              <span className="font-semibold text-amber-700">
+                Ligada{m.economia_desde ? ` desde ${quando(m.economia_desde)}` : ""}
+                {m.economia_atual === false ? ` (informado ${quando(m.economia_em)})` : ""}
+              </span>
+            ) : (
+              <span>Desligada{m.economia_atual === false ? ` (informado ${quando(m.economia_em)})` : ""}</span>
+            )}
+          </Linha>
+        ) : null}
       </div>
+      {m?.economia ? (
+        <p className="rounded-xl bg-amber-50 p-2 text-xs text-amber-800">
+          Com a economia de energia ligada, o relógio pode bloquear o Wi-Fi (comprovado no Galaxy Watch SM-L340): sem o celular por perto, os alertas podem só sair
+          quando a economia for desligada.
+        </p>
+      ) : null}
       {!direto && (fonte?.bateria_relogio === null || !fonte) ? (
         <p className="rounded-xl bg-amber-50 p-2 text-xs text-amber-800">
           A bateria e a comunicação direta do relógio aparecem com o app LWK Saúde instalado no relógio. As medições que chegam pelo app do fabricante continuam valendo.

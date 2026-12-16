@@ -127,7 +127,8 @@ export default function PessoaSaudePage() {
             <h1 className="text-xl font-semibold text-gray-900 sm:text-2xl">{pessoa.nome}</h1>
             <p className="text-sm text-gray-600">
               {pessoa.idade != null ? `${pessoa.idade} anos · ` : ""}
-              Limites: FC {pessoa.fc_minima}–{pessoa.fc_maxima} bpm · SpO2 ≥ {pessoa.spo2_minima}% · Bateria &lt; {pessoa.bateria_minima}%
+              Limites: FC {pessoa.fc_minima}–{pessoa.fc_maxima} bpm · SpO2 ≥ {pessoa.spo2_minima}% · Avisos de bateria:{" "}
+              {(pessoa.bateria_niveis ?? []).filter((n) => n.contatos).map((n) => `${n.pct}%`).join(", ") || "desligados"}
             </p>
             <p className="mt-1 flex flex-wrap items-center gap-2 text-xs text-gray-600">
               <span className="rounded-full px-2.5 py-1 font-semibold" style={{ color: sel.cor, background: sel.fundo }}>{monitoramento.texto}</span>

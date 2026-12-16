@@ -9,6 +9,8 @@ export type PessoaSaude = {
   fc_minima: number;
   spo2_minima: number;
   bateria_minima: number;
+  /** Níveis de aviso de bateria (o servidor devolve o padrão 30/20/10/5 quando não configurado). */
+  bateria_niveis?: NivelBateria[];
   sem_medicao_horas: number;
   pa_sistolica_max: number | null;
   pa_sistolica_min: number | null;
@@ -18,6 +20,22 @@ export type PessoaSaude = {
   ativo: boolean;
   localizacao_ativa?: boolean;
 };
+
+export type NivelBateria = {
+  nome: "preventivo" | "baixa" | "critica" | "desligamento";
+  pct: number;
+  contatos: boolean;
+  canais: ("whatsapp" | "email")[];
+  /** null = todos os contatos da pessoa. */
+  contato_ids: number[] | null;
+};
+
+export const NIVEIS_BATERIA_PADRAO: NivelBateria[] = [
+  { nome: "preventivo", pct: 30, contatos: false, canais: ["whatsapp", "email"], contato_ids: null },
+  { nome: "baixa", pct: 20, contatos: true, canais: ["whatsapp", "email"], contato_ids: null },
+  { nome: "critica", pct: 10, contatos: true, canais: ["whatsapp", "email"], contato_ids: null },
+  { nome: "desligamento", pct: 5, contatos: true, canais: ["whatsapp", "email"], contato_ids: null },
+];
 
 export type BateriaSaude = {
   bateria_celular: number | null;
@@ -204,6 +222,12 @@ export type MonitoramentoRelogio = {
   bateria_em?: string | null;
   /** false = relato de bateria antigo: não mostrar como atual. */
   bateria_atual?: boolean;
+  /** null = o relógio ainda não informou (app antigo). Informação complementar: não muda o estado. */
+  economia?: boolean | null;
+  economia_desde?: string | null;
+  economia_em?: string | null;
+  economia_atual?: boolean;
+  bateria_baixa_sistema_pct?: number[];
 };
 
 export type ModoTesteSaude = {

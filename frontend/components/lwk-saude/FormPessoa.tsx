@@ -1,8 +1,9 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { NiveisBateria } from "@/components/lwk-saude/NiveisBateria";
 import { BotaoPrimario, Cartao } from "@/components/lwk-saude/SaudeShell";
-import type { DadosPessoa, PessoaSaude } from "@/lib/lwk-saude-api";
+import { AlertasAPI, NIVEIS_BATERIA_PADRAO, type DadosPessoa, type DestinoAlerta, type NivelBateria, type PessoaSaude } from "@/lib/lwk-saude-api";
 
 type Props = {
   inicial?: PessoaSaude;
@@ -31,7 +32,12 @@ export function FormPessoa({ inicial, salvando, erro, aoSalvar, aoCancelar }: Pr
   const [fcMaxima, setFcMaxima] = useState(String(inicial?.fc_maxima ?? 120));
   const [fcMinima, setFcMinima] = useState(String(inicial?.fc_minima ?? 45));
   const [spo2Minima, setSpo2Minima] = useState(String(inicial?.spo2_minima ?? 92));
-  const [bateriaMinima, setBateriaMinima] = useState(String(inicial?.bateria_minima ?? 10));
+  const [niveis, setNiveis] = useState<NivelBateria[]>(inicial?.bateria_niveis?.length ? inicial.bateria_niveis : NIVEIS_BATERIA_PADRAO);
+  const [contatos, setContatos] = useState<DestinoAlerta[]>([]);
+  useEffect(() => {
+    if (!inicial?.id) return;
+    AlertasAPI.destinos(inicial.id).then(setContatos).catch(() => setContatos([]));
+  }, [inicial?.id]);
   const [semMedicaoHoras, setSemMedicaoHoras] = useState(String(inicial?.sem_medicao_horas ?? 2));
   const [paSisMax, setPaSisMax] = useState(inicial?.pa_sistolica_max?.toString() ?? "");
   const [paSisMin, setPaSisMin] = useState(inicial?.pa_sistolica_min?.toString() ?? "");
@@ -48,7 +54,7 @@ export function FormPessoa({ inicial, salvando, erro, aoSalvar, aoCancelar }: Pr
       fc_maxima: Number(fcMaxima),
       fc_minima: Number(fcMinima),
       spo2_minima: Number(spo2Minima),
-      bateria_minima: Number(bateriaMinima),
+      bateria_niveis: niveis,
       sem_medicao_horas: Number(semMedicaoHoras),
       pa_sistolica_max: paSisMax ? Number(paSisMax) : null,
       pa_sistolica_min: paSisMin ? Number(paSisMin) : null,
@@ -91,13 +97,11 @@ export function FormPessoa({ inicial, salvando, erro, aoSalvar, aoCancelar }: Pr
           </Campo>
         </div>
         <div className="grid grid-cols-1 gap-4 [&>*]:min-w-0 sm:grid-cols-2">
-          <Campo rotulo="Bateria mínima (%)" dica="Relógio ou celular abaixo disto avisa os contatos. 0 desliga.">
-            <input type="number" min={0} max={50} className={ENTRADA} value={bateriaMinima} onChange={(e) => setBateriaMinima(e.target.value)} required />
-          </Campo>
           <Campo rotulo="Relógio sem medir (horas)" dica="Sem frequência cardíaca por este tempo avisa (descarregado ou fora do pulso). 0 desliga.">
             <input type="number" min={0} max={24} className={ENTRADA} value={semMedicaoHoras} onChange={(e) => setSemMedicaoHoras(e.target.value)} required />
           </Campo>
         </div>
+        <NiveisBateria valor={niveis} aoMudar={setNiveis} contatos={contatos} />
         <div>
           <p className="text-sm font-medium text-gray-700">Pressão arterial (mmHg)</p>
           <p className="text-xs text-gray-500">Opcional. Deixe vazio para não avisar. Defina os valores com o médico responsável.</p>

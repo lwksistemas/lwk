@@ -113,7 +113,9 @@ def dados_posicao(pos: Localizacao, referencia, buscar_endereco: bool = False) -
         "posicao_em": pos.momento,
         "precisao_m": pos.precisao_m,
         "aparelho_local": aparelho,
-        "posicao_antiga": abs((pos.momento - referencia).total_seconds()) > POSICAO_DO_EVENTO.total_seconds(),
+        # Antiga = capturada bem ANTES do evento; depois = capturada bem DEPOIS (a pessoa pode ter se deslocado).
+        "posicao_antiga": (referencia - pos.momento).total_seconds() > POSICAO_DO_EVENTO.total_seconds(),
+        "posicao_depois": (pos.momento - referencia).total_seconds() > POSICAO_DO_EVENTO.total_seconds(),
     }
 
 

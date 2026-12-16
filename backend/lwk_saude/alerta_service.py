@@ -141,7 +141,7 @@ CAMPOS_LIMITE = (
     "fc_maxima", "fc_minima", "spo2_minima", "pa_sistolica_max", "pa_sistolica_min",
     "pa_diastolica_max", "pa_diastolica_min", "bateria_minima", "sem_medicao_horas",
 )
-CAMPOS_LOCAL = ("mapa", "endereco", "posicao_em", "precisao_m", "aparelho_local", "posicao_antiga")
+CAMPOS_LOCAL = ("mapa", "endereco", "posicao_em", "precisao_m", "aparelho_local", "posicao_antiga", "posicao_depois")
 
 
 def _json(v):

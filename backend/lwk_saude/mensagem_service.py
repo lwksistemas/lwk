@@ -221,7 +221,7 @@ def construir(pessoa, tipo: str, valor: str = "", medido_em=None, conta: str = "
     elif tipo == "queda_local":
         m = Mensagem(
             tipo, "📍", "Localização da possível queda", "Localização obtida depois do alerta de possível queda.",
-            [pessoa_campo, ("Ocorrência", data_hora(medido_em))],
+            [pessoa_campo, ("Horário da ocorrência", data_hora_seg(medido_em))],
         )
     elif tipo == "queda":
         m = Mensagem(
@@ -391,9 +391,19 @@ def construir(pessoa, tipo: str, valor: str = "", medido_em=None, conta: str = "
         m.endereco, m.mapa = endereco or x.get("endereco", ""), mapa or x.get("mapa", "")
         if m.endereco or m.mapa:
             antiga = bool(x.get("posicao_antiga"))
-            m.rotulo_local = "Última localização conhecida" if antiga else "Localização aproximada"
+            depois = bool(x.get("posicao_depois")) and not antiga
+            m.rotulo_local = (
+                "Última localização conhecida" if antiga
+                else "Localização obtida depois da ocorrência" if depois
+                else "Localização aproximada"
+            )
             if x.get("posicao_em"):
-                m.campos_local.append(("Registrada em" if antiga else "Horário da localização", data_hora(x["posicao_em"])))
+                m.campos_local.append(("Registrada em" if antiga else "Horário da localização", data_hora_seg(x["posicao_em"])))
+                if depois and medido_em:
+                    m.campos_local.append((
+                        "Atenção",
+                        f"obtida {duracao_seg(medido_em, x['posicao_em'])} depois da ocorrência; a pessoa pode ter se deslocado",
+                    ))
             if x.get("precisao_m") is not None:
                 m.campos_local.append(("Precisão estimada", f"cerca de {int(round(float(x['precisao_m'])))} m"))
             if x.get("aparelho_local"):

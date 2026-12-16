@@ -576,3 +576,21 @@ class AtrasoMensagemTests(SimpleTestCase):
 
     def test_sem_prova_vazio(self):
         self.assertEqual(self._motivo(rede_no_evento="wifi"), "")
+
+
+class LocalizacaoDepoisTests(SimpleTestCase):
+    """Localização capturada bem depois da queda não passa por 'última conhecida' nem por posição do momento."""
+
+    def test_rotulo_e_aviso_de_deslocamento(self):
+        from lwk_saude.mensagem_service import construir, texto_whatsapp
+
+        agora = timezone.now()
+        pessoa = SimpleNamespace(id=1, nome="P")
+        m = construir(pessoa, "queda_local", "", agora - timedelta(minutes=11), extra={
+            "mapa": "https://x", "endereco": "Rua A", "posicao_em": agora, "posicao_depois": True,
+        })
+        wa = texto_whatsapp(m)
+        self.assertIn("Localização obtida depois da ocorrência", wa)
+        self.assertIn("11 min", wa)
+        self.assertIn("pode ter se deslocado", wa)
+        self.assertNotIn("Última localização conhecida", wa)

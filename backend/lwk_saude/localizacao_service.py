@@ -21,8 +21,11 @@ logger = logging.getLogger(__name__)
 DIAS_LOCALIZACAO = 30
 # Posição mais velha que isso não serve para dizer onde a pessoa está agora.
 POSICAO_VALIDA = timedelta(minutes=40)
-RAIOS = (200, 500, 1000, 2000, 5000)
-RAIO_PADRAO = 1000
+RAIOS = (50, 100, 150, 200, 300, 500, 1000, 2000, 5000)
+RAIO_PADRAO = 100
+RAIO_MINIMO, RAIO_MAXIMO = 50, 20000
+# Abaixo disto a tela avisa sobre precisão (a precisão do GPS varia: mediana ~20 m, às vezes 100 m).
+RAIO_AVISO_PRECISAO = 150
 MAX_AREAS = 10
 TERMO_AUTORIZACAO = (
     "Declaro que sou o responsável legal pela pessoa monitorada ou que ela autorizou o envio da localização do relógio."
@@ -140,7 +143,21 @@ def area_dict(a: AreaSegura) -> dict:
         "longitude": a.longitude,
         "raio_m": a.raio_m,
         "ativo": a.ativo,
+        "avisar_saida": a.avisar_saida,
+        "avisar_retorno": a.avisar_retorno,
+        "saida_individual": a.saida_individual,
+        "dias": a.dias or [],
+        "hora_inicio": a.hora_inicio.strftime("%H:%M") if a.hora_inicio else "",
+        "hora_fim": a.hora_fim.strftime("%H:%M") if a.hora_fim else "",
+        "reforco": a.reforco,
+        "vigente": _vigente(a),
     }
+
+
+def _vigente(a) -> bool:
+    from .area_service import vigente
+
+    return vigente(a)
 
 
 def _sem_acento(texto: str) -> str:
@@ -294,7 +311,75 @@ def situacao(pessoa: PessoaMonitorada) -> dict:
         "relogio_permite": relogio.localizacao_permitida if relogio else None,
         "relogio_ultimo_envio": relogio.ultimo_contato_em.isoformat() if relogio and relogio.ultimo_contato_em else None,
         "dias_guardados": DIAS_LOCALIZACAO,
+        **_monitoramento_dict(pessoa, relogio, pos),
     }
+
+
+def _monitoramento_dict(pessoa, relogio, pos) -> dict:
+    from .area_service import (
+        MODOS, REFORCO_DURACOES, REFORCO_INTERVALOS, estado_localizacao, estatisticas_24h, reforco_ativo, situacao_config,
+    )
+    from .estado_relogio import energia_dispositivo
+
+    ativo = reforco_ativo(pessoa)
+    return {
+        "raio_padrao": RAIO_PADRAO,
+        "raio_minimo": RAIO_MINIMO,
+        "raio_maximo": RAIO_MAXIMO,
+        "raio_aviso_precisao": RAIO_AVISO_PRECISAO,
+        "estado_localizacao": estado_localizacao(pessoa, relogio, pos),
+        "monitoramento": {
+            "modo": pessoa.localizacao_modo or "economico",
+            "modos": [{"chave": k, "nome": v["nome"], "intervalo_s": v["intervalo_s"], "aviso_min": v["aviso_min"]} for k, v in MODOS.items()],
+            "aviso_sem_localizacao": pessoa.aviso_sem_localizacao,
+            "reforco_ligado": pessoa.reforco_ligado,
+            "reforco_intervalo_s": pessoa.reforco_intervalo_s,
+            "reforco_duracao_min": pessoa.reforco_duracao_min,
+            "reforco_intervalos": list(REFORCO_INTERVALOS),
+            "reforco_duracoes": list(REFORCO_DURACOES),
+            "config": situacao_config(pessoa, relogio),
+            "estatisticas_24h": estatisticas_24h(pessoa),
+        },
+        "reforco": {
+            "ativo": ativo,
+            "desde": pessoa.reforco_desde.isoformat() if ativo and pessoa.reforco_desde else None,
+            "ate": pessoa.reforco_ate.isoformat() if ativo and pessoa.reforco_ate else None,
+            "motivo": pessoa.reforco_motivo if ativo else "",
+            "bateria": relogio.bateria_relogio if relogio else None,
+            "economia": energia_dispositivo(relogio.id).get("economia") if relogio else None,
+        },
+    }
+
+
+def salvar_monitoramento(pessoa, dados) -> str | None:
+    """Configurações de monitoramento da localização (painel). Não altera nada sem estar no pedido."""
+    from .area_service import MODOS, REFORCO_DURACOES, REFORCO_INTERVALOS
+
+    if not isinstance(dados, dict):
+        return "Dados inválidos."
+    campos = []
+    if "modo" in dados:
+        if dados["modo"] not in MODOS:
+            return "Frequência de localização inválida."
+        pessoa.localizacao_modo = dados["modo"]
+        campos.append("localizacao_modo")
+    for chave, campo in (("aviso_sem_localizacao", "aviso_sem_localizacao"), ("reforco_ligado", "reforco_ligado")):
+        if chave in dados:
+            setattr(pessoa, campo, dados[chave] is True)
+            campos.append(campo)
+    if "reforco_intervalo_s" in dados:
+        if dados["reforco_intervalo_s"] not in REFORCO_INTERVALOS:
+            return "Intervalo do acompanhamento reforçado inválido."
+        pessoa.reforco_intervalo_s = dados["reforco_intervalo_s"]
+        campos.append("reforco_intervalo_s")
+    if "reforco_duracao_min" in dados:
+        if dados["reforco_duracao_min"] not in REFORCO_DURACOES:
+            return "Duração do acompanhamento reforçado inválida."
+        pessoa.reforco_duracao_min = dados["reforco_duracao_min"]
+        campos.append("reforco_duracao_min")
+    if campos:
+        pessoa.save(update_fields=campos)
+    return None
 
 
 def autorizar(pessoa: PessoaMonitorada, ativa, aceite, usuario) -> str | None:
@@ -308,11 +393,19 @@ def autorizar(pessoa: PessoaMonitorada, ativa, aceite, usuario) -> str | None:
     elif ativa is False:
         pessoa.localizacao_ativa = False
         pessoa.fora_da_area_desde = None
+        # Sem localização não há estado de área nem acompanhamento.
+        pessoa.area_estado, pessoa.area_estado_em, pessoa.area_atual = "", None, None
+        pessoa.reforco_ate = None
+        pessoa.sem_localizacao_avisado_em = None
+        AreaSegura.objects.filter(pessoa=pessoa).update(dentro_desde=None)
         # Desligou: apaga o histórico de posições (o responsável retirou a autorização).
         Localizacao.objects.filter(pessoa=pessoa).delete()
     else:
         return "Informe se a localização fica ligada ou desligada."
-    pessoa.save(update_fields=["localizacao_ativa", "localizacao_autorizada_em", "localizacao_autorizada_por", "fora_da_area_desde"])
+    pessoa.save(update_fields=[
+        "localizacao_ativa", "localizacao_autorizada_em", "localizacao_autorizada_por", "fora_da_area_desde",
+        "area_estado", "area_estado_em", "area_atual", "reforco_ate", "sem_localizacao_avisado_em",
+    ])
     return None
 
 
@@ -329,15 +422,45 @@ def salvar_area(pessoa, dados, area: AreaSegura | None = None) -> tuple[AreaSegu
     if coord is None:
         return None, "Escolha o endereço na busca ou use a localização atual."
     raio = _numero(dados.get("raio_m", area.raio_m if area.pk else RAIO_PADRAO))
-    if raio is None or not 100 <= raio <= 20000:
-        return None, "O raio deve ficar entre 100 m e 20 km."
+    if raio is None or not RAIO_MINIMO <= raio <= RAIO_MAXIMO:
+        return None, "O raio deve ficar entre 50 m e 20 km."
+    dias = dados.get("dias", area.dias)
+    if dias is not None and (not isinstance(dias, list) or any(not isinstance(d, int) or not 0 <= d <= 6 for d in dias)):
+        return None, "Dias da semana inválidos."
+    horas = []
+    for campo in ("hora_inicio", "hora_fim"):
+        bruto = dados.get(campo, getattr(area, campo).strftime("%H:%M") if getattr(area, campo) else None)
+        if bruto in (None, ""):
+            horas.append(None)
+            continue
+        try:
+            from datetime import time as _time
+
+            h, m = str(bruto).split(":")[:2]
+            horas.append(_time(int(h), int(m)))
+        except (ValueError, TypeError):
+            return None, "Horário inválido (use HH:MM)."
+    if (horas[0] is None) != (horas[1] is None) or (horas[0] is not None and horas[0] == horas[1]):
+        return None, "Informe horário inicial e final diferentes, ou deixe os dois vazios (24 horas)."
+    # Mudou o que define a área (centro, raio, horário, pausa): o estado ligado a ela zera SEM aviso de saída.
+    antes = (area.latitude, area.longitude, area.raio_m, area.ativo, area.dias, area.hora_inicio, area.hora_fim) if area.pk else None
     area.nome = nome
     area.endereco = _texto(dados.get("endereco", area.endereco), 300)
     area.latitude, area.longitude = coord
     area.raio_m = int(raio)
+    area.dias = sorted(set(dias)) if dias else None
+    area.hora_inicio, area.hora_fim = horas
     if "ativo" in dados:
         area.ativo = dados.get("ativo") is True
+    for campo in ("avisar_saida", "avisar_retorno", "saida_individual", "reforco"):
+        if campo in dados:
+            setattr(area, campo, dados.get(campo) is True)
     area.save()
+    depois = (area.latitude, area.longitude, area.raio_m, area.ativo, area.dias, area.hora_inicio, area.hora_fim)
+    if antes is not None and antes != depois:
+        from .area_service import area_alterada
+
+        area_alterada(area)
     return area, None
 
 
@@ -383,41 +506,13 @@ def buscar_endereco(texto: str) -> list[dict]:
 
 # --- Verificação (worker) ----------------------------------------------------------------
 
-def verificar_areas(pessoa: PessoaMonitorada, agora) -> tuple | None:
-    """("fora_area"|"voltou_area", valor, momento, None, extra) quando muda de situação; None se nada mudou."""
-    if not pessoa.localizacao_ativa:
-        return None
-    areas = list(AreaSegura.objects.filter(pessoa=pessoa, ativo=True))
-    if not areas:
-        if pessoa.fora_da_area_desde:
-            pessoa.fora_da_area_desde = None
-            pessoa.save(update_fields=["fora_da_area_desde"])
-        return None
-    pos = ultima(pessoa)
-    if pos is None or agora - pos.momento > POSICAO_VALIDA:
-        return None
-    erro = pos.precisao_m or 0
-    distancias = [(distancia_m(pos.latitude, pos.longitude, a.latitude, a.longitude), a) for a in areas]
-    dist, area = min(distancias, key=lambda d: d[0] - d[1].raio_m)
-    if erro > area.raio_m / 2:
-        return None
-    dentro = any(d <= a.raio_m for d, a in distancias)
-    # Só considera fora com certeza: mesmo descontando o erro do GPS, está além do raio de todas.
-    fora = all(d - erro > a.raio_m for d, a in distancias)
-    mapa = link_mapa(pos.latitude, pos.longitude)
-    if (fora and not pessoa.fora_da_area_desde) or (dentro and pessoa.fora_da_area_desde):
-        mapa += "|" + endereco_da_posicao(pos.latitude, pos.longitude)
-    if fora and not pessoa.fora_da_area_desde:
-        pessoa.fora_da_area_desde = pos.momento
-        pessoa.save(update_fields=["fora_da_area_desde"])
-        extra = {"area": area.nome, "distancia": f"{distancia_texto(dist)} (limite {distancia_texto(area.raio_m)})"}
-        return ("fora_area", f"{distancia_texto(dist)} de {area.nome}|{mapa}", pos.momento, None, extra)
-    if dentro and pessoa.fora_da_area_desde:
-        pessoa.fora_da_area_desde = None
-        pessoa.save(update_fields=["fora_da_area_desde"])
-        perto = min((d for d in distancias if d[0] <= d[1].raio_m), key=lambda d: d[0])[1]
-        return ("voltou_area", f"{perto.nome}|{mapa}", pos.momento, None, {"area": perto.nome})
-    return None
+def verificar_areas(pessoa: PessoaMonitorada, agora) -> list:
+    """Candidatos de saída/retorno (area_service.verificar). Mantido como ponto de entrada."""
+    from .area_service import encerrar_reforco_se_voltou, verificar
+
+    candidatos = verificar(pessoa, agora)
+    encerrar_reforco_se_voltou(pessoa)
+    return candidatos
 
 
 def limpar_antigas(agora) -> int:

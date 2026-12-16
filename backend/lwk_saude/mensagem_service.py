@@ -33,6 +33,8 @@ GRUPO = {
     "bateria_relogio": "tecnico",
     "fora_area": "localizacao",
     "voltou_area": "localizacao",
+    "sem_localizacao": "tecnico",
+    "localizacao_ok": "informativo",
     "comunicacao_ok": "informativo",
     "medicao_ok": "informativo",
     "bateria_ok": "informativo",
@@ -168,7 +170,7 @@ def _num(v) -> str:
 # A partir disso a mensagem mostra horário original, recebimento, atraso e motivo (só informa;
 # a validade de cada ocorrência continua nas regras de alerta_service / entrega_service).
 ATRASO_INFORMAR_S = 120
-TIPOS_COM_ATRASO = ("queda", "fc_alta", "fc_baixa", "spo2_baixa", "pa_alta", "pa_baixa")
+TIPOS_COM_ATRASO = ("queda", "fc_alta", "fc_baixa", "spo2_baixa", "pa_alta", "pa_baixa", "fora_area")
 SEM_MOTIVO = "não identificado"
 
 
@@ -189,9 +191,10 @@ def _informar_atraso(m: "Mensagem", tipo: str, medido_em, x: dict) -> None:
         return
     if tipo not in TIPOS_COM_ATRASO or (recebido - inicio).total_seconds() < ATRASO_INFORMAR_S:
         return
-    rotulo = "Horário da ocorrência" if tipo == "queda" else "Horário da medição"
+    rotulo = {"queda": "Horário da ocorrência", "fora_area": "Horário da detecção"}.get(tipo, "Horário da medição")
+    titulo = {"queda": "Alerta recebido", "fora_area": "Posição recebida"}.get(tipo, "Medição recebida")
     bloco = (
-        f"⚠️ *{'Alerta recebido' if tipo == 'queda' else 'Medição recebida'} com atraso.*\n"
+        f"⚠️ *{titulo} com atraso.*\n"
         f"*{rotulo}:* {data_hora_seg(inicio)}\n"
         f"*Recebido pelo servidor:* {data_hora_seg(recebido)}\n"
         f"*Atraso:* {duracao_seg(inicio, recebido)}\n"
@@ -361,18 +364,46 @@ def construir(pessoa, tipo: str, valor: str = "", medido_em=None, conta: str = "
         campos = [pessoa_campo]
         if x.get("area"):
             campos.append(("Área segura", x["area"]))
+        campos.append(("Horário da detecção", data_hora_seg(medido_em)))
         if x.get("distancia"):
-            campos.append(("Distância aproximada da área", x["distancia"]))
-        campos.append(("Data e horário da localização", data_hora(medido_em)))
+            campos.append(("Distância do centro da área", x["distancia"]))
+        if x.get("limite"):
+            campos.append(("Limite configurado", x["limite"]))
+        campos_depois = []
+        if x.get("reforco_ate"):
+            campos_depois.append(("Acompanhamento reforçado", f"ativado até {hora(x['reforco_ate'])}"))
         m = Mensagem(
-            tipo, "📍", "Saída da área segura", "O sistema registrou uma localização fora da área segura configurada.", campos,
+            tipo, "📍", "Saída da área segura",
+            "A pessoa monitorada foi identificada fora da área segura cadastrada."
+            + (" Aviso desta área, mesmo com a pessoa em outra área segura." if x.get("individual") else ""),
+            campos, campos_depois=campos_depois,
             orientacao=("Orientação", "verifique se o deslocamento da pessoa monitorada era esperado."),
         )
     elif tipo == "voltou_area":
         m = Mensagem(
             tipo, "🏠", "Retorno à área segura",
             "A localização registrada indica que a pessoa monitorada retornou à área segura configurada.",
-            [pessoa_campo, ("Área segura", x.get("area") or valor or "—"), ("Data e horário", data_hora(medido_em))],
+            [pessoa_campo, ("Área segura", x.get("area") or valor or "—"), ("Horário da detecção", data_hora_seg(medido_em))],
+        )
+    elif tipo == "sem_localizacao":
+        causas = x.get("causas") or []
+        m = Mensagem(
+            tipo, "📡", "Localização indisponível",
+            "O relógio continua comunicando, mas não enviou a localização dentro do prazo configurado.",
+            [pessoa_campo, ("Última localização recebida", data_hora_seg(x.get("desde"))),
+             ("Prazo configurado", f"{x.get('prazo_min')} min ({x.get('modo', '')})"),
+             ("Última comunicação do relógio", data_hora_seg(x.get("ultimo_contato")))],
+            listas=[("Causa informada pelo relógio", causas)] if causas else [("Possíveis causas", [
+                "Sem sinal de GPS (ambiente fechado).", "Permissão de localização desligada no relógio.",
+                "Economia de energia ou restrição do sistema do relógio.",
+            ])],
+            nota="⚠️ A ausência de localização não confirma que a pessoa continua dentro da área segura.",
+            orientacao=("Orientação", "verifique com a pessoa monitorada onde ela está."),
+        )
+    elif tipo == "localizacao_ok":
+        m = Mensagem(
+            tipo, "📡", "Localização restabelecida", "O relógio voltou a enviar a localização.",
+            [pessoa_campo, ("Indisponível desde", data_hora_seg(x.get("desde"))), ("Nova localização", data_hora_seg(medido_em))],
         )
     elif tipo == "comunicacao_ok":
         aparelho = x.get("aparelho") or "dispositivo"
@@ -450,6 +481,9 @@ def construir(pessoa, tipo: str, valor: str = "", medido_em=None, conta: str = "
                 m.campos_local.append(("Precisão estimada", f"cerca de {int(round(float(x['precisao_m'])))} m"))
             else:
                 m.campos_local.append(("Precisão estimada", "não informada pelo dispositivo"))
+            if not m.endereco and x.get("latitude") is not None and x.get("longitude") is not None:
+                # Endereço ainda não identificado: as coordenadas vão no texto (o alerta não espera o endereço).
+                m.campos_local.append(("Coordenadas", f"{x['latitude']:.6f}, {x['longitude']:.6f}"))
             if x.get("aparelho_local"):
                 m.campos_local.append(("Dispositivo da localização", x["aparelho_local"]))
     if x.get("contato"):

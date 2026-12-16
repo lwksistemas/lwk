@@ -87,6 +87,23 @@ class PessoaMonitorada(LojaIsolationMixin, models.Model):
     localizacao_autorizada_por = models.CharField(max_length=150, blank=True, default="")
     # Estado do aviso de área: preenchido quando saiu de todas as áreas seguras.
     fora_da_area_desde = models.DateTimeField(null=True, blank=True)
+    # Frequência de localização (localizacao_service.MODOS). Existentes ficam no econômico (15 min, como antes).
+    localizacao_modo = models.CharField(max_length=12, default="economico")
+    # Avisar os contatos quando o relógio comunica mas não manda posição por um tempo (prazo por modo).
+    aviso_sem_localizacao = models.BooleanField(default=False)
+    sem_localizacao_avisado_em = models.DateTimeField(null=True, blank=True)
+    # Acompanhamento reforçado depois da saída: intervalo (s) e duração (min); ativo até reforco_ate.
+    reforco_ligado = models.BooleanField(default=False)
+    reforco_intervalo_s = models.PositiveSmallIntegerField(default=30)
+    reforco_duracao_min = models.PositiveSmallIntegerField(default=30)
+    reforco_desde = models.DateTimeField(null=True, blank=True)
+    reforco_ate = models.DateTimeField(null=True, blank=True)
+    reforco_motivo = models.CharField(max_length=120, blank=True, default="")
+    # Estado da área: "" (ainda não decidido), dentro, fora, neutro (área deixou de valer: horário, pausa, edição).
+    # area_estado_em = horário da POSIÇÃO que decidiu; posição mais velha não muda o estado.
+    area_estado = models.CharField(max_length=8, blank=True, default="")
+    area_estado_em = models.DateTimeField(null=True, blank=True)
+    area_atual = models.ForeignKey("AreaSegura", on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
 
     objects = LojaIsolationManager()
 
@@ -124,6 +141,8 @@ class Dispositivo(LojaIsolationMixin, models.Model):
     relogio_nome = models.CharField(max_length=80, blank=True, default="")
     # Relógio direto informa se a pessoa liberou a localização no relógio (None = não informou).
     localizacao_permitida = models.BooleanField(null=True, blank=True)
+    # Configuração de localização que o relógio confirmou ter aplicado: {versao, modo, intervalo_s, areas, em}.
+    config_local_aplicada = models.JSONField(null=True, blank=True)
     # Um aviso por descarga: volta a valer quando a bateria sobe ou começa a carregar.
     alerta_bateria_celular_enviado = models.BooleanField(default=False)
     alerta_bateria_relogio_enviado = models.BooleanField(default=False)
@@ -232,6 +251,8 @@ TIPOS_ALERTA = (
     # Localização
     ("fora_area", "Saída da área segura"),
     ("voltou_area", "Retorno à área segura"),
+    ("sem_localizacao", "Localização indisponível"),
+    ("localizacao_ok", "Localização restabelecida"),
     # Informativos
     ("comunicacao_ok", "Comunicação restabelecida"),
     ("medicao_ok", "Medições restabelecidas"),
@@ -271,6 +292,19 @@ class AreaSegura(LojaIsolationMixin, models.Model):
     raio_m = models.PositiveIntegerField(default=1000)
     ativo = models.BooleanField(default=True)
     criado_em = models.DateTimeField(auto_now_add=True)
+    atualizado_em = models.DateTimeField(auto_now=True, null=True)
+    avisar_saida = models.BooleanField(default=True)
+    avisar_retorno = models.BooleanField(default=True)
+    # Avisa a saída DESTA área mesmo com a pessoa dentro de outra (ex.: escola no horário de aula).
+    saida_individual = models.BooleanField(default=False)
+    # Quando vale: dias (0=segunda ... 6=domingo; vazio = todos) e horário (vazio = 24 h). Fim do horário não é saída.
+    dias = models.JSONField(null=True, blank=True)
+    hora_inicio = models.TimeField(null=True, blank=True)
+    hora_fim = models.TimeField(null=True, blank=True)
+    # Saída desta área liga o acompanhamento reforçado (se a pessoa tiver o reforço configurado).
+    reforco = models.BooleanField(default=False)
+    # Estado individual (saida_individual): desde quando a pessoa está dentro desta área.
+    dentro_desde = models.DateTimeField(null=True, blank=True)
 
     objects = LojaIsolationManager()
 

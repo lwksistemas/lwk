@@ -680,13 +680,35 @@ class CelularMedicoesView(_CelularAutenticadoView):
                 modelo=dados.get("modelo"),
             )
             resultado["posicoes"] = receber_posicoes(dispositivo, dados.get("localizacoes"))
+            from .area_service import config_relogio, precisa_posicao, precisao_insuficiente_agora
+            from .localizacao_service import ultima
+
+            pessoa = dispositivo.pessoa
+            pedir = precisa_posicao(pessoa)
             if resultado["posicoes"]:
                 # Queda recente ainda sem localização: manda a mensagem complementar.
                 from .queda_service import posicao_recebida
 
                 loja = loja_saude_por_slug(request.headers.get("X-Lwk-Loja") or "")
                 if loja is not None:
-                    posicao_recebida(loja, dispositivo.pessoa)
+                    posicao_recebida(loja, pessoa)
+                # Posição em dúvida para alguma área (perto do limite ou imprecisa): pede outra na hora.
+                if not pedir and precisao_insuficiente_agora(pessoa, ultima(pessoa)):
+                    pedir = "precisao_insuficiente"
+            # Configuração de localização (frequência, áreas, reforço): o relógio aplica e confirma a versão.
+            if pessoa.localizacao_ativa:
+                resultado["localizacao_config"] = config_relogio(pessoa)
+            resultado["pedir_posicao"] = bool(pedir)
+            aplicada = dados.get("config_localizacao")
+            if isinstance(aplicada, dict) and isinstance(aplicada.get("versao"), str):
+                dispositivo.config_local_aplicada = {
+                    "versao": aplicada["versao"][:20],
+                    "intervalo_s": aplicada.get("intervalo_s") if isinstance(aplicada.get("intervalo_s"), int) else None,
+                    "areas": aplicada.get("areas") if isinstance(aplicada.get("areas"), int) else None,
+                    "geofence": aplicada.get("geofence") if isinstance(aplicada.get("geofence"), str) else "",
+                    "em": timezone.now().isoformat(),
+                }
+                dispositivo.save(update_fields=["config_local_aplicada"])
             permissoes = dados.get("permissoes")
             permitida = permissoes.get("localizacao") if isinstance(permissoes, dict) else None
             if isinstance(permitida, bool) and dispositivo.localizacao_permitida is not permitida:
@@ -783,15 +805,24 @@ class PessoaLocalizacaoView(GetObjectMixin, _DonoView):
         return Response(situacao(pessoa))
 
     def patch(self, request, pk):
-        from .localizacao_service import autorizar, situacao
+        from .localizacao_service import autorizar, salvar_monitoramento, situacao
 
         pessoa, erro = self.object_or_404(pk)
         if erro:
             return erro
         dados = request.data if isinstance(request.data, dict) else {}
-        mensagem = autorizar(pessoa, dados.get("ativa"), dados.get("aceite"), request.user)
-        if mensagem:
-            return _erro(mensagem)
+        if "ativa" in dados:
+            mensagem = autorizar(pessoa, dados.get("ativa"), dados.get("aceite"), request.user)
+            if mensagem:
+                return _erro(mensagem)
+        if isinstance(dados.get("monitoramento"), dict):
+            mensagem = salvar_monitoramento(pessoa, dados["monitoramento"])
+            if mensagem:
+                return _erro(mensagem)
+        if dados.get("encerrar_reforco") is True:
+            from .area_service import encerrar_reforco
+
+            encerrar_reforco(pessoa, _usuario(request) or "quem administra a conta")
         return Response(situacao(pessoa))
 
 
@@ -830,6 +861,10 @@ class AreaDetailView(GetObjectMixin, _DonoView):
         area, erro = self.object_or_404(pk)
         if erro:
             return erro
+        from .area_service import area_alterada
+
+        # Excluir a área onde a pessoa está não pode virar "saída da área".
+        area_alterada(area)
         area.delete()
         return Response(status=status.HTTP_204_NO_CONTENT)
 

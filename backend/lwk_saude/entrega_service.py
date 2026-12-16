@@ -24,6 +24,9 @@ logger = logging.getLogger(__name__)
 
 # Alertas que saem antes dos outros e expiram mais cedo na fila.
 CRITICOS = frozenset({"queda", "queda_atrasada", "queda_local", "fc_alta", "fc_baixa", "spo2_baixa", "pa_alta", "pa_baixa"})
+# Segurança: saída da área segura. Filas e tentativas dos prioritários; na rodada saem logo depois dos de saúde.
+SEGURANCA = frozenset({"fora_area"})
+PRIORITARIOS = CRITICOS | SEGURANCA
 # Espera antes da 2ª, 3ª e 4ª tentativa (falha confirmada: o provedor recusou ou não foi alcançado).
 ESPERAS = (timedelta(minutes=1), timedelta(minutes=5), timedelta(minutes=15))
 # Prioritários (queda, FC, SpO2, PA): tentativas mais próximas, só depois de falha confirmada.
@@ -45,11 +48,14 @@ TIPOS_QUEDA = frozenset({"queda", "queda_atrasada", "queda_local"})
 TIPOS_SAUDE = frozenset({"fc_alta", "fc_baixa", "spo2_baixa", "pa_alta", "pa_baixa"})
 TIPOS_TECNICOS = frozenset({
     "celular_sem_sinal", "relogio_sem_sinal", "sem_comunicacao", "sem_sinal", "sem_medicao", "bateria_celular", "bateria_relogio",
+    "sem_localizacao",
 })
-TIPOS_INFORMATIVOS = frozenset({"comunicacao_ok", "medicao_ok", "bateria_ok"})
+TIPOS_INFORMATIVOS = frozenset({"comunicacao_ok", "medicao_ok", "bateria_ok", "localizacao_ok"})
 VALIDADE = {
     "queda": timedelta(hours=24),
     "saude": timedelta(hours=2),
+    # Saída da área: 2 h a partir da DETECÇÃO (horário da posição), não da geração do alerta.
+    "seguranca": timedelta(hours=2),
     "tecnico": timedelta(hours=6),
     "informativo": timedelta(hours=2),
     # Não definidos no documento: área segura e teste seguem o prazo dos informativos.
@@ -67,6 +73,8 @@ def grupo_prazo(tipo: str) -> str:
         return "queda"
     if tipo in TIPOS_SAUDE:
         return "saude"
+    if tipo in SEGURANCA:
+        return "seguranca"
     if tipo in TIPOS_TECNICOS:
         return "tecnico"
     if tipo in TIPOS_INFORMATIVOS:
@@ -79,7 +87,7 @@ def prazo_final(alerta, envio=None):
     if envio is not None and envio.sequencia:
         return envio.criado_em + VALIDADE_REENVIO
     grupo = grupo_prazo(alerta.tipo)
-    base = alerta.medido_em if grupo == "queda" and alerta.medido_em else alerta.criado_em
+    base = alerta.medido_em if grupo in ("queda", "seguranca") and alerta.medido_em else alerta.criado_em
     return base + VALIDADE[grupo]
 # "enviando" há mais que isso: o servidor parou no meio da chamada ao provedor.
 SEM_RESPOSTA = timedelta(minutes=5)
@@ -141,7 +149,7 @@ def _assunto(alerta: AlertaEnviado) -> str:
 
 def criar_envios(alerta: AlertaEnviado, destinos) -> list[EnvioNotificacao]:
     """Uma tarefa por contato ativo e canal escolhido. A restrição única impede duplicar."""
-    prioritario = alerta.tipo in CRITICOS
+    prioritario = alerta.tipo in PRIORITARIOS
     agora = timezone.now()
     criados = []
     for destino in destinos:
@@ -217,6 +225,7 @@ ORIGINAL_DO_RESTABELECIMENTO = {
     "comunicacao_ok": ("celular_sem_sinal", "relogio_sem_sinal", "sem_comunicacao", "sem_sinal"),
     "medicao_ok": ("sem_medicao",),
     "bateria_ok": ("bateria_relogio", "bateria_celular"),
+    "localizacao_ok": ("sem_localizacao",),
 }
 
 
@@ -253,7 +262,7 @@ def _texto_envio(envio: EnvioNotificacao, agora) -> tuple[str, str]:
         ]
         if agora - (alerta.medido_em or alerta.criado_em) > timedelta(hours=1):
             topo.append("⚠️ Esta ocorrência é antiga e pode não representar a situação atual da pessoa monitorada.")
-    elif agora - alerta.criado_em >= AVISO_ATRASO_FILA and grupo_prazo(alerta.tipo) in ("queda", "saude"):
+    elif agora - alerta.criado_em >= AVISO_ATRASO_FILA and grupo_prazo(alerta.tipo) in ("queda", "saude", "seguranca"):
         topo = [
             "⚠️ *Aviso enviado com atraso.*",
             f"*Ocorrência / medição:* {data_hora(alerta.medido_em or alerta.criado_em)}",
@@ -723,7 +732,7 @@ def reenviar(loja, alerta: AlertaEnviado, contato_id, canais, motivo: str, usuar
         criados.append(EnvioNotificacao.objects.create(
             alerta=alerta, contato=c, canal=canal, sequencia=seq,
             contato_nome=c.nome[:120], destino=(c.whatsapp if canal == "whatsapp" else c.email)[:254],
-            prioritario=alerta.tipo in CRITICOS, proxima_tentativa_em=agora,
+            prioritario=alerta.tipo in PRIORITARIOS, proxima_tentativa_em=agora,
             reenvio_por=(usuario or "")[:150], motivo_reenvio=motivo,
             historico=[{"em": agora.isoformat(), "acao": "reenvio solicitado", "por": usuario, "motivo": motivo}],
             loja_id=alerta.loja_id,

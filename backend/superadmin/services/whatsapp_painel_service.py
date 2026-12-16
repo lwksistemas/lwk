@@ -157,11 +157,11 @@ TEXTOS_TESTE_CONTATO = (
 
 def _categoria_alerta(alerta) -> str:
     """Alerta real por tipo; teste e evento simulado ficam à parte (não contam como alerta real)."""
-    from lwk_saude.entrega_service import CRITICOS, grupo_prazo
+    from lwk_saude.entrega_service import PRIORITARIOS, grupo_prazo
 
     if alerta.tipo == "teste" or (alerta.contexto or {}).get("simulado"):
         return "teste_contato"
-    if alerta.tipo in CRITICOS:
+    if alerta.tipo in PRIORITARIOS:
         return "alerta_prioritario"
     return "aviso_tecnico" if grupo_prazo(alerta.tipo) == "tecnico" else "mensagem_comum"
 

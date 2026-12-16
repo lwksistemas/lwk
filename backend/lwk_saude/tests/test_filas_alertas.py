@@ -838,3 +838,144 @@ class RodadaRecarregaPessoaTests(SimpleTestCase):
             objs.filter.return_value = [pessoa]
             al.verificar_loja(SimpleNamespace(id=19))
         self.assertEqual(ordem, ["trava", "refresh", "verificar"])
+
+
+class AreaVigenteTests(SimpleTestCase):
+    """Horário de cada área: dias, horário comum e que vira a meia-noite."""
+
+    def _area(self, **kw):
+        from datetime import time
+
+        base = dict(ativo=True, dias=None, hora_inicio=None, hora_fim=None)
+        base.update({k: (time(*v) if k.startswith("hora") and isinstance(v, tuple) else v) for k, v in kw.items()})
+        return SimpleNamespace(**base)
+
+    def _em(self, dia_semana, hh, mm=0):
+        from datetime import datetime
+
+        # 14/12/2026 é segunda-feira (weekday 0)
+        local = datetime(2026, 12, 14 + dia_semana, hh, mm)
+        return timezone.make_aware(local, timezone.get_current_timezone())
+
+    def test_24h_e_pausada(self):
+        from lwk_saude.area_service import vigente
+
+        self.assertTrue(vigente(self._area(), self._em(2, 3)))
+        self.assertFalse(vigente(self._area(ativo=False), self._em(2, 3)))
+
+    def test_escola_seg_a_sex_7_12(self):
+        from lwk_saude.area_service import vigente
+
+        a = self._area(dias=[0, 1, 2, 3, 4], hora_inicio=(7, 0), hora_fim=(12, 0))
+        self.assertTrue(vigente(a, self._em(0, 7, 0)))
+        self.assertFalse(vigente(a, self._em(0, 12, 0)))  # fim do horário: deixa de valer (não é saída)
+        self.assertFalse(vigente(a, self._em(5, 9, 0)))  # sábado
+
+    def test_horario_que_vira_meia_noite(self):
+        from lwk_saude.area_service import vigente
+
+        a = self._area(dias=[0], hora_inicio=(22, 0), hora_fim=(6, 0))
+        self.assertTrue(vigente(a, self._em(0, 23)))
+        self.assertTrue(vigente(a, self._em(1, 5)))  # terça cedo, continuação da segunda
+        self.assertFalse(vigente(a, self._em(1, 7)))
+
+
+class VerificarAreaTests(SimpleTestCase):
+    """Decisão dentro/fora: certeza, posição antiga, neutro sem aviso e transição atômica."""
+
+    def setUp(self):
+        self.agora = timezone.now()
+
+    def _rodar(self, dist_m, precisao=10, estado="", estado_em=None, area_atual_id=None, atualizou=1, vigentes=True, pos_idade_s=30, **area_kw):
+        from lwk_saude import area_service as ar
+
+        area = SimpleNamespace(id=5, nome="CASA", latitude=-21.0, longitude=-48.0, raio_m=100, ativo=True, dias=None,
+                               hora_inicio=None, hora_fim=None, avisar_saida=True, avisar_retorno=True, saida_individual=False,
+                               reforco=False, dentro_desde=None)
+        for k, v in area_kw.items():
+            setattr(area, k, v)
+        pessoa = SimpleNamespace(id=1, loja_id=19, localizacao_ativa=True, area_estado=estado, area_estado_em=estado_em,
+                                 area_atual_id=area_atual_id, fora_da_area_desde=None, reforco_ligado=False)
+        pos = SimpleNamespace(id=9, latitude=-21.0, longitude=-48.0, precisao_m=precisao, momento=self.agora - timedelta(seconds=pos_idade_s),
+                              recebido_em=self.agora)
+        areas_qs, pessoas_qs = MagicMock(), MagicMock()
+        areas_qs.filter.return_value = [area]
+        pessoas_qs.filter.return_value.update.return_value = atualizou
+        with patch.object(ar.AreaSegura, "objects", areas_qs), patch.object(ar.PessoaMonitorada, "objects", pessoas_qs), \
+                patch.object(ar, "vigente", return_value=vigentes), \
+                patch("lwk_saude.localizacao_service.ultima", return_value=pos), \
+                patch("lwk_saude.localizacao_service.distancia_m", return_value=dist_m), \
+                patch("lwk_saude.localizacao_service.endereco_em_cache", return_value=""), \
+                patch.object(ar, "pedir_posicao") as pedir:
+            cands = ar.verificar(pessoa, self.agora)
+        return cands, pessoa, pedir
+
+    def test_saida_com_certeza_avisa_uma_vez(self):
+        cands, pessoa, _ = self._rodar(300, precisao=20, estado="dentro", estado_em=self.agora - timedelta(minutes=10), area_atual_id=5)
+        self.assertEqual([c[0] for c in cands], ["fora_area"])
+        self.assertEqual(cands[0][4]["distancia_m"], 300)
+        self.assertEqual(pessoa.area_estado, "fora")
+
+    def test_saida_clara_com_precisao_ruim_nao_espera(self):
+        # Precisão de 80 m num raio de 100 m, mas a 400 m do centro: claramente fora.
+        cands, _, pedir = self._rodar(400, precisao=80, estado="dentro", estado_em=self.agora - timedelta(minutes=10), area_atual_id=5)
+        self.assertEqual([c[0] for c in cands], ["fora_area"])
+        pedir.assert_not_called()
+
+    def test_duvida_pede_posicao_nova(self):
+        cands, _, pedir = self._rodar(120, precisao=60, estado="dentro", estado_em=self.agora - timedelta(minutes=10), area_atual_id=5)
+        self.assertEqual(cands, [])
+        pedir.assert_called_once()
+
+    def test_outro_processo_ja_avisou(self):
+        cands, _, _ = self._rodar(300, estado="dentro", estado_em=self.agora - timedelta(minutes=10), area_atual_id=5, atualizou=0)
+        self.assertEqual(cands, [])  # UPDATE condicional não pegou: não avisa de novo
+
+    def test_posicao_antiga_nao_muda_estado(self):
+        cands, _, _ = self._rodar(300, estado="dentro", estado_em=self.agora, area_atual_id=5, pos_idade_s=60)
+        self.assertEqual(cands, [])
+
+    def test_neutro_nao_avisa_saida(self):
+        cands, pessoa, _ = self._rodar(300, estado="neutro", estado_em=self.agora - timedelta(minutes=10))
+        self.assertEqual(cands, [])
+        self.assertEqual(pessoa.area_estado, "fora")
+
+    def test_avisar_saida_desligado(self):
+        cands, _, _ = self._rodar(300, estado="dentro", estado_em=self.agora - timedelta(minutes=10), area_atual_id=5, avisar_saida=False)
+        self.assertEqual(cands, [])
+
+    def test_retorno(self):
+        cands, pessoa, _ = self._rodar(30, estado="fora", estado_em=self.agora - timedelta(minutes=10))
+        self.assertEqual([c[0] for c in cands], ["voltou_area"])
+        self.assertEqual(pessoa.area_estado, "dentro")
+
+    def test_sem_area_vigente_neutraliza(self):
+        from lwk_saude import area_service as ar
+
+        with patch.object(ar, "neutralizar") as neutro:
+            cands, _, _ = self._rodar(300, estado="dentro", estado_em=self.agora - timedelta(minutes=10), area_atual_id=5, vigentes=False)
+        self.assertEqual(cands, [])
+        neutro.assert_called()
+
+
+class MensagemSaidaAreaTests(SimpleTestCase):
+    def test_campos_da_saida(self):
+        from lwk_saude.mensagem_service import construir, texto_whatsapp
+
+        agora = timezone.now()
+        m = construir(SimpleNamespace(id=1, nome="P"), "fora_area", "", agora - timedelta(seconds=30), extra={
+            "area": "CASA", "distancia": "350 m", "limite": "200 m", "precisao_m": 12, "mapa": "https://x",
+            "endereco": "", "latitude": -21.1, "longitude": -48.2, "recebido_em": agora,
+        })
+        wa = texto_whatsapp(m)
+        for trecho in ("Saída da área segura", "CASA", "Horário da detecção", "350 m", "Limite configurado", "cerca de 12 m", "-21.100000, -48.200000"):
+            self.assertIn(trecho, wa)
+        self.assertNotIn("sequestro", wa.lower())
+        self.assertNotIn("desaparec", wa.lower())
+
+    def test_saida_e_prioritaria_depois_da_saude(self):
+        from lwk_saude.entrega_service import CRITICOS, PRIORITARIOS, grupo_prazo
+
+        self.assertIn("fora_area", PRIORITARIOS)
+        self.assertNotIn("fora_area", CRITICOS)
+        self.assertEqual(grupo_prazo("fora_area"), "seguranca")

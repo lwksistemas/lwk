@@ -28,7 +28,9 @@ SEM_SINAL = timedelta(hours=1)
 # Menos que isso: alerta normal. Até a janela: alerta "recebida com atraso". Depois: só histórico.
 ATRASO_QUEDA_AVISO = timedelta(minutes=15)
 # Alertas em que a mensagem informa atraso e o motivo comprovado (mensagem_service._informar_atraso).
-TIPOS_ATRASO_MOTIVO = frozenset({"queda", "queda_atrasada", "queda_historica", "fc_alta", "fc_baixa", "spo2_baixa", "pa_alta", "pa_baixa"})
+TIPOS_ATRASO_MOTIVO = frozenset({
+    "queda", "queda_atrasada", "queda_historica", "fc_alta", "fc_baixa", "spo2_baixa", "pa_alta", "pa_baixa", "fora_area",
+})
 
 
 def janela_queda_atrasada() -> timedelta:
@@ -496,18 +498,18 @@ def verificar_pessoa(loja, pessoa: PessoaMonitorada, agora=None, enviado_aparelh
     dispositivos_salvar += salvar_bateria
     candidatos += _ocorrencia_sem_medicao(pessoa, agora, celular_vivo)
 
+    from .area_service import sem_localizacao
     from .localizacao_service import verificar_areas
 
-    area = verificar_areas(pessoa, agora)
-    if area:
-        candidatos.append(area)
+    candidatos += verificar_areas(pessoa, agora)
+    candidatos += sem_localizacao(pessoa, agora)
 
     if candidatos:
         destinos = list(DestinoAlerta.objects.filter(pessoa=pessoa).select_related("contato"))
-        from .entrega_service import CRITICOS
+        from .entrega_service import CRITICOS, SEGURANCA
 
-        # Críticos (queda, FC, SpO2, pressão) saem antes dos técnicos.
-        candidatos.sort(key=lambda c: c[0] not in CRITICOS)
+        # Saúde (queda, FC, SpO2, pressão) primeiro, depois segurança (saída da área), depois o resto.
+        candidatos.sort(key=lambda c: 0 if c[0] in CRITICOS else 1 if c[0] in SEGURANCA else 2)
         # (tipo, valor, medido_em[, recebido_em[, extra[, ocorrencia]]])
         for tipo, valor, medido_em, *resto in candidatos:
             if tipo in REPETE_A_CADA_30_MIN and _recente(pessoa, tipo, agora) and not _agravou(pessoa, tipo, valor, agora):

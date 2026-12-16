@@ -38,9 +38,10 @@ class TesteAlarmeReceiver : BroadcastReceiver() {
     override fun onReceive(c: Context, intent: Intent) {
         if (Contas.ler(c) == null) return
         Diario.registrar(c, "teste_alarme_disparou", detalhe = intent.getStringExtra("acao") ?: "")
+        // Só ações conhecidas: qualquer outra não gera evento (evita queda simulada por engano).
         when (intent.getStringExtra("acao")) {
             "fc" -> TesteEventos.fc(c, intent.getIntExtra("bpm", 150))
-            else -> TesteEventos.queda(c)
+            "queda" -> TesteEventos.queda(c)
         }
     }
 }
@@ -78,6 +79,10 @@ object TesteEventos {
     }
 
     fun agendar(c: Context, acao: String, segundos: Int, bpm: Int) {
+        if (acao != "queda" && acao != "fc") {
+            Diario.registrar(c, "teste_acao_invalida", detalhe = acao.take(20))
+            return
+        }
         val am = c.getSystemService(AlarmManager::class.java) ?: return
         val intent = Intent(c, TesteAlarmeReceiver::class.java).putExtra("acao", acao).putExtra("bpm", bpm)
         val pi = PendingIntent.getBroadcast(

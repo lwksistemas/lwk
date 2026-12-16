@@ -266,12 +266,13 @@ export function DetalheAlerta({ id, aoFechar }: { id: number; aoFechar: () => vo
                   {d.tipo.startsWith("queda") ? <div>Horário da ocorrência: {dataHora(d.medido_em)}</div> : null}
                   <div>Horário da captura da localização: {dataHora(d.localizacao.posicao_em)}</div>
                   {d.tipo.startsWith("queda") ? <div>Diferença: {diferencaLocal(d.medido_em, d.localizacao.posicao_em)}</div> : null}
-                  {d.localizacao.precisao_m != null ? <div>Precisão: cerca de {Math.round(d.localizacao.precisao_m)} m</div> : null}
+                  <div>Precisão: {d.localizacao.precisao_m != null ? `cerca de ${Math.round(d.localizacao.precisao_m)} m` : "não informada pelo dispositivo"}</div>
                   {d.localizacao.aparelho_local ? <div>Dispositivo: {d.localizacao.aparelho_local}</div> : null}
                 </dl>
-                {d.localizacao.posicao_depois && !d.localizacao.posicao_antiga ? (
+                {d.tipo.startsWith("queda") && (d.localizacao.posicao_depois || d.localizacao.posicao_antiga) ? (
                   <p className="mt-1 text-xs font-semibold text-amber-800">
-                    Atenção: a localização foi obtida depois da ocorrência; a pessoa pode ter se deslocado e este não é necessariamente o local da queda.
+                    Atenção: a localização foi {d.localizacao.posicao_antiga ? "registrada antes" : "obtida depois"} da ocorrência; a pessoa pode ter se
+                    deslocado e este não é necessariamente o local da queda.
                   </p>
                 ) : null}
                 {d.localizacao.mapa ? (
@@ -279,6 +280,11 @@ export function DetalheAlerta({ id, aoFechar }: { id: number; aoFechar: () => vo
                     Abrir no mapa <ExternalLink size={12} />
                   </a>
                 ) : null}
+              </section>
+            ) : d.tipo === "queda" || d.tipo === "queda_atrasada" || d.tipo === "queda_historica" ? (
+              <section className="rounded-xl border border-[#E2E8EC] bg-gray-50 p-3 text-sm text-gray-700">
+                <h3 className="mb-1 font-semibold">Localização</h3>
+                <p>Não disponível no registro deste alerta. Se o relógio obteve a posição depois, ela aparece no alerta “Localização da possível queda”.</p>
               </section>
             ) : null}
 

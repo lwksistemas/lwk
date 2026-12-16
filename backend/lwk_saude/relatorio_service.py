@@ -248,14 +248,18 @@ def _secao_quedas(quedas) -> str:
         elif q["local"] and q.get("local_depois"):
             local = f"Localização obtida depois da ocorrência: {local}"
         if q["local"] and q.get("local_em"):
-            from .mensagem_service import AVISO_DESLOCAMENTO, data_hora_seg, diferenca_local
+            from .mensagem_service import AVISO_ANTERIOR, AVISO_DESLOCAMENTO, data_hora_seg, diferenca_local
 
             detalhes = [f"captura: {data_hora_seg(q['local_em'])}", diferenca_local(q["ocorrencia"], q["local_em"])]
             if q.get("local_precisao") is not None:
                 detalhes.append(f"precisão de cerca de {int(round(float(q['local_precisao'])))} m")
+            else:
+                detalhes.append("precisão não informada pelo dispositivo")
             local = f"{local} ({'; '.join(detalhes)})"
             if q.get("local_depois"):
                 local = f"{local}. Atenção: {AVISO_DESLOCAMENTO}."
+            elif q["local_antiga"]:
+                local = f"{local}. Atenção: {AVISO_ANTERIOR}."
         classe = ' class="fora"' if q["situacao"] in (FORA_DA_JANELA, PRAZO_EXCEDIDO) else ""
         linhas.append(
             f'<tr><td class="n">{_e(_data_hora(q["ocorrencia"].isoformat()))}</td><td>{_e(_data_hora(q["recebido"].isoformat()))}</td>'

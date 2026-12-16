@@ -124,6 +124,9 @@ def duracao_seg(inicio, fim) -> str:
 
 
 AVISO_DESLOCAMENTO = "a localização foi obtida depois da ocorrência; a pessoa pode ter se deslocado e este não é necessariamente o local da queda"
+AVISO_ANTERIOR = "a localização foi registrada antes da ocorrência; a pessoa pode ter se deslocado e este não é necessariamente o local da queda"
+SEM_LOCALIZACAO = "não disponível para esta ocorrência"
+SEM_LOCALIZACAO_AINDA = "ainda não disponível; se o relógio obtiver a posição, ela será enviada em uma mensagem separada"
 
 
 def diferenca_local(ocorrencia, posicao) -> str:
@@ -403,6 +406,14 @@ def construir(pessoa, tipo: str, valor: str = "", medido_em=None, conta: str = "
     # Localização só onde é relevante: queda e área segura.
     if tipo in ("queda", "queda_atrasada", "queda_historica", "queda_local", "fora_area"):
         m.endereco, m.mapa = endereco or x.get("endereco", ""), mapa or x.get("mapa", "")
+        if not (m.endereco or m.mapa) and tipo in ("queda", "queda_atrasada", "queda_historica"):
+            # Sem posição: diz claramente (não deixa a família supor um local).
+            if getattr(pessoa, "localizacao_ativa", True) is False:
+                m.campos.append(("Localização", "desativada nas configurações desta pessoa"))
+            elif tipo == "queda_historica":
+                m.campos.append(("Localização", SEM_LOCALIZACAO))
+            else:
+                m.campos.append(("Localização", SEM_LOCALIZACAO_AINDA))
         if m.endereco or m.mapa:
             antiga = bool(x.get("posicao_antiga"))
             depois = bool(x.get("posicao_depois")) and not antiga
@@ -411,16 +422,22 @@ def construir(pessoa, tipo: str, valor: str = "", medido_em=None, conta: str = "
                 else "Localização obtida depois da ocorrência" if depois
                 else "Localização aproximada"
             )
+            queda = tipo != "fora_area"
             if x.get("posicao_em"):
-                if medido_em and tipo != "fora_area":
+                # Horário da ocorrência junto da localização (se a mensagem ainda não mostra com segundos).
+                if medido_em and queda and not any(r == "Horário da ocorrência" for r, _ in m.campos):
                     m.campos_local.append(("Horário da ocorrência", data_hora_seg(medido_em)))
                 m.campos_local.append(("Horário da captura da localização", data_hora_seg(x["posicao_em"])))
-                if medido_em and tipo != "fora_area":
+                if medido_em and queda:
                     m.campos_local.append(("Diferença", diferenca_local(medido_em, x["posicao_em"])))
-                if depois:
+                if depois and queda:
                     m.campos_local.append(("Atenção", AVISO_DESLOCAMENTO))
+                elif antiga and queda:
+                    m.campos_local.append(("Atenção", AVISO_ANTERIOR))
             if x.get("precisao_m") is not None:
                 m.campos_local.append(("Precisão estimada", f"cerca de {int(round(float(x['precisao_m'])))} m"))
+            else:
+                m.campos_local.append(("Precisão estimada", "não informada pelo dispositivo"))
             if x.get("aparelho_local"):
                 m.campos_local.append(("Dispositivo da localização", x["aparelho_local"]))
     if x.get("contato"):

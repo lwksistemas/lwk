@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Só na versão de depuração: eventos simulados para teste (adb). Exige DUMP, que só o adb tem. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Agendamento de teste com tela apagada (alarme exato). Liberado pelo adb: appops set ... SCHEDULE_EXACT_ALARM allow -->
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
     <application>
         <receiver
             android:name=".TesteReceiver"
@@ -9,7 +11,11 @@
             <intent-filter>
                 <action android:name="br.com.lwksistemas.saude.TESTE_QUEDA" />
                 <action android:name="br.com.lwksistemas.saude.TESTE_FC" />
+                <action android:name="br.com.lwksistemas.saude.TESTE_AGENDAR" />
             </intent-filter>
         </receiver>
+        <receiver
+            android:name=".TesteAlarmeReceiver"
+            android:exported="false" />
     </application>
 </manifest>

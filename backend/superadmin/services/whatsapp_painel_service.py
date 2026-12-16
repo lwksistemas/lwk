@@ -149,7 +149,8 @@ CATEGORIAS_FALHA = {
     "relatorio": "Relatório",
     "teste_contato": "Teste de contato",
 }
-TEXTO_TESTE_CONTATO = "mensagem de teste do sistema lwk"
+# Trechos do texto padrão da mensagem de teste (só para classificar; o texto nunca é exibido).
+TEXTOS_TESTE_CONTATO = ("teste de notificação", "mensagem de teste do sistema", "teste controlado")
 
 
 def _categoria_alerta(alerta) -> str:
@@ -225,7 +226,12 @@ def _falhas_lwk_saude(db_name, desde, agora) -> tuple[list[dict], dict]:
         linhas.append(_linha_tarefa(r, "relatorio", falhas, agora))
     log = WhatsAppLog.objects.using(db_name).filter(status="falhou", created_at__gte=desde)
     total_log = log.count()
-    testes = list(log.filter(mensagem__icontains=TEXTO_TESTE_CONTATO).order_by("-created_at").values("created_at", "telefone", "response"))
+    from django.db.models import Q
+
+    filtro_teste = Q()
+    for trecho in TEXTOS_TESTE_CONTATO:
+        filtro_teste |= Q(mensagem__icontains=trecho)
+    testes = list(log.filter(filtro_teste).order_by("-created_at").values("created_at", "telefone", "response"))
     for t in testes:
         motivo = _motivo_falha(t["response"])
         linhas.append({
@@ -336,7 +342,7 @@ def _qualidade_lwk_saude(db_name, desde) -> dict:
 
     todos = EnvioNotificacao.objects.filter(canal="whatsapp", criado_em__gte=desde)
     # Alertas reais separados de testes e eventos simulados: os testes não entram na confiabilidade real.
-    qs = todos.exclude(alerta__tipo="teste").exclude(alerta__contexto__simulado=True)
+    qs = todos.exclude(alerta__tipo="teste").exclude(alerta__contexto__has_key="simulado")
     testes = todos.count() - qs.count()
     agg = qs.aggregate(
         unicas=Count("id"),

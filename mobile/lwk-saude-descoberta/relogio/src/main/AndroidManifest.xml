@@ -29,6 +29,9 @@
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
+    <!-- Protótipo B: localização em primeiro plano (notificação visível) no modo segurança reforçada e no acompanhamento -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
     <!-- Avisa no relógio quando falta liberar uma permissão -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
@@ -62,6 +65,14 @@
             android:exported="true"
             android:permission="com.google.android.wearable.healthservices.permission.PASSIVE_DATA_BINDING" />
 
+        <service
+            android:name=".LocalizacaoService"
+            android:exported="false"
+            android:foregroundServiceType="location" />
+        <!-- Protótipo A: eventos de saída/entrada das cercas (GeofencingClient) -->
+        <receiver
+            android:name=".CercaReceiver"
+            android:exported="false" />
         <!-- Ao ligar/desligar da tomada manda na hora; ao reiniciar volta a medir -->
         <receiver
             android:name=".CarregadorReceiver"

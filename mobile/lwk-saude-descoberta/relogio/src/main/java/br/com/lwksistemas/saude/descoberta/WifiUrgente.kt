@@ -95,8 +95,9 @@ class WifiUrgenteWorker(contexto: Context, parametros: WorkerParameters) : Corou
             pedido.cm.bindProcessToNetwork(pedido.rede)
             EventoWorker.enviarFila(c, conta)
             if (urgentes) {
-                ApiRelogio.enviar(conta, FilaRelogio(c), bateriaParaEnvio(c), null, Permissoes.localizacaoCompleta(c), redeParaEnvio(c, Estado.semConexaoDesde(c))) {
+                ApiRelogio.enviar(conta, FilaRelogio(c), bateriaParaEnvio(c), null, Permissoes.localizacaoCompleta(c), redeParaEnvio(c, Estado.semConexaoDesde(c)), ConfigLocal.confirmacao(c)) {
                     Estado.guardarLimites(c, it)
+                    respostaLocalizacao(c, it)
                 }
                 Estado.limparUrgentePendente(c)
             }

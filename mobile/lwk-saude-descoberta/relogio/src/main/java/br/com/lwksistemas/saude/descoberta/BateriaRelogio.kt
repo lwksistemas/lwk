@@ -109,6 +109,8 @@ class CarregadorReceiver : BroadcastReceiver() {
         if (Contas.ler(contexto) != null) {
             EnvioWorker.agendar(contexto)
             EnvioWorker.agora(contexto)
+            // Reinício apaga as cercas: registra de novo com a última configuração recebida.
+            if (intent.action == Intent.ACTION_BOOT_COMPLETED) ConfigLocal.aplicarEmSegundoPlano(contexto)
         }
     }
 }

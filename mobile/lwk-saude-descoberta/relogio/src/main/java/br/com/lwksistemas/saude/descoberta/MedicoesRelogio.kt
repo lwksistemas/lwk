@@ -245,9 +245,10 @@ class EnvioWorker(contexto: Context, parametros: WorkerParameters) : CoroutineWo
         return try {
             val localizacao = ApiRelogio.enviar(
                 conta, FilaRelogio(c), bateriaParaEnvio(c, comPulso = !urgente), posicoes, Permissoes.localizacaoCompleta(c),
-                redeParaEnvio(c, desde),
+                redeParaEnvio(c, desde), ConfigLocal.confirmacao(c),
             ) {
                 Estado.guardarLimites(c, it)
+                respostaLocalizacao(c, it)
             }
             Estado.envioOk(c, localizacao)
             Estado.limparSemConexao(c, desde)

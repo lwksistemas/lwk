@@ -654,9 +654,21 @@ class CelularMedicoesView(_CelularAutenticadoView):
         def acao(dispositivo):
             from .localizacao_service import receber as receber_posicoes
 
+            # FC simulada pelo relógio de teste: alerta de teste, não vira medição.
+            itens = dados.get("medicoes") if isinstance(dados.get("medicoes"), list) else []
+            simulados = [i for i in itens if isinstance(i, dict) and i.get("simulado") is True]
+            if simulados:
+                from .dispositivo_service import _data as _d
+                from .teste_service import fc_simulada
+
+                loja_t = loja_saude_por_slug(request.headers.get("X-Lwk-Loja") or "")
+                for item in simulados:
+                    if loja_t is not None and item.get("tipo") == "frequencia_cardiaca":
+                        fc_simulada(loja_t, dispositivo, item, _d(dados.get("enviado_em")))
+                itens = [i for i in itens if i not in simulados]
             resultado = receber_medicoes(
                 dispositivo,
-                dados.get("medicoes"),
+                itens,
                 str(dados.get("versao_app") or ""),
                 dados.get("bateria"),
                 dados.get("enviado_em"),

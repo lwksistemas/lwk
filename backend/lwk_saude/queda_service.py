@@ -53,7 +53,10 @@ def _posicao_para(pessoa, em, so_atual: bool = False) -> Localizacao | None:
     return min(candidatas, key=lambda p: abs((p.momento - em).total_seconds()))
 
 
-def registrar_queda(loja, pessoa, dispositivo, chave: str, em, agora, localizacao=None, enviado_em=None, com_id=True) -> dict:
+def registrar_queda(
+    loja, pessoa, dispositivo, chave: str, em, agora, localizacao=None, enviado_em=None, com_id=True,
+    simulado=False, tempos_aparelho=None,
+) -> dict:
     from .alerta_service import ATRASO_QUEDA_AVISO, disparar, janela_queda_atrasada
     from .localizacao_service import dados_posicao
 
@@ -73,7 +76,7 @@ def registrar_queda(loja, pessoa, dispositivo, chave: str, em, agora, localizaca
         with transaction.atomic(using=pessoa._state.db):
             ocorrencia = Ocorrencia.objects.create(
                 pessoa=pessoa, tipo="queda", chave=chave, aberta_em=agora, referencia_em=em, loja_id=pessoa.loja_id,
-                dados={"local_enviado": False, "dispositivo_id": dispositivo.id},
+                dados={"local_enviado": False, "dispositivo_id": dispositivo.id, **({"simulado": True} if simulado else {})},
             )
     except IntegrityError:
         # Dois envios do mesmo evento ao mesmo tempo: o outro já abriu a ocorrência.
@@ -87,6 +90,12 @@ def registrar_queda(loja, pessoa, dispositivo, chave: str, em, agora, localizaca
     else:
         tipo = "queda_historica"
     extra = {"recebido_em": agora}
+    destinos = None
+    if simulado:
+        from .teste_service import destinos_de_teste, tempos_do_aparelho
+
+        destinos = destinos_de_teste(pessoa)
+        extra.update({"teste": True, "simulado": True, "tempos_aparelho": tempos_do_aparelho(tempos_aparelho or {})})
     melhor = posicao or (_posicao_para(pessoa, em) if pessoa.localizacao_ativa else None)
     if melhor is not None:
         extra.update(dados_posicao(melhor, em, buscar_endereco=False))
@@ -100,9 +109,11 @@ def registrar_queda(loja, pessoa, dispositivo, chave: str, em, agora, localizaca
         "local_enviado": completo or tipo == "queda_historica",
     }
     ocorrencia.save(update_fields=["dados"])
+    # Simulado sem contato de teste configurado: só histórico.
+    enviar = tipo != "queda_historica" and (not simulado or destinos is not None)
     disparar(
         loja, pessoa, tipo, "", em, recebido_em=agora, extra=extra, ocorrencia=ocorrencia,
-        enviado_aparelho_em=enviado_em, enviar=tipo != "queda_historica",
+        enviado_aparelho_em=enviado_em, enviar=enviar, destinos=destinos if simulado else None,
     )
     # Posição atual sem endereço: o complemento busca o endereço. Sem posição atual: espera o relógio mandar.
     if not completo and tipo != "queda_historica" and melhor is not None and not extra.get("posicao_antiga"):
@@ -154,7 +165,15 @@ def enviar_complemento(loja_id: int, ocorrencia_id: int) -> int:
             if posicao is None:
                 return 0
             extra = dados_posicao(posicao, ocorrencia.referencia_em, buscar_endereco=True)
-            disparar(loja, pessoa, "queda_local", "", ocorrencia.referencia_em, extra=extra, ocorrencia=ocorrencia)
+            destinos = None
+            if ocorrencia.dados.get("simulado"):
+                from .teste_service import destinos_de_teste
+
+                destinos = destinos_de_teste(pessoa)
+                if destinos is None:
+                    return 0
+                extra.update({"teste": True, "simulado": True})
+            disparar(loja, pessoa, "queda_local", "", ocorrencia.referencia_em, extra=extra, ocorrencia=ocorrencia, destinos=destinos)
             ocorrencia.dados = {**ocorrencia.dados, "local_enviado": True, "posicao_id": posicao.id}
             ocorrencia.save(update_fields=["dados"])
             return 1

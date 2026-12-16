@@ -157,6 +157,9 @@ def _contexto(pessoa, extra: dict, ocorrencia) -> dict:
         "localizacao": {c: _json(extra[c]) for c in CAMPOS_LOCAL if extra.get(c) not in (None, "")},
         "dispositivo_ids": list(extra.get("dispositivo_ids") or []),
         "teste": bool(extra.get("teste")),
+        # Evento simulado pelo relógio (versão de depuração): separado dos reais nas medições de tempo.
+        **({"simulado": True} if extra.get("simulado") else {}),
+        **({"tempos_aparelho": extra["tempos_aparelho"]} if isinstance(extra.get("tempos_aparelho"), dict) else {}),
         # Só o comando lwk_saude_teste_capacidade grava isto: provedor simulado, nada sai para fora.
         **({"simulacao": extra["simulacao"]} if isinstance(extra.get("simulacao"), dict) else {}),
     }

@@ -134,4 +134,5 @@ def registrar_evento(loja, dispositivo: Dispositivo, dados) -> dict:
     return registrar_queda(
         loja, dispositivo.pessoa, dispositivo, chave, em, agora,
         localizacao=dados.get("localizacao"), enviado_em=_data(dados.get("enviado_em")), com_id=com_id,
+        simulado=dados.get("simulado") is True, tempos_aparelho=dados,
     )

@@ -316,3 +316,19 @@ class TentativasComFalhaTests(SimpleTestCase):
             {"inicio": "c", "em": "c", "ok": True}, {"em": "d", "evento": "DELIVERY_ACK", "origem": "webhook"},
         ])
         self.assertEqual(es.tentativas_com_falha(e), 1)
+
+
+class ContatosDeTesteTests(SimpleTestCase):
+    def test_so_da_propria_conta(self):
+        from lwk_saude.teste_service import contatos_de_teste
+
+        with patch.dict("os.environ", {"LWK_SAUDE_TESTE_CONTATOS": "19:1, 19:7,4:2,lixo"}):
+            self.assertEqual(contatos_de_teste(19), {1, 7})
+            self.assertEqual(contatos_de_teste(4), {2})
+            self.assertEqual(contatos_de_teste(6), set())
+
+    def test_sem_configuracao_nao_envia(self):
+        from lwk_saude.teste_service import destinos_de_teste
+
+        with patch.dict("os.environ", {"LWK_SAUDE_TESTE_CONTATOS": ""}):
+            self.assertIsNone(destinos_de_teste(SimpleNamespace(loja_id=19)))

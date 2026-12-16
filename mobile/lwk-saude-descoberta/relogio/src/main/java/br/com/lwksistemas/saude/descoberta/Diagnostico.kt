@@ -52,8 +52,12 @@ object Diario {
 
     fun registrar(c: Context, etapa: String, id: String = "", detalhe: String = "") = synchronized(TRAVA) {
         runCatching {
+            val pm = c.getSystemService(android.os.PowerManager::class.java)
             val linha = JSONObject().put("em", Instant.now().toString()).put("etapa", etapa)
                 .put("rota", Rede.rota(c))
+                // Economia de bateria e repouso profundo (Doze) no instante: explica evento atrasado ou parado.
+                .put("economia", pm?.isPowerSaveMode == true)
+                .put("doze", pm?.isDeviceIdleMode == true)
                 .apply { if (id.isNotBlank()) put("id", id); if (detalhe.isNotBlank()) put("detalhe", detalhe.take(120)) }
             val f = File(c.filesDir, ARQUIVO)
             f.appendText(linha.toString() + "\n")

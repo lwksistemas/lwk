@@ -59,16 +59,22 @@ export default function LocalizacaoSaudePage() {
       .catch((e) => setErro(mensagemErro(e, "Não foi possível carregar a localização.")));
   }, [escolhida]);
 
+  // Troca de pessoa: limpa a tela e carrega uma vez.
   useEffect(() => {
     setDados(null);
     setEditando(null);
     setAceite(false);
     carregar();
+  }, [carregar]);
+
+  // Atualização periódica, separada: antes o mesmo efeito limpava os dados e dependia de reforco.ativo,
+  // que alternava entre undefined e false a cada carga (a página ficava em "Carregando…" sem parar).
+  const reforcoAtivo = !!dados?.reforco?.ativo;
+  useEffect(() => {
     // Com acompanhamento reforçado atualiza mais rápido (as posições chegam no painel, não por WhatsApp).
-    const timer = window.setInterval(carregar, dados?.reforco?.ativo ? 15_000 : 60_000);
+    const timer = window.setInterval(carregar, reforcoAtivo ? 15_000 : 60_000);
     return () => window.clearInterval(timer);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [carregar, dados?.reforco?.ativo]);
+  }, [carregar, reforcoAtivo]);
 
   async function ligar(ativa: boolean) {
     if (!escolhida) return;

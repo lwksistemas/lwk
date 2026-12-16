@@ -123,6 +123,20 @@ def duracao_seg(inicio, fim) -> str:
     return duracao(a, b)
 
 
+AVISO_DESLOCAMENTO = "a localização foi obtida depois da ocorrência; a pessoa pode ter se deslocado e este não é necessariamente o local da queda"
+
+
+def diferenca_local(ocorrencia, posicao) -> str:
+    """Tempo entre a ocorrência e a captura da localização: 'X depois da ocorrência' / 'X antes da ocorrência'."""
+    a, b = _instante(ocorrencia), _instante(posicao)
+    if not a or not b:
+        return "—"
+    s = (b - a).total_seconds()
+    if abs(s) < 1:
+        return "no momento da ocorrência"
+    return f"{duracao_seg(a, b)} depois da ocorrência" if s > 0 else f"{duracao_seg(b, a)} antes da ocorrência"
+
+
 def duracao(inicio, fim=None) -> str:
     """'45 min', '1 h 20 min', '2 dias e 3 h'."""
     a, b = _instante(inicio), _instante(fim) if fim else timezone.localtime()
@@ -398,12 +412,13 @@ def construir(pessoa, tipo: str, valor: str = "", medido_em=None, conta: str = "
                 else "Localização aproximada"
             )
             if x.get("posicao_em"):
-                m.campos_local.append(("Registrada em" if antiga else "Horário da localização", data_hora_seg(x["posicao_em"])))
-                if depois and medido_em:
-                    m.campos_local.append((
-                        "Atenção",
-                        f"obtida {duracao_seg(medido_em, x['posicao_em'])} depois da ocorrência; a pessoa pode ter se deslocado",
-                    ))
+                if medido_em and tipo != "fora_area":
+                    m.campos_local.append(("Horário da ocorrência", data_hora_seg(medido_em)))
+                m.campos_local.append(("Horário da captura da localização", data_hora_seg(x["posicao_em"])))
+                if medido_em and tipo != "fora_area":
+                    m.campos_local.append(("Diferença", diferenca_local(medido_em, x["posicao_em"])))
+                if depois:
+                    m.campos_local.append(("Atenção", AVISO_DESLOCAMENTO))
             if x.get("precisao_m") is not None:
                 m.campos_local.append(("Precisão estimada", f"cerca de {int(round(float(x['precisao_m'])))} m"))
             if x.get("aparelho_local"):

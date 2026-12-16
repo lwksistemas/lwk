@@ -489,7 +489,16 @@ export type AlertaDetalhe = {
     atraso_s?: number | null;
     localizacao_enviada?: boolean;
   } | null;
-  localizacao: { mapa?: string; endereco?: string; posicao_em?: string; precisao_m?: number; aparelho_local?: string; posicao_antiga?: boolean } | null;
+  localizacao: {
+    mapa?: string;
+    endereco?: string;
+    posicao_em?: string;
+    precisao_m?: number;
+    aparelho_local?: string;
+    posicao_antiga?: boolean;
+    /** Capturada mais de 5 min depois da ocorrência: a pessoa pode ter se deslocado. */
+    posicao_depois?: boolean;
+  } | null;
   mensagem: string;
   envios: EnvioDetalhe[];
   envios_antigos: EnvioAlerta[];

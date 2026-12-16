@@ -41,6 +41,22 @@ function duracao(s: number | null) {
   return `${h} h ${min % 60} min`;
 }
 
+function rotuloLocal(l: NonNullable<AlertaDetalhe["localizacao"]>) {
+  if (l.posicao_antiga) return "Última localização conhecida";
+  if (l.posicao_depois) return "Localização obtida depois da ocorrência";
+  return "Localização aproximada";
+}
+
+/** Mesmo texto do WhatsApp/e-mail: "X depois da ocorrência" / "X antes da ocorrência". */
+function diferencaLocal(ocorrencia: string | null | undefined, posicao: string | null | undefined) {
+  if (!ocorrencia || !posicao) return "—";
+  const s = (new Date(posicao).getTime() - new Date(ocorrencia).getTime()) / 1000;
+  if (Math.abs(s) < 1) return "no momento da ocorrência";
+  const t = Math.abs(Math.round(s));
+  const texto = t < 60 ? `${t} s` : t < 3600 ? `${Math.floor(t / 60)} min${t % 60 ? ` ${t % 60} s` : ""}` : duracao(t);
+  return `${texto} ${s > 0 ? "depois" : "antes"} da ocorrência`;
+}
+
 function Linha({ rotulo, valor }: { rotulo: string; valor: React.ReactNode }) {
   return (
     <div className="flex flex-col gap-0.5 py-1.5 sm:flex-row sm:gap-3">
@@ -244,13 +260,20 @@ export function DetalheAlerta({ id, aoFechar }: { id: number; aoFechar: () => vo
 
             {d.localizacao ? (
               <section className="rounded-xl border border-[#BAE6FD] bg-[#F0F9FF] p-3 text-sm">
-                <h3 className="mb-1 font-semibold text-sky-900">{d.localizacao.posicao_antiga ? "Última localização conhecida" : "Localização aproximada"}</h3>
+                <h3 className="mb-1 font-semibold text-sky-900">{rotuloLocal(d.localizacao)}</h3>
                 <p>{d.localizacao.endereco ?? "Endereço não identificado"}</p>
-                <p className="text-xs text-gray-600">
-                  Capturada: {dataHora(d.localizacao.posicao_em)}
-                  {d.localizacao.precisao_m != null ? ` · precisão de cerca de ${Math.round(d.localizacao.precisao_m)} m` : ""}
-                  {d.localizacao.aparelho_local ? ` · ${d.localizacao.aparelho_local}` : ""}
-                </p>
+                <dl className="mt-1 text-xs text-gray-600">
+                  {d.tipo.startsWith("queda") ? <div>Horário da ocorrência: {dataHora(d.medido_em)}</div> : null}
+                  <div>Horário da captura da localização: {dataHora(d.localizacao.posicao_em)}</div>
+                  {d.tipo.startsWith("queda") ? <div>Diferença: {diferencaLocal(d.medido_em, d.localizacao.posicao_em)}</div> : null}
+                  {d.localizacao.precisao_m != null ? <div>Precisão: cerca de {Math.round(d.localizacao.precisao_m)} m</div> : null}
+                  {d.localizacao.aparelho_local ? <div>Dispositivo: {d.localizacao.aparelho_local}</div> : null}
+                </dl>
+                {d.localizacao.posicao_depois && !d.localizacao.posicao_antiga ? (
+                  <p className="mt-1 text-xs font-semibold text-amber-800">
+                    Atenção: a localização foi obtida depois da ocorrência; a pessoa pode ter se deslocado e este não é necessariamente o local da queda.
+                  </p>
+                ) : null}
                 {d.localizacao.mapa ? (
                   <a href={d.localizacao.mapa} target="_blank" rel="noopener noreferrer" className="mt-1 inline-flex items-center gap-1 text-xs font-semibold text-[#0F766E] underline">
                     Abrir no mapa <ExternalLink size={12} />

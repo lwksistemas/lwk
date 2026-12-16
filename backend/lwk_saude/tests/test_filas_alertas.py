@@ -436,3 +436,76 @@ class CarregadorTests(SimpleTestCase):
         self.assertIsNone(ds.ultimo_carregador(7))
         ds._lembrar_carregador(7, agora)
         self.assertEqual(ds.ultimo_carregador(7).replace(microsecond=0), agora.replace(microsecond=0))
+
+
+@override_settings(CACHES=CACHE)
+class EstadoRelogioTests(SimpleTestCase):
+    def setUp(self):
+        from django.core.cache import cache
+
+        cache.clear()
+        self.agora = timezone.now()
+        self.pessoa = SimpleNamespace(id=1)
+
+    def _estado(self, **kw):
+        from lwk_saude import estado_relogio as er
+
+        base = dict(id=9, ultimo_contato_em=self.agora - timedelta(minutes=5), bateria_relogio_em=self.agora - timedelta(minutes=5), relogio_carregando=False)
+        base.update(kw)
+        d = SimpleNamespace(**base)
+        qs = MagicMock()
+        qs.filter.return_value.order_by.return_value.first.return_value = d
+        ultima = kw.pop("ultima", None) if False else self._ultima
+        with patch.object(er.Dispositivo, "objects", qs), \
+                patch("lwk_saude.resumo_service._ultima_do_relogio", return_value=ultima):
+            return er.estado_relogio(self.pessoa, self.agora)
+
+    _ultima = None
+
+    def test_ativo_com_medicao_recente(self):
+        self._ultima = self.agora - timedelta(minutes=20)
+        e = self._estado()
+        self.assertEqual(e["estado"], "ativo")
+        self.assertTrue(e["monitoramento_disponivel"])
+
+    def test_sem_medicoes_quando_comunica_mas_nao_mede(self):
+        self._ultima = self.agora - timedelta(hours=3)
+        e = self._estado()
+        self.assertEqual(e["estado"], "sem_medicoes")
+        self.assertFalse(e["monitoramento_disponivel"])
+
+    def test_carregando_nao_e_sem_medicoes_e_nao_e_normal(self):
+        self._ultima = self.agora - timedelta(hours=3)
+        e = self._estado(relogio_carregando=True)
+        self.assertEqual(e["estado"], "carregando")
+        self.assertFalse(e["monitoramento_disponivel"])
+
+    def test_carregando_nao_dura_para_sempre_sem_comunicacao(self):
+        self._ultima = self.agora - timedelta(hours=9)
+        e = self._estado(relogio_carregando=True, ultimo_contato_em=self.agora - timedelta(hours=5), bateria_relogio_em=self.agora - timedelta(hours=5))
+        self.assertEqual(e["estado"], "sem_comunicacao")
+
+    def test_relato_de_carregando_velho_vira_sem_medicoes(self):
+        self._ultima = self.agora - timedelta(hours=3)
+        e = self._estado(relogio_carregando=True, bateria_relogio_em=self.agora - timedelta(hours=2))
+        self.assertEqual(e["estado"], "sem_medicoes")
+
+    def test_fora_do_pulso_so_com_relato_do_sensor(self):
+        from lwk_saude import estado_relogio as er
+
+        self._ultima = self.agora - timedelta(hours=3)
+        er.registrar_no_pulso(9, False, self.agora - timedelta(minutes=10))
+        self.assertEqual(self._estado()["estado"], "fora_do_pulso")
+
+    def test_sem_nenhuma_medicao_e_desconhecido_nunca_normal(self):
+        self._ultima = None
+        e = self._estado()
+        self.assertEqual(e["estado"], "desconhecido")
+        self.assertFalse(e["monitoramento_disponivel"])
+
+    def test_no_pulso_verdadeiro_nao_vira_fora_do_pulso(self):
+        from lwk_saude import estado_relogio as er
+
+        self._ultima = self.agora - timedelta(minutes=10)
+        er.registrar_no_pulso(9, True, self.agora - timedelta(minutes=2))
+        self.assertEqual(self._estado()["estado"], "ativo")

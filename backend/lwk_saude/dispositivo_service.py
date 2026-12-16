@@ -248,24 +248,38 @@ def _nivel(valor):
 CHAVE_CARREGADOR = "lwk_saude:carregador:{}"
 
 
-def _lembrar_carregador(dispositivo_id: int, agora) -> None:
-    """Último momento em que o relógio esteve (ou saiu) do carregador. Sem Redis: some e o aviso volta ao normal."""
+def _lembrar_carregador(dispositivo_id: int, agora, carregando: bool = True, estava: bool = False) -> None:
+    """Guarda o último momento em que o relógio esteve (ou saiu) do carregador e desde quando está nele.
+    Sem Redis: some e o aviso volta ao normal."""
     from django.core.cache import cache
 
+    chave = CHAVE_CARREGADOR.format(dispositivo_id)
     try:
-        cache.set(CHAVE_CARREGADOR.format(dispositivo_id), agora.isoformat(), 7 * 24 * 3600)
+        atual = cache.get(chave) or {}
+        if isinstance(atual, str):  # formato antigo
+            atual = {"ultimo": atual}
+        desde = atual.get("desde") if (carregando and estava) else (agora.isoformat() if carregando else None)
+        cache.set(chave, {"ultimo": agora.isoformat(), "desde": desde}, 7 * 24 * 3600)
     except Exception:
         pass
 
 
-def ultimo_carregador(dispositivo_id: int):
+def _ler_carregador(dispositivo_id: int) -> dict:
     from django.core.cache import cache
-    from django.utils.dateparse import parse_datetime
 
     try:
-        return parse_datetime(cache.get(CHAVE_CARREGADOR.format(dispositivo_id)) or "")
+        d = cache.get(CHAVE_CARREGADOR.format(dispositivo_id)) or {}
     except Exception:
-        return None
+        return {}
+    return {"ultimo": parse_datetime(d.get("ultimo") or ""), "desde": parse_datetime(d.get("desde") or "")} if isinstance(d, dict) else {}
+
+
+def ultimo_carregador(dispositivo_id: int):
+    return _ler_carregador(dispositivo_id).get("ultimo")
+
+
+def inicio_carregador(dispositivo_id: int):
+    return _ler_carregador(dispositivo_id).get("desde")
 
 
 def aplicar_bateria(dispositivo: Dispositivo, dados, agora) -> list[str]:
@@ -287,7 +301,11 @@ def aplicar_bateria(dispositivo: Dispositivo, dados, agora) -> list[str]:
             dispositivo.bateria_relogio = _nivel(relogio.get("nivel"))
             dispositivo.relogio_carregando = relogio.get("carregando") is True
             if dispositivo.relogio_carregando or estava:
-                _lembrar_carregador(dispositivo.id, agora)
+                _lembrar_carregador(dispositivo.id, agora, carregando=dispositivo.relogio_carregando, estava=estava)
+            if "no_pulso" in relogio:
+                from .estado_relogio import registrar_no_pulso
+
+                registrar_no_pulso(dispositivo.id, relogio.get("no_pulso"), agora)
             dispositivo.bateria_relogio_em = min(em, agora)
             nome = _texto(relogio.get("nome"), 80)
             if nome:

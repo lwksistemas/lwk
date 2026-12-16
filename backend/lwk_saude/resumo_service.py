@@ -289,6 +289,16 @@ def _ultima_do_relogio(pessoa):
     )
 
 
+def _monitoramento(pessoa) -> dict | None:
+    """Estado do monitoramento pelo relógio (com horário de início). Falha aqui nunca derruba a tela."""
+    try:
+        from .estado_relogio import estado_relogio
+
+        return estado_relogio(pessoa)
+    except Exception:
+        return None
+
+
 def resumo_pessoa(pessoa: PessoaMonitorada, dias: int = 7, desde=None, ate=None) -> dict:
     ate = ate or timezone.now()
     desde = desde or (ate - timedelta(days=dias))
@@ -303,6 +313,7 @@ def resumo_pessoa(pessoa: PessoaMonitorada, dias: int = 7, desde=None, ate=None)
         "desde": desde.isoformat(),
         "ate": ate.isoformat(),
         "dias": dias,
+        "monitoramento_relogio": _monitoramento(pessoa),
         "tipos": tipos,
         "com_dados": sum(1 for t in tipos if t["registros"]),
         "por_dia": _dias(pessoa, por_tipo, desde, ate, _alertas_por_dia(pessoa, desde, ate), dias),

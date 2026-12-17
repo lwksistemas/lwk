@@ -17,6 +17,7 @@ export const COLUNAS_PACIENTES_DISPONIVEIS: PacientesColunaDef[] = [
   { key: "data_nascimento", label: "Nascimento" },
   { key: "cidade", label: "Cidade" },
   { key: "sexo", label: "Sexo" },
+  { key: "idade", label: "Idade" },
 ];
 
 /** Padrão da listagem atual, sem a coluna Ações. */

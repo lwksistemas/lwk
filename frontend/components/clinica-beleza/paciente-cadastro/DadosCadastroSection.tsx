@@ -58,7 +58,7 @@ export function DadosCadastroSection({
   const divergencia = (endereco?.divergencias || []).length > 0;
 
   return (
-    <section className="mt-5 border-t border-gray-100 pt-4 dark:border-neutral-800">
+    <section className="mt-8 w-full border-t border-gray-200 pt-5 dark:border-neutral-700">
       <button
         type="button"
         onClick={() => setAberto((valor) => !valor)}

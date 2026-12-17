@@ -279,7 +279,6 @@ def aplicar_catalogo_padrao(loja, *, log: Callable[[str], None] | None = None) -
         Convenio,
         ConvenioProcedimentoPreco,
         LocalAtendimento,
-        Patient,
         Procedure,
     )
 
@@ -307,6 +306,8 @@ def aplicar_catalogo_padrao(loja, *, log: Callable[[str], None] | None = None) -
         if proc_dups:
             emit(f"  {proc_dups} procedimento(s) duplicado(s) desativado(s)")
 
+    # Não altera o convênio dos clientes. Esta rotina roda no deploy e só
+    # garante o cadastro do convênio Particular e os preços do catálogo.
     nome_particular, codigo_particular = CONVENIO_PARTICULAR_CATALOGO
     particular, _ = Convenio.objects.using(db).get_or_create(
         nome=nome_particular,
@@ -327,14 +328,6 @@ def aplicar_catalogo_padrao(loja, *, log: Callable[[str], None] | None = None) -
         precos_particular = ConvenioProcedimentoPreco.objects.using(db).filter(
             convenio=particular, loja_id=lid,
         ).count()
-
-    vinculados = (
-        Patient.objects.using(db)
-        .filter(loja_id=lid, convenio_id__isnull=True)
-        .update(convenio_id=particular.id)
-    )
-    if vinculados:
-        emit(f"  {vinculados} paciente(s) vinculado(s) ao convênio Particular")
 
     stats = {
         "loja_id": lid,

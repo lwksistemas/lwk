@@ -83,6 +83,7 @@ COLUNAS_PACIENTES_ALLOWED = frozenset({
     "data_nascimento",
     "cidade",
     "sexo",
+    "idade",
 })
 
 

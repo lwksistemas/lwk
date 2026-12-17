@@ -19,7 +19,7 @@ import {
   DEFAULT_COLUNAS_PACIENTES,
   resolveColunasPacientes,
 } from "@/lib/clinica-pacientes-colunas-config";
-import { formatCodigoCliente } from "@/lib/codigo-cliente";
+import { formatCodigoNumerico } from "@/lib/codigo-cliente";
 import type { Patient } from "../lib/paciente-form-utils";
 import { PacienteAcoesMenu, type PacienteListAction } from "./PacienteAcoesMenu";
 
@@ -90,10 +90,10 @@ function buildColumnRegistry(mostrarAniversario: boolean): EntityListColumn<Pati
     {
       key: "codigo",
       header: "Código",
-      className: "whitespace-nowrap",
+      className: "w-[5.25rem] whitespace-nowrap",
       render: (p) => (
         <span className="tabular-nums text-[13px] font-medium text-gray-800 dark:text-gray-200">
-          {p.id > 0 ? formatCodigoCliente(p.id) : "—"}
+          {p.id > 0 ? formatCodigoNumerico(p.id) : "—"}
         </span>
       ),
     },
@@ -163,6 +163,36 @@ function buildColumnRegistry(mostrarAniversario: boolean): EntityListColumn<Pati
   });
 
   cols.push(
+    {
+      key: "data_nascimento",
+      header: "Nascimento",
+      className: "whitespace-nowrap",
+      render: (p) => {
+        const valor = patientBirthDate(p) || "";
+        const texto = valor.includes("-") ? valor.slice(0, 10).split("-").reverse().join("/") : valor;
+        return <span className="text-gray-700 dark:text-gray-300 tabular-nums">{texto || "—"}</span>;
+      },
+    },
+    {
+      key: "cidade",
+      header: "Cidade",
+      className: "whitespace-nowrap",
+      render: (p) => (
+        <span className="text-gray-700 dark:text-gray-300 truncate block max-w-[8rem]">
+          {(p.cidade || "").trim().toUpperCase() || "—"}
+        </span>
+      ),
+    },
+    {
+      key: "sexo",
+      header: "Sexo",
+      className: "whitespace-nowrap",
+      render: (p) => (
+        <span className="text-gray-700 dark:text-gray-300">
+          {p.sexo === "M" ? "Masculino" : p.sexo === "F" ? "Feminino" : "—"}
+        </span>
+      ),
+    },
     {
       key: "idade",
       header: "Idade",
@@ -235,11 +265,6 @@ export function PacienteListView({
       const nome = porChave.get("nome");
       if (nome) ordem.unshift(nome);
     }
-    if (!ordem.some((coluna) => coluna.key === "idade")) {
-      const idade = porChave.get("idade");
-      const convenio = ordem.findIndex((coluna) => coluna.key === "convenio");
-      if (idade) ordem.splice(convenio >= 0 ? convenio : ordem.length, 0, idade);
-    }
     if (!ordem.some((coluna) => coluna.key === "situacao")) {
       const situacaoColuna = porChave.get("situacao");
       if (situacaoColuna) ordem.push(situacaoColuna);
@@ -268,7 +293,8 @@ export function PacienteListView({
   );
 
   const cellText = (p: Patient, key: string): string => {
-    if (key === "codigo") return p.id > 0 ? formatCodigoCliente(p.id) : "";
+    if (key === "codigo") return p.id > 0 ? formatCodigoNumerico(p.id) : "";
+    if (key === "cidade") return (p.cidade || "").trim().toUpperCase();
     if (key === "telefone") return formatTelefone(entityPhone(p)) || "Sem telefone";
     if (key === "email") return entityEmail(p) || "—";
     if (key === "cpf") return formatCpf(patientCpf(p) || "") || "—";

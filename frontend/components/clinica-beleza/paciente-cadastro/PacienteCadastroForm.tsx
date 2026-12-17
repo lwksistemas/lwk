@@ -102,7 +102,7 @@ export function PacienteCadastroForm({
         </div>
       )}
 
-      <div className="flex-1 min-h-0 overflow-y-auto flex flex-col p-3 md:p-4 lg:p-5 bg-[var(--cb-page-bg,#f7f2f4)] dark:bg-gray-950">
+      <div className="flex-1 min-h-0 overflow-y-auto flex flex-col p-3 md:p-4 lg:p-5 pb-6 bg-[var(--cb-page-bg,#f7f2f4)] dark:bg-gray-950">
         {error && (
           <div className="mb-3 shrink-0 p-2.5 rounded-lg bg-red-50 dark:bg-red-900/20 text-red-700 dark:text-red-300 text-sm">
             {error}
@@ -185,8 +185,8 @@ export function PacienteCadastroForm({
           </ClinicaBelezaPanel>
         ) : null}
 
-        <ClinicaBelezaPanel className="p-4 md:p-5 lg:p-6 flex-1 min-h-0 flex flex-col">
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 lg:gap-8 w-full max-w-none flex-1 min-h-0">
+        <ClinicaBelezaPanel className="p-4 md:p-5 lg:p-6 shrink-0">
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 lg:gap-8 w-full max-w-none">
             <PacienteDadosPessoaisSection
               form={form}
               convenios={convenios}
@@ -209,7 +209,6 @@ export function PacienteCadastroForm({
               onChange={onChange}
               onCepChange={onCepChange}
               onBuscarCep={onBuscarCep}
-              fillHeight
             />
           </div>
           {editing ? (

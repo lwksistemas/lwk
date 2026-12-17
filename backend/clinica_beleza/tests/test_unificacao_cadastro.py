@@ -355,30 +355,31 @@ class UnificacaoCadastroTest(ClinicaBelezaIntegrationTestCase):
         )
         self.assertEqual(negado.status_code, 403)
 
-        PermissaoUnificacao.objects.create(loja_id=self.loja.id, user_id=secretaria.id, pode_unificar=True)
-        permitido = client.post(
+        PermissaoUnificacao.objects.create(loja_id=self.loja.id, user_id=secretaria.id, pode_unificar=True, pode_reverter=True)
+        ainda_negado = client.post(
             "/api/clinica-beleza/patients/unificacao/prever/",
             {"origem_id": origem.id, "principal_id": principal.id},
             format="json",
             **self.tenant_headers(),
         )
-        self.assertEqual(permitido.status_code, 200, permitido.content)
-        self.assertFalse(permitido.json()["bloqueio_cpf"])
-
-        registro = self._unir(
-            origem_id=origem.id,
-            principal_id=principal.id,
-            motivo="Secretária autorizada",
-            escolhas={},
-            usuario=secretaria,
-        )
-        volta = client.post(
-            f"/api/clinica-beleza/patients/unificacao/{registro['id']}/reverter/",
-            {"motivo": "Secretária não reverte"},
+        self.assertEqual(ainda_negado.status_code, 403, ainda_negado.content)
+        with self.assertRaises(UnificacaoErro):
+            self._unir(
+                origem_id=origem.id,
+                principal_id=principal.id,
+                motivo="Secretária não unifica pelo perfil",
+                escolhas={},
+                usuario=secretaria,
+            )
+        origem.refresh_from_db()
+        self.assertIsNone(origem.unificado_em_id)
+        concessao = client.put(
+            "/api/clinica-beleza/patients/unificacao/permissoes/",
+            {"user_id": secretaria.id, "pode_unificar": True, "pode_reverter": True},
             format="json",
             **self.tenant_headers(),
         )
-        self.assertEqual(volta.status_code, 403)
+        self.assertEqual(concessao.status_code, 403, concessao.content)
 
     def test_cadeia_aponta_para_o_principal_ativo_e_a_primeira_reversao_trava(self):
         from clinica_beleza.serializers import PatientSerializer
@@ -587,6 +588,12 @@ class UnificacaoCadastroTest(ClinicaBelezaIntegrationTestCase):
     def test_restricao_so_libera_o_usuario_a_loja_e_o_par(self):
         origem, principal = self._par()
         outro = User.objects.create_user(username=f"outro-{uuid4().hex[:8]}", password="x")
+        ProfissionalUsuario.objects.create(
+            user=outro,
+            loja=self.loja,
+            professional_id=1,
+            perfil=ProfissionalUsuario.PERFIL_ADMINISTRADOR,
+        )
         regra = {
             "usuario_ids": [self.owner.id],
             "loja_ids": [self.loja.id],
@@ -760,6 +767,221 @@ class UnificacaoCadastroTest(ClinicaBelezaIntegrationTestCase):
             origem.refresh_from_db()
             self.assertIsNone(segunda_origem.unificado_em_id)
             self.assertEqual(origem.unificado_em_id, principal.id)
+
+    def test_perfil_administrador_autoriza_por_loja_e_os_demais_perfis_nao(self):
+        from rest_framework.test import APIClient
+        from rest_framework_simplejwt.tokens import RefreshToken
+
+        from clinica_beleza.models import Professional
+        from superadmin.authentication import invalidate_session_cache
+        from superadmin.session_manager import SessionManager
+
+        def cliente(usuario):
+            invalidate_session_cache(usuario.id)
+            api = APIClient()
+            token = str(RefreshToken.for_user(usuario).access_token)
+            sid = SessionManager.create_session(usuario.id, token)
+            api.credentials(HTTP_AUTHORIZATION=f"Bearer {token}", HTTP_X_SESSION_ID=sid)
+            return api
+
+        def vinculo(usuario, loja, perfil, professional_id=1):
+            return ProfissionalUsuario.objects.create(
+                user=usuario,
+                loja=loja,
+                professional_id=professional_id,
+                perfil=perfil,
+            )
+
+        def confirmar_api(api, loja, origem, principal, motivo):
+            previa = api.post(
+                "/api/clinica-beleza/patients/unificacao/prever/",
+                {"origem_id": origem.id, "principal_id": principal.id},
+                format="json",
+                **self.tenant_headers(loja),
+            )
+            self.assertEqual(previa.status_code, 200, previa.content)
+            return api.post(
+                "/api/clinica-beleza/patients/unificacao/confirmar/",
+                {
+                    "origem_id": origem.id,
+                    "principal_id": principal.id,
+                    "motivo": motivo,
+                    "confirmado": True,
+                    "revisao": previa.json()["revisao"],
+                },
+                format="json",
+                **self.tenant_headers(loja),
+            )
+
+        atendente = Professional.objects.create(
+            nome="ADMIN QUE ATENDE",
+            telefone="11955550001",
+            especialidade="ESTETICISTA",
+            loja_id=self.loja.id,
+            is_profissional=True,
+        )
+        admin = User.objects.create_user(username=f"adm-{uuid4().hex[:8]}", password="x")
+        ligacao = vinculo(admin, self.loja, ProfissionalUsuario.PERFIL_ADMINISTRADOR, atendente.id)
+        perfis_sem_acesso = [
+            ProfissionalUsuario.PERFIL_PROFISSIONAL,
+            ProfissionalUsuario.PERFIL_RECEPCIONISTA,
+            ProfissionalUsuario.PERFIL_CAIXA,
+            ProfissionalUsuario.PERFIL_ESTOQUE,
+        ]
+        bloqueados = []
+        for perfil in perfis_sem_acesso:
+            usuario = User.objects.create_user(username=f"{perfil}-{uuid4().hex[:6]}", password="x")
+            vinculo(usuario, self.loja, perfil)
+            bloqueados.append(cliente(usuario))
+
+        origem, principal = self._par(nome_origem="ORIGEM PERFIL", telefone_principal="11955550002")
+        for api in bloqueados:
+            negado = api.post(
+                "/api/clinica-beleza/patients/unificacao/confirmar/",
+                {
+                    "origem_id": origem.id,
+                    "principal_id": principal.id,
+                    "motivo": "Perfil sem administração",
+                    "confirmado": True,
+                    "revisao": {"origem": "", "principal": ""},
+                },
+                format="json",
+                **self.tenant_headers(),
+            )
+            self.assertEqual(negado.status_code, 403, negado.content)
+        origem.refresh_from_db()
+        self.assertIsNone(origem.unificado_em_id)
+
+        api_admin = cliente(admin)
+        primeiro = confirmar_api(api_admin, self.loja, origem, principal, "Administrador que também atende")
+        self.assertEqual(primeiro.status_code, 200, primeiro.content)
+        ficha = api_admin.get(f"/api/clinica-beleza/patients/{origem.id}/", **self.tenant_headers())
+        self.assertEqual(ficha.status_code, 200, ficha.content)
+        self.assertEqual(ficha.json()["unificacao_id"], primeiro.json()["id"])
+        atendente.refresh_from_db()
+        self.assertTrue(atendente.is_profissional)
+
+        ligacao.perfil = ProfissionalUsuario.PERFIL_PROFISSIONAL
+        ligacao.save(update_fields=["perfil"])
+        sem_perfil = api_admin.post(
+            f"/api/clinica-beleza/patients/unificacao/{primeiro.json()['id']}/reverter/",
+            {"motivo": "Perfil deixou de ser administrador"},
+            format="json",
+            **self.tenant_headers(),
+        )
+        self.assertEqual(sem_perfil.status_code, 403, sem_perfil.content)
+        origem.refresh_from_db()
+        self.assertEqual(origem.unificado_em_id, principal.id)
+
+        ligacao.perfil = ProfissionalUsuario.PERFIL_ADMINISTRADOR
+        ligacao.save(update_fields=["perfil"])
+        revertida = api_admin.post(
+            f"/api/clinica-beleza/patients/unificacao/{primeiro.json()['id']}/reverter/",
+            {"motivo": "Administrador reverte sem conflito"},
+            format="json",
+            **self.tenant_headers(),
+        )
+        self.assertEqual(revertida.status_code, 200, revertida.content)
+        origem.refresh_from_db()
+        self.assertIsNone(origem.unificado_em_id)
+
+        segunda_origem, segunda_principal = self._par(nome_origem="ANTES DE REMOVER", telefone_principal="11955550003")
+        segundo = confirmar_api(api_admin, self.loja, segunda_origem, segunda_principal, "Antes de remover o perfil")
+        self.assertEqual(segundo.status_code, 200, segundo.content)
+        ligacao.delete()
+        removido = api_admin.post(
+            f"/api/clinica-beleza/patients/unificacao/{segundo.json()['id']}/reverter/",
+            {"motivo": "Vínculo de administrador removido"},
+            format="json",
+            **self.tenant_headers(),
+        )
+        self.assertEqual(removido.status_code, 403, removido.content)
+        segunda_origem.refresh_from_db()
+        self.assertEqual(segunda_origem.unificado_em_id, segunda_principal.id)
+        vinculo(admin, self.loja, ProfissionalUsuario.PERFIL_ADMINISTRADOR, atendente.id)
+
+        self.activate_loja(self.loja_b)
+        fora_origem = Patient.objects.create(nome="OUTRA CLINICA ORIGEM", telefone="11944440001", loja_id=self.loja_b.id)
+        fora_principal = Patient.objects.create(nome="OUTRA CLINICA PRINCIPAL", telefone="11944440002", loja_id=self.loja_b.id)
+        self.activate_loja(self.loja)
+        cruzada = api_admin.post(
+            "/api/clinica-beleza/patients/unificacao/prever/",
+            {"origem_id": origem.id, "principal_id": fora_principal.id},
+            format="json",
+            **self.tenant_headers(),
+        )
+        self.assertEqual(cruzada.status_code, 400, cruzada.content)
+        self.assertIn("clínica", cruzada.json()["detail"])
+        direta = api_admin.post(
+            "/api/clinica-beleza/patients/unificacao/confirmar/",
+            {
+                "origem_id": origem.id,
+                "principal_id": fora_principal.id,
+                "motivo": "Cadastros de clínicas diferentes",
+                "confirmado": True,
+                "revisao": {"origem": "x", "principal": "y"},
+            },
+            format="json",
+            **self.tenant_headers(),
+        )
+        self.assertEqual(direta.status_code, 400, direta.content)
+        origem.refresh_from_db()
+        self.assertIsNone(origem.unificado_em_id)
+
+        admin_b = User.objects.create_user(username=f"admb-{uuid4().hex[:8]}", password="x")
+        vinculo(admin_b, self.loja_b, ProfissionalUsuario.PERFIL_ADMINISTRADOR)
+        uniao_b = confirmar_api(cliente(admin_b), self.loja_b, fora_origem, fora_principal, "Administrador da própria clínica")
+        self.assertEqual(uniao_b.status_code, 200, uniao_b.content)
+        invasao = api_admin.post(
+            f"/api/clinica-beleza/patients/unificacao/{uniao_b.json()['id']}/reverter/",
+            {"motivo": "Administrador de outra clínica"},
+            format="json",
+            **self.tenant_headers(self.loja_b),
+        )
+        self.assertEqual(invasao.status_code, 403, invasao.content)
+        self.activate_loja(self.loja_b)
+        fora_origem.refresh_from_db()
+        self.assertEqual(fora_origem.unificado_em_id, fora_principal.id)
+        self.activate_loja(self.loja)
+
+        misto = User.objects.create_user(username=f"misto-{uuid4().hex[:8]}", password="x")
+        vinculo(misto, self.loja, ProfissionalUsuario.PERFIL_ADMINISTRADOR)
+        vinculo(misto, self.loja_b, ProfissionalUsuario.PERFIL_PROFISSIONAL, professional_id=2)
+        terceira_origem, terceira_principal = self._par(nome_origem="MISTO ORIGEM", telefone_principal="11955550004")
+        na_loja_admin = confirmar_api(cliente(misto), self.loja, terceira_origem, terceira_principal, "Administrador só nesta loja")
+        self.assertEqual(na_loja_admin.status_code, 200, na_loja_admin.content)
+        self.activate_loja(self.loja_b)
+        par_b_origem = Patient.objects.create(nome="PAR B ORIGEM", telefone="11944440003", loja_id=self.loja_b.id)
+        par_b_principal = Patient.objects.create(nome="PAR B PRINCIPAL", telefone="11944440004", loja_id=self.loja_b.id)
+        self.activate_loja(self.loja)
+        na_outra = cliente(misto).post(
+            "/api/clinica-beleza/patients/unificacao/confirmar/",
+            {
+                "origem_id": par_b_origem.id,
+                "principal_id": par_b_principal.id,
+                "motivo": "Nesta loja o perfil é profissional",
+                "confirmado": True,
+                "revisao": {"origem": "", "principal": ""},
+            },
+            format="json",
+            **self.tenant_headers(self.loja_b),
+        )
+        self.assertEqual(na_outra.status_code, 403, na_outra.content)
+        self.activate_loja(self.loja_b)
+        par_b_origem.refresh_from_db()
+        self.assertIsNone(par_b_origem.unificado_em_id)
+        self.activate_loja(self.loja)
+
+        dono = self.api_client_as_owner()
+        recusa = dono.put(
+            "/api/clinica-beleza/patients/unificacao/permissoes/",
+            {"user_id": admin.id, "pode_unificar": False, "pode_reverter": False},
+            format="json",
+            **self.tenant_headers(),
+        )
+        self.assertEqual(recusa.status_code, 400, recusa.content)
+        self.assertIn("Administrador", recusa.json()["detail"])
+        self.assertFalse(PermissaoUnificacao.objects.filter(user_id=admin.id).exists())
 
 
 class UnificacaoPausadaTest(ClinicaBelezaIntegrationTestCase):

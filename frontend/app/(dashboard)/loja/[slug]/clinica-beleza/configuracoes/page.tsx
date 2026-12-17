@@ -57,9 +57,9 @@ export default function ClinicaBelezaConfiguracoesPage() {
     },
     {
       titulo: 'Unificar cadastros',
-      descricao: 'Quem pode unir dois cadastros da mesma pessoa e quem pode reverter.',
+      descricao: 'O administrador da loja une dois cadastros da mesma pessoa e pode reverter.',
       href: `${base}/unificacao-cadastros`,
-      itens: ['Permissão da secretária', 'Reversão só para administrador', 'Histórico das operações'],
+      itens: ['Perfil Administrador da loja', 'Reversão pelo mesmo perfil', 'Histórico das operações'],
     },
     {
       titulo: 'Identidade visual',

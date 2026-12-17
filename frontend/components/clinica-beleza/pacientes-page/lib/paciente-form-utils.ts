@@ -49,6 +49,7 @@ export interface Patient {
   principal_allow_whatsapp?: boolean | null;
   unificado_em?: number | null;
   unificado_em_data?: string | null;
+  unificacao_id?: number | null;
 }
 
 /**

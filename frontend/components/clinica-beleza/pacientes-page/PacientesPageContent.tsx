@@ -346,6 +346,9 @@ export function PacientesPageContent() {
             podeDispensarCpf={formState.podeDispensarCpf}
             cpfPersistido={formState.editing?.cpf}
             podeUnificar={formState.podeUnificar}
+            podeReverter={formState.podeReverter}
+            unificacaoId={formState.editing?.unificacao_id}
+            onReversaoConcluida={patientId ? () => abrirEditar(patientId) : undefined}
             unificado={formState.editing?.situacao_cadastro === "unificado"}
             principalCodigo={formState.editing?.principal_codigo || ""}
             principalNome={formState.editing?.principal_nome || ""}

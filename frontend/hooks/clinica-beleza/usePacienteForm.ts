@@ -67,6 +67,7 @@ export function usePacienteForm({
   const [exigirCpf, setExigirCpf] = useState(false);
   const [podeDispensarCpf, setPodeDispensarCpf] = useState(false);
   const [podeUnificar, setPodeUnificar] = useState(false);
+  const [podeReverter, setPodeReverter] = useState(false);
   const avisoResolucao = useRef<((seguir: boolean) => void) | null>(null);
   const consultaVista = useRef("");
   const initialSnapshot = useRef(serializeForm(PACIENTE_EMPTY_FORM));
@@ -274,6 +275,7 @@ export function usePacienteForm({
         if (vivo) {
           setPodeDispensarCpf(Boolean(me.is_administrador));
           setPodeUnificar(Boolean(me.pode_unificar_cadastros));
+          setPodeReverter(Boolean(me.pode_reverter_unificacao));
         }
       })
       .catch(() => {
@@ -431,6 +433,7 @@ export function usePacienteForm({
     exigirCpf,
     podeDispensarCpf,
     podeUnificar,
+    podeReverter,
     abrirCadastroExistente,
     continuarAviso: () => responderAviso(true),
     fecharAviso: () => responderAviso(false),

@@ -18,6 +18,7 @@ import { PacienteAvatar } from "@/components/clinica-beleza/PacienteAvatar";
 import { calcularIdadeAnos } from "@/components/clinica-beleza/prontuario/prontuario-utils";
 import { formatCodigoCliente } from "@/lib/codigo-cliente";
 import { formatTelefone } from "@/lib/format-br";
+import { ClinicaBelezaAPI } from "@/lib/clinica-beleza-api";
 import { DadosCadastroSection } from "./DadosCadastroSection";
 import { PacienteDadosPessoaisSection } from "./PacienteDadosPessoaisSection";
 import { PacienteDuplicidadeAviso } from "./PacienteDuplicidadeAviso";
@@ -70,6 +71,9 @@ export function PacienteCadastroForm({
   podeDispensarCpf = false,
   cpfPersistido = "",
   podeUnificar = false,
+  podeReverter = false,
+  unificacaoId = null,
+  onReversaoConcluida,
   unificado = false,
   principalCodigo = "",
   principalNome = "",
@@ -78,6 +82,10 @@ export function PacienteCadastroForm({
   onUnificacaoConcluida,
 }: PacienteCadastroFormProps) {
   const [unificando, setUnificando] = useState(false);
+  const [revertendo, setRevertendo] = useState(false);
+  const [motivoReversao, setMotivoReversao] = useState("");
+  const [erroReversao, setErroReversao] = useState("");
+  const [enviandoReversao, setEnviandoReversao] = useState(false);
   const onChange = (patch: Partial<typeof form>) => setForm((f) => ({ ...f, ...patch }));
   const idade = calcularIdadeAnos(form.birth_date || null);
   const mostrarAtalhos = editing && Boolean(patientId && patientId > 0);
@@ -214,11 +222,64 @@ export function PacienteCadastroForm({
                 {principalNome ? <p className="font-medium">{principalNome}</p> : null}
                 {dataUnificacao(unificadoEm) ? <p>Unificado em {dataUnificacao(unificadoEm)}</p> : null}
               </div>
-              {onAbrirPrincipal ? (
-                <button type="button" onClick={onAbrirPrincipal} className="font-medium underline text-left">
-                  Abrir cadastro principal
-                </button>
-              ) : null}
+              <div className="flex flex-col items-start gap-2">
+                {onAbrirPrincipal ? (
+                  <button type="button" onClick={onAbrirPrincipal} className="font-medium underline text-left">
+                    Abrir cadastro principal
+                  </button>
+                ) : null}
+                {podeReverter && unificacaoId ? (
+                  revertendo ? (
+                    <form
+                      className="flex flex-col gap-1.5"
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        if (enviandoReversao || !unificacaoId) return;
+                        setEnviandoReversao(true);
+                        setErroReversao("");
+                        ClinicaBelezaAPI.patients.unificacao
+                          .reverter(unificacaoId, motivoReversao.trim())
+                          .then(() => onReversaoConcluida?.())
+                          .catch((exc: { detail?: string }) => {
+                            setErroReversao(
+                              typeof exc?.detail === "string"
+                                ? exc.detail
+                                : "Não foi possível reverter a unificação.",
+                            );
+                          })
+                          .finally(() => setEnviandoReversao(false));
+                      }}
+                    >
+                      <input
+                        value={motivoReversao}
+                        onChange={(e) => setMotivoReversao(e.target.value)}
+                        placeholder="Motivo da reversão"
+                        className="rounded-md border border-orange-300 bg-white px-2 py-1 text-sm text-gray-900"
+                      />
+                      {erroReversao ? <p className="text-xs text-red-700">{erroReversao}</p> : null}
+                      <span className="flex gap-2">
+                        <button type="submit" disabled={enviandoReversao} className="text-sm font-medium underline">
+                          {enviandoReversao ? "Revertendo..." : "Confirmar reversão"}
+                        </button>
+                        <button
+                          type="button"
+                          className="text-sm underline"
+                          onClick={() => {
+                            setRevertendo(false);
+                            setErroReversao("");
+                          }}
+                        >
+                          Cancelar
+                        </button>
+                      </span>
+                    </form>
+                  ) : (
+                    <button type="button" onClick={() => setRevertendo(true)} className="font-medium underline text-left">
+                      Reverter unificação
+                    </button>
+                  )
+                ) : null}
+              </div>
             </div>
           ) : null}
           <fieldset disabled={unificado} className="min-w-0 border-0 p-0 m-0">

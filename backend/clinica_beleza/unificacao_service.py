@@ -370,7 +370,12 @@ def _carregar_par(origem_id: int, principal_id: int):
     principal = Patient.objects.select_related("convenio", "unificado_em").filter(pk=principal_id).first()
     if origem is None or principal is None:
         raise UnificacaoErro("Cadastro não encontrado nesta clínica.")
-    if origem.loja_id != principal.loja_id:
+    from tenants.middleware import get_current_loja_id
+
+    loja_atual = get_current_loja_id()
+    if origem.loja_id != principal.loja_id or (
+        loja_atual and (origem.loja_id != loja_atual or principal.loja_id != loja_atual)
+    ):
         raise UnificacaoErro("Os cadastros precisam ser da mesma clínica.")
     if origem.unificado_em_id:
         raise UnificacaoErro(
@@ -540,6 +545,8 @@ def _limite_atingido(loja_id: int) -> bool:
 def execucao_deste_par(origem, principal, usuario) -> bool:
     if not execucao_habilitada():
         return False
+    if not acesso(usuario, getattr(origem, "loja_id", None)).get("pode_unificar"):
+        return False
     if _motivo_restricao(origem, principal, usuario):
         return False
     if _limite_atingido(getattr(origem, "loja_id", None)):
@@ -555,12 +562,21 @@ def _mensagem_execucao(origem, principal, usuario) -> str:
             "A comparação está disponível. A execução permanece pausada "
             "até a aprovação da primeira unificação controlada."
         )
+    if not acesso(usuario, getattr(origem, "loja_id", None)).get("pode_unificar"):
+        return "Você não tem permissão para esta operação."
     if _limite_atingido(getattr(origem, "loja_id", None)):
         return (
             "A primeira unificação controlada já foi registrada. "
             "As demais permanecem bloqueadas até a conferência."
         )
     return _motivo_restricao(origem, principal, usuario) or "A execução controlada não está liberada."
+
+
+def _exigir_autorizacao(usuario, loja_id, *, reverter_operacao: bool = False) -> None:
+    info = acesso(usuario, loja_id)
+    if info.get("pode_reverter" if reverter_operacao else "pode_unificar"):
+        return
+    raise UnificacaoErro("Você não tem permissão para esta operação.")
 
 
 def _exigir_restricao(origem, principal, usuario) -> None:
@@ -708,6 +724,7 @@ def confirmar(*, origem_id: int, principal_id: int, motivo: str, escolhas: dict,
         origem = Patient.objects.select_for_update().get(pk=origem.id)
         principal = Patient.objects.select_for_update().get(pk=principal.id)
         _travar(origem.loja_id, origem.id, principal.id)
+        _exigir_autorizacao(usuario, origem.loja_id)
         _exigir_restricao(origem, principal, usuario)
         if _limite_atingido(origem.loja_id):
             raise UnificacaoErro(
@@ -788,6 +805,9 @@ def reverter(*, unificacao_id: int, motivo: str, usuario) -> dict:
         principal = Patient.objects.select_for_update().filter(pk=registro.principal_id).first()
         if origem is None or principal is None:
             raise UnificacaoErro("Um dos cadastros não está mais disponível.")
+        if origem.loja_id != principal.loja_id or registro.loja_id not in (None, origem.loja_id):
+            raise UnificacaoErro("Os cadastros precisam ser da mesma clínica.")
+        _exigir_autorizacao(usuario, origem.loja_id, reverter_operacao=True)
         _exigir_restricao(origem, principal, usuario)
         _travar(registro.loja_id, origem.id, principal.id)
         conflitos = _conflitos_reversao(registro, origem, principal)
@@ -898,27 +918,25 @@ def localizar_principal(codigo_ou_id: str, *, origem_id: int, usuario=None):
 
 
 def acesso(user, loja_id) -> dict:
-    """Proprietário e administrador unificam. A reversão pede concessão explícita, salvo o proprietário."""
-    from superadmin.models import Loja, ProfissionalUsuario
+    """Dono da loja ou perfil Administrador nesta loja. O mesmo vínculo das demais funções administrativas.
 
-    from .models import PermissaoUnificacao
+    Não consulta especialidade nem a opção de atuar como profissional.
+    Um administrador numa loja e profissional noutra só unifica onde o perfil é Administrador.
+    """
+    from superadmin.models import Loja, ProfissionalUsuario
 
     superuser = bool(getattr(user, "is_superuser", False))
     loja = Loja.objects.filter(pk=loja_id).only("owner_id").first() if loja_id else None
     proprietario = superuser or bool(loja and loja.owner_id == getattr(user, "id", None))
-    perfil = None
-    if loja_id:
-        perfil = (
-            ProfissionalUsuario.objects.filter(user=user, loja_id=loja_id)
-            .values_list("perfil", flat=True)
-            .first()
-        )
-    admin = perfil == ProfissionalUsuario.PERFIL_ADMINISTRADOR
-    perm = PermissaoUnificacao.objects.filter(loja_id=loja_id, user_id=getattr(user, "id", None)).first() if loja_id else None
-    return {
-        "pode_unificar": proprietario or admin or bool(perm and perm.pode_unificar),
-        "pode_reverter": proprietario or bool(admin and perm and perm.pode_reverter),
-    }
+    admin = False
+    if loja_id and not proprietario:
+        admin = ProfissionalUsuario.objects.filter(
+            user_id=getattr(user, "id", None),
+            loja_id=loja_id,
+            perfil=ProfissionalUsuario.PERFIL_ADMINISTRADOR,
+        ).exists()
+    autorizado = proprietario or admin
+    return {"pode_unificar": autorizado, "pode_reverter": autorizado}
 
 
 def paciente_unificado(paciente_id: int) -> bool:

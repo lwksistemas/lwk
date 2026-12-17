@@ -73,6 +73,9 @@ export interface PacienteCadastroFormProps {
   /** CPF já gravado, para avisar sem impedir a edição dos outros campos. */
   cpfPersistido?: string | null;
   podeUnificar?: boolean;
+  podeReverter?: boolean;
+  unificacaoId?: number | null;
+  onReversaoConcluida?: () => void;
   unificado?: boolean;
   principalCodigo?: string;
   principalNome?: string;

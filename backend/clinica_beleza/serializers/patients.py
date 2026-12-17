@@ -53,6 +53,7 @@ class PatientSerializer(
     principal_nome = serializers.SerializerMethodField()
     principal_telefone = serializers.SerializerMethodField()
     principal_allow_whatsapp = serializers.SerializerMethodField()
+    unificacao_id = serializers.SerializerMethodField()
 
     def apply_tenant_querysets(self):
         # Inclui inativos só para reconhecer o vínculo antigo. A validação descarta.
@@ -102,6 +103,7 @@ class PatientSerializer(
             "observacoes_importacao_original",
             "unificado_em",
             "unificado_em_data",
+            "unificacao_id",
         ]
         extra_kwargs = {
             "nome": {"required": True},
@@ -163,6 +165,21 @@ class PatientSerializer(
     def get_principal_telefone(self, obj):
         principal = self._cadastro_principal(obj)
         return principal.telefone if principal else ""
+
+    def get_unificacao_id(self, obj):
+        if not getattr(obj, "unificado_em_id", None):
+            return None
+        from ..models import UnificacaoCadastro
+
+        return (
+            UnificacaoCadastro.objects.filter(
+                origem_id=obj.pk,
+                situacao=UnificacaoCadastro.SITUACAO_CONCLUIDA,
+            )
+            .order_by("-id")
+            .values_list("id", flat=True)
+            .first()
+        )
 
     def get_principal_allow_whatsapp(self, obj):
         principal = self._cadastro_principal(obj)

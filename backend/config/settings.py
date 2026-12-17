@@ -553,7 +553,7 @@ GOOGLE_CLIENT_ID = config("GOOGLE_CLIENT_ID", default="")
 GOOGLE_CLIENT_SECRET = config("GOOGLE_CLIENT_SECRET", default="")
 FRONTEND_URL = config("FRONTEND_URL", default="https://lwksistemas.com.br")  # Base URL do front (redirect pós-OAuth)
 
-# A tela de unificação sobe antes da primeira operação real. As permissões definitivas não usam esta chave.
+# Desliga a execução inteira numa emergência. A autorização normal é o perfil Administrador da loja.
 UNIFICACAO_EXECUCAO_HABILITADA = False
-# Vazio: com a execução ligada, vale para quem tem a permissão. Produção preenche a trava controlada.
+# Vazio no uso normal. Uma lista aqui só estreita uma restrição emergencial.
 UNIFICACAO_EXECUCAO_RESTRICAO = {}

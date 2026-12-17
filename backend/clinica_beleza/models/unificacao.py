@@ -6,7 +6,7 @@ from core.mixins import LojaIsolationManager, LojaIsolationMixin
 
 
 class PermissaoUnificacao(models.Model):
-    """Quem pode unificar ou reverter, além do proprietário da clínica."""
+    """Registro antigo. A autorização vigente é o perfil Administrador da loja, não esta tabela."""
 
     loja_id = models.IntegerField(db_index=True)
     user_id = models.IntegerField(db_index=True)

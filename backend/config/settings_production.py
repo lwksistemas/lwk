@@ -539,14 +539,10 @@ if not (os.environ.get("MEDIA_API_TOKEN") or "").strip():
 LWK_ENVIRONMENT = os.environ.get("LWK_ENVIRONMENT", "production").strip().lower()
 EVOLUTION_DEDICATED = os.environ.get("EVOLUTION_DEDICATED", "").lower() in ("true", "1", "yes")
 
-# Unificação manual liberada só para o administrador da Clínica Harmonis.
-# Outros usuários e outras lojas continuam bloqueados. Não há lista de pares.
+# Execução ligada. Quem unifica é o dono da loja ou o perfil Administrador dela.
+# A lista fica vazia. Só volte a preenchê-la numa restrição emergencial.
 UNIFICACAO_EXECUCAO_HABILITADA = True
-# Usuário 9, loja 6.
-UNIFICACAO_EXECUCAO_RESTRICAO = {
-    "usuario_ids": [9],
-    "loja_ids": [6],
-}
+UNIFICACAO_EXECUCAO_RESTRICAO = {}
 
 # OpenAPI (drf-spectacular) — /api/schema/ (staff)
 SPECTACULAR_SETTINGS = {

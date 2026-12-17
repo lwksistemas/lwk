@@ -1,4 +1,4 @@
-"""Unificação manual de cadastros. A secretária confirma; o sistema não unifica sozinho."""
+"""Unificação manual de cadastros. Só o administrador da loja confirma ou reverte."""
 
 from rest_framework import status
 from rest_framework.response import Response
@@ -6,8 +6,8 @@ from rest_framework.views import APIView
 
 from tenants.middleware import get_current_loja_id
 
-from .models import PermissaoUnificacao, UnificacaoCadastro
-from .permissions import CLINICA_ADMIN, CLINICA_RECEPCAO
+from .models import UnificacaoCadastro
+from .permissions import CLINICA_ADMIN
 from .unificacao_service import UnificacaoErro, acesso, confirmar, localizar_principal, prever, reverter
 
 
@@ -18,7 +18,7 @@ def _negar(acesso_info, chave):
 
 
 class UnificacaoPreverView(APIView):
-    permission_classes = CLINICA_RECEPCAO
+    permission_classes = CLINICA_ADMIN
 
     def post(self, request):
         info = acesso(request.user, get_current_loja_id())
@@ -38,7 +38,7 @@ class UnificacaoPreverView(APIView):
 
 
 class UnificacaoConfirmarView(APIView):
-    permission_classes = CLINICA_RECEPCAO
+    permission_classes = CLINICA_ADMIN
 
     def post(self, request):
         info = acesso(request.user, get_current_loja_id())
@@ -68,7 +68,7 @@ class UnificacaoConfirmarView(APIView):
 
 
 class UnificacaoHistoricoView(APIView):
-    permission_classes = CLINICA_RECEPCAO
+    permission_classes = CLINICA_ADMIN
 
     def get(self, request):
         info = acesso(request.user, get_current_loja_id())
@@ -98,7 +98,7 @@ class UnificacaoHistoricoView(APIView):
 
 
 class UnificacaoReverterView(APIView):
-    permission_classes = CLINICA_RECEPCAO
+    permission_classes = CLINICA_ADMIN
 
     def post(self, request, pk):
         info = acesso(request.user, get_current_loja_id())
@@ -114,41 +114,18 @@ class UnificacaoReverterView(APIView):
 
 
 class UnificacaoPermissoesView(APIView):
-    """O administrador da clínica concede unificar e, separadamente, reverter."""
+    """Mostra quem já administra a loja. Não concede permissão fora do perfil."""
 
     permission_classes = CLINICA_ADMIN
 
     def get(self, request):
-        loja_id = get_current_loja_id()
-        return Response(_equipe(loja_id))
+        return Response(_equipe(get_current_loja_id()))
 
     def put(self, request):
-        loja_id = get_current_loja_id()
-        if not loja_id:
-            return Response({"detail": "Loja não identificada."}, status=status.HTTP_400_BAD_REQUEST)
-        try:
-            user_id = int(request.data.get("user_id"))
-        except (TypeError, ValueError):
-            return Response({"detail": "Informe o usuário."}, status=status.HTTP_400_BAD_REQUEST)
-        pode_reverter = bool(request.data.get("pode_reverter"))
-        if pode_reverter and not _usuario_e_administrador(user_id, loja_id):
-            return Response(
-                {"detail": "A reversão só pode ser concedida a um administrador da clínica."},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
-        item, _ = PermissaoUnificacao.objects.update_or_create(
-            loja_id=loja_id,
-            user_id=user_id,
-            defaults={
-                "pode_unificar": bool(request.data.get("pode_unificar")),
-                "pode_reverter": pode_reverter,
-            },
+        return Response(
+            {"detail": "A unificação e a reversão acompanham o perfil Administrador desta loja."},
+            status=status.HTTP_400_BAD_REQUEST,
         )
-        return Response({
-            "user_id": item.user_id,
-            "pode_unificar": item.pode_unificar,
-            "pode_reverter": item.pode_reverter,
-        })
 
 
 def _equipe(loja_id):
@@ -156,10 +133,6 @@ def _equipe(loja_id):
 
     if not loja_id:
         return []
-    permissoes = {
-        item.user_id: item
-        for item in PermissaoUnificacao.objects.filter(loja_id=loja_id)
-    }
     loja = Loja.objects.filter(pk=loja_id).only("owner_id").first()
     vistos = set()
     linhas = []
@@ -168,17 +141,15 @@ def _equipe(loja_id):
         if user is None or user.id in vistos:
             return
         vistos.add(user.id)
-        perm = permissoes.get(user.id)
-        fixo = bool(loja and loja.owner_id == user.id) or perfil == ProfissionalUsuario.PERFIL_ADMINISTRADOR
-        administrador = fixo
+        administrador = bool(loja and loja.owner_id == user.id) or perfil == ProfissionalUsuario.PERFIL_ADMINISTRADOR
         linhas.append({
             "user_id": user.id,
             "nome": (user.get_full_name() or user.username or "").strip(),
             "username": user.username,
             "perfil": perfil,
-            "pode_unificar": fixo or bool(perm and perm.pode_unificar),
-            "pode_reverter": bool(loja and loja.owner_id == user.id) or bool(perm and perm.pode_reverter),
-            "unificar_fixo": fixo,
+            "pode_unificar": administrador,
+            "pode_reverter": administrador,
+            "unificar_fixo": True,
             "pode_receber_reversao": administrador,
         })
 
@@ -189,16 +160,3 @@ def _equipe(loja_id):
     for vinculo in ProfissionalUsuario.objects.filter(loja_id=loja_id).select_related("user"):
         acrescentar(vinculo.user, vinculo.perfil or "")
     return linhas
-
-
-def _usuario_e_administrador(user_id: int, loja_id: int) -> bool:
-    from superadmin.models import Loja, ProfissionalUsuario
-
-    loja = Loja.objects.filter(pk=loja_id).only("owner_id").first()
-    if loja and loja.owner_id == user_id:
-        return True
-    return ProfissionalUsuario.objects.filter(
-        user_id=user_id,
-        loja_id=loja_id,
-        perfil=ProfissionalUsuario.PERFIL_ADMINISTRADOR,
-    ).exists()

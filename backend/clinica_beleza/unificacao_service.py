@@ -91,7 +91,8 @@ ORDEM_REGISTROS = (
     "consulta",
     "consultaevolucao",
     "pacientefotoacompanhamento",
-    "retornos",
+    "retornos_isentos",
+    "retornos_com_valor",
     "pagamentos",
     "parcelas",
     "orcamentoconsulta",
@@ -203,8 +204,45 @@ def _relacoes():
         yield rel
 
 
-def _contagens(paciente_id: int) -> dict:
+def _classificar_retornos(paciente_id: int) -> tuple[int, int]:
+    """Mesma leitura do prontuário: isento não tem taxa nem procedimento; com valor mantém a marcação."""
+    from decimal import Decimal
+
     from .models import Consulta
+
+    isentos = 0
+    com_valor = 0
+    consultas = Consulta.objects.filter(
+        patient_id=paciente_id,
+        retorno_gratuito=True,
+    ).select_related("appointment", "appointment__procedure")
+    for consulta in consultas:
+        total = Decimal(str(consulta.valor_consulta or 0))
+        agenda = consulta.appointment
+        if agenda is not None:
+            total += Decimal(str(agenda.valor_total or 0))
+        if total > Decimal("0.009"):
+            com_valor += 1
+        else:
+            isentos += 1
+    return isentos, com_valor
+
+
+def mensagem_bloqueio_lancamento(paciente) -> str:
+    """Cadastro unificado não recebe movimento novo. A transferência usa update() e não passa por aqui."""
+    if paciente is None:
+        return ""
+    paciente_id = paciente if isinstance(paciente, int) else getattr(paciente, "pk", None)
+    if not paciente_id:
+        return ""
+    from .models import Patient
+
+    if Patient.objects.filter(pk=paciente_id, unificado_em_id__isnull=False).exists():
+        return "Este cadastro foi unificado e não recebe novas movimentações."
+    return ""
+
+
+def _contagens(paciente_id: int) -> dict:
     from .models.financeiro import PaymentParcela
 
     mapa = {}
@@ -216,9 +254,15 @@ def _contagens(paciente_id: int) -> dict:
             "quantidade": total,
             "exclusivo": bool(rel.one_to_one),
         }
-    mapa["retornos"] = {
-        "rotulo": "Retornos",
-        "quantidade": Consulta.objects.filter(patient_id=paciente_id, retorno_gratuito=True).count(),
+    isentos, com_valor = _classificar_retornos(paciente_id)
+    mapa["retornos_isentos"] = {
+        "rotulo": "Retornos isentos",
+        "quantidade": isentos,
+        "exclusivo": False,
+    }
+    mapa["retornos_com_valor"] = {
+        "rotulo": "Retornos com valor",
+        "quantidade": com_valor,
         "exclusivo": False,
     }
     pagamentos = _ids_pagamento(paciente_id)

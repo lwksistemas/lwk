@@ -5,6 +5,7 @@ from datetime import timedelta
 from django.utils.dateparse import parse_datetime
 from django.utils.timezone import get_current_timezone, is_naive, make_aware
 from rest_framework import status
+from rest_framework.exceptions import APIException
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
@@ -192,6 +193,8 @@ class AgendaCreateView(APIView):
                 serializer=serializer,
             )
             return Response(AgendaEventSerializer(appointment).data, status=status.HTTP_201_CREATED)
+        except APIException:
+            raise
         except AgendaValidationError as e:
             if "já ocupado" in (e.message or ""):
                 dados = serializer.validated_data

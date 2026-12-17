@@ -17,6 +17,7 @@ import {
   fetchClinicaNomesAgenda,
   fetchClinicaProcedures,
   fetchClinicaSchedulingProfessionals,
+  type AgendaPacienteConsulta,
 } from "@/lib/clinica-beleza-cadastros-api";
 
 export function useAgendaCadastroQueries(isOnline: boolean) {
@@ -83,6 +84,8 @@ export function useAgendaCalendarQueries(
   isOnline: boolean,
   selectedProfessional: string,
   patientId = "",
+  consulta: AgendaPacienteConsulta | null = null,
+  intervaloChave = "",
 ) {
   const horariosQuery = useQuery({
     queryKey: clinicaBelezaQueryKeys.horariosTrabalho(selectedProfessional),
@@ -91,9 +94,14 @@ export function useAgendaCalendarQueries(
   });
 
   const eventsQuery = useQuery({
-    queryKey: clinicaBelezaQueryKeys.agendaEvents(selectedProfessional, patientId),
-    queryFn: () => fetchClinicaAgendaEvents(selectedProfessional, patientId || null),
-    enabled: isOnline,
+    queryKey: clinicaBelezaQueryKeys.agendaEvents(
+      selectedProfessional,
+      patientId,
+      patientId ? intervaloChave : "",
+    ),
+    queryFn: () =>
+      fetchClinicaAgendaEvents(selectedProfessional, patientId || null, patientId ? consulta : null),
+    enabled: isOnline && (!patientId || consulta !== null),
     staleTime: patientId ? 0 : Infinity,
     refetchOnWindowFocus: false,
     refetchOnMount: patientId ? "always" : false,
@@ -141,6 +149,7 @@ export function useAgendaRefresh(
   selectedProfessional: string,
   loadOffline: () => Promise<void>,
   patientId = "",
+  intervaloChave = "",
 ) {
   const queryClient = useQueryClient();
 
@@ -161,7 +170,11 @@ export function useAgendaRefresh(
         queryKey: clinicaBelezaQueryKeys.horariosTrabalho(selectedProfessional),
       }),
       queryClient.refetchQueries({
-        queryKey: clinicaBelezaQueryKeys.agendaEvents(selectedProfessional, patientId),
+        queryKey: clinicaBelezaQueryKeys.agendaEvents(
+          selectedProfessional,
+          patientId,
+          patientId ? intervaloChave : "",
+        ),
       }),
       patientId
         ? Promise.resolve()
@@ -169,14 +182,18 @@ export function useAgendaRefresh(
             queryKey: clinicaBelezaQueryKeys.agendaBloqueios(selectedProfessional),
           }),
     ]);
-  }, [isOnline, loadOffline, patientId, queryClient, selectedProfessional]);
+  }, [intervaloChave, isOnline, loadOffline, patientId, queryClient, selectedProfessional]);
 
   const recarregarEventos = useCallback(async () => {
     if (!isOnline) return;
     await queryClient.refetchQueries({
-      queryKey: clinicaBelezaQueryKeys.agendaEvents(selectedProfessional, patientId),
+      queryKey: clinicaBelezaQueryKeys.agendaEvents(
+        selectedProfessional,
+        patientId,
+        patientId ? intervaloChave : "",
+      ),
     });
-  }, [isOnline, patientId, queryClient, selectedProfessional]);
+  }, [intervaloChave, isOnline, patientId, queryClient, selectedProfessional]);
 
   const setPatients = useCallback(
     (updater: ClinicaPatient[] | ((prev: ClinicaPatient[]) => ClinicaPatient[])) => {

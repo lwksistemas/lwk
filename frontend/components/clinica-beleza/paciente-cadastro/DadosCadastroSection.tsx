@@ -13,6 +13,14 @@ export type EnderecoImportado = {
   divergencias?: string[];
 };
 
+export type HistoricoCadastro = {
+  codigo?: string;
+  id_sistema_anterior?: string;
+  data_cadastro_original?: string;
+  tipo_registro_original?: string;
+  situacao?: string;
+};
+
 export type DadosCadastro = {
   codigo?: string;
   origem?: string;
@@ -29,6 +37,8 @@ export type DadosCadastro = {
   cpf_dispensa_em?: string;
   cpf_dispensa_usuario?: string;
   endereco_importado?: EnderecoImportado;
+  historico_cadastros?: HistoricoCadastro[];
+  primeiro_cadastro?: string;
 };
 
 function Linha({ rotulo, valor }: { rotulo: string; valor?: string }) {
@@ -90,6 +100,52 @@ export function DadosCadastroSection({
             <Linha rotulo="Dispensa registrada por" valor={dados.cpf_dispensa_usuario} />
             <Linha rotulo="Dispensa em" valor={dados.cpf_dispensa_em} />
           </div>
+          {dados.historico_cadastros && dados.historico_cadastros.length > 0 ? (
+            <div className="space-y-2">
+              <p className="text-sm font-semibold text-gray-800 dark:text-gray-100">
+                Histórico de cadastros anteriores
+              </p>
+              {dados.primeiro_cadastro ? (
+                <p className="text-sm text-gray-700 dark:text-gray-200">
+                  Primeiro cadastro conhecido: {dados.primeiro_cadastro}
+                </p>
+              ) : null}
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm">
+                  <thead>
+                    <tr className="text-left text-[11px] uppercase tracking-wide text-gray-500">
+                      <th className="py-1 pr-3 font-medium">Código na LWK</th>
+                      <th className="py-1 pr-3 font-medium">Sistema anterior</th>
+                      <th className="py-1 pr-3 font-medium">Cadastro original</th>
+                      <th className="py-1 pr-3 font-medium">Tipo original</th>
+                      <th className="py-1 font-medium">Situação</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {dados.historico_cadastros.map((linha) => (
+                      <tr key={`${linha.codigo}-${linha.situacao}`} className="border-t border-gray-100 dark:border-neutral-800">
+                        <td className="py-1.5 pr-3">{linha.codigo || "—"}</td>
+                        <td className="py-1.5 pr-3">{linha.id_sistema_anterior || "—"}</td>
+                        <td className="py-1.5 pr-3">{linha.data_cadastro_original || "—"}</td>
+                        <td className="py-1.5 pr-3">{linha.tipo_registro_original || "—"}</td>
+                        <td className="py-1.5">
+                          <span
+                            className={
+                              linha.situacao === "Unificado"
+                                ? "font-medium text-orange-700 dark:text-orange-300"
+                                : "font-medium text-gray-800 dark:text-gray-100"
+                            }
+                          >
+                            {linha.situacao || "—"}
+                          </span>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          ) : null}
           {dados.importado && (dados.ultima_compra_valor || dados.ticket_medio) ? (
             <p className="text-xs text-gray-500 dark:text-gray-400">
               Valores históricos da importação. Não entram no financeiro da LWK.

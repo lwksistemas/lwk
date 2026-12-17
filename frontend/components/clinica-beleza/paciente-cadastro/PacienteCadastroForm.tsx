@@ -28,6 +28,13 @@ import type { PacienteCadastroFormProps } from "./paciente-cadastro-types";
 export type { PacienteFormState, PacienteCadastroFormProps } from "./paciente-cadastro-types";
 export { PACIENTE_EMPTY_FORM } from "./paciente-cadastro-types";
 
+function dataUnificacao(iso?: string): string {
+  if (!iso) return "";
+  const data = new Date(iso);
+  if (Number.isNaN(data.getTime())) return "";
+  return data.toLocaleDateString("pt-BR");
+}
+
 export function PacienteCadastroForm({
   editing,
   form,
@@ -65,6 +72,8 @@ export function PacienteCadastroForm({
   podeUnificar = false,
   unificado = false,
   principalCodigo = "",
+  principalNome = "",
+  unificadoEm = "",
   onAbrirPrincipal,
   onUnificacaoConcluida,
 }: PacienteCadastroFormProps) {
@@ -134,15 +143,19 @@ export function PacienteCadastroForm({
                     ) : null}
                     <span
                       className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium ${
-                        patientActive
-                          ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300"
-                          : "bg-gray-100 text-gray-600 dark:bg-neutral-800 dark:text-gray-300"
+                        unificado
+                          ? "bg-orange-50 text-orange-700 dark:bg-orange-900/30 dark:text-orange-300"
+                          : patientActive
+                            ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300"
+                            : "bg-gray-100 text-gray-600 dark:bg-neutral-800 dark:text-gray-300"
                       }`}
                     >
                       <span
-                        className={`w-1.5 h-1.5 rounded-full ${patientActive ? "bg-emerald-500" : "bg-gray-400"}`}
+                        className={`w-1.5 h-1.5 rounded-full ${
+                          unificado ? "bg-orange-500" : patientActive ? "bg-emerald-500" : "bg-gray-400"
+                        }`}
                       />
-                      {patientActive ? "Cliente ativo" : "Arquivado"}
+                      {unificado ? "Unificado" : patientActive ? "Cliente ativo" : "Arquivado"}
                     </span>
                   </div>
                   <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5 flex flex-wrap gap-x-3 gap-y-0.5">
@@ -196,7 +209,11 @@ export function PacienteCadastroForm({
         <ClinicaBelezaPanel className="p-4 md:p-5 lg:p-6 shrink-0">
           {unificado ? (
             <div className="mb-4 rounded-lg border border-orange-200 bg-orange-50 px-3 py-2.5 text-sm text-orange-900 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
-              <span>Este cadastro foi unificado ao cliente {principalCodigo}.</span>
+              <div>
+                <p>Este cadastro foi unificado ao {principalCodigo}.</p>
+                {principalNome ? <p className="font-medium">{principalNome}</p> : null}
+                {dataUnificacao(unificadoEm) ? <p>Unificado em {dataUnificacao(unificadoEm)}</p> : null}
+              </div>
               {onAbrirPrincipal ? (
                 <button type="button" onClick={onAbrirPrincipal} className="font-medium underline text-left">
                   Abrir cadastro principal

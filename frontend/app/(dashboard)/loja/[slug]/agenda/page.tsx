@@ -12,7 +12,7 @@ import type { AgendaEventData } from "@/lib/clinica-beleza-agenda-types";
 import type { BloqueioSelecionado } from "@/lib/bloqueio-serie";
 import { useAgendaMutations } from "@/hooks/useAgendaMutations";
 import { ClinicaBelezaStandardPageHeader } from "@/components/clinica-beleza/ClinicaBelezaPageHeaderContext";
-import { searchClinicaPatients } from "@/lib/clinica-beleza-cadastros-api";
+import { searchClinicaPatients, type AgendaPacienteConsulta } from "@/lib/clinica-beleza-cadastros-api";
 import { useClinicaBelezaDark } from "@/hooks/useClinicaBelezaDark";
 import { useAgendaData } from "@/hooks/clinica-beleza/useAgendaData";
 import { useAgendaCalendarConfig } from "@/hooks/clinica-beleza/useAgendaCalendarConfig";
@@ -23,6 +23,50 @@ import { AgendaPageHeaderActions } from "./components/AgendaPageHeaderActions";
 import { AgendaPageModals } from "./components/AgendaPageModals";
 import { AgendaConfigModals } from "@/components/clinica-beleza/consultas/AgendaConfigModals";
 import { useConsultasAgendaModals } from "@/components/clinica-beleza/consultas-page/useConsultasPage";
+
+type PeriodoCliente = "todos" | "mes" | "mes_passado" | "90" | "personalizado";
+
+const PERIODOS_CLIENTE: { id: PeriodoCliente; rotulo: string }[] = [
+  { id: "todos", rotulo: "Todo o histórico" },
+  { id: "mes", rotulo: "Mês atual" },
+  { id: "mes_passado", rotulo: "Mês passado" },
+  { id: "90", rotulo: "Últimos 90 dias" },
+  { id: "personalizado", rotulo: "Personalizado" },
+];
+
+function diaIso(data: Date): string {
+  const mes = String(data.getMonth() + 1).padStart(2, "0");
+  const dia = String(data.getDate()).padStart(2, "0");
+  return `${data.getFullYear()}-${mes}-${dia}`;
+}
+
+function consultaDoPeriodo(periodo: PeriodoCliente, inicio: string, fim: string): AgendaPacienteConsulta | null {
+  const hoje = new Date();
+  if (periodo === "todos") return { modo: "todos" };
+  if (periodo === "mes") {
+    return {
+      modo: "intervalo",
+      start: diaIso(new Date(hoje.getFullYear(), hoje.getMonth(), 1)),
+      end: diaIso(new Date(hoje.getFullYear(), hoje.getMonth() + 1, 0)),
+    };
+  }
+  if (periodo === "mes_passado") {
+    return {
+      modo: "intervalo",
+      start: diaIso(new Date(hoje.getFullYear(), hoje.getMonth() - 1, 1)),
+      end: diaIso(new Date(hoje.getFullYear(), hoje.getMonth(), 0)),
+    };
+  }
+  if (periodo === "90") {
+    return {
+      modo: "intervalo",
+      start: diaIso(new Date(hoje.getFullYear(), hoje.getMonth(), hoje.getDate() - 90)),
+      end: diaIso(hoje),
+    };
+  }
+  if (!inicio || !fim || fim < inicio) return null;
+  return { modo: "intervalo", start: inicio, end: fim };
+}
 
 export default function AgendaPage() {
   const params = useParams();
@@ -50,6 +94,14 @@ export default function AgendaPage() {
 
   const isMutatingRef = useRef(false);
   const isDraggingRef = useRef(false);
+  const [periodoCliente, setPeriodoCliente] = useState<PeriodoCliente>("todos");
+  const [inicioPeriodo, setInicioPeriodo] = useState("");
+  const [fimPeriodo, setFimPeriodo] = useState("");
+  const consultaPaciente = useMemo(
+    () => (pacienteIdFiltro ? consultaDoPeriodo(periodoCliente, inicioPeriodo, fimPeriodo) : null),
+    [fimPeriodo, inicioPeriodo, pacienteIdFiltro, periodoCliente],
+  );
+  const periodoIncompleto = Boolean(pacienteIdFiltro && periodoCliente === "personalizado" && !consultaPaciente);
 
   const {
     eventos,
@@ -66,7 +118,8 @@ export default function AgendaPage() {
     bloqueios,
     carregarDados,
     recarregarEventos,
-  } = useAgendaData(selectedProfessional, pacienteIdFiltro);
+    buscandoEventos,
+  } = useAgendaData(selectedProfessional, pacienteIdFiltro, consultaPaciente);
 
   const eventosVisiveis = useMemo(() => {
     if (!pacienteIdFiltro) return eventos;
@@ -215,6 +268,57 @@ export default function AgendaPage() {
       />
 
       <div className="flex min-h-0 min-w-0 flex-1 flex-col p-2 sm:p-4 lg:p-6 pb-[max(5.5rem,calc(env(safe-area-inset-bottom)+4.5rem))] sm:pb-4 lg:pb-6">
+        {pacienteIdFiltro ? (
+          <div className="mb-3 flex flex-col gap-2">
+            <div className="flex flex-wrap gap-2">
+              {PERIODOS_CLIENTE.map((opcao) => {
+                const ativo = periodoCliente === opcao.id;
+                return (
+                  <button
+                    key={opcao.id}
+                    type="button"
+                    onClick={() => setPeriodoCliente(opcao.id)}
+                    className={`rounded-full px-3 py-1 text-xs font-medium ${
+                      ativo
+                        ? "text-white"
+                        : "border border-gray-200 bg-white text-gray-700 dark:border-neutral-700 dark:bg-neutral-900 dark:text-gray-200"
+                    }`}
+                    style={ativo ? { backgroundColor: "var(--cb-primary, #8B3D52)" } : undefined}
+                  >
+                    {opcao.rotulo}
+                  </button>
+                );
+              })}
+            </div>
+            {periodoCliente === "personalizado" ? (
+              <div className="flex flex-wrap items-center gap-2 text-sm">
+                <input
+                  type="date"
+                  value={inicioPeriodo}
+                  onChange={(evento) => setInicioPeriodo(evento.target.value)}
+                  className="rounded-lg border border-gray-200 bg-white px-2 py-1 dark:border-neutral-700 dark:bg-neutral-900"
+                  aria-label="Data inicial"
+                />
+                <input
+                  type="date"
+                  value={fimPeriodo}
+                  onChange={(evento) => setFimPeriodo(evento.target.value)}
+                  className="rounded-lg border border-gray-200 bg-white px-2 py-1 dark:border-neutral-700 dark:bg-neutral-900"
+                  aria-label="Data final"
+                />
+              </div>
+            ) : null}
+            <p className="text-sm text-gray-600 dark:text-gray-300">
+              {periodoIncompleto
+                ? fimPeriodo && inicioPeriodo && fimPeriodo < inicioPeriodo
+                  ? "A data final é anterior à inicial."
+                  : "Informe as duas datas do período."
+                : buscandoEventos
+                  ? "Buscando agendamentos..."
+                  : `${eventosVisiveis.length} agendamento${eventosVisiveis.length === 1 ? "" : "s"} encontrado${eventosVisiveis.length === 1 ? "" : "s"}.`}
+            </p>
+          </div>
+        ) : null}
         <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 shadow-sm overflow-hidden">
           <AgendaCalendarSection
             modoAgenda={modoAgenda}

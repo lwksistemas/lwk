@@ -40,18 +40,12 @@ class AgendaView(APIView):
             or request.query_params.get("paciente")
             or ""
         ).strip()
-        if patient_raw.isdigit():
-            qs = qs.filter(patient_id=int(patient_raw))
+        patient_id = int(patient_raw) if patient_raw.isdigit() else None
+        if patient_id:
+            qs = qs.filter(patient_id=patient_id)
         start_raw = request.query_params.get("start")
         end_raw = request.query_params.get("end")
-        if start_raw:
-            qs = qs.filter(date__gte=start_raw)
-        if end_raw:
-            qs = qs.filter(date__lte=end_raw)
-
-        # Evita payload enorme: janela máx. ~6 meses; sem params → 90 dias para trás e para frente.
-        # (Antes só 7 dias para trás: o histórico sumia ao olhar outubro/setembro na grade.)
-        max_span_days = 186
+        periodo = (request.query_params.get("periodo") or "").strip()
 
         def _bound_date(raw: str):
             dt = parse_datetime(raw)
@@ -59,20 +53,41 @@ class AgendaView(APIView):
                 return timezone.localtime(dt).date() if timezone.is_aware(dt) else dt.date()
             return parse_date(raw[:10] if len(raw) >= 10 else raw)
 
-        if start_raw and end_raw:
+        # A grade da clínica mantém o teto de ~6 meses e, sem datas, os 90 dias.
+        # A visão de um cliente pode pedir o histórico inteiro ou um período próprio.
+        if patient_id and periodo == "todos":
+            pass
+        elif patient_id and start_raw and end_raw:
             start_d = _bound_date(start_raw)
             end_d = _bound_date(end_raw)
-            if start_d and end_d and (end_d - start_d).days > max_span_days:
+            if not start_d or not end_d:
+                return Response({"error": "Período inválido."}, status=status.HTTP_400_BAD_REQUEST)
+            if end_d < start_d:
                 return Response(
-                    {"error": f"Intervalo máximo da agenda: {max_span_days} dias."},
+                    {"error": "A data final é anterior à inicial."},
                     status=status.HTTP_400_BAD_REQUEST,
                 )
-        elif not start_raw and not end_raw:
-            agora = timezone.now()
-            qs = qs.filter(
-                date__gte=agora - timedelta(days=90),
-                date__lte=agora + timedelta(days=90),
-            )
+            qs = qs.filter(date__date__gte=start_d, date__date__lte=end_d)
+        else:
+            if start_raw:
+                qs = qs.filter(date__gte=start_raw)
+            if end_raw:
+                qs = qs.filter(date__lte=end_raw)
+            max_span_days = 186
+            if start_raw and end_raw:
+                start_d = _bound_date(start_raw)
+                end_d = _bound_date(end_raw)
+                if start_d and end_d and (end_d - start_d).days > max_span_days:
+                    return Response(
+                        {"error": f"Intervalo máximo da agenda: {max_span_days} dias."},
+                        status=status.HTTP_400_BAD_REQUEST,
+                    )
+            elif not start_raw and not end_raw:
+                agora = timezone.now()
+                qs = qs.filter(
+                    date__gte=agora - timedelta(days=90),
+                    date__lte=agora + timedelta(days=90),
+                )
         scope = resolve_agenda_professional_scope(request)
         if scope is None and (p := request.query_params.get("professional")):
             qs = qs.filter(professional_id=p)

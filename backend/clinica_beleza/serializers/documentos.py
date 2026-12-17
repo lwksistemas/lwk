@@ -326,6 +326,7 @@ class ProntuarioSectionSerializer(serializers.Serializer):
             "cadastro_origem_codigo": (
                 formatar_codigo_cliente(anamnese.cadastro_origem_id) if anamnese.cadastro_origem_id else ""
             ),
+            "codigo_cadastro": formatar_codigo_cliente(anamnese.patient_id),
         }
 
     def get_receituario(self, obj):

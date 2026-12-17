@@ -46,6 +46,10 @@ export function PacienteAcoesMenu({
   const menuRef = useRef<HTMLDivElement>(null);
   const ativo = entityActive(patient);
   const telefone = entityPhone(patient);
+  const unificado = patient.situacao_cadastro === "unificado";
+  const mostrarWhatsApp = unificado
+    ? Boolean(patient.principal_id || patient.unificado_em)
+    : Boolean(telefone);
 
   const updatePosition = () => {
     const btn = btnRef.current;
@@ -127,7 +131,7 @@ export function PacienteAcoesMenu({
             {podeVerFinanceiro
               ? item("financeiro", "Ver financeiro", <Wallet size={14} />)
               : null}
-            {telefone
+            {mostrarWhatsApp
               ? item("whatsapp", "Abrir WhatsApp", <MessageCircle size={14} />)
               : null}
             {ativo

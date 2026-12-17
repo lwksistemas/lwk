@@ -36,6 +36,13 @@ import type { Patient } from "./lib/paciente-form-utils";
 import type { ConvenioItem } from "@/lib/clinica-beleza-api";
 import { conveniosAtivos, ordenarConveniosComParticularPrimeiro } from "@/lib/convenio-precos";
 
+function destinoDoAtalho(patient: Patient): number | null {
+  if (patient.situacao_cadastro === "unificado") {
+    return patient.principal_id || patient.unificado_em || null;
+  }
+  return patient.id;
+}
+
 type SituacaoClientes = "com_consulta" | "ativos" | "inativos" | "unificados" | "todos";
 type IndicadorFiltro = "total" | "novos" | "aniversariantes" | "incompletos" | null;
 
@@ -177,7 +184,30 @@ export function PacientesPageContent() {
   });
 
   const patientId = formState.editing?.id ?? (editIdParam ? Number(editIdParam) : null);
+  const destinoAtalho = formState.editing ? destinoDoAtalho(formState.editing) : patientId;
   const podeAbrirProntuario = Boolean(meLoaded && podeVerConsulta && patientId && patientId > 0);
+
+  const abrirWhatsAppDoCadastro = (patient: Patient) => {
+    if (patient.situacao_cadastro === "unificado") {
+      if (!patient.principal_allow_whatsapp) {
+        toast.warning("O cadastro principal não autorizou comunicação por WhatsApp.");
+        return;
+      }
+      const autorizado = telefoneParaWhatsApp(patient.principal_telefone || "");
+      if (!autorizado) {
+        toast.warning("O cadastro principal não tem telefone para WhatsApp.");
+        return;
+      }
+      window.open(`https://wa.me/${autorizado}`, "_blank", "noopener,noreferrer");
+      return;
+    }
+    const wa = telefoneParaWhatsApp(entityPhone(patient));
+    if (!wa) {
+      toast.warning("Cliente sem telefone cadastrado.");
+      return;
+    }
+    window.open(`https://wa.me/${wa}`, "_blank", "noopener,noreferrer");
+  };
 
   const aplicarIndicador = (tipo: Exclude<IndicadorFiltro, null>) => {
     if (indicadorAtivo === tipo) {
@@ -200,25 +230,24 @@ export function PacientesPageContent() {
       abrirEditar(id);
       return;
     }
+    const destino = destinoDoAtalho(patient);
     if (action === "prontuario") {
-      router.push(buildProntuarioPacientePath(slug, id));
+      if (!destino) return;
+      router.push(buildProntuarioPacientePath(slug, destino));
       return;
     }
     if (action === "agendamentos") {
-      router.push(buildAgendaPacientePath(slug, id));
+      if (!destino) return;
+      router.push(buildAgendaPacientePath(slug, destino));
       return;
     }
     if (action === "financeiro") {
-      router.push(buildProntuarioFinanceiroPath(slug, id));
+      if (!destino) return;
+      router.push(buildProntuarioFinanceiroPath(slug, destino));
       return;
     }
     if (action === "whatsapp") {
-      const wa = telefoneParaWhatsApp(entityPhone(patient));
-      if (!wa) {
-        toast.warning("Cliente sem telefone cadastrado.");
-        return;
-      }
-      window.open(`https://wa.me/${wa}`, "_blank", "noopener,noreferrer");
+      abrirWhatsAppDoCadastro(patient);
       return;
     }
     if (action === "arquivar") {
@@ -281,23 +310,28 @@ export function PacientesPageContent() {
             patientId={patientId}
             dirty={formState.dirty}
             onVerProntuario={
-              podeAbrirProntuario
-                ? () => router.push(buildProntuarioPacientePath(slug, patientId as number))
+              podeAbrirProntuario && destinoAtalho
+                ? () => router.push(buildProntuarioPacientePath(slug, destinoAtalho))
                 : undefined
             }
             onVerAgendamentos={
-              patientId && patientId > 0
-                ? () => router.push(buildAgendaPacientePath(slug, patientId as number))
+              destinoAtalho
+                ? () => router.push(buildAgendaPacientePath(slug, destinoAtalho))
                 : undefined
             }
             onVerFinanceiro={
-              patientId && patientId > 0 && podeVerFinanceiro
-                ? () => router.push(buildProntuarioFinanceiroPath(slug, patientId as number))
+              destinoAtalho && podeVerFinanceiro
+                ? () => router.push(buildProntuarioFinanceiroPath(slug, destinoAtalho))
                 : undefined
             }
             onAbrirWhatsApp={
-              patientId && patientId > 0 && formState.form.phone.trim()
+              formState.editing &&
+              (formState.editing.situacao_cadastro === "unificado" || formState.form.phone.trim())
                 ? () => {
+                    if (formState.editing?.situacao_cadastro === "unificado") {
+                      abrirWhatsAppDoCadastro(formState.editing);
+                      return;
+                    }
                     const wa = telefoneParaWhatsApp(formState.form.phone);
                     if (wa) window.open(`https://wa.me/${wa}`, "_blank", "noopener,noreferrer");
                   }
@@ -314,6 +348,8 @@ export function PacientesPageContent() {
             podeUnificar={formState.podeUnificar}
             unificado={formState.editing?.situacao_cadastro === "unificado"}
             principalCodigo={formState.editing?.principal_codigo || ""}
+            principalNome={formState.editing?.principal_nome || ""}
+            unificadoEm={formState.editing?.unificado_em_data || ""}
             onAbrirPrincipal={
               formState.editing?.principal_id || formState.editing?.unificado_em
                 ? () => abrirEditar((formState.editing?.principal_id || formState.editing?.unificado_em) as number)

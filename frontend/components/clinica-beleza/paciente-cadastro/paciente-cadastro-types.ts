@@ -75,6 +75,8 @@ export interface PacienteCadastroFormProps {
   podeUnificar?: boolean;
   unificado?: boolean;
   principalCodigo?: string;
+  principalNome?: string;
+  unificadoEm?: string;
   onAbrirPrincipal?: () => void;
   onUnificacaoConcluida?: (principalId: number) => void;
 }

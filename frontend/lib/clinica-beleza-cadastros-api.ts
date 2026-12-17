@@ -33,8 +33,10 @@ export const clinicaBelezaQueryKeys = {
   patientSearch: (q: string) => ["clinica-beleza", "patients-search", q] as const,
   historicoPaciente: (patientId: number) => ["clinica-beleza", "historico-paciente", patientId] as const,
   agendaPatients: () => ["clinica-beleza", "patients", "agenda"] as const,
-  agendaEvents: (professionalId: string, patientId = "") =>
-    ["clinica-beleza", "agenda-events", professionalId, patientId] as const,
+  agendaEvents: (professionalId: string, patientId = "", intervalo = "") =>
+    patientId && intervalo
+      ? (["clinica-beleza", "agenda-events", professionalId, patientId, intervalo] as const)
+      : (["clinica-beleza", "agenda-events", professionalId, patientId] as const),
   agendaBloqueios: (professionalId: string) => ["clinica-beleza", "agenda-bloqueios", professionalId] as const,
   horariosTrabalho: (professionalId: string) => ["clinica-beleza", "horarios-trabalho", professionalId] as const,
 };
@@ -115,24 +117,25 @@ export function syncAgendaFetchRangeToVisible(visibleStart: string, visibleEnd: 
   return true;
 }
 
+export type AgendaPacienteConsulta =
+  | { modo: "todos" }
+  | { modo: "intervalo"; start: string; end: string };
+
 export async function fetchClinicaAgendaEvents(
   professionalId: string,
   patientId?: string | number | null,
+  consulta?: AgendaPacienteConsulta | null,
 ): Promise<AgendaEventData[]> {
   const params = new URLSearchParams();
   const paciente = patientId != null && String(patientId).trim() !== "" ? String(patientId).trim() : "";
   if (paciente) {
-    // Visão do cliente: janela ampla (passado + futuro) sem depender da grade visível.
-    const agora = new Date();
-    params.set(
-      "start",
-      ymdLocal(new Date(agora.getFullYear(), agora.getMonth(), agora.getDate() - 90)),
-    );
-    params.set(
-      "end",
-      ymdLocal(new Date(agora.getFullYear(), agora.getMonth(), agora.getDate() + 90)),
-    );
     params.set("patient", paciente);
+    if (!consulta || consulta.modo === "todos") {
+      params.set("periodo", "todos");
+    } else {
+      params.set("start", consulta.start);
+      params.set("end", consulta.end);
+    }
   } else {
     params.set("start", agendaFetchRange.start);
     params.set("end", agendaFetchRange.end);

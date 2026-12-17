@@ -22,7 +22,7 @@ from ..cpf_paciente import (
 )
 from ..codigo_cliente import formatar_codigo_cliente
 from ..unificacao_service import principal_ativo_id
-from ..dados_cadastro import montar_dados_cadastro
+from ..dados_cadastro import historico_cadastros, montar_dados_cadastro
 from ..models import Convenio, Patient, PatientAnamnese
 
 
@@ -50,6 +50,9 @@ class PatientSerializer(
     situacao_cadastro = serializers.SerializerMethodField()
     principal_codigo = serializers.SerializerMethodField()
     principal_id = serializers.SerializerMethodField()
+    principal_nome = serializers.SerializerMethodField()
+    principal_telefone = serializers.SerializerMethodField()
+    principal_allow_whatsapp = serializers.SerializerMethodField()
 
     def apply_tenant_querysets(self):
         # Inclui inativos só para reconhecer o vínculo antigo. A validação descarta.
@@ -141,6 +144,32 @@ class PatientSerializer(
             return ""
         return formatar_codigo_cliente(destino)
 
+    def _cadastro_principal(self, obj):
+        destino = self.get_principal_id(obj)
+        if not destino:
+            return None
+        cache = getattr(self, "_principais_cache", None)
+        if cache is None:
+            cache = {}
+            self._principais_cache = cache
+        if destino not in cache:
+            cache[destino] = Patient.objects.filter(pk=destino).only("nome", "telefone", "allow_whatsapp").first()
+        return cache[destino]
+
+    def get_principal_nome(self, obj):
+        principal = self._cadastro_principal(obj)
+        return principal.nome if principal else ""
+
+    def get_principal_telefone(self, obj):
+        principal = self._cadastro_principal(obj)
+        return principal.telefone if principal else ""
+
+    def get_principal_allow_whatsapp(self, obj):
+        principal = self._cadastro_principal(obj)
+        if principal is None:
+            return None
+        return bool(principal.allow_whatsapp)
+
     def get_codigo(self, obj):
         if not getattr(obj, "pk", None):
             return ""
@@ -149,7 +178,13 @@ class PatientSerializer(
     def get_dados_cadastro(self, obj):
         if not getattr(obj, "pk", None):
             return None
-        return montar_dados_cadastro(obj)
+        dados = montar_dados_cadastro(obj)
+        historico = historico_cadastros(obj)
+        if historico.get("linhas"):
+            dados["historico_cadastros"] = historico["linhas"]
+        if historico.get("primeiro_cadastro"):
+            dados["primeiro_cadastro"] = historico["primeiro_cadastro"]
+        return dados
 
     def validate_cpf(self, value):
         digitos = somente_digitos_documento(value)

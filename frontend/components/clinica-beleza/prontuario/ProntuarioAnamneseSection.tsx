@@ -6,9 +6,15 @@ import { ClinicaBelezaPanel } from "@/components/clinica-beleza/ClinicaBelezaPag
 import type { ProntuarioAnamneseItem } from "@/lib/clinica-beleza-api";
 import {
   extractAnamneseDisplayFields,
-  formatProntuarioDate,
   tipoAlertaAlergia,
 } from "./prontuario-utils";
+
+function dataCriacao(iso: string | null): string {
+  if (!iso) return "—";
+  const data = new Date(iso);
+  if (Number.isNaN(data.getTime())) return "—";
+  return data.toLocaleDateString("pt-BR");
+}
 
 interface ProntuarioAnamneseSectionProps {
   anamneses: ProntuarioAnamneseItem[];
@@ -21,20 +27,11 @@ function FichaAnamnese({ anamnese }: { anamnese: ProntuarioAnamneseItem }) {
   const fieldsCompletos = extractAnamneseDisplayFields(anamnese, { incluirVazios: true });
   const alertaAlergia = tipoAlertaAlergia(anamnese.alergias);
   const condicoes = String(anamnese.condicoes_clinicas || "").trim();
-  const dataRef = anamnese.updated_at || anamnese.created_at;
   const situacao = anamnese.situacao_preenchimento || "Em branco";
-  const numero =
-    anamnese.consulta_numero || (anamnese.consulta_id ? String(anamnese.consulta_id) : "");
-
-  if (fieldsResumo.length === 0 && situacao === "Em branco") {
-    return (
-      <ClinicaBelezaPanel className="p-12 text-center text-sm text-gray-500 dark:text-gray-400">
-        Anamnese sem dados preenchidos.
-      </ClinicaBelezaPanel>
-    );
-  }
-
+  const historica = Boolean(anamnese.cadastro_origem_codigo);
+  const codigoOrigem = historica ? anamnese.cadastro_origem_codigo : anamnese.codigo_cadastro;
   const camposExibidos = completo ? fieldsCompletos : fieldsResumo.slice(0, 4);
+  const criadaEm = dataCriacao(anamnese.created_at);
 
   return (
     <article className="rounded-2xl border border-gray-200/90 bg-white p-4 shadow-sm dark:border-neutral-800 dark:bg-neutral-900 sm:p-5">
@@ -42,19 +39,28 @@ function FichaAnamnese({ anamnese }: { anamnese: ProntuarioAnamneseItem }) {
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
               <h3 className="text-sm font-semibold text-gray-900 dark:text-gray-50">
-                {anamnese.cadastro_origem_codigo
-                  ? `Anamnese preservada do cliente ${anamnese.cadastro_origem_codigo}`
-                  : anamnese.tipo_ficha || "Ficha clínica"}
+                Anamnese {anamnese.id}
               </h3>
+              <span
+                className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${
+                  historica
+                    ? "bg-orange-50 text-orange-700 dark:bg-orange-900/30 dark:text-orange-300"
+                    : "bg-emerald-50 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300"
+                }`}
+              >
+                {historica ? "Histórica" : "Atual"}
+              </span>
               <span className="rounded-full bg-gray-100 px-2 py-0.5 text-[11px] font-semibold text-gray-700 dark:bg-neutral-800 dark:text-gray-200">
                 {situacao}
               </span>
             </div>
             <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
-              {dataRef ? formatProntuarioDate(dataRef) : "—"}
-              {anamnese.updated_at ? " · Atualizada" : " · Registrada"}
+              Criada em {criadaEm}
+              {codigoOrigem ? ` · Origem ${codigoOrigem}` : ""}
               {anamnese.professional_name ? ` · ${anamnese.professional_name}` : ""}
-              {numero ? ` · Atendimento #${numero}` : ""}
+            </p>
+            <p className="mt-1 text-xs text-orange-800 dark:text-orange-200">
+              Ficha histórica preservada para consulta. A edição da anamnese atual não altera a ficha histórica.
             </p>
           </div>
           <button
@@ -101,6 +107,9 @@ function FichaAnamnese({ anamnese }: { anamnese: ProntuarioAnamneseItem }) {
           </div>
         )}
 
+        {fieldsResumo.length === 0 && !completo ? (
+          <p className="mt-4 text-sm italic text-gray-400 dark:text-gray-500">Sem respostas registradas.</p>
+        ) : null}
         <div className="mt-4 space-y-4">
           {camposExibidos.map(({ label, value, vazio }) => (
             <div key={label}>

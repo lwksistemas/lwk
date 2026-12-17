@@ -485,8 +485,15 @@ class UnificacaoCadastroTest(ClinicaBelezaIntegrationTestCase):
         )
         pagamentos_antes = Payment.objects.count()
         parcelas_antes = PaymentParcela.objects.count()
+        consulta_principal.retorno_gratuito = True
+        consulta_principal.valor_consulta = Decimal("10.00")
+        consulta_principal.save(update_fields=["retorno_gratuito", "valor_consulta"])
 
         previa = prever(origem.id, principal.id)
+        isentos = next(item for item in previa["registros"] if item["chave"] == "retornos_isentos")
+        com_valor = next(item for item in previa["registros"] if item["chave"] == "retornos_com_valor")
+        self.assertEqual((isentos["origem"], isentos["principal"], isentos["apos"]), (1, 0, 1))
+        self.assertEqual((com_valor["origem"], com_valor["principal"], com_valor["apos"]), (0, 1, 1))
         telefone = next(item for item in previa["campos"] if item["campo"] == "telefone")
         self.assertFalse(telefone["diferente"])
         self.assertEqual(telefone["origem"], "(16) 99999-0000")
@@ -535,6 +542,35 @@ class UnificacaoCadastroTest(ClinicaBelezaIntegrationTestCase):
         registro = UnificacaoCadastro.objects.get(pk=resultado["id"])
         self.assertIn("4717160", registro.dados_antes["origem"]["valores"]["observacoes"])
         self.assertIn("15888559", registro.dados_antes["principal"]["valores"]["observacoes"])
+
+        from clinica_beleza.dados_cadastro import historico_cadastros, montar_dados_cadastro
+        from clinica_beleza.unificacao_service import mensagem_bloqueio_lancamento
+
+        observacoes_unificadas = principal.observacoes
+        dados = montar_dados_cadastro(principal)
+        self.assertEqual(dados["data_cadastro_original"], "03/04/2021")
+        self.assertEqual(dados["id_sistema_anterior"], "15888559")
+        self.assertNotIn("4717160", dados["data_cadastro_original"])
+        historico = historico_cadastros(principal)
+        self.assertEqual(historico["primeiro_cadastro"], "01/02/2020")
+        por_situacao = {linha["situacao"]: linha for linha in historico["linhas"]}
+        self.assertEqual(por_situacao["Principal"]["data_cadastro_original"], "03/04/2021")
+        self.assertEqual(por_situacao["Principal"]["id_sistema_anterior"], "15888559")
+        self.assertEqual(por_situacao["Unificado"]["codigo"], formatar_codigo_cliente(origem.id))
+        self.assertEqual(por_situacao["Unificado"]["data_cadastro_original"], "01/02/2020")
+        self.assertEqual(por_situacao["Unificado"]["id_sistema_anterior"], "4717160")
+        self.assertIn("unificado", mensagem_bloqueio_lancamento(origem))
+        with self.assertRaises(ValidationError):
+            Appointment.objects.create(
+                date=timezone.now(),
+                status="SCHEDULED",
+                patient=origem,
+                loja_id=self.loja.id,
+            )
+        principal.refresh_from_db()
+        origem.refresh_from_db()
+        self.assertEqual(principal.observacoes, observacoes_unificadas)
+        self.assertEqual(origem.unificado_em_id, principal.id)
 
         reverter(unificacao_id=resultado["id"], motivo="Conferir a reversão fictícia", usuario=self.owner)
         ficha_origem.refresh_from_db()

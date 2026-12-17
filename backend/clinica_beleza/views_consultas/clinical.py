@@ -24,6 +24,8 @@ def _anamnese_editavel(patient, *, criar: bool):
     )
     if atual is not None:
         return atual
+    if getattr(patient, "unificado_em_id", None):
+        return None
     if not criar or PatientAnamnese.objects.filter(patient_id=patient.id).exists():
         return None
     return PatientAnamnese.objects.create(patient_id=patient.id, loja_id=patient.loja_id)
@@ -68,6 +70,11 @@ class PatientAnamneseView(APIView):
         patient, error = get_patient_or_404(patient_id)
         if error:
             return error
+        if getattr(patient, "unificado_em_id", None):
+            return Response(
+                {"error": "Este cadastro foi unificado e não recebe novas movimentações."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
         obj = _anamnese_editavel(patient, criar=True)
         if obj is None:
             obj = PatientAnamnese(patient_id=patient.id, loja_id=patient.loja_id)

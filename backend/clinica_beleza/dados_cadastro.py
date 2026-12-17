@@ -200,12 +200,117 @@ def restaurar_observacoes_do_cadastro(paciente) -> bool:
     return True
 
 
+_ROTULO_BLOCO = re.compile(r"Observações do Cliente (\d+):")
+
+
+def campos_observacoes_proprias(paciente, texto: str | None = None) -> dict[str, str]:
+    """Lê só o bloco deste cadastro. O bloco do outro cliente não atravessa o limite."""
+    bruto = texto if texto is not None else (getattr(paciente, "observacoes", "") or "")
+    codigo = ""
+    pk = getattr(paciente, "id", None) or getattr(paciente, "pk", None)
+    if pk:
+        codigo = f"{int(pk):06d}"
+    marcas = list(_ROTULO_BLOCO.finditer(bruto or ""))
+    if not marcas:
+        campos, _sobras = partir_observacoes(bruto)
+        return campos
+    corpo = ""
+    for indice, marca in enumerate(marcas):
+        if marca.group(1) != codigo:
+            continue
+        fim = marcas[indice + 1].start() if indice + 1 < len(marcas) else len(bruto)
+        corpo = bruto[marca.end():fim]
+        break
+    campos, _sobras = partir_observacoes(corpo)
+    return campos
+
+
+def _linha_historico(paciente, situacao: str, snapshot: dict | None = None) -> dict:
+    from .codigo_cliente import formatar_codigo_cliente
+
+    valores = (snapshot or {}).get("valores") or {}
+    texto = (getattr(paciente, "observacoes", "") or "").strip()
+    if not texto:
+        texto = (valores.get("observacoes") or "").strip()
+    lidos = campos_observacoes_proprias(paciente, texto)
+    identificador = (getattr(paciente, "id_sistema_anterior", "") or "").strip() or (lidos.get("ID antigo") or "").strip()
+    if not identificador:
+        identificador = (valores.get("id_sistema_anterior") or "").strip()
+    tipo = (getattr(paciente, "tipo_registro_original", "") or "").strip() or (lidos.get("Origem") or "").strip()
+    if not tipo:
+        tipo = (valores.get("tipo_registro_original") or "").strip()
+    data = _formatar_data(getattr(paciente, "data_cadastro_original", None))
+    if not data:
+        data = _formatar_data(_data_br(lidos.get("Cadastro antigo") or ""))
+    if not data:
+        data = _formatar_data(_data_br(str(valores.get("data_cadastro_original") or "")))
+    if data and _data_br(data) is None:
+        data = ""
+    return {
+        "codigo": formatar_codigo_cliente(getattr(paciente, "id", None)),
+        "id_sistema_anterior": identificador,
+        "data_cadastro_original": data,
+        "tipo_registro_original": tipo,
+        "situacao": situacao,
+    }
+
+
+def historico_cadastros(paciente) -> dict:
+    """Cadastros reunidos nesta pessoa. Não altera observações nem identificadores."""
+    texto = getattr(paciente, "observacoes", "") or ""
+    ids = list(getattr(paciente, "ids_sistema_anterior", None) or [])
+    unificado = bool(getattr(paciente, "unificado_em_id", None))
+    if not unificado and "Observações do Cliente" not in texto and len(ids) <= 1:
+        return {"linhas": [], "primeiro_cadastro": ""}
+
+    from .models import Patient, UnificacaoCadastro
+
+    if unificado:
+        principal = Patient.objects.filter(pk=paciente.unificado_em_id).first() or paciente
+    else:
+        principal = paciente
+    registros = list(
+        UnificacaoCadastro.objects.filter(
+            principal_id=principal.id,
+            situacao=UnificacaoCadastro.SITUACAO_CONCLUIDA,
+        ).order_by("id")
+    )
+    if not registros and not unificado:
+        return {"linhas": [], "primeiro_cadastro": ""}
+
+    linhas = [_linha_historico(principal, "Principal")]
+    for registro in registros:
+        origem = Patient.objects.filter(pk=registro.origem_id).first()
+        snapshot = ((registro.dados_antes or {}).get("origem") or {})
+        if origem is None:
+            origem = _paciente_do_snapshot(registro.origem_id, snapshot)
+        linhas.append(_linha_historico(origem, "Unificado", snapshot))
+    datas = [data for data in (_data_br(linha.get("data_cadastro_original") or "") for linha in linhas) if data]
+    return {
+        "linhas": linhas,
+        "primeiro_cadastro": _formatar_data(min(datas)) if datas else "",
+    }
+
+
+def _paciente_do_snapshot(paciente_id: int, snapshot: dict):
+    valores = snapshot.get("valores") or {}
+
+    class _Referencia:
+        id = paciente_id
+        observacoes = valores.get("observacoes") or ""
+        id_sistema_anterior = valores.get("id_sistema_anterior") or ""
+        tipo_registro_original = valores.get("tipo_registro_original") or ""
+        data_cadastro_original = valores.get("data_cadastro_original") or None
+
+    return _Referencia()
+
+
 def montar_dados_cadastro(paciente) -> dict:
     """Seção Dados do cadastro. Cadastro feito na LWK não lista campos de importação vazios."""
     from .codigo_cliente import formatar_codigo_cliente
 
-    avaliacao = avaliar_observacoes(getattr(paciente, "observacoes", "") or "")
-    campos = dict(avaliacao["campos"])
+    texto = getattr(paciente, "observacoes", "") or ""
+    campos = campos_observacoes_proprias(paciente, texto)
     if getattr(paciente, "id_sistema_anterior", ""):
         campos.setdefault("ID antigo", paciente.id_sistema_anterior)
     if getattr(paciente, "tipo_registro_original", ""):
@@ -223,7 +328,7 @@ def montar_dados_cadastro(paciente) -> dict:
     if getattr(paciente, "ticket_medio_importado", ""):
         campos.setdefault("Ticket medio", paciente.ticket_medio_importado)
 
-    importado = bool(campos.get("ID antigo")) or avaliacao["importado"]
+    importado = bool(campos.get("ID antigo")) or ("ID antigo:" in texto)
     criado = getattr(paciente, "created_at", None)
     data_importacao = getattr(paciente, "data_importacao", None) or (criado if importado else None)
     endereco = analisar_endereco(

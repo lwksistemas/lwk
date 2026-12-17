@@ -44,7 +44,11 @@ export interface Patient {
   situacao_cadastro?: "ativo" | "arquivado" | "unificado" | string;
   principal_codigo?: string;
   principal_id?: number | null;
+  principal_nome?: string;
+  principal_telefone?: string;
+  principal_allow_whatsapp?: boolean | null;
   unificado_em?: number | null;
+  unificado_em_data?: string | null;
 }
 
 /**

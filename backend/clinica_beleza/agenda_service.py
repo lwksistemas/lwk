@@ -304,6 +304,11 @@ def criar_agendamento(validated_data, *, user=None, request=None, serializer=Non
 
     # Bloqueio de inadimplência: recepção não agenda para paciente em atraso; admin fura.
     _bloquear_se_paciente_inadimplente(validated_data.get("patient"), request=request)
+    from .unificacao_service import mensagem_bloqueio_lancamento
+
+    bloqueio = mensagem_bloqueio_lancamento(validated_data.get("patient"))
+    if bloqueio:
+        raise AgendaValidationError(bloqueio)
 
     from .duracao_consulta import calcular_duracao_novo_agendamento
     procedures_list = validated_data.get("_procedures_list")

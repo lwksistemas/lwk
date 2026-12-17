@@ -330,6 +330,15 @@ export function UnificarCadastrosPainel({ origemId, onFechar, onConcluido }: Pro
                       </tbody>
                     </table>
                   </div>
+                  {(previa.registros || []).some(
+                    (item) => item.chave === "retornos_isentos" || item.chave === "retornos_com_valor",
+                  ) ? (
+                    <p className="mt-2 text-xs text-gray-500">
+                      Retorno isento é o atendimento marcado como retorno, sem taxa e sem procedimento.
+                      Retorno com valor mantém essa marcação e tem taxa ou procedimento.
+                      Os marcadores, valores e situações dos atendimentos não são alterados.
+                    </p>
+                  ) : null}
                 </div>
               ) : (
                 <p className="text-sm text-gray-500">Nenhum vínculo clínico ou financeiro nos dois cadastros.</p>

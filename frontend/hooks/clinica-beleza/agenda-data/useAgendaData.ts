@@ -5,6 +5,7 @@ import { agendaGradeAindaCarregando } from "./agenda-event-mappers";
 import { useAgendaEventos } from "./useAgendaEventos";
 import { useAgendaOnlineStatus } from "./useAgendaOnlineStatus";
 import { useAgendaOfflineCache } from "./useAgendaOfflineCache";
+import type { AgendaPacienteConsulta } from "@/lib/clinica-beleza-cadastros-api";
 import {
   useAgendaCadastroQueries,
   useAgendaCalendarQueries,
@@ -12,7 +13,19 @@ import {
   useAgendaRefresh,
 } from "./useAgendaQueries";
 
-export function useAgendaData(selectedProfessional: string, patientId = "") {
+function chaveIntervalo(patientId: string, consulta: AgendaPacienteConsulta | null): string {
+  if (!patientId) return "";
+  if (!consulta) return "pendente";
+  if (consulta.modo === "todos") return "todos";
+  return `${consulta.start}|${consulta.end}`;
+}
+
+export function useAgendaData(
+  selectedProfessional: string,
+  patientId = "",
+  consulta: AgendaPacienteConsulta | null = null,
+) {
+  const intervaloChave = chaveIntervalo(patientId, consulta);
   const isOnline = useAgendaOnlineStatus();
   const statusColors = useAgendaStatusColors();
 
@@ -30,6 +43,8 @@ export function useAgendaData(selectedProfessional: string, patientId = "") {
     isOnline,
     selectedProfessional,
     patientId,
+    consulta,
+    intervaloChave,
   );
   const horariosPorProfissional = useAgendaHorariosTodos(
     isOnline,
@@ -57,6 +72,7 @@ export function useAgendaData(selectedProfessional: string, patientId = "") {
     selectedProfessional,
     loadOffline,
     patientId,
+    intervaloChave,
   );
 
   const loading = agendaGradeAindaCarregando({
@@ -82,5 +98,6 @@ export function useAgendaData(selectedProfessional: string, patientId = "") {
     bloqueios,
     carregarDados,
     recarregarEventos,
+    buscandoEventos: eventsQuery.isFetching,
   };
 }

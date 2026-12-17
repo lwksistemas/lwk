@@ -555,3 +555,5 @@ FRONTEND_URL = config("FRONTEND_URL", default="https://lwksistemas.com.br")  # B
 
 # A tela de unificação sobe antes da primeira operação real. As permissões definitivas não usam esta chave.
 UNIFICACAO_EXECUCAO_HABILITADA = False
+# Vazio: com a execução ligada, vale para quem tem a permissão. Produção preenche a trava controlada.
+UNIFICACAO_EXECUCAO_RESTRICAO = {}

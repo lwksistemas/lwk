@@ -548,6 +548,72 @@ class UnificacaoCadastroTest(ClinicaBelezaIntegrationTestCase):
         self.assertEqual(principal.ids_sistema_anterior, [])
         self.assertEqual(Payment.objects.count(), pagamentos_antes)
 
+    def test_restricao_so_libera_o_usuario_a_loja_e_o_par(self):
+        origem, principal = self._par()
+        outro = User.objects.create_user(username=f"outro-{uuid4().hex[:8]}", password="x")
+        regra = {
+            "usuario_ids": [self.owner.id],
+            "loja_ids": [self.loja.id],
+            "pares": [[origem.id, principal.id]],
+            "maximo": 1,
+        }
+        with override_settings(UNIFICACAO_EXECUCAO_RESTRICAO=regra):
+            previa_outro = prever(origem.id, principal.id, usuario=outro)
+            self.assertFalse(previa_outro["execucao_habilitada"])
+            self.assertIn("usuário", previa_outro["mensagem_execucao"])
+            with self.assertRaises(UnificacaoErro) as bloqueado:
+                self._unir(
+                    origem_id=origem.id,
+                    principal_id=principal.id,
+                    motivo="Tentativa de outro usuário",
+                    escolhas={},
+                    usuario=outro,
+                )
+            self.assertTrue(bloqueado.exception.pausada)
+
+            with override_settings(UNIFICACAO_EXECUCAO_RESTRICAO={**regra, "loja_ids": [self.loja.id + 999]}):
+                with self.assertRaises(UnificacaoErro) as outra_loja:
+                    self._unir(
+                        origem_id=origem.id,
+                        principal_id=principal.id,
+                        motivo="Outra clínica",
+                        escolhas={},
+                        usuario=self.owner,
+                    )
+                self.assertIn("clínica", str(outra_loja.exception))
+
+            previa = prever(origem.id, principal.id, usuario=self.owner)
+            self.assertTrue(previa["execucao_habilitada"])
+            self.assertEqual(previa["mensagem_execucao"], "")
+            resultado = self._unir(
+                origem_id=origem.id,
+                principal_id=principal.id,
+                motivo="Par autorizado",
+                escolhas={},
+                usuario=self.owner,
+            )
+            self.assertEqual(resultado["principal_id"], principal.id)
+
+            extra_origem, extra_principal = self._par(nome_origem="OUTRA ORIGEM")
+            with override_settings(UNIFICACAO_EXECUCAO_RESTRICAO={
+                **regra,
+                "pares": [[origem.id, principal.id], [extra_origem.id, extra_principal.id]],
+            }):
+                with self.assertRaises(UnificacaoErro) as segundo:
+                    self._unir(
+                        origem_id=extra_origem.id,
+                        principal_id=extra_principal.id,
+                        motivo="Segundo par bloqueado",
+                        escolhas={},
+                        usuario=self.owner,
+                    )
+                self.assertTrue(segundo.exception.pausada)
+                self.assertIn("conferência", str(segundo.exception))
+
+            reverter(unificacao_id=resultado["id"], motivo="Desfazer o par autorizado", usuario=self.owner)
+            origem.refresh_from_db()
+            self.assertIsNone(origem.unificado_em_id)
+
 
 class UnificacaoPausadaTest(ClinicaBelezaIntegrationTestCase):
     def test_proprietario_tambem_nao_executa_enquanto_a_pausa_estiver_ligada(self):

@@ -541,6 +541,14 @@ EVOLUTION_DEDICATED = os.environ.get("EVOLUTION_DEDICATED", "").lower() in ("tru
 
 # A tela de unificação sobe antes da primeira operação real. As permissões definitivas não usam esta chave.
 UNIFICACAO_EXECUCAO_HABILITADA = False
+# Primeira operação, inativa enquanto a chave acima estiver falsa.
+# Usuário 9, loja 6, origem 124 e principal 2163. Depois de uma conclusão, as demais ficam bloqueadas.
+UNIFICACAO_EXECUCAO_RESTRICAO = {
+    "usuario_ids": [9],
+    "loja_ids": [6],
+    "pares": [(124, 2163)],
+    "maximo": 1,
+}
 
 # OpenAPI (drf-spectacular) — /api/schema/ (staff)
 SPECTACULAR_SETTINGS = {

@@ -199,6 +199,7 @@ export type UnificacaoPrevia = {
   avisos?: string[];
   revisao: { origem: string; principal: string };
   execucao_habilitada: boolean;
+  mensagem_execucao?: string;
   quantidades_origem: { itens: UnificacaoQuantidade[] };
   quantidades_principal: { itens: UnificacaoQuantidade[] };
   registros?: UnificacaoRegistro[];

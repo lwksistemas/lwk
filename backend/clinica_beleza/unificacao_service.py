@@ -375,7 +375,7 @@ def _comparar_campos(origem, principal) -> list[dict]:
     return linhas, bloqueio_cpf
 
 
-def prever(origem_id: int, principal_id: int) -> dict:
+def prever(origem_id: int, principal_id: int, usuario=None) -> dict:
     origem, principal = _carregar_par(origem_id, principal_id)
     linhas, bloqueio_cpf = _comparar_campos(origem, principal)
     fin_origem = _financeiro(origem.id)
@@ -409,7 +409,8 @@ def prever(origem_id: int, principal_id: int) -> dict:
         "financeiro_resultado": _soma_financeiro(fin_origem, fin_principal),
         "avisos": avisos,
         "revisao": {"origem": _marcar_revisao(origem), "principal": _marcar_revisao(principal)},
-        "execucao_habilitada": execucao_habilitada(),
+        "execucao_habilitada": execucao_deste_par(origem, principal, usuario),
+        "mensagem_execucao": _mensagem_execucao(origem, principal, usuario),
         "mensagem": (
             f"O {formatar_codigo_cliente(principal.id)} permanece ativo. "
             f"O {formatar_codigo_cliente(origem.id)} fica com a situação Unificado "
@@ -426,6 +427,101 @@ def execucao_habilitada() -> bool:
     from django.conf import settings
 
     return bool(getattr(settings, "UNIFICACAO_EXECUCAO_HABILITADA", False))
+
+
+def _restricao() -> dict:
+    from django.conf import settings
+
+    valor = getattr(settings, "UNIFICACAO_EXECUCAO_RESTRICAO", None) or {}
+    return valor if isinstance(valor, dict) else {}
+
+
+def _ids_regra(regra: dict, chave: str) -> list[int]:
+    ids = []
+    for item in regra.get(chave) or []:
+        try:
+            ids.append(int(item))
+        except (TypeError, ValueError):
+            continue
+    return ids
+
+
+def _pares_regra(regra: dict) -> list[tuple[int, int]]:
+    pares = []
+    for item in regra.get("pares") or []:
+        if not isinstance(item, (list, tuple)) or len(item) != 2:
+            continue
+        try:
+            pares.append((int(item[0]), int(item[1])))
+        except (TypeError, ValueError):
+            continue
+    return pares
+
+
+def _motivo_restricao(origem, principal, usuario) -> str | None:
+    """None quando não há trava ou quando este usuário, esta loja e este par estão autorizados."""
+    regra = _restricao()
+    if not regra:
+        return None
+    usuarios = _ids_regra(regra, "usuario_ids")
+    if usuarios and getattr(usuario, "id", None) not in usuarios:
+        return "Esta operação não está liberada para este usuário."
+    lojas = _ids_regra(regra, "loja_ids")
+    if lojas and getattr(origem, "loja_id", None) not in lojas:
+        return "Esta operação não está liberada para esta clínica."
+    pares = _pares_regra(regra)
+    if pares and (origem.id, principal.id) not in pares:
+        return "Esta operação não está liberada para este par de cadastros."
+    return None
+
+
+def _limite_atingido(loja_id: int) -> bool:
+    regra = _restricao()
+    if regra.get("maximo") is None:
+        return False
+    try:
+        maximo = int(regra["maximo"])
+    except (TypeError, ValueError):
+        return False
+    from .models import UnificacaoCadastro
+
+    concluidas = UnificacaoCadastro.objects.filter(
+        loja_id=loja_id,
+        situacao=UnificacaoCadastro.SITUACAO_CONCLUIDA,
+    ).count()
+    return concluidas >= maximo
+
+
+def execucao_deste_par(origem, principal, usuario) -> bool:
+    if not execucao_habilitada():
+        return False
+    if _motivo_restricao(origem, principal, usuario):
+        return False
+    if _limite_atingido(getattr(origem, "loja_id", None)):
+        return False
+    return True
+
+
+def _mensagem_execucao(origem, principal, usuario) -> str:
+    if execucao_deste_par(origem, principal, usuario):
+        return ""
+    if not execucao_habilitada():
+        return (
+            "A comparação está disponível. A execução permanece pausada "
+            "até a aprovação da primeira unificação controlada."
+        )
+    if _limite_atingido(getattr(origem, "loja_id", None)):
+        return (
+            "A primeira unificação controlada já foi registrada. "
+            "As demais permanecem bloqueadas até a conferência."
+        )
+    return _motivo_restricao(origem, principal, usuario) or "A execução controlada não está liberada."
+
+
+def _exigir_restricao(origem, principal, usuario) -> None:
+    motivo = _motivo_restricao(origem, principal, usuario)
+    if motivo:
+        raise UnificacaoErro(motivo, pausada=True)
 
 
 def principal_ativo_id(paciente_id: int | None) -> int | None:
@@ -557,6 +653,12 @@ def confirmar(*, origem_id: int, principal_id: int, motivo: str, escolhas: dict,
         origem = Patient.objects.select_for_update().get(pk=origem.id)
         principal = Patient.objects.select_for_update().get(pk=principal.id)
         _travar(origem.loja_id, origem.id, principal.id)
+        _exigir_restricao(origem, principal, usuario)
+        if _limite_atingido(origem.loja_id):
+            raise UnificacaoErro(
+                "A primeira unificação controlada já foi registrada. As demais permanecem bloqueadas até a conferência.",
+                pausada=True,
+            )
         if not revisao or revisao.get("origem") != _marcar_revisao(origem) or revisao.get("principal") != _marcar_revisao(principal):
             raise UnificacaoErro("Os cadastros mudaram desde a conferência. Abra a comparação novamente.")
         if UnificacaoCadastro.objects.filter(
@@ -631,6 +733,7 @@ def reverter(*, unificacao_id: int, motivo: str, usuario) -> dict:
         principal = Patient.objects.select_for_update().filter(pk=registro.principal_id).first()
         if origem is None or principal is None:
             raise UnificacaoErro("Um dos cadastros não está mais disponível.")
+        _exigir_restricao(origem, principal, usuario)
         _travar(registro.loja_id, origem.id, principal.id)
         conflitos = _conflitos_reversao(registro, origem, principal)
         if conflitos:
@@ -725,7 +828,7 @@ def _conflitos_reversao(registro, origem, principal) -> list[str]:
     return conflitos
 
 
-def localizar_principal(codigo_ou_id: str, *, origem_id: int):
+def localizar_principal(codigo_ou_id: str, *, origem_id: int, usuario=None):
     from .models import Patient
 
     bruto = (codigo_ou_id or "").strip()
@@ -736,7 +839,7 @@ def localizar_principal(codigo_ou_id: str, *, origem_id: int):
         raise UnificacaoErro("Informe o código do cadastro principal.")
     if not Patient.objects.filter(pk=ident).exists():
         raise UnificacaoErro("Nenhum cadastro com esse código nesta clínica.")
-    return prever(origem_id, ident)
+    return prever(origem_id, ident, usuario=usuario)
 
 
 def acesso(user, loja_id) -> dict:

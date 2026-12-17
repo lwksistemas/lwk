@@ -134,9 +134,17 @@ export function UnificarCadastrosPainel({ origemId, onFechar, onConcluido }: Pro
     }
   };
 
+  const comparando = Boolean(previa);
+
   return (
     <div className="fixed inset-0 z-50 bg-black/40 flex items-end sm:items-center justify-center p-0 sm:p-3">
-      <div className="flex flex-col w-full sm:w-[calc(100vw-1.5rem)] lg:max-w-[90rem] h-[100dvh] sm:h-[calc(100dvh-1.5rem)] bg-white dark:bg-neutral-900 sm:rounded-2xl shadow-xl">
+      <div
+        className={
+          comparando
+            ? "flex flex-col w-full sm:w-[calc(100vw-1.5rem)] lg:max-w-[90rem] h-[100dvh] sm:h-[calc(100dvh-1.5rem)] bg-white dark:bg-neutral-900 sm:rounded-2xl shadow-xl"
+            : "flex flex-col w-full sm:max-w-xl max-h-[100dvh] sm:max-h-[calc(100dvh-1.5rem)] bg-white dark:bg-neutral-900 sm:rounded-2xl shadow-xl"
+        }
+      >
         <div className="shrink-0 flex items-center justify-between gap-3 px-4 py-3 border-b border-gray-200 dark:border-neutral-700">
           <div className="min-w-0">
             <h2 className="text-base font-semibold text-gray-900 dark:text-gray-100">Unificar cadastros</h2>
@@ -156,7 +164,7 @@ export function UnificarCadastrosPainel({ origemId, onFechar, onConcluido }: Pro
           </button>
         </div>
 
-        <div className="flex-1 overflow-y-auto px-4 py-4 space-y-4">
+        <div className={comparando ? "flex-1 min-h-0 overflow-y-auto px-4 py-4 space-y-4" : "min-h-0 overflow-y-auto px-4 py-4 space-y-4"}>
           <div className="flex flex-col sm:flex-row gap-2">
             <input
               value={busca}
@@ -216,7 +224,8 @@ export function UnificarCadastrosPainel({ origemId, onFechar, onConcluido }: Pro
 
               {previa.execucao_habilitada ? null : (
                 <p className="text-sm rounded-lg bg-orange-50 text-orange-900 px-3 py-2">
-                  A comparação está disponível. A execução permanece pausada até a aprovação da primeira unificação controlada.
+                  {previa.mensagem_execucao ||
+                    "A comparação está disponível. A execução permanece pausada até a aprovação da primeira unificação controlada."}
                 </p>
               )}
 

@@ -29,8 +29,8 @@ class UnificacaoPreverView(APIView):
             origem = int(request.data.get("origem_id"))
             codigo = request.data.get("codigo") or request.data.get("principal_id")
             if request.data.get("principal_id") and not request.data.get("codigo"):
-                return Response(prever(origem, int(request.data["principal_id"])))
-            return Response(localizar_principal(str(codigo or ""), origem_id=origem))
+                return Response(prever(origem, int(request.data["principal_id"]), usuario=request.user))
+            return Response(localizar_principal(str(codigo or ""), origem_id=origem, usuario=request.user))
         except (TypeError, ValueError):
             return Response({"detail": "Informe os dois cadastros."}, status=status.HTTP_400_BAD_REQUEST)
         except UnificacaoErro as exc:

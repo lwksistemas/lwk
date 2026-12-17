@@ -539,10 +539,10 @@ if not (os.environ.get("MEDIA_API_TOKEN") or "").strip():
 LWK_ENVIRONMENT = os.environ.get("LWK_ENVIRONMENT", "production").strip().lower()
 EVOLUTION_DEDICATED = os.environ.get("EVOLUTION_DEDICATED", "").lower() in ("true", "1", "yes")
 
-# A tela de unificação sobe antes da primeira operação real. As permissões definitivas não usam esta chave.
-UNIFICACAO_EXECUCAO_HABILITADA = False
-# Primeira operação, inativa enquanto a chave acima estiver falsa.
-# Usuário 9, loja 6, origem 124 e principal 2163. Depois de uma conclusão, as demais ficam bloqueadas.
+# Primeira operação autorizada. A trava abaixo limita usuário, loja e par.
+# Depois de uma conclusão, novas unificações ficam bloqueadas. A reversão desse par permanece.
+UNIFICACAO_EXECUCAO_HABILITADA = True
+# Usuário 9, loja 6, origem 124 e principal 2163.
 UNIFICACAO_EXECUCAO_RESTRICAO = {
     "usuario_ids": [9],
     "loja_ids": [6],

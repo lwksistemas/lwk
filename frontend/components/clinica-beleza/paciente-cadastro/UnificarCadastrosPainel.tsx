@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { ArrowLeftRight, Loader2, X } from "lucide-react";
 import { ClinicaBelezaAPI } from "@/lib/clinica-beleza-api";
 import type { UnificacaoPrevia } from "@/lib/clinica-beleza-api/client-entities";
@@ -42,6 +42,7 @@ export function UnificarCadastrosPainel({ origemId, onFechar, onConcluido }: Pro
   const [confirmado, setConfirmado] = useState(false);
   const [erro, setErro] = useState("");
   const [enviando, setEnviando] = useState(false);
+  const enviandoRef = useRef(false);
   const [origemAtual, setOrigemAtual] = useState(origemId);
 
   const carregar = async (origem: number, principal: number) => {
@@ -114,7 +115,8 @@ export function UnificarCadastrosPainel({ origemId, onFechar, onConcluido }: Pro
   }, [previa]);
 
   const confirmar = async () => {
-    if (!previa || !podeConfirmar) return;
+    if (!previa || !podeConfirmar || enviandoRef.current) return;
+    enviandoRef.current = true;
     setEnviando(true);
     setErro("");
     try {
@@ -128,9 +130,9 @@ export function UnificarCadastrosPainel({ origemId, onFechar, onConcluido }: Pro
       });
       onConcluido(resultado.principal_id);
     } catch (exc) {
-      setErro(detalhe(exc));
-    } finally {
+      enviandoRef.current = false;
       setEnviando(false);
+      setErro(detalhe(exc));
     }
   };
 

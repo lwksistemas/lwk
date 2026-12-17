@@ -86,6 +86,11 @@ function normalizarProntuario(data: ProntuarioData): ProntuarioData {
   out.anamnese = normalizarAnamneseItem(
     data.anamnese as unknown as Record<string, unknown> | null | undefined,
   );
+  if (Array.isArray(data.anamneses)) {
+    out.anamneses = data.anamneses
+      .map((item) => normalizarAnamneseItem(item as unknown as Record<string, unknown>))
+      .filter((item): item is Record<string, unknown> => item !== null);
+  }
   return out as unknown as ProntuarioData;
 }
 

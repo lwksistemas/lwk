@@ -12,6 +12,18 @@ type Props = {
   onConcluido: (principalId: number) => void;
 };
 
+function moeda(valor: string): string {
+  const numero = Number(valor);
+  if (!Number.isFinite(numero)) return valor;
+  return numero.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+}
+
+function dataBr(valor: string): string {
+  const iso = /^(\d{4})-(\d{2})-(\d{2})/.exec(valor || "");
+  if (!iso) return valor || "—";
+  return `${iso[3]}/${iso[2]}/${iso[1]}`;
+}
+
 function detalhe(erro: unknown): string {
   if (erro && typeof erro === "object" && "detail" in erro) {
     const detail = (erro as { detail?: unknown }).detail;
@@ -123,12 +135,21 @@ export function UnificarCadastrosPainel({ origemId, onFechar, onConcluido }: Pro
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/40 flex items-end sm:items-center justify-center p-0 sm:p-4">
-      <div className="flex flex-col w-full sm:max-w-5xl h-[100dvh] sm:h-auto sm:max-h-[92dvh] bg-white dark:bg-neutral-900 sm:rounded-2xl shadow-xl">
+    <div className="fixed inset-0 z-50 bg-black/40 flex items-end sm:items-center justify-center p-0 sm:p-3">
+      <div className="flex flex-col w-full sm:w-[calc(100vw-1.5rem)] lg:max-w-[90rem] h-[100dvh] sm:h-[calc(100dvh-1.5rem)] bg-white dark:bg-neutral-900 sm:rounded-2xl shadow-xl">
         <div className="shrink-0 flex items-center justify-between gap-3 px-4 py-3 border-b border-gray-200 dark:border-neutral-700">
-          <div>
+          <div className="min-w-0">
             <h2 className="text-base font-semibold text-gray-900 dark:text-gray-100">Unificar cadastros</h2>
             <p className="text-xs text-gray-500">O cadastro aberto é a origem. Informe quem permanece.</p>
+            {previa ? (
+              <p className="text-xs font-medium text-gray-800 dark:text-gray-100 mt-1">
+                Origem {previa.origem.codigo}
+                {previa.origem.nome ? ` · ${previa.origem.nome}` : ""}
+                {" · "}
+                Principal {previa.principal.codigo}
+                {previa.principal.nome ? ` · ${previa.principal.nome}` : ""}
+              </p>
+            ) : null}
           </div>
           <button type="button" onClick={onFechar} className="p-2 rounded-lg hover:bg-gray-100 dark:hover:bg-neutral-800" aria-label="Fechar">
             <X size={18} />
@@ -206,64 +227,98 @@ export function UnificarCadastrosPainel({ origemId, onFechar, onConcluido }: Pro
               ) : null}
 
               <div className="overflow-x-auto">
-                <table className="w-full text-sm">
+                <table className="w-full text-sm table-auto">
                   <thead>
                     <tr className="text-left text-gray-500">
-                      <th className="py-2 pr-3 font-medium">Campo</th>
-                      <th className="py-2 pr-3 font-medium">Origem {previa.origem.codigo}</th>
-                      <th className="py-2 font-medium">Principal {previa.principal.codigo}</th>
+                      <th className="py-2 pr-3 font-medium align-bottom min-w-[9rem]">Campo</th>
+                      <th className="py-2 pr-3 font-medium align-bottom min-w-[16rem]">Origem {previa.origem.codigo}</th>
+                      <th className="py-2 font-medium align-bottom min-w-[16rem]">Principal {previa.principal.codigo}</th>
                     </tr>
                   </thead>
                   <tbody>
                     <tr>
-                      <td className="py-1.5 pr-3 text-gray-500">Cadastro</td>
-                      <td className="py-1.5 pr-3">{previa.origem.criado_em.slice(0, 10)}</td>
-                      <td className="py-1.5">{previa.principal.criado_em.slice(0, 10)}</td>
+                      <td className="py-1.5 pr-3 text-gray-500 align-top">Cadastro</td>
+                      <td className="py-1.5 pr-3 align-top">{dataBr(previa.origem.criado_em)}</td>
+                      <td className="py-1.5 align-top">{dataBr(previa.principal.criado_em)}</td>
                     </tr>
                     {previa.campos.map((campo) => (
                       <tr key={campo.campo} className={campo.diferente ? "bg-amber-50 dark:bg-amber-950/30" : ""}>
-                        <td className="py-1.5 pr-3 text-gray-600 dark:text-gray-300">{campo.rotulo}</td>
-                        <td className="py-1.5 pr-3">
-                          <label className="inline-flex items-start gap-2">
-                            <input
-                              type="radio"
-                              name={campo.campo}
-                              checked={escolhas[campo.campo] === "origem"}
-                              onChange={() => setEscolhas((atual) => ({ ...atual, [campo.campo]: "origem" }))}
-                            />
-                            <span>{campo.origem || "—"}</span>
-                          </label>
+                        <td className="py-1.5 pr-3 text-gray-600 dark:text-gray-300 align-top whitespace-normal">{campo.rotulo}</td>
+                        <td className="py-1.5 pr-3 align-top">
+                          {campo.preserva_ambos ? (
+                            <span className="block whitespace-pre-wrap break-words">{campo.origem || "—"}</span>
+                          ) : (
+                            <label className="inline-flex items-start gap-2 max-w-full">
+                              <input
+                                type="radio"
+                                name={campo.campo}
+                                checked={escolhas[campo.campo] === "origem"}
+                                onChange={() => setEscolhas((atual) => ({ ...atual, [campo.campo]: "origem" }))}
+                                className="mt-1"
+                              />
+                              <span className="whitespace-pre-wrap break-words">{campo.origem || "—"}</span>
+                            </label>
+                          )}
                         </td>
-                        <td className="py-1.5">
-                          <label className="inline-flex items-start gap-2">
-                            <input
-                              type="radio"
-                              name={campo.campo}
-                              checked={escolhas[campo.campo] !== "origem"}
-                              onChange={() => setEscolhas((atual) => ({ ...atual, [campo.campo]: "principal" }))}
-                            />
-                            <span>{campo.principal || "—"}</span>
-                          </label>
+                        <td className="py-1.5 align-top">
+                          {campo.preserva_ambos ? (
+                            <span className="block whitespace-pre-wrap break-words">{campo.principal || "—"}</span>
+                          ) : (
+                            <label className="inline-flex items-start gap-2 max-w-full">
+                              <input
+                                type="radio"
+                                name={campo.campo}
+                                checked={escolhas[campo.campo] !== "origem"}
+                                onChange={() => setEscolhas((atual) => ({ ...atual, [campo.campo]: "principal" }))}
+                                className="mt-1"
+                              />
+                              <span className="whitespace-pre-wrap break-words">{campo.principal || "—"}</span>
+                            </label>
+                          )}
                         </td>
                       </tr>
                     ))}
                   </tbody>
                 </table>
+                <p className="mt-2 text-xs text-gray-500">
+                  Observações e identificadores do sistema anterior permanecem dos dois cadastros. A cópia anterior fica no histórico da unificação.
+                </p>
               </div>
 
-              {quantidades.length > 0 ? (
+              {(previa.registros && previa.registros.length > 0) || quantidades.length > 0 ? (
                 <div>
                   <h3 className="text-sm font-semibold mb-2">Registros vinculados</h3>
-                  <ul className="text-sm space-y-1">
-                    {quantidades.map((item) => (
-                      <li key={item.rotulo} className="flex justify-between gap-3 border-b border-gray-100 dark:border-neutral-800 py-1">
-                        <span>{item.rotulo}</span>
-                        <span className="text-gray-600 dark:text-gray-300">
-                          {item.origem} + {item.principal} → {item.origem + item.principal}
-                        </span>
-                      </li>
-                    ))}
-                  </ul>
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-sm">
+                      <thead>
+                        <tr className="text-left text-gray-500 border-b border-gray-200 dark:border-neutral-700">
+                          <th className="py-2 pr-3 font-medium">Registro</th>
+                          <th className="py-2 pr-3 font-medium text-right">Origem {previa.origem.codigo}</th>
+                          <th className="py-2 pr-3 font-medium text-right">Principal {previa.principal.codigo}</th>
+                          <th className="py-2 font-medium text-right">Após unificação</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {(previa.registros && previa.registros.length > 0
+                          ? previa.registros
+                          : quantidades.map((item) => ({
+                              chave: item.rotulo,
+                              rotulo: item.rotulo,
+                              origem: item.origem,
+                              principal: item.principal,
+                              apos: item.origem + item.principal,
+                            }))
+                        ).map((item) => (
+                          <tr key={item.chave} className="border-b border-gray-100 dark:border-neutral-800">
+                            <td className="py-1.5 pr-3">{item.rotulo}</td>
+                            <td className="py-1.5 pr-3 text-right tabular-nums">{item.origem}</td>
+                            <td className="py-1.5 pr-3 text-right tabular-nums">{item.principal}</td>
+                            <td className="py-1.5 text-right tabular-nums font-medium">{item.apos}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
                 </div>
               ) : (
                 <p className="text-sm text-gray-500">Nenhum vínculo clínico ou financeiro nos dois cadastros.</p>
@@ -272,17 +327,17 @@ export function UnificarCadastrosPainel({ origemId, onFechar, onConcluido }: Pro
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-sm">
                 <div className="rounded-lg border border-gray-200 dark:border-neutral-700 p-3">
                   <p className="text-gray-500">Pagamentos da origem</p>
-                  <p className="font-medium">R$ {previa.financeiro_origem.valor_pagamentos}</p>
+                  <p className="font-medium">{moeda(previa.financeiro_origem.valor_pagamentos)}</p>
                 </div>
                 <div className="rounded-lg border border-gray-200 dark:border-neutral-700 p-3">
                   <p className="text-gray-500">Pagamentos do principal</p>
-                  <p className="font-medium">R$ {previa.financeiro_principal.valor_pagamentos}</p>
+                  <p className="font-medium">{moeda(previa.financeiro_principal.valor_pagamentos)}</p>
                 </div>
                 <div className="rounded-lg border border-orange-200 bg-orange-50 dark:bg-orange-950/20 p-3">
                   <p className="text-gray-600">Resultado previsto</p>
-                  <p className="font-medium">R$ {previa.financeiro_resultado.valor_pagamentos}</p>
+                  <p className="font-medium">{moeda(previa.financeiro_resultado.valor_pagamentos)}</p>
                   <p className="text-xs text-gray-500 mt-1">
-                    Saldo de procedimentos anteriores: R$ {previa.financeiro_resultado.saldo_procedimentos_anteriores}
+                    Saldo de procedimentos anteriores: {moeda(previa.financeiro_resultado.saldo_procedimentos_anteriores)}
                   </p>
                 </div>
               </div>

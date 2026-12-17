@@ -232,7 +232,7 @@ class ListarProntuarioPacienteTest(TestCase):
         # Setup mocks para ConsultaEvolucao
         mock_evol.filter.return_value.select_related.return_value.order_by.return_value = []
         # Setup mocks para PatientAnamnese
-        mock_anam.filter.return_value.first.return_value = None
+        mock_anam.filter.return_value.order_by.return_value = []
         mock_resultado.filter.return_value.select_related.return_value.order_by.return_value = []
 
         result = listar_prontuario_paciente(patient_id=1)
@@ -273,7 +273,7 @@ class ListarProntuarioPacienteTest(TestCase):
     @patch("clinica_beleza.documento_service.PatientAnamnese.objects")
     def test_filtra_por_secao_anamnese(self, mock_anam):
         """Com secao='anamnese', retorna apenas anamnese."""
-        mock_anam.filter.return_value.first.return_value = None
+        mock_anam.filter.return_value.order_by.return_value = []
 
         result = listar_prontuario_paciente(patient_id=1, secao="anamnese")
 

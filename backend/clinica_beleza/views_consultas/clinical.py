@@ -15,6 +15,40 @@ from ..views_base import MSG_ERRO_PDF, resposta_erro_interno
 from .helpers import get_patient_or_404
 
 
+def _anamnese_editavel(patient, *, criar: bool):
+    """A ficha editável é a do próprio cadastro. A preservada na unificação não é reescrita."""
+    atual = (
+        PatientAnamnese.objects.filter(patient_id=patient.id, cadastro_origem_id__isnull=True)
+        .order_by("id")
+        .first()
+    )
+    if atual is not None:
+        return atual
+    if not criar or PatientAnamnese.objects.filter(patient_id=patient.id).exists():
+        return None
+    return PatientAnamnese.objects.create(patient_id=patient.id, loja_id=patient.loja_id)
+
+
+def _anamnese_vazia(patient_id: int) -> dict:
+    return {
+        "id": None,
+        "patient": patient_id,
+        "patient_name": "",
+        "queixa_principal": "",
+        "historico_medico": "",
+        "medicamentos_uso": "",
+        "alergias": "",
+        "condicoes_clinicas": "",
+        "tipo_pele": "",
+        "pressao_arterial": "",
+        "peso": None,
+        "altura": None,
+        "observacoes": "",
+        "created_at": None,
+        "updated_at": None,
+    }
+
+
 class PatientAnamneseView(APIView):
     """GET / PUT /clinica-beleza/patients/<patient_id>/anamnese/"""
 
@@ -24,21 +58,19 @@ class PatientAnamneseView(APIView):
         patient, error = get_patient_or_404(patient_id)
         if error:
             return error
-        obj, _ = PatientAnamnese.objects.get_or_create(
-            patient_id=patient_id,
-            defaults={"loja_id": patient.loja_id},
-        )
+        obj = _anamnese_editavel(patient, criar=True)
         registrar_leitura_clinica(request, patient_id, "Anamnese")
+        if obj is None:
+            return Response(_anamnese_vazia(patient.id))
         return Response(PatientAnamneseSerializer(obj).data)
 
     def put(self, request, patient_id):
         patient, error = get_patient_or_404(patient_id)
         if error:
             return error
-        obj, _ = PatientAnamnese.objects.get_or_create(
-            patient_id=patient_id,
-            defaults={"loja_id": patient.loja_id},
-        )
+        obj = _anamnese_editavel(patient, criar=True)
+        if obj is None:
+            obj = PatientAnamnese(patient_id=patient.id, loja_id=patient.loja_id)
         serializer = PatientAnamneseSerializer(obj, data=request.data, partial=True)
         if serializer.is_valid():
             serializer.save()

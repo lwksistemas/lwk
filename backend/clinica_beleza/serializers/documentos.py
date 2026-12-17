@@ -1,6 +1,7 @@
 """Serializers de documentos clínicos, templates e prontuário."""
 from rest_framework import serializers
 
+from ..codigo_cliente import formatar_codigo_cliente
 from ..models import (
     DocumentoClinico,
     DocumentTemplate,
@@ -117,6 +118,7 @@ class ProntuarioSectionSerializer(serializers.Serializer):
     documento_personalizado = serializers.SerializerMethodField()
     evolucao = serializers.SerializerMethodField()
     anamnese = serializers.SerializerMethodField()
+    anamneses = serializers.SerializerMethodField()
 
     def _consulta_numero(self, consulta) -> str | None:
         if consulta is None:
@@ -319,6 +321,11 @@ class ProntuarioSectionSerializer(serializers.Serializer):
             "tipo_ficha": "Ficha clínica",
             "situacao_preenchimento": self._situacao_anamnese(anamnese),
             "updated_at": anamnese.updated_at.isoformat() if anamnese.updated_at else None,
+            "created_at": anamnese.created_at.isoformat() if anamnese.created_at else None,
+            "cadastro_origem_id": anamnese.cadastro_origem_id,
+            "cadastro_origem_codigo": (
+                formatar_codigo_cliente(anamnese.cadastro_origem_id) if anamnese.cadastro_origem_id else ""
+            ),
         }
 
     def get_receituario(self, obj):
@@ -359,3 +366,6 @@ class ProntuarioSectionSerializer(serializers.Serializer):
 
     def get_anamnese(self, obj):
         return self._serialize_anamnese(obj.get("anamnese"))
+
+    def get_anamneses(self, obj):
+        return [self._serialize_anamnese(item) for item in obj.get("anamneses") or [] if item is not None]

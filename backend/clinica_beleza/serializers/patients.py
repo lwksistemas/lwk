@@ -83,6 +83,7 @@ class PatientSerializer(
             "codigo",
             "dados_cadastro",
             "id_sistema_anterior",
+            "ids_sistema_anterior",
             "tipo_registro_original",
             "data_cadastro_original",
             "data_importacao",

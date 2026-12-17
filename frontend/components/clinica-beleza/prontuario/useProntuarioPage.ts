@@ -121,7 +121,11 @@ export function useProntuarioPage() {
   const loadAlertasClinicos = useCallback(async () => {
     try {
       const result = await ClinicaBelezaAPI.prontuario.get(patientId, "anamnese");
-      const lista = Array.isArray(result.anamnese) ? result.anamnese : [];
+      const lista = Array.isArray(result.anamneses)
+        ? result.anamneses
+        : result.anamnese
+          ? [result.anamnese]
+          : [];
       const comAlergia = [...lista]
         .reverse()
         .find((item) => String(item?.alergias || "").trim());

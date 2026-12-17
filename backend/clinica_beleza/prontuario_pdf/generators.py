@@ -567,10 +567,13 @@ def gerar_pdf_consulta_secao(consulta, secao: str) -> BytesIO:
         )
         elements.extend(_build_produtos_consulta_elements(produtos, styles))
     elif secao == "anamnese":
-        anamnese = PatientAnamnese.objects.filter(patient_id=consulta.patient_id).first()
-        if anamnese:
+        anamneses = list(
+            PatientAnamnese.objects.filter(patient_id=consulta.patient_id).order_by("created_at", "id")
+        )
+        if anamneses:
             # Título já vem de _build_consulta_meta_elements(…, "Anamnese", …).
-            elements.extend(_build_anamnese_elements(anamnese, styles, include_title=False))
+            for anamnese in anamneses:
+                elements.extend(_build_anamnese_elements(anamnese, styles, include_title=False))
         else:
             elements.append(Paragraph("Nenhuma anamnese registrada.", styles["DocBody"]))
     elif secao in ("evolucao", "evolucoes"):
@@ -648,9 +651,13 @@ def gerar_pdf_secao(patient_id: int, secao: str) -> BytesIO:
     dados = prontuario.get(secao)
 
     if secao == "anamnese":
-        if dados:
+        fichas = prontuario.get("anamneses")
+        if fichas is None:
+            fichas = [dados] if dados else []
+        if fichas:
             # Título da seção já foi impresso acima — evita "Anamnese" duplicado.
-            elements.extend(_build_anamnese_elements(dados, styles, include_title=False))
+            for ficha in fichas:
+                elements.extend(_build_anamnese_elements(ficha, styles, include_title=False))
         else:
             elements.append(Paragraph("Nenhuma anamnese registrada.", styles["DocBody"]))
     elif secao == "evolucao":
@@ -723,12 +730,15 @@ def gerar_pdf_prontuario_completo(patient_id: int) -> BytesIO:
     prontuario = listar_prontuario_paciente(patient_id)
 
     # 1) Anamnese — sem título duplicado
-    anamnese = prontuario.get("anamnese")
-    if anamnese:
+    anamneses = prontuario.get("anamneses")
+    if anamneses is None:
+        unica = prontuario.get("anamnese")
+        anamneses = [unica] if unica else []
+    if anamneses:
         _append_secao_com_blocos(
             elements,
             "Anamnese",
-            [_build_anamnese_elements(anamnese, styles, include_title=False)],
+            [_build_anamnese_elements(item, styles, include_title=False) for item in anamneses],
             styles,
             vazio="Nenhuma anamnese registrada.",
         )

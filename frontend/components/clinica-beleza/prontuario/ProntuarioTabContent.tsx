@@ -120,7 +120,12 @@ export function ProntuarioTabContent({
   }
 
   if (activeTab === "anamnese") {
-    return <ProntuarioAnamneseSection anamnese={data.anamnese} />;
+    const fichas = data.anamneses?.length
+      ? data.anamneses
+      : data.anamnese
+        ? [data.anamnese]
+        : [];
+    return <ProntuarioAnamneseSection anamneses={fichas} />;
   }
 
   if (activeTab === "evolucao") {

@@ -157,6 +157,7 @@ export interface ProntuarioData {
   documento_personalizado: ProntuarioDocItem[];
   evolucao: ProntuarioEvolucaoItem[];
   anamnese: ProntuarioAnamneseItem | null;
+  anamneses?: ProntuarioAnamneseItem[];
 }
 
 export interface ProntuarioDocItem {
@@ -207,6 +208,7 @@ export interface ProntuarioAnamneseItem {
   consulta_numero?: string | null;
   created_at: string | null;
   updated_at: string | null;
+  cadastro_origem_codigo?: string | null;
 }
 
 export type TermoConsentimentoTipo = "simples" | "interativo";

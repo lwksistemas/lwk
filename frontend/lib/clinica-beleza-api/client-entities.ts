@@ -178,9 +178,18 @@ export type UnificacaoCampo = {
   principal: string;
   diferente: boolean;
   sugestao: "origem" | "principal";
+  preserva_ambos?: boolean;
 };
 
 export type UnificacaoQuantidade = { chave: string; rotulo: string; quantidade: number };
+
+export type UnificacaoRegistro = {
+  chave: string;
+  rotulo: string;
+  origem: number;
+  principal: number;
+  apos: number;
+};
 
 export type UnificacaoPrevia = {
   origem: { id: number; codigo: string; nome: string; criado_em: string; campos: Record<string, string> };
@@ -192,6 +201,7 @@ export type UnificacaoPrevia = {
   execucao_habilitada: boolean;
   quantidades_origem: { itens: UnificacaoQuantidade[] };
   quantidades_principal: { itens: UnificacaoQuantidade[] };
+  registros?: UnificacaoRegistro[];
   financeiro_origem: { valor_pagamentos: string; saldo_procedimentos_anteriores: string };
   financeiro_principal: { valor_pagamentos: string; saldo_procedimentos_anteriores: string };
   financeiro_resultado: { valor_pagamentos: string; saldo_procedimentos_anteriores: string };

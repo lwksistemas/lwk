@@ -13,13 +13,17 @@ from clinica_beleza.models import (
     Appointment,
     Consulta,
     ConsultaAssinaturaTermo,
+    ConsultaEvolucao,
     DocumentoClinico,
     PacienteFotoAcompanhamento,
     Patient,
+    PatientAnamnese,
     Payment,
     PermissaoUnificacao,
     ProcedimentoAnterior,
 )
+from clinica_beleza.models.financeiro import PaymentParcela
+from clinica_beleza.codigo_cliente import formatar_codigo_cliente
 from clinica_beleza.patients_service import resumo_pacientes
 from clinica_beleza.tests.tenant_test_case import ClinicaBelezaIntegrationTestCase
 from clinica_beleza.unificacao_service import UnificacaoErro, confirmar, prever, reverter
@@ -432,6 +436,117 @@ class UnificacaoCadastroTest(ClinicaBelezaIntegrationTestCase):
         )
         principal.refresh_from_db()
         self.assertFalse(principal.allow_whatsapp)
+
+    def test_duas_anamneses_observacoes_e_ids_antigos_sobrevivem_a_reversao(self):
+        origem = Patient.objects.create(
+            nome="ELIANA EXEMPLO",
+            telefone="(16) 99999-0000",
+            cpf="",
+            observacoes="ID antigo: 4717160 | Origem: Cliente- | Cadastro antigo: 01/02/2020",
+            loja_id=self.loja.id,
+        )
+        principal = Patient.objects.create(
+            nome="ELIANA CRISTINA EXEMPLO",
+            telefone="5516999990000",
+            cpf=gerar_cpf_valido(),
+            data_nascimento="1980-03-04",
+            observacoes="ID antigo: 15888559 | Origem: Cliente- | Cadastro antigo: 03/04/2021",
+            loja_id=self.loja.id,
+        )
+        ficha_origem = PatientAnamnese.objects.create(
+            patient=origem, loja_id=self.loja.id, queixa_principal="Queixa da origem", alergias="Dipirona",
+        )
+        ficha_principal = PatientAnamnese.objects.create(
+            patient=principal, loja_id=self.loja.id, queixa_principal="Queixa do principal",
+        )
+        _, consulta_origem, pagamento_origem = self._agenda(origem, numero=124, valor="200.00")
+        consulta_origem.retorno_gratuito = True
+        consulta_origem.save(update_fields=["retorno_gratuito"])
+        _, consulta_principal, pagamento_principal = self._agenda(principal, numero=2163, valor="990.00")
+        ConsultaEvolucao.objects.create(
+            consulta=consulta_origem, patient=origem, descricao="Evolução da origem", loja_id=self.loja.id,
+        )
+        ConsultaEvolucao.objects.create(
+            consulta=consulta_principal, patient=principal, descricao="Evolução do principal", loja_id=self.loja.id,
+        )
+        PacienteFotoAcompanhamento.objects.create(
+            patient=origem, consulta=consulta_origem, url="https://example.test/origem.jpg", loja_id=self.loja.id,
+        )
+        PacienteFotoAcompanhamento.objects.create(
+            patient=principal, consulta=consulta_principal, url="https://example.test/principal.jpg", loja_id=self.loja.id,
+        )
+        PaymentParcela.objects.create(
+            payment=pagamento_origem,
+            valor=Decimal("200.00"),
+            payment_method="PIX",
+            status="PAID",
+            payment_date=timezone.localdate(),
+            loja_id=self.loja.id,
+        )
+        pagamentos_antes = Payment.objects.count()
+        parcelas_antes = PaymentParcela.objects.count()
+
+        previa = prever(origem.id, principal.id)
+        telefone = next(item for item in previa["campos"] if item["campo"] == "telefone")
+        self.assertFalse(telefone["diferente"])
+        self.assertEqual(telefone["origem"], "(16) 99999-0000")
+        nascimento = next(item for item in previa["campos"] if item["campo"] == "data_nascimento")
+        self.assertEqual(nascimento["principal"], "04/03/1980")
+        antigo = next(item for item in previa["campos"] if item["campo"] == "id_sistema_anterior")
+        self.assertEqual(antigo["origem"], "4717160")
+        self.assertEqual(antigo["principal"], "15888559")
+        self.assertTrue(antigo["preserva_ambos"])
+        self.assertNotIn("Anamneses", " ".join(previa["avisos"]))
+        anamneses = next(item for item in previa["registros"] if item["chave"] == "patientanamnese")
+        self.assertEqual((anamneses["origem"], anamneses["principal"], anamneses["apos"]), (1, 1, 2))
+        self.assertEqual(previa["financeiro_origem"]["valor_pagamentos"], "200.00")
+        self.assertEqual(previa["financeiro_principal"]["valor_pagamentos"], "990.00")
+        self.assertEqual(previa["financeiro_resultado"]["valor_pagamentos"], "1190.00")
+
+        resultado = self._unir(
+            origem_id=origem.id,
+            principal_id=principal.id,
+            motivo="Mesma pessoa na conferência fictícia",
+            escolhas={},
+            usuario=self.owner,
+        )
+        ficha_origem.refresh_from_db()
+        ficha_principal.refresh_from_db()
+        principal.refresh_from_db()
+        pagamento_origem.refresh_from_db()
+        self.assertEqual(ficha_origem.patient_id, principal.id)
+        self.assertEqual(ficha_origem.cadastro_origem_id, origem.id)
+        self.assertEqual(ficha_origem.queixa_principal, "Queixa da origem")
+        self.assertEqual(ficha_origem.alergias, "Dipirona")
+        self.assertEqual(ficha_principal.queixa_principal, "Queixa do principal")
+        self.assertIsNone(ficha_principal.cadastro_origem_id)
+        self.assertEqual(PatientAnamnese.objects.filter(patient_id=principal.id).count(), 2)
+        self.assertEqual(principal.ids_sistema_anterior, ["15888559", "4717160"])
+        self.assertIn("4717160", principal.observacoes)
+        self.assertIn("15888559", principal.observacoes)
+        self.assertIn(f"Observações do {formatar_codigo_cliente(origem.id)}", principal.observacoes)
+        self.assertEqual(pagamento_origem.appointment_id, consulta_origem.appointment_id)
+        self.assertEqual(pagamento_origem.amount, Decimal("200.00"))
+        self.assertEqual(Payment.objects.count(), pagamentos_antes)
+        self.assertEqual(PaymentParcela.objects.count(), parcelas_antes)
+
+        from clinica_beleza.models import UnificacaoCadastro
+
+        registro = UnificacaoCadastro.objects.get(pk=resultado["id"])
+        self.assertIn("4717160", registro.dados_antes["origem"]["valores"]["observacoes"])
+        self.assertIn("15888559", registro.dados_antes["principal"]["valores"]["observacoes"])
+
+        reverter(unificacao_id=resultado["id"], motivo="Conferir a reversão fictícia", usuario=self.owner)
+        ficha_origem.refresh_from_db()
+        principal.refresh_from_db()
+        origem.refresh_from_db()
+        self.assertEqual(ficha_origem.patient_id, origem.id)
+        self.assertIsNone(ficha_origem.cadastro_origem_id)
+        self.assertEqual(ficha_origem.queixa_principal, "Queixa da origem")
+        self.assertEqual(origem.observacoes, "ID antigo: 4717160 | Origem: Cliente- | Cadastro antigo: 01/02/2020")
+        self.assertEqual(principal.observacoes, "ID antigo: 15888559 | Origem: Cliente- | Cadastro antigo: 03/04/2021")
+        self.assertEqual(principal.ids_sistema_anterior, [])
+        self.assertEqual(Payment.objects.count(), pagamentos_antes)
 
 
 class UnificacaoPausadaTest(ClinicaBelezaIntegrationTestCase):

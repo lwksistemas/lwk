@@ -11,23 +11,11 @@ import {
 } from "./prontuario-utils";
 
 interface ProntuarioAnamneseSectionProps {
-  anamnese: ProntuarioAnamneseItem | null | undefined;
+  anamneses: ProntuarioAnamneseItem[];
 }
 
-/**
- * Prontuário = consulta do histórico. Há uma ficha de anamnese por paciente
- * (modelo OneToOne); preservamos o registro atual sem inventar versões.
- */
-export function ProntuarioAnamneseSection({ anamnese }: ProntuarioAnamneseSectionProps) {
+function FichaAnamnese({ anamnese }: { anamnese: ProntuarioAnamneseItem }) {
   const [completo, setCompleto] = useState(false);
-
-  if (!anamnese) {
-    return (
-      <ClinicaBelezaPanel className="p-12 text-center text-sm text-gray-500 dark:text-gray-400">
-        Nenhuma anamnese registrada para este paciente.
-      </ClinicaBelezaPanel>
-    );
-  }
 
   const fieldsResumo = extractAnamneseDisplayFields(anamnese);
   const fieldsCompletos = extractAnamneseDisplayFields(anamnese, { incluirVazios: true });
@@ -49,17 +37,14 @@ export function ProntuarioAnamneseSection({ anamnese }: ProntuarioAnamneseSectio
   const camposExibidos = completo ? fieldsCompletos : fieldsResumo.slice(0, 4);
 
   return (
-    <div className="space-y-4">
-      <p className="text-xs text-gray-500 dark:text-gray-400">
-        Histórico clínico em consulta. O preenchimento e a edição ocorrem no fluxo do atendimento.
-      </p>
-
-      <article className="rounded-2xl border border-gray-200/90 bg-white p-4 shadow-sm dark:border-neutral-800 dark:bg-neutral-900 sm:p-5">
+    <article className="rounded-2xl border border-gray-200/90 bg-white p-4 shadow-sm dark:border-neutral-800 dark:bg-neutral-900 sm:p-5">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
               <h3 className="text-sm font-semibold text-gray-900 dark:text-gray-50">
-                {anamnese.tipo_ficha || "Ficha clínica"}
+                {anamnese.cadastro_origem_codigo
+                  ? `Anamnese preservada do cliente ${anamnese.cadastro_origem_codigo}`
+                  : anamnese.tipo_ficha || "Ficha clínica"}
               </h3>
               <span className="rounded-full bg-gray-100 px-2 py-0.5 text-[11px] font-semibold text-gray-700 dark:bg-neutral-800 dark:text-gray-200">
                 {situacao}
@@ -134,7 +119,32 @@ export function ProntuarioAnamneseSection({ anamnese }: ProntuarioAnamneseSectio
             </div>
           ))}
         </div>
-      </article>
+    </article>
+  );
+}
+
+/**
+ * O prontuário lista cada ficha clínica. A unificação traz a anamnese do outro
+ * cadastro sem misturar as respostas.
+ */
+export function ProntuarioAnamneseSection({ anamneses }: ProntuarioAnamneseSectionProps) {
+  if (!anamneses.length) {
+    return (
+      <ClinicaBelezaPanel className="p-12 text-center text-sm text-gray-500 dark:text-gray-400">
+        Nenhuma anamnese registrada para este paciente.
+      </ClinicaBelezaPanel>
+    );
+  }
+
+  return (
+    <div className="space-y-4">
+      <p className="text-xs text-gray-500 dark:text-gray-400">
+        Histórico clínico em consulta. O preenchimento e a edição ocorrem no fluxo do atendimento.
+        Cada ficha permanece separada.
+      </p>
+      {anamneses.map((anamnese) => (
+        <FichaAnamnese key={anamnese.id} anamnese={anamnese} />
+      ))}
     </div>
   );
 }

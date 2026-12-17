@@ -7,6 +7,7 @@ e sem lançamento novo. A operação só acontece quando uma pessoa autorizada c
 from __future__ import annotations
 
 import hashlib
+import re
 from decimal import Decimal
 
 from django.db import connection, transaction
@@ -74,6 +75,27 @@ ROTULOS_MODELO = {
     "consultaassinaturatermo": "Termos assinados",
 }
 
+CAMPOS_IMPORTADOS = (
+    "id_sistema_anterior",
+    "tipo_registro_original",
+    "data_cadastro_original",
+    "data_importacao",
+)
+
+CAMPOS_PRESERVADOS = CAMPOS_IMPORTADOS + ("observacoes",)
+
+ORDEM_REGISTROS = (
+    "patientanamnese",
+    "appointment",
+    "consulta",
+    "consultaevolucao",
+    "pacientefotoacompanhamento",
+    "retornos",
+    "pagamentos",
+    "parcelas",
+    "orcamentoconsulta",
+)
+
 
 class UnificacaoErro(Exception):
     def __init__(self, message: str, *, conflitos: list | None = None, pausada: bool = False):
@@ -93,7 +115,47 @@ def _vazio(valor) -> bool:
     return False
 
 
+def _digitos_telefone(valor) -> str:
+    digitos = re.sub(r"\D", "", str(valor or ""))
+    if digitos.startswith("55") and len(digitos) >= 12:
+        digitos = digitos[2:]
+    return digitos
+
+
+def _formatar_telefone(valor) -> str:
+    digitos = _digitos_telefone(valor)
+    if len(digitos) == 11:
+        return f"({digitos[:2]}) {digitos[2:7]}-{digitos[7:]}"
+    if len(digitos) == 10:
+        return f"({digitos[:2]}) {digitos[2:6]}-{digitos[6:]}"
+    return "" if valor is None else str(valor)
+
+
+def _formatar_data(valor) -> str:
+    if not valor:
+        return ""
+    if hasattr(valor, "strftime"):
+        return valor.strftime("%d/%m/%Y")
+    texto = str(valor)
+    achado = re.match(r"^(\d{4})-(\d{2})-(\d{2})", texto)
+    if achado:
+        return f"{achado.group(3)}/{achado.group(2)}/{achado.group(1)}"
+    return texto
+
+
+def _dados_lidos(paciente) -> dict:
+    cache = getattr(paciente, "_leitura_unificacao", None)
+    if cache is None:
+        from .dados_cadastro import montar_dados_cadastro
+
+        cache = montar_dados_cadastro(paciente)
+        paciente._leitura_unificacao = cache
+    return cache
+
+
 def _exibir(paciente, campo: str) -> str:
+    if campo in CAMPOS_IMPORTADOS:
+        return str(_dados_lidos(paciente).get(campo) or "")
     valor = getattr(paciente, campo, None)
     if campo == "convenio_id":
         convenio = getattr(paciente, "convenio", None)
@@ -102,8 +164,10 @@ def _exibir(paciente, campo: str) -> str:
         return "Autorizado" if valor else "Não autorizado"
     if campo == "sexo":
         return {"M": "Masculino", "F": "Feminino"}.get(valor or "", "")
-    if hasattr(valor, "isoformat"):
-        return valor.isoformat()[:10]
+    if campo == "telefone":
+        return _formatar_telefone(valor)
+    if hasattr(valor, "strftime"):
+        return _formatar_data(valor)
     return "" if valor is None else str(valor)
 
 
@@ -138,31 +202,73 @@ def _relacoes():
         yield rel
 
 
-def _quantidades(paciente_id: int) -> dict:
-    from .models import Consulta, Payment
+def _contagens(paciente_id: int) -> dict:
+    from .models import Consulta
     from .models.financeiro import PaymentParcela
 
-    itens = []
+    mapa = {}
     for rel in _relacoes():
         chave = rel.related_model._meta.model_name
         total = rel.related_model.objects.filter(**{rel.field.name: paciente_id}).count()
-        if not total:
-            continue
-        itens.append({
-            "chave": chave,
-            "rotulo": ROTULOS_MODELO.get(chave, rel.related_model._meta.verbose_name_plural),
+        mapa[chave] = {
+            "rotulo": ROTULOS_MODELO.get(chave, str(rel.related_model._meta.verbose_name_plural)),
             "quantidade": total,
-        })
-    retornos = Consulta.objects.filter(patient_id=paciente_id, retorno_gratuito=True).count()
-    if retornos:
-        itens.append({"chave": "retornos", "rotulo": "Retornos", "quantidade": retornos})
+            "exclusivo": bool(rel.one_to_one),
+        }
+    mapa["retornos"] = {
+        "rotulo": "Retornos",
+        "quantidade": Consulta.objects.filter(patient_id=paciente_id, retorno_gratuito=True).count(),
+        "exclusivo": False,
+    }
     pagamentos = _ids_pagamento(paciente_id)
-    if pagamentos:
-        itens.append({"chave": "pagamentos", "rotulo": "Pagamentos", "quantidade": len(pagamentos)})
-        parcelas = PaymentParcela.objects.filter(payment_id__in=pagamentos).count()
-        if parcelas:
-            itens.append({"chave": "parcelas", "rotulo": "Parcelamentos", "quantidade": parcelas})
+    mapa["pagamentos"] = {
+        "rotulo": "Pagamentos",
+        "quantidade": len(pagamentos),
+        "exclusivo": False,
+    }
+    mapa["parcelas"] = {
+        "rotulo": "Parcelamentos",
+        "quantidade": PaymentParcela.objects.filter(payment_id__in=pagamentos).count() if pagamentos else 0,
+        "exclusivo": False,
+    }
+    return mapa
+
+
+def _quantidades(paciente_id: int) -> dict:
+    itens = []
+    for chave, info in _contagens(paciente_id).items():
+        if not info["quantidade"]:
+            continue
+        itens.append({"chave": chave, "rotulo": info["rotulo"], "quantidade": info["quantidade"]})
     return {"itens": itens}
+
+
+def _registros(origem_id: int, principal_id: int) -> list[dict]:
+    """Quantidade que ficará de fato no cadastro principal, sem somar o que não pode ser transferido."""
+    origem = _contagens(origem_id)
+    principal = _contagens(principal_id)
+    chaves = list(ORDEM_REGISTROS)
+    for chave in list(origem) + list(principal):
+        if chave not in chaves:
+            chaves.append(chave)
+    linhas = []
+    for chave in chaves:
+        item_origem = origem.get(chave) or {"rotulo": chave, "quantidade": 0, "exclusivo": False}
+        item_principal = principal.get(chave) or item_origem
+        qtd_origem = int((origem.get(chave) or {}).get("quantidade") or 0)
+        qtd_principal = int((principal.get(chave) or {}).get("quantidade") or 0)
+        if not qtd_origem and not qtd_principal:
+            continue
+        exclusivo = bool(item_origem.get("exclusivo") or item_principal.get("exclusivo"))
+        fica = qtd_principal if exclusivo and qtd_origem and qtd_principal else qtd_origem + qtd_principal
+        linhas.append({
+            "chave": chave,
+            "rotulo": item_principal.get("rotulo") or item_origem.get("rotulo") or chave,
+            "origem": qtd_origem,
+            "principal": qtd_principal,
+            "apos": fica,
+        })
+    return linhas
 
 
 def _ids_pagamento(paciente_id: int) -> set[int]:
@@ -242,7 +348,10 @@ def _comparar_campos(origem, principal) -> list[dict]:
     for campo in CAMPOS:
         vo = getattr(origem, campo, None)
         vp = getattr(principal, campo, None)
-        igual = _exibir(origem, campo) == _exibir(principal, campo)
+        if campo == "telefone":
+            igual = _digitos_telefone(vo) == _digitos_telefone(vp)
+        else:
+            igual = _exibir(origem, campo) == _exibir(principal, campo)
         sugestao = "principal"
         if campo == "allow_whatsapp" and bool(vo) != bool(vp):
             sugestao = "origem" if not vo else "principal"
@@ -261,6 +370,7 @@ def _comparar_campos(origem, principal) -> list[dict]:
             "principal": _exibir(principal, campo),
             "diferente": not igual,
             "sugestao": sugestao,
+            "preserva_ambos": campo in CAMPOS_PRESERVADOS,
         })
     return linhas, bloqueio_cpf
 
@@ -293,6 +403,7 @@ def prever(origem_id: int, principal_id: int) -> dict:
         "bloqueio_cpf": bloqueio_cpf,
         "quantidades_origem": _quantidades(origem.id),
         "quantidades_principal": _quantidades(principal.id),
+        "registros": _registros(origem.id, principal.id),
         "financeiro_origem": fin_origem,
         "financeiro_principal": fin_principal,
         "financeiro_resultado": _soma_financeiro(fin_origem, fin_principal),
@@ -351,7 +462,7 @@ def _aplicar_campos(origem, principal, escolhas: dict) -> None:
         escolha = (escolhas or {}).get(campo) or "principal"
         if escolha not in ("origem", "principal"):
             raise UnificacaoErro("A escolha de um campo é inválida.")
-        if escolha != "origem":
+        if campo in CAMPOS_PRESERVADOS or escolha != "origem":
             continue
         valor = getattr(origem, campo)
         if campo == "allow_whatsapp" and not bool(getattr(principal, campo)) and bool(valor):
@@ -374,6 +485,8 @@ def _mover_vinculos(origem_id: int, principal_id: int) -> dict:
             movidos[chave] = {"ids": ids, "movidos": [], "permaneceram": ids}
             continue
         modelo.objects.filter(pk__in=ids).update(**{campo: principal_id})
+        if chave == "patientanamnese":
+            modelo.objects.filter(pk__in=ids).update(cadastro_origem_id=origem_id)
         movidos[chave] = {"ids": ids, "movidos": ids, "permaneceram": []}
     return movidos
 
@@ -385,6 +498,47 @@ def _travar(loja_id: int, origem_id: int, principal_id: int) -> None:
     valor = int.from_bytes(hashlib.sha256(chave.encode()).digest()[:8], "big", signed=True)
     with connection.cursor() as cursor:
         cursor.execute("SELECT pg_advisory_xact_lock(%s)", [valor])
+
+
+def _juntar_observacoes(origem, principal) -> str:
+    def normalizar(texto: str) -> str:
+        return re.sub(r"\s+", " ", (texto or "").strip())
+
+    atual = (principal.observacoes or "").strip()
+    vindo = (origem.observacoes or "").strip()
+    atual_norm = normalizar(atual)
+    vindo_norm = normalizar(vindo)
+    if not vindo_norm or vindo_norm == atual_norm or (atual_norm and vindo_norm in atual_norm):
+        return atual
+    if not atual_norm or atual_norm in vindo_norm:
+        return vindo
+    return (
+        f"Observações do {formatar_codigo_cliente(principal.id)}:\n{atual}\n\n"
+        f"Observações do {formatar_codigo_cliente(origem.id)}:\n{vindo}"
+    )
+
+
+def _ids_antigos(paciente) -> list[str]:
+    vistos: list[str] = []
+
+    def acrescentar(valor) -> None:
+        texto = str(valor or "").strip()
+        if texto and texto not in vistos:
+            vistos.append(texto[:40])
+
+    acrescentar(getattr(paciente, "id_sistema_anterior", ""))
+    for item in getattr(paciente, "ids_sistema_anterior", None) or []:
+        acrescentar(item)
+    acrescentar(_dados_lidos(paciente).get("id_sistema_anterior"))
+    return vistos
+
+
+def _unir_ids(origem, principal) -> list[str]:
+    juntos: list[str] = []
+    for item in _ids_antigos(principal) + _ids_antigos(origem):
+        if item not in juntos:
+            juntos.append(item)
+    return juntos
 
 
 def confirmar(*, origem_id: int, principal_id: int, motivo: str, escolhas: dict, usuario, revisao: dict | None = None) -> dict:
@@ -410,8 +564,12 @@ def confirmar(*, origem_id: int, principal_id: int, motivo: str, escolhas: dict,
         ).exists():
             raise UnificacaoErro("Esta unificação já foi registrada.")
         antes = {"origem": _foto(origem), "principal": _foto(principal)}
+        antes["origem"]["ids_sistema_anterior"] = list(origem.ids_sistema_anterior or [])
+        antes["principal"]["ids_sistema_anterior"] = list(principal.ids_sistema_anterior or [])
         fin_antes = {"origem": _financeiro(origem.id), "principal": _financeiro(principal.id)}
         _aplicar_campos(origem, principal, escolhas)
+        principal.observacoes = _juntar_observacoes(origem, principal)
+        principal.ids_sistema_anterior = _unir_ids(origem, principal)
         principal.save()
         vinculos = _mover_vinculos(origem.id, principal.id)
         vinculos.update(_mover_vinculos(origem.id, principal.id))
@@ -492,9 +650,10 @@ def reverter(*, unificacao_id: int, motivo: str, usuario) -> dict:
             rel = next((item for item in _relacoes() if item.related_model._meta.model_name == chave), None)
             if rel is None:
                 continue
-            rel.related_model.objects.filter(pk__in=ids, **{rel.field.name: principal.id}).update(
-                **{rel.field.name: origem.id}
-            )
+            atualizacao = {rel.field.name: origem.id}
+            if chave == "patientanamnese":
+                atualizacao["cadastro_origem_id"] = None
+            rel.related_model.objects.filter(pk__in=ids, **{rel.field.name: principal.id}).update(**atualizacao)
         dados = (registro.dados_antes or {}).get("principal") or {}
         valores = dados.get("valores") or {}
         for campo, valor in valores.items():
@@ -502,6 +661,8 @@ def reverter(*, unificacao_id: int, motivo: str, usuario) -> dict:
                 setattr(principal, campo, valor or None)
             else:
                 setattr(principal, campo, valor)
+        if "ids_sistema_anterior" in dados:
+            principal.ids_sistema_anterior = list(dados.get("ids_sistema_anterior") or [])
         principal.save()
         origem.unificado_em = None
         origem.unificado_em_data = None

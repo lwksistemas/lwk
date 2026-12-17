@@ -97,6 +97,12 @@ class Patient(ClienteBase):
         db_index=True,
         verbose_name="ID no sistema anterior",
     )
+    ids_sistema_anterior = models.JSONField(
+        default=list,
+        blank=True,
+        verbose_name="IDs no sistema anterior",
+        help_text="Identificadores antigos reunidos na unificação, para auditoria e para a importação não recriar o cadastro.",
+    )
     tipo_registro_original = models.CharField(
         max_length=80,
         blank=True,
@@ -227,13 +233,23 @@ class PrazoPagamentoClinica(LojaIsolationMixin, models.Model):
 
 
 class PatientAnamnese(LojaIsolationMixin, models.Model):
-    """Anamnese do cliente — histórico clínico persistente."""
+    """Anamnese do cliente.
 
-    patient = models.OneToOneField(
+    O prontuário pode ter mais de uma ficha quando dois cadastros são unificados.
+    A ficha trazida de outro cadastro guarda o código de origem e não é reescrita.
+    """
+
+    patient = models.ForeignKey(
         Patient,
         on_delete=models.CASCADE,
-        related_name="anamnese",
+        related_name="anamneses",
         verbose_name="Cliente",
+    )
+    cadastro_origem_id = models.PositiveIntegerField(
+        null=True,
+        blank=True,
+        db_index=True,
+        verbose_name="Cadastro de origem da ficha",
     )
     queixa_principal = models.TextField(blank=True, default="")
     historico_medico = models.TextField(blank=True, default="")

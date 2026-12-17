@@ -326,11 +326,26 @@ class Command(BaseCommand):
             for p in Patient.objects.filter(loja_id=loja.id)
         }
 
-        def achar_existente(nome: str, telefone: str, cpf: str | None):
+        existentes_id_antigo = {}
+        for paciente in Patient.objects.filter(loja_id=loja.id).only(
+            "id", "observacoes", "ids_sistema_anterior", "unificado_em_id",
+        ):
+            for ident in getattr(paciente, "ids_sistema_anterior", None) or []:
+                texto = str(ident or "").strip()
+                if texto:
+                    existentes_id_antigo.setdefault(texto, paciente)
+            achado_id = re.search(r"ID antigo:\s*([^\s|]+)", paciente.observacoes or "")
+            if achado_id:
+                existentes_id_antigo.setdefault(achado_id.group(1).strip(), paciente)
+
+        def achar_existente(nome: str, telefone: str, cpf: str | None, id_antigo: str = ""):
             if cpf:
                 dig = re.sub(r"\D", "", cpf)
                 if dig in existentes_cpf:
                     return existentes_cpf[dig]
+            ident = str(id_antigo or "").strip()
+            if ident and ident in existentes_id_antigo:
+                return existentes_id_antigo[ident]
             key = f"{nome.upper().strip()}|{limpar_telefone(telefone)}"
             return existentes_nome_tel.get(key)
 
@@ -361,7 +376,7 @@ class Command(BaseCommand):
                 continue
             vistos.add(k)
 
-            existente = achar_existente(nome, telefone, cpf)
+            existente = achar_existente(nome, telefone, cpf, rec.get("id_antigo") or "")
             if reimportacao_deve_ignorar(existente):
                 pulados += 1
                 continue

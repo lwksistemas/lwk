@@ -164,7 +164,7 @@ class AtendimentoPdfSnapshotTests(TestCase):
                 "clinica_beleza.prontuario_pdf.generators._build_anamnese_elements",
             ) as mock_anamnese,
         ):
-            mock_filter.return_value.first.return_value = anamnese
+            mock_filter.return_value.order_by.return_value = [anamnese]
             mock_anamnese.return_value = []
             gerar_pdf_consulta_secao(consulta, "anamnese")
             mock_anamnese.assert_called_once()

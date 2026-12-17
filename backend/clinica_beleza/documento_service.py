@@ -493,9 +493,13 @@ def listar_prontuario_paciente(patient_id: int, secao: str = None) -> dict:
             .order_by("-created_at"),
         )
 
-    # --- Anamnese (não depende de consulta, é registro por paciente) ---
+    # --- Anamnese: a ficha atual e as preservadas na unificação ---
     if secao is None or secao == "anamnese":
-        anamnese = PatientAnamnese.objects.filter(patient_id=patient_id).first()
-        prontuario["anamnese"] = anamnese
+        anamneses = list(
+            PatientAnamnese.objects.filter(patient_id=patient_id).order_by("created_at", "id")
+        )
+        atual = next((item for item in anamneses if not item.cadastro_origem_id), None)
+        prontuario["anamneses"] = anamneses
+        prontuario["anamnese"] = atual or (anamneses[0] if anamneses else None)
 
     return prontuario

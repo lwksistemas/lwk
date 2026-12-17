@@ -144,8 +144,6 @@ export function OrcamentosListTable({
       onRowClick={onVisualizar}
       stickyHeader
       columns={columns}
-      trailingWidth="15rem"
-      stickyTrailing
       trailingCell={(o) => (
         <div className="flex items-center justify-end gap-1">
           <button

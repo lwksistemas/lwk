@@ -539,15 +539,13 @@ if not (os.environ.get("MEDIA_API_TOKEN") or "").strip():
 LWK_ENVIRONMENT = os.environ.get("LWK_ENVIRONMENT", "production").strip().lower()
 EVOLUTION_DEDICATED = os.environ.get("EVOLUTION_DEDICATED", "").lower() in ("true", "1", "yes")
 
-# Primeira operação autorizada. A trava abaixo limita usuário, loja e par.
-# Depois de uma conclusão, novas unificações ficam bloqueadas. A reversão desse par permanece.
+# Unificação manual liberada só para o administrador da Clínica Harmonis.
+# Outros usuários e outras lojas continuam bloqueados. Não há lista de pares.
 UNIFICACAO_EXECUCAO_HABILITADA = True
-# Usuário 9, loja 6, origem 124 e principal 2163.
+# Usuário 9, loja 6.
 UNIFICACAO_EXECUCAO_RESTRICAO = {
     "usuario_ids": [9],
     "loja_ids": [6],
-    "pares": [(124, 2163)],
-    "maximo": 1,
 }
 
 # OpenAPI (drf-spectacular) — /api/schema/ (staff)

@@ -59,8 +59,10 @@ function FichaAnamnese({ anamnese }: { anamnese: ProntuarioAnamneseItem }) {
               {codigoOrigem ? ` · Origem ${codigoOrigem}` : ""}
               {anamnese.professional_name ? ` · ${anamnese.professional_name}` : ""}
             </p>
-            <p className="mt-1 text-xs text-orange-800 dark:text-orange-200">
-              Ficha histórica preservada para consulta. A edição da anamnese atual não altera a ficha histórica.
+            <p className={`mt-1 text-xs ${historica ? "text-orange-800 dark:text-orange-200" : "text-gray-600 dark:text-gray-300"}`}>
+              {historica
+                ? "Ficha histórica preservada para consulta. Não permite edição."
+                : "Ficha atual utilizada nos novos atendimentos."}
             </p>
           </div>
           <button

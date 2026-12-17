@@ -10,11 +10,12 @@ import hashlib
 import re
 from decimal import Decimal
 
-from django.db import connection, transaction
+from django.db import connection, connections
 from django.db.models import Sum
 from django.utils import timezone
 
 from .codigo_cliente import formatar_codigo_cliente, id_da_busca_por_codigo
+from .estoque_service import tenant_atomic
 from .cpf_paciente import cpf_valido
 from core.cpf_utils import somente_digitos_documento
 
@@ -587,12 +588,22 @@ def _mover_vinculos(origem_id: int, principal_id: int) -> dict:
     return movidos
 
 
+def _conexao_tenant():
+    from tenants.middleware import get_current_tenant_db
+
+    db = get_current_tenant_db()
+    if db and db != "default":
+        return connections[db]
+    return connection
+
+
 def _travar(loja_id: int, origem_id: int, principal_id: int) -> None:
-    if connection.vendor != "postgresql":
+    conn = _conexao_tenant()
+    if conn.vendor != "postgresql":
         return
     chave = f"unificacao:{loja_id}:{min(origem_id, principal_id)}:{max(origem_id, principal_id)}"
     valor = int.from_bytes(hashlib.sha256(chave.encode()).digest()[:8], "big", signed=True)
-    with connection.cursor() as cursor:
+    with conn.cursor() as cursor:
         cursor.execute("SELECT pg_advisory_xact_lock(%s)", [valor])
 
 
@@ -648,7 +659,7 @@ def confirmar(*, origem_id: int, principal_id: int, motivo: str, escolhas: dict,
         raise UnificacaoErro("Informe o motivo da unificação.")
     from .models import Patient, UnificacaoCadastro
 
-    with transaction.atomic():
+    with tenant_atomic():
         origem, principal = _carregar_par(origem_id, principal_id)
         origem = Patient.objects.select_for_update().get(pk=origem.id)
         principal = Patient.objects.select_for_update().get(pk=principal.id)
@@ -723,7 +734,7 @@ def reverter(*, unificacao_id: int, motivo: str, usuario) -> dict:
         raise UnificacaoErro("Informe o motivo da reversão.")
     from .models import Patient, UnificacaoCadastro
 
-    with transaction.atomic():
+    with tenant_atomic():
         registro = UnificacaoCadastro.objects.select_for_update().filter(pk=unificacao_id).first()
         if registro is None:
             raise UnificacaoErro("Unificação não encontrada.")

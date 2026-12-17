@@ -109,11 +109,14 @@ function buildColumnRegistry(mostrarAniversario: boolean): EntityListColumn<Pati
     {
       key: "nome",
       header: "Cliente",
-      className: "min-w-0",
+      className: "min-w-[18rem] w-[28%]",
+      cellTitle: (p) => entityName(p) || undefined,
       render: (p) => (
         <div className="flex items-center gap-2.5 font-medium text-gray-900 dark:text-gray-100 min-w-0">
           <PacienteAvatar fotoUrl={p.foto_url} name={entityName(p)} size="sm" />
-          <span className="truncate uppercase tracking-wide text-[13px]">{entityName(p)}</span>
+          <span className="truncate uppercase tracking-wide text-[13px]" title={entityName(p)}>
+            {entityName(p)}
+          </span>
           {p.id < 0 && (
             <span className="text-xs text-amber-600 dark:text-amber-400 font-normal shrink-0">
               (offline)
@@ -343,7 +346,7 @@ export function PacienteListView({
                 >
                   <PacienteAvatar fotoUrl={p.foto_url} name={entityName(p)} size="sm" />
                   <div className="min-w-0 flex-1">
-                    <p className="font-medium text-gray-900 dark:text-gray-100 truncate uppercase text-[13px]">
+                    <p className="font-medium text-gray-900 dark:text-gray-100 truncate uppercase text-[13px]" title={entityName(p)}>
                       {entityName(p)}
                     </p>
                     <p className="text-xs text-gray-500 dark:text-gray-400 truncate mt-0.5">

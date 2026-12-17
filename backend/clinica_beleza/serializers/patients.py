@@ -21,6 +21,7 @@ from ..cpf_paciente import (
     usuario_pode_dispensar_cpf,
 )
 from ..codigo_cliente import formatar_codigo_cliente
+from ..unificacao_service import principal_ativo_id
 from ..dados_cadastro import montar_dados_cadastro
 from ..models import Convenio, Patient, PatientAnamnese
 
@@ -46,6 +47,9 @@ class PatientSerializer(
     convenio_name = serializers.SerializerMethodField()
     codigo = serializers.SerializerMethodField()
     dados_cadastro = serializers.SerializerMethodField()
+    situacao_cadastro = serializers.SerializerMethodField()
+    principal_codigo = serializers.SerializerMethodField()
+    principal_id = serializers.SerializerMethodField()
 
     def apply_tenant_querysets(self):
         # Inclui inativos só para reconhecer o vínculo antigo. A validação descarta.
@@ -92,6 +96,8 @@ class PatientSerializer(
             "cpf_dispensa_usuario_id",
             "cpf_dispensa_usuario_nome",
             "observacoes_importacao_original",
+            "unificado_em",
+            "unificado_em_data",
         ]
         extra_kwargs = {
             "nome": {"required": True},
@@ -115,6 +121,24 @@ class PatientSerializer(
         if convenio is not None and convenio.is_active:
             return convenio.nome
         return "Particular"
+
+    def get_situacao_cadastro(self, obj):
+        if getattr(obj, "unificado_em_id", None):
+            return "unificado"
+        if not obj.is_active:
+            return "arquivado"
+        return "ativo"
+
+    def get_principal_id(self, obj):
+        if not getattr(obj, "pk", None):
+            return None
+        return principal_ativo_id(obj.pk)
+
+    def get_principal_codigo(self, obj):
+        destino = self.get_principal_id(obj)
+        if not destino:
+            return ""
+        return formatar_codigo_cliente(destino)
 
     def get_codigo(self, obj):
         if not getattr(obj, "pk", None):

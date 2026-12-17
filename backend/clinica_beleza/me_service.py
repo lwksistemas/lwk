@@ -81,6 +81,9 @@ def build_me_payload(user, loja_id: int | None) -> dict:
             ProfissionalUsuario.PERFIL_CAIXA,
         )
     )
+    from .unificacao_service import acesso as acesso_unificacao
+
+    unificacao = acesso_unificacao(user, loja_id)
     pode_editar_estoque = bool(
         is_administrador
         or getattr(user, "is_superuser", False)
@@ -103,4 +106,6 @@ def build_me_payload(user, loja_id: int | None) -> dict:
         "pode_ver_financeiro": pode_ver_financeiro,
         "pode_editar_estoque": pode_editar_estoque,
         "pode_importar_backup": pode_importar_backup,
+        "pode_unificar_cadastros": unificacao["pode_unificar"],
+        "pode_reverter_unificacao": unificacao["pode_reverter"],
     }

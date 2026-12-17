@@ -71,7 +71,7 @@ def resumo_pacientes() -> dict:
         proximo = hoje.replace(month=hoje.month + 1, day=1)
     fim_mes = timezone.make_aware(datetime.combine(proximo, time.min), tz)
 
-    ativos = Patient.objects.filter(is_active=True)
+    ativos = Patient.objects.filter(is_active=True, unificado_em__isnull=True)
     novos_mes = ativos.filter(created_at__gte=inicio_mes, created_at__lt=fim_mes)
     aniversariantes = ativos.filter(
         data_nascimento__isnull=False,
@@ -113,7 +113,13 @@ def arquivar_paciente(obj) -> dict:
 
 
 def reativar_paciente(obj) -> dict:
-    """Reativa cliente arquivado."""
+    """Reativa cliente arquivado. Cadastro unificado permanece apontando para o principal."""
+    if obj.unificado_em_id:
+        from .codigo_cliente import formatar_codigo_cliente
+
+        raise ValueError(
+            f"Este cadastro foi unificado ao {formatar_codigo_cliente(obj.unificado_em_id)}."
+        )
     if not obj.is_active:
         obj.is_active = True
         obj.save()

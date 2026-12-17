@@ -142,6 +142,15 @@ class Patient(ClienteBase):
         verbose_name="Bloco original da importação",
         help_text="Cópia íntegra do texto técnico antes de sair de Observações.",
     )
+    unificado_em = models.ForeignKey(
+        "self",
+        null=True,
+        blank=True,
+        on_delete=models.PROTECT,
+        related_name="cadastros_unificados",
+        verbose_name="Cadastro principal",
+    )
+    unificado_em_data = models.DateTimeField(null=True, blank=True, verbose_name="Unificado em")
 
     class Meta(ClienteBase.Meta):
         app_label = "clinica_beleza"

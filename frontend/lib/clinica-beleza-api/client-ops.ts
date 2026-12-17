@@ -17,6 +17,8 @@ export const meApi = {
       perfil?: string | null;
       pode_ver_consulta?: boolean;
       pode_ver_financeiro?: boolean;
+      pode_unificar_cadastros?: boolean;
+      pode_reverter_unificacao?: boolean;
     }>("/me/"),
 };
 

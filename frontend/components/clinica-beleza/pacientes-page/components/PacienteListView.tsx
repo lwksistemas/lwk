@@ -37,7 +37,7 @@ export interface PacienteListViewProps {
   onEdit: (patient: Patient) => void;
   onAction: (action: PacienteListAction, patient: Patient) => void;
   colunasVisiveis?: string[];
-  situacao?: "com_consulta" | "ativos" | "inativos" | "todos";
+  situacao?: "com_consulta" | "ativos" | "inativos" | "unificados" | "todos";
   indicadorFiltro?: IndicadorFiltroLista;
   /** Exibe coluna dia/mês do aniversário (somente com filtro de aniversariantes). */
   mostrarAniversario?: boolean;
@@ -57,7 +57,15 @@ function formatDiaMesAniversario(raw?: string | null): string {
   return `${dia}/${mes}`;
 }
 
-function SituacaoBadge({ ativo }: { ativo: boolean }) {
+function SituacaoBadge({ ativo, unificado }: { ativo: boolean; unificado?: boolean }) {
+  if (unificado) {
+    return (
+      <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-xs font-medium bg-orange-50 text-orange-700 dark:bg-orange-900/30 dark:text-orange-300">
+        <span className="w-1.5 h-1.5 rounded-full bg-orange-500" />
+        Unificado
+      </span>
+    );
+  }
   return ativo ? (
     <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-xs font-medium bg-emerald-50 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300">
       <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
@@ -81,6 +89,7 @@ function emptyMessageFor(
   if (indicador === "total") return "Nenhum cliente ativo.";
   if (situacao === "com_consulta") return "Nenhum cliente ativo com consulta finalizada.";
   if (situacao === "inativos") return "Nenhum cliente arquivado.";
+  if (situacao === "unificados") return "Nenhum cadastro unificado.";
   if (situacao === "ativos") return "Nenhum cliente ativo.";
   return 'Nenhum cliente cadastrado. Clique em "Novo Cliente" para começar.';
 }
@@ -219,7 +228,7 @@ function buildColumnRegistry(mostrarAniversario: boolean): EntityListColumn<Pati
       key: "situacao",
       header: "Situação",
       className: "whitespace-nowrap",
-      render: (p) => <SituacaoBadge ativo={entityActive(p)} />,
+      render: (p) => <SituacaoBadge ativo={entityActive(p)} unificado={p.situacao_cadastro === "unificado"} />,
     },
   );
 

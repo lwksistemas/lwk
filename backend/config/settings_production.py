@@ -539,6 +539,9 @@ if not (os.environ.get("MEDIA_API_TOKEN") or "").strip():
 LWK_ENVIRONMENT = os.environ.get("LWK_ENVIRONMENT", "production").strip().lower()
 EVOLUTION_DEDICATED = os.environ.get("EVOLUTION_DEDICATED", "").lower() in ("true", "1", "yes")
 
+# A tela de unificação sobe antes da primeira operação real. As permissões definitivas não usam esta chave.
+UNIFICACAO_EXECUCAO_HABILITADA = False
+
 # OpenAPI (drf-spectacular) — /api/schema/ (staff)
 SPECTACULAR_SETTINGS = {
     "TITLE": "LWK Sistemas API",

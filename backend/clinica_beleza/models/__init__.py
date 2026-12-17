@@ -68,6 +68,7 @@ from .nfce import NfceConfig, NfceCupom
 from .nfse_config import ClinicaBelezaNFSeConfig
 from .orcamento import OrcamentoConsulta, OrcamentoItem
 from .cadastro_config import ClinicaCadastroConfig
+from .unificacao import PermissaoUnificacao, UnificacaoCadastro
 from .patients import Patient, PatientAnamnese, PrazoPagamentoClinica
 from .procedures import CategoriaProcedimento, Procedure, ProcedureProtocol
 from .professionals import HorarioTrabalhoProfissional, Professional, ProfessionalCommission

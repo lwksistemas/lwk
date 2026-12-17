@@ -63,7 +63,7 @@ def _descartar_foto_perfil_anterior(anterior: str, nova: str) -> None:
         logger.warning("Falha ao remover foto de perfil anterior da mídia", exc_info=True)
 
 
-_SITUACOES_PACIENTE = ("com_consulta", "ativos", "inativos", "todos")
+_SITUACOES_PACIENTE = ("com_consulta", "ativos", "inativos", "unificados", "todos")
 
 
 def situacao_lista_pacientes(situacao: str | None, active: str | None = None) -> str:
@@ -81,8 +81,10 @@ def situacao_lista_pacientes(situacao: str | None, active: str | None = None) ->
 
 def aplicar_situacao_pacientes(queryset, situacao: str):
     """Filtra a lista. A ordenação alfabética por nome fica no queryset de origem."""
+    if situacao == "unificados":
+        return queryset.filter(unificado_em__isnull=False)
     if situacao == "inativos":
-        return queryset.filter(is_active=False)
+        return queryset.filter(is_active=False, unificado_em__isnull=True)
     if situacao == "todos":
         return queryset
     if situacao == "com_consulta":
@@ -91,8 +93,8 @@ def aplicar_situacao_pacientes(queryset, situacao: str):
         from .models import Consulta
 
         finalizadas = Consulta.objects.filter(patient_id=OuterRef("pk"), status="COMPLETED")
-        return queryset.filter(is_active=True).filter(Exists(finalizadas))
-    return queryset.filter(is_active=True)
+        return queryset.filter(is_active=True, unificado_em__isnull=True).filter(Exists(finalizadas))
+    return queryset.filter(is_active=True, unificado_em__isnull=True)
 
 
 class PatientResumoView(APIView):
@@ -124,7 +126,12 @@ class PatientListView(APIView):
 
         search = sanitize_search_term(request.query_params.get("search"))
         if search:
+            from .codigo_cliente import id_da_busca_por_codigo
+
             queryset = apply_patient_search(queryset, search)
+            ident = id_da_busca_por_codigo(search)
+            if ident:
+                queryset = (queryset | Patient.objects.filter(pk=ident)).distinct().order_by("nome")
         return paginate_queryset(queryset, request, PatientSerializer)
 
     def post(self, request):
@@ -159,6 +166,11 @@ class PatientDetailView(GetObjectMixin, APIView):
         obj, err = self.object_or_404(pk)
         if err:
             return err
+        if obj.unificado_em_id:
+            return Response(
+                {"detail": "Este cadastro foi unificado e não pode ser alterado."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
         data = _map_patient_data(request.data)
         foto_anterior = (obj.foto_url or "").strip()
         serializer = PatientSerializer(obj, data=data, partial=True, context={"request": request})
@@ -188,7 +200,10 @@ class PatientReativarView(GetObjectMixin, APIView):
         obj, err = self.object_or_404(pk)
         if err:
             return err
-        data = reativar_paciente(obj)
+        try:
+            data = reativar_paciente(obj)
+        except ValueError as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
         data.update(PatientSerializer(obj).data)
         return Response(data, status=status.HTTP_200_OK)
 

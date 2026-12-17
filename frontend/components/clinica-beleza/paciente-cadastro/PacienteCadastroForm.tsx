@@ -1,11 +1,12 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import {
   Archive,
   ArrowLeft,
   BookOpen,
   CalendarDays,
+  GitMerge,
   Loader2,
   MessageCircle,
   RotateCcw,
@@ -21,6 +22,7 @@ import { DadosCadastroSection } from "./DadosCadastroSection";
 import { PacienteDadosPessoaisSection } from "./PacienteDadosPessoaisSection";
 import { PacienteDuplicidadeAviso } from "./PacienteDuplicidadeAviso";
 import { PacienteEnderecoSection } from "./PacienteEnderecoSection";
+import { UnificarCadastrosPainel } from "./UnificarCadastrosPainel";
 import type { PacienteCadastroFormProps } from "./paciente-cadastro-types";
 
 export type { PacienteFormState, PacienteCadastroFormProps } from "./paciente-cadastro-types";
@@ -60,7 +62,13 @@ export function PacienteCadastroForm({
   exigirCpf = false,
   podeDispensarCpf = false,
   cpfPersistido = "",
+  podeUnificar = false,
+  unificado = false,
+  principalCodigo = "",
+  onAbrirPrincipal,
+  onUnificacaoConcluida,
 }: PacienteCadastroFormProps) {
+  const [unificando, setUnificando] = useState(false);
   const onChange = (patch: Partial<typeof form>) => setForm((f) => ({ ...f, ...patch }));
   const idade = calcularIdadeAnos(form.birth_date || null);
   const mostrarAtalhos = editing && Boolean(patientId && patientId > 0);
@@ -186,6 +194,17 @@ export function PacienteCadastroForm({
         ) : null}
 
         <ClinicaBelezaPanel className="p-4 md:p-5 lg:p-6 shrink-0">
+          {unificado ? (
+            <div className="mb-4 rounded-lg border border-orange-200 bg-orange-50 px-3 py-2.5 text-sm text-orange-900 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+              <span>Este cadastro foi unificado ao cliente {principalCodigo}.</span>
+              {onAbrirPrincipal ? (
+                <button type="button" onClick={onAbrirPrincipal} className="font-medium underline text-left">
+                  Abrir cadastro principal
+                </button>
+              ) : null}
+            </div>
+          ) : null}
+          <fieldset disabled={unificado} className="min-w-0 border-0 p-0 m-0">
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 lg:gap-8 w-full max-w-none">
             <PacienteDadosPessoaisSection
               form={form}
@@ -214,13 +233,14 @@ export function PacienteCadastroForm({
           {editing ? (
             <DadosCadastroSection dados={dadosCadastro} form={form} onChange={onChange} />
           ) : null}
+          </fieldset>
         </ClinicaBelezaPanel>
       </div>
 
       <div className="shrink-0 border-t border-gray-200 dark:border-neutral-700 bg-white/90 dark:bg-neutral-800/90 px-3 md:px-5 lg:px-6 py-3">
         <div className="flex flex-col-reverse sm:flex-row sm:justify-between gap-2 w-full">
-          <div className="flex gap-2">
-            {editing && patientActive && onDelete ? (
+          <div className="flex flex-wrap gap-2">
+            {editing && patientActive && !unificado && onDelete ? (
               <button
                 type="button"
                 onClick={onDelete}
@@ -231,7 +251,24 @@ export function PacienteCadastroForm({
                 {deleting ? "Arquivando..." : "Arquivar cliente"}
               </button>
             ) : null}
-            {editing && !patientActive && onReativar ? (
+            {editing && patientId && podeUnificar && !unificado ? (
+              <button
+                type="button"
+                onClick={() => {
+                  if (dirty) {
+                    window.alert("Há alterações não salvas. Salve ou descarte essas alterações antes de unificar.");
+                    return;
+                  }
+                  setUnificando(true);
+                }}
+                disabled={deleting || saving}
+                className="inline-flex items-center gap-1.5 py-2.5 px-4 rounded-lg bg-orange-600 text-sm font-medium text-white hover:bg-orange-700 disabled:opacity-50"
+              >
+                <GitMerge size={15} />
+                Unificar cadastros
+              </button>
+            ) : null}
+            {editing && !patientActive && !unificado && onReativar ? (
               <button
                 type="button"
                 onClick={onReativar}
@@ -251,6 +288,7 @@ export function PacienteCadastroForm({
             >
               Cancelar
             </button>
+            {unificado ? null : (
             <button
               type="button"
               onClick={onSave}
@@ -261,9 +299,20 @@ export function PacienteCadastroForm({
               {saving ? <Loader2 size={16} className="animate-spin" /> : <Save size={16} />}
               {saving ? "Salvando..." : editing ? "Salvar alterações" : "Salvar cliente"}
             </button>
+            )}
           </div>
         </div>
       </div>
+      {unificando && patientId ? (
+        <UnificarCadastrosPainel
+          origemId={patientId}
+          onFechar={() => setUnificando(false)}
+          onConcluido={(principalId) => {
+            setUnificando(false);
+            onUnificacaoConcluida?.(principalId);
+          }}
+        />
+      ) : null}
       {avisoDuplicidade && onFecharAviso && onAbrirCadastroExistente && onContinuarCadastro ? (
         <PacienteDuplicidadeAviso
           aviso={avisoDuplicidade}

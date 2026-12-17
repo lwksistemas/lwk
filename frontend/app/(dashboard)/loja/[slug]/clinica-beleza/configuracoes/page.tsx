@@ -56,6 +56,12 @@ export default function ClinicaBelezaConfiguracoesPage() {
       itens: ['CPF em novos cadastros', 'Exceção com justificativa', 'Agendamento online permanece como está'],
     },
     {
+      titulo: 'Unificar cadastros',
+      descricao: 'Quem pode unir dois cadastros da mesma pessoa e quem pode reverter.',
+      href: `${base}/unificacao-cadastros`,
+      itens: ['Permissão da secretária', 'Reversão só para administrador', 'Histórico das operações'],
+    },
+    {
       titulo: 'Identidade visual',
       descricao: 'Cor do menu, fundo das páginas, cores dos status e as colunas de Atendimentos e Estoque.',
       href: `${base}/aparencia`,

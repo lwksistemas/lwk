@@ -36,7 +36,7 @@ import type { Patient } from "./lib/paciente-form-utils";
 import type { ConvenioItem } from "@/lib/clinica-beleza-api";
 import { conveniosAtivos, ordenarConveniosComParticularPrimeiro } from "@/lib/convenio-precos";
 
-type SituacaoClientes = "com_consulta" | "ativos" | "inativos" | "todos";
+type SituacaoClientes = "com_consulta" | "ativos" | "inativos" | "unificados" | "todos";
 type IndicadorFiltro = "total" | "novos" | "aniversariantes" | "incompletos" | null;
 
 const DEBOUNCE_MS = 250;
@@ -311,6 +311,15 @@ export function PacientesPageContent() {
             exigirCpf={formState.exigirCpf}
             podeDispensarCpf={formState.podeDispensarCpf}
             cpfPersistido={formState.editing?.cpf}
+            podeUnificar={formState.podeUnificar}
+            unificado={formState.editing?.situacao_cadastro === "unificado"}
+            principalCodigo={formState.editing?.principal_codigo || ""}
+            onAbrirPrincipal={
+              formState.editing?.principal_id || formState.editing?.unificado_em
+                ? () => abrirEditar((formState.editing?.principal_id || formState.editing?.unificado_em) as number)
+                : undefined
+            }
+            onUnificacaoConcluida={(principalId) => abrirEditar(principalId)}
           />
         </ClinicaBelezaPageContent>
       </>
@@ -381,6 +390,7 @@ export function PacientesPageContent() {
             >
               <option value="ativos">Ativos</option>
               <option value="inativos">Arquivados</option>
+              <option value="unificados">Unificados</option>
               <option value="todos">Todos</option>
               <option value="com_consulta">Com consulta finalizada</option>
             </select>

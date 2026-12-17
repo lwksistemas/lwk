@@ -151,6 +151,75 @@ export const patientsApi = {
   },
   financeiroResumo: (id: number) =>
     cbGet<PacienteFinanceiroResumo>(`/patients/${id}/financeiro-resumo/`),
+  unificacao: {
+    prever: (origemId: number, principalId: number) =>
+      cbPost<UnificacaoPrevia>("/patients/unificacao/prever/", { origem_id: origemId, principal_id: principalId }),
+    confirmar: (dados: {
+      origem_id: number;
+      principal_id: number;
+      motivo: string;
+      confirmado: boolean;
+      escolhas: Record<string, "origem" | "principal">;
+      revisao: { origem: string; principal: string };
+    }) => cbPost<{ id: number; principal_id: number; mensagem: string }>("/patients/unificacao/confirmar/", dados),
+    historico: () => cbGet<UnificacaoHistoricoItem[]>("/patients/unificacao/historico/"),
+    reverter: (id: number, motivo: string) =>
+      cbPost<{ id: number; mensagem: string }>(`/patients/unificacao/${id}/reverter/`, { motivo }),
+    permissoes: () => cbGet<PermissaoUnificacaoItem[]>("/patients/unificacao/permissoes/"),
+    salvarPermissao: (dados: { user_id: number; pode_unificar: boolean; pode_reverter: boolean }) =>
+      cbPut<PermissaoUnificacaoItem>("/patients/unificacao/permissoes/", dados),
+  },
+};
+
+export type UnificacaoCampo = {
+  campo: string;
+  rotulo: string;
+  origem: string;
+  principal: string;
+  diferente: boolean;
+  sugestao: "origem" | "principal";
+};
+
+export type UnificacaoQuantidade = { chave: string; rotulo: string; quantidade: number };
+
+export type UnificacaoPrevia = {
+  origem: { id: number; codigo: string; nome: string; criado_em: string; campos: Record<string, string> };
+  principal: { id: number; codigo: string; nome: string; criado_em: string; campos: Record<string, string> };
+  campos: UnificacaoCampo[];
+  bloqueio_cpf: boolean;
+  avisos?: string[];
+  revisao: { origem: string; principal: string };
+  execucao_habilitada: boolean;
+  quantidades_origem: { itens: UnificacaoQuantidade[] };
+  quantidades_principal: { itens: UnificacaoQuantidade[] };
+  financeiro_origem: { valor_pagamentos: string; saldo_procedimentos_anteriores: string };
+  financeiro_principal: { valor_pagamentos: string; saldo_procedimentos_anteriores: string };
+  financeiro_resultado: { valor_pagamentos: string; saldo_procedimentos_anteriores: string };
+  mensagem: string;
+};
+
+export type UnificacaoHistoricoItem = {
+  id: number;
+  origem_codigo: string;
+  principal_codigo: string;
+  motivo: string;
+  usuario_nome: string;
+  situacao: string;
+  criado_em: string;
+  quantidades: unknown;
+  financeiro_antes: unknown;
+  financeiro_depois: unknown;
+};
+
+export type PermissaoUnificacaoItem = {
+  user_id: number;
+  nome: string;
+  username: string;
+  perfil: string;
+  pode_unificar: boolean;
+  pode_reverter: boolean;
+  unificar_fixo: boolean;
+  pode_receber_reversao: boolean;
 };
 
 export type PacienteFinanceiroContrato = {

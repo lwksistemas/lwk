@@ -1,0 +1,324 @@
+"use client";
+
+import { useMemo, useState } from "react";
+import { ArrowLeftRight, Loader2, X } from "lucide-react";
+import { ClinicaBelezaAPI } from "@/lib/clinica-beleza-api";
+import type { UnificacaoPrevia } from "@/lib/clinica-beleza-api/client-entities";
+import { formatCodigoCliente } from "@/lib/codigo-cliente";
+
+type Props = {
+  origemId: number;
+  onFechar: () => void;
+  onConcluido: (principalId: number) => void;
+};
+
+function detalhe(erro: unknown): string {
+  if (erro && typeof erro === "object" && "detail" in erro) {
+    const detail = (erro as { detail?: unknown }).detail;
+    if (typeof detail === "string") return detail;
+  }
+  return "Não foi possível concluir a operação.";
+}
+
+export function UnificarCadastrosPainel({ origemId, onFechar, onConcluido }: Props) {
+  const [busca, setBusca] = useState("");
+  const [buscando, setBuscando] = useState(false);
+  const [achados, setAchados] = useState<{ id: number; nome: string; codigo: string }[]>([]);
+  const [previa, setPrevia] = useState<UnificacaoPrevia | null>(null);
+  const [escolhas, setEscolhas] = useState<Record<string, "origem" | "principal">>({});
+  const [motivo, setMotivo] = useState("");
+  const [confirmado, setConfirmado] = useState(false);
+  const [erro, setErro] = useState("");
+  const [enviando, setEnviando] = useState(false);
+  const [origemAtual, setOrigemAtual] = useState(origemId);
+
+  const carregar = async (origem: number, principal: number) => {
+    setErro("");
+    setEnviando(true);
+    try {
+      const dados = await ClinicaBelezaAPI.patients.unificacao.prever(origem, principal);
+      const iniciais: Record<string, "origem" | "principal"> = {};
+      dados.campos.forEach((campo) => {
+        iniciais[campo.campo] = campo.sugestao;
+      });
+      setOrigemAtual(dados.origem.id);
+      setPrevia(dados);
+      setEscolhas(iniciais);
+      setConfirmado(false);
+    } catch (exc) {
+      setErro(detalhe(exc));
+    } finally {
+      setEnviando(false);
+    }
+  };
+
+  const pesquisar = async () => {
+    const termo = busca.trim();
+    if (termo.length < 2) {
+      setErro("Informe o código, o nome, o CPF ou o telefone.");
+      return;
+    }
+    setBuscando(true);
+    setErro("");
+    try {
+      const lista = await ClinicaBelezaAPI.patients.list({ search: termo, situacao: "todos", page_size: 8 });
+      setAchados(
+        lista
+          .filter((item) => item.id !== origemAtual)
+          .map((item) => ({
+            id: item.id,
+            nome: item.nome || item.name || "Cliente",
+            codigo: formatCodigoCliente(item.id),
+          })),
+      );
+    } catch (exc) {
+      setErro(detalhe(exc));
+    } finally {
+      setBuscando(false);
+    }
+  };
+
+  const podeConfirmar = Boolean(
+    previa &&
+      previa.execucao_habilitada &&
+      !previa.bloqueio_cpf &&
+      motivo.trim().length >= 5 &&
+      confirmado &&
+      !enviando,
+  );
+
+  const quantidades = useMemo(() => {
+    if (!previa) return [];
+    const chaves = new Map<string, { rotulo: string; origem: number; principal: number }>();
+    previa.quantidades_origem.itens.forEach((item) => {
+      chaves.set(item.chave, { rotulo: item.rotulo, origem: item.quantidade, principal: 0 });
+    });
+    previa.quantidades_principal.itens.forEach((item) => {
+      const atual = chaves.get(item.chave) || { rotulo: item.rotulo, origem: 0, principal: 0 };
+      atual.principal = item.quantidade;
+      chaves.set(item.chave, atual);
+    });
+    return Array.from(chaves.values());
+  }, [previa]);
+
+  const confirmar = async () => {
+    if (!previa || !podeConfirmar) return;
+    setEnviando(true);
+    setErro("");
+    try {
+      const resultado = await ClinicaBelezaAPI.patients.unificacao.confirmar({
+        origem_id: previa.origem.id,
+        principal_id: previa.principal.id,
+        motivo: motivo.trim(),
+        confirmado: true,
+        escolhas,
+        revisao: previa.revisao,
+      });
+      onConcluido(resultado.principal_id);
+    } catch (exc) {
+      setErro(detalhe(exc));
+    } finally {
+      setEnviando(false);
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 bg-black/40 flex items-end sm:items-center justify-center p-0 sm:p-4">
+      <div className="flex flex-col w-full sm:max-w-5xl h-[100dvh] sm:h-auto sm:max-h-[92dvh] bg-white dark:bg-neutral-900 sm:rounded-2xl shadow-xl">
+        <div className="shrink-0 flex items-center justify-between gap-3 px-4 py-3 border-b border-gray-200 dark:border-neutral-700">
+          <div>
+            <h2 className="text-base font-semibold text-gray-900 dark:text-gray-100">Unificar cadastros</h2>
+            <p className="text-xs text-gray-500">O cadastro aberto é a origem. Informe quem permanece.</p>
+          </div>
+          <button type="button" onClick={onFechar} className="p-2 rounded-lg hover:bg-gray-100 dark:hover:bg-neutral-800" aria-label="Fechar">
+            <X size={18} />
+          </button>
+        </div>
+
+        <div className="flex-1 overflow-y-auto px-4 py-4 space-y-4">
+          <div className="flex flex-col sm:flex-row gap-2">
+            <input
+              value={busca}
+              onChange={(e) => setBusca(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") void pesquisar();
+              }}
+              placeholder="Código, nome, CPF ou telefone do cadastro principal"
+              className="flex-1 rounded-lg border border-gray-300 dark:border-neutral-600 bg-white dark:bg-neutral-950 px-3 py-2.5 text-sm"
+            />
+            <button
+              type="button"
+              onClick={() => void pesquisar()}
+              disabled={buscando}
+              className="rounded-lg bg-gray-900 text-white text-sm font-medium px-4 py-2.5 disabled:opacity-60"
+            >
+              {buscando ? "Buscando..." : "Localizar"}
+            </button>
+          </div>
+
+          {achados.length > 0 ? (
+            <ul className="divide-y divide-gray-100 dark:divide-neutral-800 rounded-lg border border-gray-200 dark:border-neutral-700">
+              {achados.map((item) => (
+                <li key={item.id}>
+                  <button
+                    type="button"
+                    onClick={() => void carregar(origemAtual, item.id)}
+                    className="w-full text-left px-3 py-2.5 hover:bg-gray-50 dark:hover:bg-neutral-800 text-sm"
+                  >
+                    <span className="font-medium">{item.codigo}</span>
+                    <span className="text-gray-600 dark:text-gray-300"> · {item.nome}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          ) : null}
+
+          {erro ? <p className="text-sm text-red-600">{erro}</p> : null}
+
+          {previa ? (
+            <>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-sm text-gray-800 dark:text-gray-100">{previa.mensagem}</p>
+                <button
+                  type="button"
+                  onClick={() => void carregar(previa.principal.id, previa.origem.id)}
+                  className="inline-flex items-center gap-1.5 text-sm font-medium text-orange-700"
+                >
+                  <ArrowLeftRight size={15} />
+                  Inverter origem e destino
+                </button>
+              </div>
+
+              {(previa.avisos || []).map((aviso) => (
+                <p key={aviso} className="text-sm rounded-lg bg-amber-50 text-amber-900 px-3 py-2">{aviso}</p>
+              ))}
+
+              {previa.execucao_habilitada ? null : (
+                <p className="text-sm rounded-lg bg-orange-50 text-orange-900 px-3 py-2">
+                  A comparação está disponível. A execução permanece pausada até a aprovação da primeira unificação controlada.
+                </p>
+              )}
+
+              {previa.bloqueio_cpf ? (
+                <p className="text-sm rounded-lg bg-red-50 text-red-700 px-3 py-2">
+                  Os dois cadastros têm CPFs válidos diferentes. A unificação fica bloqueada até a divergência ser esclarecida.
+                </p>
+              ) : null}
+
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm">
+                  <thead>
+                    <tr className="text-left text-gray-500">
+                      <th className="py-2 pr-3 font-medium">Campo</th>
+                      <th className="py-2 pr-3 font-medium">Origem {previa.origem.codigo}</th>
+                      <th className="py-2 font-medium">Principal {previa.principal.codigo}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr>
+                      <td className="py-1.5 pr-3 text-gray-500">Cadastro</td>
+                      <td className="py-1.5 pr-3">{previa.origem.criado_em.slice(0, 10)}</td>
+                      <td className="py-1.5">{previa.principal.criado_em.slice(0, 10)}</td>
+                    </tr>
+                    {previa.campos.map((campo) => (
+                      <tr key={campo.campo} className={campo.diferente ? "bg-amber-50 dark:bg-amber-950/30" : ""}>
+                        <td className="py-1.5 pr-3 text-gray-600 dark:text-gray-300">{campo.rotulo}</td>
+                        <td className="py-1.5 pr-3">
+                          <label className="inline-flex items-start gap-2">
+                            <input
+                              type="radio"
+                              name={campo.campo}
+                              checked={escolhas[campo.campo] === "origem"}
+                              onChange={() => setEscolhas((atual) => ({ ...atual, [campo.campo]: "origem" }))}
+                            />
+                            <span>{campo.origem || "—"}</span>
+                          </label>
+                        </td>
+                        <td className="py-1.5">
+                          <label className="inline-flex items-start gap-2">
+                            <input
+                              type="radio"
+                              name={campo.campo}
+                              checked={escolhas[campo.campo] !== "origem"}
+                              onChange={() => setEscolhas((atual) => ({ ...atual, [campo.campo]: "principal" }))}
+                            />
+                            <span>{campo.principal || "—"}</span>
+                          </label>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+
+              {quantidades.length > 0 ? (
+                <div>
+                  <h3 className="text-sm font-semibold mb-2">Registros vinculados</h3>
+                  <ul className="text-sm space-y-1">
+                    {quantidades.map((item) => (
+                      <li key={item.rotulo} className="flex justify-between gap-3 border-b border-gray-100 dark:border-neutral-800 py-1">
+                        <span>{item.rotulo}</span>
+                        <span className="text-gray-600 dark:text-gray-300">
+                          {item.origem} + {item.principal} → {item.origem + item.principal}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ) : (
+                <p className="text-sm text-gray-500">Nenhum vínculo clínico ou financeiro nos dois cadastros.</p>
+              )}
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-sm">
+                <div className="rounded-lg border border-gray-200 dark:border-neutral-700 p-3">
+                  <p className="text-gray-500">Pagamentos da origem</p>
+                  <p className="font-medium">R$ {previa.financeiro_origem.valor_pagamentos}</p>
+                </div>
+                <div className="rounded-lg border border-gray-200 dark:border-neutral-700 p-3">
+                  <p className="text-gray-500">Pagamentos do principal</p>
+                  <p className="font-medium">R$ {previa.financeiro_principal.valor_pagamentos}</p>
+                </div>
+                <div className="rounded-lg border border-orange-200 bg-orange-50 dark:bg-orange-950/20 p-3">
+                  <p className="text-gray-600">Resultado previsto</p>
+                  <p className="font-medium">R$ {previa.financeiro_resultado.valor_pagamentos}</p>
+                  <p className="text-xs text-gray-500 mt-1">
+                    Saldo de procedimentos anteriores: R$ {previa.financeiro_resultado.saldo_procedimentos_anteriores}
+                  </p>
+                </div>
+              </div>
+
+              <label className="block text-sm">
+                Motivo da unificação
+                <textarea
+                  value={motivo}
+                  onChange={(e) => setMotivo(e.target.value)}
+                  rows={3}
+                  className="mt-1 w-full rounded-lg border border-gray-300 dark:border-neutral-600 bg-white dark:bg-neutral-950 px-3 py-2"
+                />
+              </label>
+              <label className="flex items-start gap-2 text-sm">
+                <input type="checkbox" checked={confirmado} onChange={(e) => setConfirmado(e.target.checked)} className="mt-1" />
+                <span>Confirmo que os dois cadastros pertencem à mesma pessoa e que conferi as informações apresentadas.</span>
+              </label>
+            </>
+          ) : null}
+        </div>
+
+        <div className="shrink-0 border-t border-gray-200 dark:border-neutral-700 px-4 py-3 flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
+          <button type="button" onClick={onFechar} className="rounded-lg border border-gray-300 px-4 py-2.5 text-sm">
+            Cancelar
+          </button>
+          <button
+            type="button"
+            disabled={!podeConfirmar}
+            onClick={() => void confirmar()}
+            className="rounded-lg bg-orange-600 text-white text-sm font-medium px-4 py-2.5 disabled:opacity-50 inline-flex items-center justify-center gap-2"
+          >
+            {enviando ? <Loader2 size={16} className="animate-spin" /> : null}
+            Confirmar unificação
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}

@@ -66,6 +66,7 @@ export function usePacienteForm({
   const [avisoDuplicidade, setAvisoDuplicidade] = useState<AvisoDuplicidade | null>(null);
   const [exigirCpf, setExigirCpf] = useState(false);
   const [podeDispensarCpf, setPodeDispensarCpf] = useState(false);
+  const [podeUnificar, setPodeUnificar] = useState(false);
   const avisoResolucao = useRef<((seguir: boolean) => void) | null>(null);
   const consultaVista = useRef("");
   const initialSnapshot = useRef(serializeForm(PACIENTE_EMPTY_FORM));
@@ -270,7 +271,10 @@ export function usePacienteForm({
       });
     ClinicaBelezaAPI.me.get()
       .then((me) => {
-        if (vivo) setPodeDispensarCpf(Boolean(me.is_administrador));
+        if (vivo) {
+          setPodeDispensarCpf(Boolean(me.is_administrador));
+          setPodeUnificar(Boolean(me.pode_unificar_cadastros));
+        }
       })
       .catch(() => {
         if (vivo) setPodeDispensarCpf(false);
@@ -426,6 +430,7 @@ export function usePacienteForm({
     avisoDuplicidade,
     exigirCpf,
     podeDispensarCpf,
+    podeUnificar,
     abrirCadastroExistente,
     continuarAviso: () => responderAviso(true),
     fecharAviso: () => responderAviso(false),

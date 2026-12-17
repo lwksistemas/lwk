@@ -552,3 +552,6 @@ CORA_WEBHOOK_SECRET = config("CORA_WEBHOOK_SECRET", default="")
 GOOGLE_CLIENT_ID = config("GOOGLE_CLIENT_ID", default="")
 GOOGLE_CLIENT_SECRET = config("GOOGLE_CLIENT_SECRET", default="")
 FRONTEND_URL = config("FRONTEND_URL", default="https://lwksistemas.com.br")  # Base URL do front (redirect pós-OAuth)
+
+# A tela de unificação sobe antes da primeira operação real. As permissões definitivas não usam esta chave.
+UNIFICACAO_EXECUCAO_HABILITADA = False

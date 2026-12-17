@@ -41,6 +41,10 @@ export interface Patient {
   convenio_name?: string | null;
   foto_url?: string | null;
   dados_cadastro?: import("@/components/clinica-beleza/paciente-cadastro/DadosCadastroSection").DadosCadastro | null;
+  situacao_cadastro?: "ativo" | "arquivado" | "unificado" | string;
+  principal_codigo?: string;
+  principal_id?: number | null;
+  unificado_em?: number | null;
 }
 
 /**

@@ -239,6 +239,11 @@ def chave_dedup(nome: str, telefone: str, cpf: str | None) -> str:
     return f"nome:{nome.upper().strip()}|tel:{dig}"
 
 
+def reimportacao_deve_ignorar(paciente) -> bool:
+    """Cadastro já unificado não é recriado nem reescrito por uma importação nova."""
+    return bool(paciente is not None and getattr(paciente, "unificado_em_id", None))
+
+
 class Command(BaseCommand):
     help = "Importa pacientes do Excel Relatorio de Clientes (sistema antigo) para a clinica."
 
@@ -357,6 +362,9 @@ class Command(BaseCommand):
             vistos.add(k)
 
             existente = achar_existente(nome, telefone, cpf)
+            if reimportacao_deve_ignorar(existente):
+                pulados += 1
+                continue
             try:
                 if existente:
                     if not do_update:

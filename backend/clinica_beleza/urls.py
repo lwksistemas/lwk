@@ -3,6 +3,13 @@
 from django.urls import path
 
 from .nfce.views import NfceConfigView, VendaNfceView
+from .views_unificacao import (
+    UnificacaoConfirmarView,
+    UnificacaoHistoricoView,
+    UnificacaoPermissoesView,
+    UnificacaoPreverView,
+    UnificacaoReverterView,
+)
 from .views_venda_produto import (
     CaixaFechamentoHtmlView,
     CaixaFechamentosView,
@@ -335,6 +342,11 @@ urlpatterns = [
     path("me/", MeView.as_view(), name="me"),
 
     # Pacientes
+    path("patients/unificacao/prever/", UnificacaoPreverView.as_view(), name="patients-unificacao-prever"),
+    path("patients/unificacao/confirmar/", UnificacaoConfirmarView.as_view(), name="patients-unificacao-confirmar"),
+    path("patients/unificacao/historico/", UnificacaoHistoricoView.as_view(), name="patients-unificacao-historico"),
+    path("patients/unificacao/<int:pk>/reverter/", UnificacaoReverterView.as_view(), name="patients-unificacao-reverter"),
+    path("patients/unificacao/permissoes/", UnificacaoPermissoesView.as_view(), name="patients-unificacao-permissoes"),
     path("patients/resumo/", PatientResumoView.as_view(), name="patients-resumo"),
     path("patients/prevencao/", PatientPrevencaoView.as_view(), name="patients-prevencao"),
     path("cadastro-config/", ClinicaCadastroConfigView.as_view(), name="cadastro-config"),

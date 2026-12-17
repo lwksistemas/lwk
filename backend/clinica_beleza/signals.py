@@ -68,3 +68,40 @@ def appointment_procedure_dashboard_cache(sender, instance, **kwargs):
         except Appointment.DoesNotExist:
             return
         _invalidate_from_appointment(appt)
+
+
+def _conectar_bloqueio_unificado():
+    """Cadastro unificado não recebe movimento novo. A transferência usa update() e não passa aqui."""
+    from django.apps import apps
+    from django.db.models.signals import pre_save
+    from rest_framework.exceptions import ValidationError
+
+    from .models import Appointment, Patient
+
+    def bloquear(sender, instance, **kwargs):
+        if sender is Patient:
+            return
+        for field in instance._meta.fields:
+            if getattr(field, "related_model", None) is not Patient:
+                continue
+            paciente_id = getattr(instance, field.attname, None)
+            if paciente_id and Patient.objects.filter(pk=paciente_id, unificado_em_id__isnull=False).exists():
+                raise ValidationError("Este cadastro foi unificado e não recebe novas movimentações.")
+        if sender.__name__ == "Payment" and getattr(instance, "appointment_id", None):
+            paciente_id = (
+                Appointment.objects.filter(pk=instance.appointment_id)
+                .values_list("patient_id", flat=True)
+                .first()
+            )
+            if paciente_id and Patient.objects.filter(pk=paciente_id, unificado_em_id__isnull=False).exists():
+                raise ValidationError("Este cadastro foi unificado e não recebe novas movimentações.")
+
+    for model in apps.get_models():
+        if model is Patient:
+            continue
+        aponta = any(getattr(field, "related_model", None) is Patient for field in model._meta.fields)
+        if aponta or model.__name__ == "Payment":
+            pre_save.connect(bloquear, sender=model, dispatch_uid=f"cb-unif-{model._meta.label}")
+
+
+_conectar_bloqueio_unificado()

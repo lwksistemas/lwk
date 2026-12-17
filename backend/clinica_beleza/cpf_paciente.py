@@ -39,6 +39,11 @@ def travar_cpf_paciente(loja_id: int | None, valor) -> None:
     digitos = somente_digitos_documento(valor)
     if not loja_id or not cpf_valido(digitos):
         return
+    # Índice único definitivo fica para depois: CPF normalizado, só em cadastro
+    # que não foi unificado (unificado_em nulo) e só quando o valor tem dígito
+    # verificador válido. Arquivado entra. Unificado fica de fora para o código
+    # antigo guardar a cópia histórica. Enquanto houver CPF inválido ou dois
+    # cadastros ativos com o mesmo CPF, a trava abaixo é a proteção.
     if connection.vendor != "postgresql":
         return
     with connection.cursor() as cursor:

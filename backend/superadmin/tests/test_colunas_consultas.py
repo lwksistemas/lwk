@@ -21,8 +21,8 @@ class ColunasConsultasSanitizeTest(SimpleTestCase):
 class ColunasPacientesSanitizeTest(SimpleTestCase):
     def test_aceita_colunas_da_listagem(self):
         self.assertEqual(
-            sanitize_colunas_pacientes(["nome", "telefone", "convenio"]),
-            ["nome", "telefone", "convenio"],
+            sanitize_colunas_pacientes(["codigo", "nome", "telefone", "convenio"]),
+            ["codigo", "nome", "telefone", "convenio"],
         )
 
     def test_rejeita_acoes(self):

@@ -74,6 +74,7 @@ COLUNAS_ESTOQUE_ALLOWED = frozenset({
 })
 
 COLUNAS_PACIENTES_ALLOWED = frozenset({
+    "codigo",
     "nome",
     "telefone",
     "email",

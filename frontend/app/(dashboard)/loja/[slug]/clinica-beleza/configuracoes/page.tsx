@@ -50,6 +50,12 @@ export default function ClinicaBelezaConfiguracoesPage() {
       itens: ['Baixar boleto', 'Histórico de pagamento'],
     },
     {
+      titulo: 'Cadastro de clientes',
+      descricao: 'Código do cliente, CPF obrigatório e prevenção de cadastros duplicados.',
+      href: `${base}/cadastro-clientes`,
+      itens: ['CPF em novos cadastros', 'Exceção com justificativa', 'Agendamento online permanece como está'],
+    },
+    {
       titulo: 'Identidade visual',
       descricao: 'Cor do menu, fundo das páginas, cores dos status e as colunas de Atendimentos e Estoque.',
       href: `${base}/aparencia`,

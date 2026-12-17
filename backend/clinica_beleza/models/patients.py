@@ -90,6 +90,58 @@ class Patient(ClienteBase):
         verbose_name="Foto",
         help_text="Foto de perfil do cliente (servidor de mídia).",
     )
+    id_sistema_anterior = models.CharField(
+        max_length=40,
+        blank=True,
+        default="",
+        db_index=True,
+        verbose_name="ID no sistema anterior",
+    )
+    tipo_registro_original = models.CharField(
+        max_length=80,
+        blank=True,
+        default="",
+        verbose_name="Tipo do registro original",
+    )
+    data_cadastro_original = models.DateField(null=True, blank=True, verbose_name="Cadastro no sistema anterior")
+    data_importacao = models.DateField(null=True, blank=True, verbose_name="Data da importação")
+    ultima_compra_em = models.DateField(null=True, blank=True, verbose_name="Última compra importada")
+    ultima_compra_valor = models.CharField(
+        max_length=40,
+        blank=True,
+        default="",
+        verbose_name="Valor da última compra importada",
+        help_text="Texto histórico da importação. Não gera lançamento financeiro.",
+    )
+    ticket_medio_importado = models.CharField(
+        max_length=40,
+        blank=True,
+        default="",
+        verbose_name="Ticket médio importado",
+        help_text="Texto histórico da importação. Não gera lançamento financeiro.",
+    )
+    cep_importado = models.CharField(max_length=9, blank=True, default="", verbose_name="CEP importado")
+    bairro_importado = models.CharField(max_length=120, blank=True, default="", verbose_name="Bairro importado")
+    cpf_dispensa_motivo = models.CharField(
+        max_length=300,
+        blank=True,
+        default="",
+        verbose_name="Motivo da dispensa de CPF",
+    )
+    cpf_dispensa_em = models.DateTimeField(null=True, blank=True, verbose_name="Dispensa de CPF em")
+    cpf_dispensa_usuario_id = models.IntegerField(null=True, blank=True, verbose_name="Usuário da dispensa")
+    cpf_dispensa_usuario_nome = models.CharField(
+        max_length=150,
+        blank=True,
+        default="",
+        verbose_name="Nome de quem dispensou o CPF",
+    )
+    observacoes_importacao_original = models.TextField(
+        blank=True,
+        default="",
+        verbose_name="Bloco original da importação",
+        help_text="Cópia íntegra do texto técnico antes de sair de Observações.",
+    )
 
     class Meta(ClienteBase.Meta):
         app_label = "clinica_beleza"

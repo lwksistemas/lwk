@@ -67,6 +67,7 @@ from .fotos import PacienteFotoAcompanhamento
 from .nfce import NfceConfig, NfceCupom
 from .nfse_config import ClinicaBelezaNFSeConfig
 from .orcamento import OrcamentoConsulta, OrcamentoItem
+from .cadastro_config import ClinicaCadastroConfig
 from .patients import Patient, PatientAnamnese, PrazoPagamentoClinica
 from .procedures import CategoriaProcedimento, Procedure, ProcedureProtocol
 from .professionals import HorarioTrabalhoProfissional, Professional, ProfessionalCommission
@@ -105,6 +106,7 @@ __all__ = [
     "CompraFornecedorEstoque",
     "CategoriaProcedimento",
     "ClinicaBelezaNFSeConfig",
+    "ClinicaCadastroConfig",
     "Consulta",
     "ConsultaAssinaturaTermo",
     "ConsultaEvolucao",

@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { AlertTriangle, Plus, UserRound } from "lucide-react";
 import { PacienteAvatar } from "@/components/clinica-beleza/PacienteAvatar";
+import { formatCodigoCliente } from "@/lib/codigo-cliente";
 import { tipoAlertaAlergia } from "./prontuario-utils";
 
 export type ProntuarioPacienteHeaderData = {
@@ -135,12 +136,19 @@ export function ProntuarioPacienteHeader({
         <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-[24px] gap-y-2 lg:flex-nowrap">
           <div className="flex min-w-0 items-center gap-3">
             <PacienteAvatar fotoUrl={paciente?.foto_url} name={nome} size="md" className="shrink-0" />
-            <h2
-              className="min-w-0 truncate text-base font-bold tracking-tight text-gray-900 dark:text-gray-50 sm:text-lg"
-              title={nome}
-            >
-              {nome}
-            </h2>
+            <div className="min-w-0">
+              <h2
+                className="truncate text-base font-bold tracking-tight text-gray-900 dark:text-gray-50 sm:text-lg"
+                title={nome}
+              >
+                {nome}
+              </h2>
+              {paciente?.id && paciente.id > 0 ? (
+                <p className="text-xs font-medium tabular-nums text-gray-500 dark:text-gray-400">
+                  {formatCodigoCliente(paciente.id)}
+                </p>
+              ) : null}
+            </div>
           </div>
           {acoes ? (
             <div className="flex shrink-0 flex-wrap items-center gap-[10px]">{acoes}</div>

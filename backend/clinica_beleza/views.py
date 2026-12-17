@@ -62,6 +62,8 @@ from .views_pacientes import (  # noqa: F401
     PatientPrazoPagamentoView,
     PatientReativarView,
     PatientResumoView,
+    PatientPrevencaoView,
+    ClinicaCadastroConfigView,
 )
 
 # Procedimentos

@@ -5,6 +5,8 @@ from django.db.models.functions import Coalesce, Replace
 
 from core.search_utils import sanitize_search_term
 
+from .codigo_cliente import id_da_busca_por_codigo
+
 _PUNCT_TO_STRIP = (".", "-", "/", "(", ")", " ", "+")
 
 __all__ = (
@@ -54,19 +56,28 @@ def apply_patient_search(queryset, search: str):
     if "@" in search:
         return qs.filter(Q(email__icontains=search)).order_by("nome")
 
+    codigo_id = id_da_busca_por_codigo(search)
     q = Q(nome__icontains=search)
+    if codigo_id is not None:
+        q |= Q(pk=codigo_id)
     if len(digits) >= 3:
         q |= Q(_cpf_digits__icontains=digits) | Q(_tel_digits__icontains=digits)
         q |= Q(cpf__icontains=search) | Q(telefone__icontains=search)
     if len(search) >= 3:
         q |= Q(email__icontains=search)
 
+    ranking = [
+        When(nome__istartswith=search, then=Value(0)),
+        When(nome__icontains=f" {search}", then=Value(1)),
+    ]
+    if codigo_id is not None:
+        ranking.insert(0, When(pk=codigo_id, then=Value(-1)))
+
     return (
         qs.filter(q)
         .annotate(
             _search_rank=Case(
-                When(nome__istartswith=search, then=Value(0)),
-                When(nome__icontains=f" {search}", then=Value(1)),
+                *ranking,
                 default=Value(2),
                 output_field=IntegerField(),
             ),

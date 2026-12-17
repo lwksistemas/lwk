@@ -1,6 +1,7 @@
 "use client";
 
 import { CheckCircle2, Plus, Search, X } from "lucide-react";
+import { formatCodigoCliente } from "@/lib/codigo-cliente";
 import { formatCpf, formatTelefone } from "@/lib/format-br";
 import { PacienteAvatar } from "@/components/clinica-beleza/PacienteAvatar";
 import { useClinicaBelezaTheme } from "@/components/clinica-beleza/ClinicaBelezaThemeContext";
@@ -12,11 +13,11 @@ import { usePatientQuickRegister } from "./usePatientQuickRegister";
 const inputClass =
   "w-full px-2.5 py-1.5 text-sm border border-[#E9D5E3] dark:border-neutral-600 rounded-lg bg-white dark:bg-neutral-700 text-gray-900 dark:text-gray-100 min-h-[34px] outline-none";
 
-function metaPaciente(p: { telefone?: string | null; phone?: string | null; cpf?: string | null }) {
+function metaPaciente(p: { id?: number; telefone?: string | null; phone?: string | null; cpf?: string | null }) {
+  const codigo = p.id && p.id > 0 ? formatCodigoCliente(p.id) : "";
   const tel = p.telefone || p.phone ? formatTelefone(p.telefone || p.phone) : "";
   const cpf = p.cpf ? `CPF ${formatCpf(p.cpf)}` : "";
-  if (tel && cpf) return `${tel} · ${cpf}`;
-  return tel || cpf;
+  return [codigo, tel, cpf].filter(Boolean).join(" · ");
 }
 
 export function PatientQuickRegisterField(props: PatientQuickRegisterFieldProps) {
@@ -140,7 +141,7 @@ export function PatientQuickRegisterField(props: PatientQuickRegisterFieldProps)
                 type="search"
                 value={buscaUnica}
                 onChange={(e) => setBuscaUnica(e.target.value)}
-                placeholder="Buscar por nome, telefone ou CPF..."
+                placeholder="Buscar por código, nome, telefone ou CPF..."
                 disabled={disabled}
                 className={`${inputClass} pl-8 pr-9`}
                 autoFocus

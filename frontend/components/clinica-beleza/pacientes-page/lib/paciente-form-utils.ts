@@ -40,6 +40,7 @@ export interface Patient {
   convenio?: number | null;
   convenio_name?: string | null;
   foto_url?: string | null;
+  dados_cadastro?: import("@/components/clinica-beleza/paciente-cadastro/DadosCadastroSection").DadosCadastro | null;
 }
 
 /**
@@ -100,5 +101,7 @@ export function patientToForm(p: Patient): PacienteFormState {
     allow_whatsapp: p.allow_whatsapp == null ? true : Boolean(p.allow_whatsapp),
     convenio: p.convenio ?? '',
     foto_url: p.foto_url || '',
+    cpf_dispensa: false,
+    cpf_dispensa_motivo: '',
   };
 }

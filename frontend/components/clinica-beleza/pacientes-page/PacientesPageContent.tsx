@@ -20,6 +20,7 @@ import { useClinicaBelezaFormRouting } from "@/hooks/clinica-beleza/useClinicaBe
 import { usePacienteForm } from "@/hooks/clinica-beleza/usePacienteForm";
 import { usePacientesColunas } from "@/hooks/clinica-beleza/usePacientesColunas";
 import { entityActive, entityName, entityPhone } from "@/lib/clinica-beleza-entities";
+import { formatCodigoCliente } from "@/lib/codigo-cliente";
 import { buscarPacientesOffline, salvarPacientesOffline } from "@/lib/offline-db";
 import {
   buildAgendaPacientePath,
@@ -251,7 +252,7 @@ export function PacientesPageContent() {
           title={formState.editing ? "Editar cliente" : "Novo cliente"}
           subtitle={
             formState.editing
-              ? "Atualize os dados do cliente."
+              ? `${formatCodigoCliente(formState.editing.id)} · ${entityName(formState.editing)}`
               : "Cadastro de cliente da clínica"
           }
           onBack={voltarLista}
@@ -302,6 +303,14 @@ export function PacientesPageContent() {
                   }
                 : undefined
             }
+            dadosCadastro={formState.editing?.dados_cadastro}
+            avisoDuplicidade={formState.avisoDuplicidade}
+            onAbrirCadastroExistente={formState.abrirCadastroExistente}
+            onContinuarCadastro={formState.continuarAviso}
+            onFecharAviso={formState.fecharAviso}
+            exigirCpf={formState.exigirCpf}
+            podeDispensarCpf={formState.podeDispensarCpf}
+            cpfPersistido={formState.editing?.cpf}
           />
         </ClinicaBelezaPageContent>
       </>
@@ -360,7 +369,7 @@ export function PacientesPageContent() {
                 setIndicadorAtivo(null);
               }}
               className={`${FORM_INPUT_CLASS} flex-1 min-w-[12rem] sm:min-w-[18rem]`}
-              placeholder="Pesquisar por nome, CPF ou telefone…"
+              placeholder="Pesquisar por código, nome, CPF ou telefone…"
             />
             <select
               value={situacao}

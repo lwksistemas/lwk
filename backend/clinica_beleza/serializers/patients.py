@@ -8,6 +8,20 @@ from core.serializer_mixins import (
     UniqueDocumentoPerLojaMixin,
 )
 
+from django.db import transaction
+
+from core.cpf_utils import somente_digitos_documento
+
+from ..cpf_paciente import (
+    cadastro_exige_cpf,
+    cpf_valido,
+    localizar_cpf,
+    mensagem_cpf_existente,
+    travar_cpf_paciente,
+    usuario_pode_dispensar_cpf,
+)
+from ..codigo_cliente import formatar_codigo_cliente
+from ..dados_cadastro import montar_dados_cadastro
 from ..models import Convenio, Patient, PatientAnamnese
 
 
@@ -20,7 +34,7 @@ class PatientSerializer(
 ):
     unique_documento_fields = ["cpf"]
     unique_documento_entidade = "paciente"
-    unique_documento_apenas_ativos = True
+    unique_documento_apenas_ativos = False
     """Serializer para Pacientes. Aceita phone opcional e birth_date em YYYY-MM-DD ou DD/MM/YYYY."""
     phone = serializers.CharField(required=False, allow_blank=True, allow_null=True, max_length=20)
     birth_date = serializers.DateField(required=False, allow_null=True, input_formats=["%Y-%m-%d", "%d/%m/%Y", "%d-%m-%Y"])
@@ -30,6 +44,8 @@ class PatientSerializer(
         allow_null=True,
     )
     convenio_name = serializers.SerializerMethodField()
+    codigo = serializers.SerializerMethodField()
+    dados_cadastro = serializers.SerializerMethodField()
 
     def apply_tenant_querysets(self):
         # Inclui inativos só para reconhecer o vínculo antigo. A validação descarta.
@@ -60,6 +76,22 @@ class PatientSerializer(
             "prazo_pagamento_modo",
             "prazo_pagamento_dias",
             "prazo_pagamento_dia_mes",
+            "codigo",
+            "dados_cadastro",
+            "id_sistema_anterior",
+            "tipo_registro_original",
+            "data_cadastro_original",
+            "data_importacao",
+            "ultima_compra_em",
+            "ultima_compra_valor",
+            "ticket_medio_importado",
+            "cep_importado",
+            "bairro_importado",
+            "cpf_dispensa_motivo",
+            "cpf_dispensa_em",
+            "cpf_dispensa_usuario_id",
+            "cpf_dispensa_usuario_nome",
+            "observacoes_importacao_original",
         ]
         extra_kwargs = {
             "nome": {"required": True},
@@ -83,6 +115,90 @@ class PatientSerializer(
         if convenio is not None and convenio.is_active:
             return convenio.nome
         return "Particular"
+
+    def get_codigo(self, obj):
+        if not getattr(obj, "pk", None):
+            return ""
+        return formatar_codigo_cliente(obj.pk)
+
+    def get_dados_cadastro(self, obj):
+        if not getattr(obj, "pk", None):
+            return None
+        return montar_dados_cadastro(obj)
+
+    def validate_cpf(self, value):
+        digitos = somente_digitos_documento(value)
+        if not digitos:
+            return ""
+        atual = somente_digitos_documento(getattr(self.instance, "cpf", "")) if self.instance else ""
+        if self.instance is not None and digitos == atual:
+            return value
+        if not cpf_valido(digitos):
+            raise serializers.ValidationError("CPF inválido. Verifique os dígitos.")
+        return value
+
+    def _validar_documento_unico(self, field_name, value):
+        if field_name != "cpf":
+            return super()._validar_documento_unico(field_name, value)
+        if not cpf_valido(value):
+            return value
+        info = localizar_cpf(value, exclude_pk=self.instance.pk if self.instance else None)
+        if info:
+            raise serializers.ValidationError({field_name: mensagem_cpf_existente(info)})
+        return value
+
+    def validate(self, attrs):
+        attrs = super().validate(attrs)
+        if self.instance is not None or not cadastro_exige_cpf():
+            return attrs
+        if cpf_valido(attrs.get("cpf")):
+            return attrs
+        motivo = str((self.initial_data or {}).get("cpf_dispensa_motivo") or "").strip()
+        if motivo and usuario_pode_dispensar_cpf(self.context.get("request")):
+            self._cpf_dispensa_motivo = motivo[:300]
+            attrs["cpf"] = ""
+            return attrs
+        raise serializers.ValidationError(
+            {"cpf": "Informe um CPF válido. A clínica exige CPF no cadastro de novos clientes."},
+        )
+
+    def create(self, validated_data):
+        from tenants.middleware import get_current_loja_id
+
+        with transaction.atomic():
+            travar_cpf_paciente(get_current_loja_id(), validated_data.get("cpf"))
+            if cpf_valido(validated_data.get("cpf")):
+                self._validar_documento_unico("cpf", validated_data.get("cpf"))
+            paciente = super().create(validated_data)
+            motivo = getattr(self, "_cpf_dispensa_motivo", "")
+            if motivo:
+                from django.utils import timezone
+
+                request = self.context.get("request")
+                usuario = getattr(request, "user", None)
+                paciente.cpf_dispensa_motivo = motivo
+                paciente.cpf_dispensa_em = timezone.now()
+                if usuario is not None and getattr(usuario, "is_authenticated", False):
+                    paciente.cpf_dispensa_usuario_id = usuario.id
+                    paciente.cpf_dispensa_usuario_nome = (
+                        usuario.get_full_name() or usuario.username or ""
+                    )[:150]
+                paciente.save(update_fields=[
+                    "cpf_dispensa_motivo",
+                    "cpf_dispensa_em",
+                    "cpf_dispensa_usuario_id",
+                    "cpf_dispensa_usuario_nome",
+                ])
+            return paciente
+
+    def update(self, instance, validated_data):
+        from tenants.middleware import get_current_loja_id
+
+        with transaction.atomic():
+            if "cpf" in validated_data and cpf_valido(validated_data.get("cpf")):
+                travar_cpf_paciente(get_current_loja_id(), validated_data.get("cpf"))
+                self._validar_documento_unico("cpf", validated_data.get("cpf"))
+            return super().update(instance, validated_data)
 
 
 class PatientPrazoPagamentoSerializer(serializers.ModelSerializer):

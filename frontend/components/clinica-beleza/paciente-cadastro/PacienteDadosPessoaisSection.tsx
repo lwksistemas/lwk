@@ -6,7 +6,7 @@ import {
   isConvenioParticularNome,
   ordenarConveniosComParticularPrimeiro,
 } from "@/lib/convenio-precos";
-import { formatCpf, formatTelefone, toUpperCase } from "@/lib/format-br";
+import { apenasDigitos, cpfValido, formatCpf, formatTelefone, toUpperCase } from "@/lib/format-br";
 import { calcularIdadeAnos } from "@/components/clinica-beleza/prontuario/prontuario-utils";
 import { PacienteFotoCadastro } from "@/components/clinica-beleza/pacientes-page/components/PacienteFotoCadastro";
 import { FieldLabel, FORM_SELECT_CLASS, IconInput, SECTION_TITLE_CLASS } from "./paciente-cadastro-ui";
@@ -23,6 +23,10 @@ interface PacienteDadosPessoaisSectionProps {
   patientId?: number | null;
   /** Quando true, a foto já está no cabeçalho compacto — evita duplicar bloco grande. */
   compactHeader?: boolean;
+  exigirCpf?: boolean;
+  podeDispensarCpf?: boolean;
+  editing?: boolean;
+  cpfPersistido?: string | null;
 }
 
 export function PacienteDadosPessoaisSection({
@@ -35,7 +39,15 @@ export function PacienteDadosPessoaisSection({
   hideConvenio = false,
   patientId,
   compactHeader = false,
+  exigirCpf = false,
+  podeDispensarCpf = false,
+  editing = false,
+  cpfPersistido = "",
 }: PacienteDadosPessoaisSectionProps) {
+  const cpfAtual = apenasDigitos(form.cpf);
+  const cpfInvalidoSalvo = Boolean(
+    editing && cpfAtual && cpfAtual === apenasDigitos(cpfPersistido) && !cpfValido(form.cpf),
+  );
   const idade = calcularIdadeAnos(form.birth_date || null);
 
   return (
@@ -109,7 +121,7 @@ export function PacienteDadosPessoaisSection({
           </select>
         </div>
         <div className="col-span-12 sm:col-span-6">
-          <FieldLabel>CPF</FieldLabel>
+          <FieldLabel>{exigirCpf && !editing ? "CPF *" : "CPF"}</FieldLabel>
           <IconInput
             icon={CreditCard}
             value={form.cpf}
@@ -118,6 +130,33 @@ export function PacienteDadosPessoaisSection({
             inputMode="numeric"
             maxLength={14}
           />
+          {cpfInvalidoSalvo ? (
+            <p className="mt-1 text-xs text-amber-700 dark:text-amber-300">
+              O CPF cadastrado é inválido. Confira o documento do cliente e atualize esta informação.
+            </p>
+          ) : null}
+          {exigirCpf && !editing && podeDispensarCpf ? (
+            <div className="mt-2 space-y-2">
+              <label className="flex items-start gap-2 text-sm text-gray-700 dark:text-gray-300">
+                <input
+                  type="checkbox"
+                  className="mt-1"
+                  checked={form.cpf_dispensa}
+                  onChange={(e) => onChange({ cpf_dispensa: e.target.checked })}
+                />
+                Cadastrar sem CPF, com justificativa
+              </label>
+              {form.cpf_dispensa ? (
+                <textarea
+                  value={form.cpf_dispensa_motivo}
+                  onChange={(e) => onChange({ cpf_dispensa_motivo: e.target.value })}
+                  placeholder="Motivo da exceção"
+                  rows={2}
+                  className="w-full rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm text-gray-900 dark:border-neutral-600 dark:bg-neutral-800 dark:text-gray-100"
+                />
+              ) : null}
+            </div>
+          ) : null}
         </div>
         <div className="col-span-12 sm:col-span-6">
           <FieldLabel>Telefone</FieldLabel>

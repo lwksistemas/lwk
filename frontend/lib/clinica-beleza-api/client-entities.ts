@@ -63,6 +63,25 @@ export interface ProcedimentoAnteriorItem {
   recebimentos: ProcedimentoAnteriorRecebimento[];
 }
 
+export type PacientePrevencao = {
+  cpf: {
+    paciente_id: number;
+    codigo: string;
+    nome: string;
+    situacao: string;
+    principal_id: number;
+    principal_codigo: string;
+    principal_nome: string;
+  } | null;
+  semelhantes: Array<{
+    paciente_id: number;
+    codigo: string;
+    nome: string;
+    situacao: string;
+    motivos: string[];
+  }>;
+};
+
 export type PacientesResumo = {
   total: number;
   novos_mes: number;
@@ -84,6 +103,19 @@ export const patientsApi = {
     novos_mes?: number | string | boolean;
   }) => cbGetList<ClinicaPatient>("/patients/", params),
   resumo: () => cbGet<PacientesResumo>("/patients/resumo/"),
+  prevencao: (params: {
+    nome?: string;
+    telefone?: string;
+    email?: string;
+    nascimento?: string;
+    cpf?: string;
+    exclude?: number;
+  }) => cbGet<PacientePrevencao>("/patients/prevencao/", params),
+  cadastroConfig: {
+    get: () => cbGet<{ exigir_cpf_novos_clientes: boolean }>("/cadastro-config/"),
+    save: (exigir_cpf_novos_clientes: boolean) =>
+      cbPut<{ exigir_cpf_novos_clientes: boolean }>("/cadastro-config/", { exigir_cpf_novos_clientes }),
+  },
   get: (id: number) => cbGet<ClinicaPatient>(`/patients/${id}/`),
   delete: (id: number) => cbDelete(`/patients/${id}/`),
   reativar: (id: number) => cbPost<ClinicaPatient & { message?: string }>(`/patients/${id}/reativar/`, {}),

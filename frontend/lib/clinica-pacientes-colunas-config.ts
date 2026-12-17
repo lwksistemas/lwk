@@ -8,6 +8,7 @@ import {
 export type PacientesColunaDef = ColunaDef;
 
 export const COLUNAS_PACIENTES_DISPONIVEIS: PacientesColunaDef[] = [
+  { key: "codigo", label: "Código do cliente" },
   { key: "nome", label: "Nome" },
   { key: "telefone", label: "Telefone" },
   { key: "email", label: "E-mail" },
@@ -20,6 +21,7 @@ export const COLUNAS_PACIENTES_DISPONIVEIS: PacientesColunaDef[] = [
 
 /** Padrão da listagem atual, sem a coluna Ações. */
 export const DEFAULT_COLUNAS_PACIENTES = [
+  "codigo",
   "nome",
   "telefone",
   "email",

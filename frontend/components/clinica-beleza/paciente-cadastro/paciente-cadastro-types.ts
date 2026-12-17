@@ -1,5 +1,7 @@
 import type { Dispatch, SetStateAction } from "react";
 import type { ConvenioItem } from "@/lib/clinica-beleza-api";
+import type { AvisoDuplicidade } from "./PacienteDuplicidadeAviso";
+import type { DadosCadastro } from "./DadosCadastroSection";
 
 export const PACIENTE_EMPTY_FORM = {
   name: "",
@@ -20,6 +22,8 @@ export const PACIENTE_EMPTY_FORM = {
   allow_whatsapp: false,
   convenio: "" as number | "",
   foto_url: "",
+  cpf_dispensa: false,
+  cpf_dispensa_motivo: "",
 };
 
 export type PacienteFormState = typeof PACIENTE_EMPTY_FORM;
@@ -59,4 +63,13 @@ export interface PacienteCadastroFormProps {
   onVerAgendamentos?: () => void;
   onVerFinanceiro?: () => void;
   onAbrirWhatsApp?: () => void;
+  dadosCadastro?: DadosCadastro | null;
+  avisoDuplicidade?: AvisoDuplicidade | null;
+  onAbrirCadastroExistente?: (id: number) => void;
+  onContinuarCadastro?: () => void;
+  onFecharAviso?: () => void;
+  exigirCpf?: boolean;
+  podeDispensarCpf?: boolean;
+  /** CPF já gravado, para avisar sem impedir a edição dos outros campos. */
+  cpfPersistido?: string | null;
 }

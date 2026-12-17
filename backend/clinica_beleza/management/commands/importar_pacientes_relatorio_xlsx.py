@@ -200,6 +200,14 @@ def normalizar_cpf(value: str) -> str | None:
         return None
     if dig == dig[0] * 11:
         return None
+    from django.core.exceptions import ValidationError
+
+    from core.validators import validate_cpf
+
+    try:
+        validate_cpf(dig)
+    except ValidationError:
+        return None
     return formatar_cpf(dig)
 
 
@@ -249,6 +257,19 @@ class Command(BaseCommand):
             help="Atualiza paciente existente (preenche campos vazios)",
         )
 
+    def _gravar_lote(self, batch, loja_id: int) -> None:
+        """Trava o CPF de cada linha antes de gravar, no mesmo caminho do cadastro."""
+        from clinica_beleza.cpf_paciente import localizar_cpf, travar_cpf_paciente
+
+        with transaction.atomic():
+            for paciente in batch:
+                if not paciente.cpf:
+                    continue
+                travar_cpf_paciente(loja_id, paciente.cpf)
+                if localizar_cpf(paciente.cpf):
+                    raise CommandError("CPF já cadastrado nesta loja durante a importação.")
+            Patient.objects.bulk_create(batch)
+
     def _resolver_loja(self, ident: str) -> Loja:
         ident = (ident or "").strip()
         loja = Loja.objects.using("default").filter(slug__iexact=ident).first()
@@ -290,14 +311,14 @@ class Command(BaseCommand):
 
         existentes_cpf = {
             re.sub(r"\D", "", p.cpf or ""): p
-            for p in Patient.objects.filter(loja_id=loja.id, is_active=True)
+            for p in Patient.objects.filter(loja_id=loja.id)
             .exclude(cpf__isnull=True)
             .exclude(cpf="")
             if re.sub(r"\D", "", p.cpf or "")
         }
         existentes_nome_tel = {
             f"{(p.nome or '').upper().strip()}|{limpar_telefone(p.telefone)}": p
-            for p in Patient.objects.filter(loja_id=loja.id, is_active=True)
+            for p in Patient.objects.filter(loja_id=loja.id)
         }
 
         def achar_existente(nome: str, telefone: str, cpf: str | None):
@@ -398,8 +419,7 @@ class Command(BaseCommand):
                     batch.append(patient)
                     criados += 1
                     if len(batch) >= 200:
-                        with transaction.atomic():
-                            Patient.objects.bulk_create(batch)
+                        self._gravar_lote(batch, loja.id)
                         for p in batch:
                             if p.cpf:
                                 existentes_cpf[re.sub(r"\D", "", p.cpf)] = p
@@ -413,8 +433,7 @@ class Command(BaseCommand):
                     amostra_erros.append(f"{nome}: {exc}")
 
         if not dry and batch:
-            with transaction.atomic():
-                Patient.objects.bulk_create(batch)
+            self._gravar_lote(batch, loja.id)
 
         modo = "DRY-RUN" if dry else "APLICADO"
         self.stdout.write(

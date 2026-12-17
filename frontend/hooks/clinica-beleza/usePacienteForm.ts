@@ -14,6 +14,8 @@ import {
   PACIENTE_EMPTY_FORM,
   type PacienteFormState,
 } from "@/components/clinica-beleza/paciente-cadastro/paciente-cadastro-types";
+import type { AvisoDuplicidade } from "@/components/clinica-beleza/paciente-cadastro/PacienteDuplicidadeAviso";
+import type { PacientePrevencao } from "@/lib/clinica-beleza-api/client-entities";
 import {
   montarEnderecoPaciente,
   patientToForm,
@@ -61,6 +63,11 @@ export function usePacienteForm({
   const [error, setError] = useState("");
   const [buscarCepLoading, setBuscarCepLoading] = useState(false);
   const [convenios, setConvenios] = useState<ConvenioItem[]>([]);
+  const [avisoDuplicidade, setAvisoDuplicidade] = useState<AvisoDuplicidade | null>(null);
+  const [exigirCpf, setExigirCpf] = useState(false);
+  const [podeDispensarCpf, setPodeDispensarCpf] = useState(false);
+  const avisoResolucao = useRef<((seguir: boolean) => void) | null>(null);
+  const consultaVista = useRef("");
   const initialSnapshot = useRef(serializeForm(PACIENTE_EMPTY_FORM));
 
   const dirty = useMemo(
@@ -176,40 +183,133 @@ export function usePacienteForm({
   const validarFormulario = (): string | null => {
     if (!form.name.trim()) return "Nome é obrigatório.";
     const cpfDigits = apenasDigitos(form.cpf);
-    if (cpfDigits && !cpfValido(form.cpf)) return "CPF inválido. Verifique os números digitados.";
+    const cpfSalvo = apenasDigitos(editing?.cpf || "");
+    const igualAoSalvo = Boolean(editing) && cpfDigits === cpfSalvo;
+    const dispensa = !editing && form.cpf_dispensa && podeDispensarCpf && form.cpf_dispensa_motivo.trim().length > 0;
+    if (cpfDigits && !dispensa && !cpfValido(form.cpf) && !igualAoSalvo) {
+      return "CPF inválido. Verifique os números digitados.";
+    }
+    if (!editing && exigirCpf && !cpfValido(form.cpf) && !dispensa) {
+      return "Informe um CPF válido. A clínica exige CPF no cadastro de novos clientes.";
+    }
+    if (!editing && form.cpf_dispensa && podeDispensarCpf && !form.cpf_dispensa_motivo.trim()) {
+      return "Informe o motivo para cadastrar sem CPF.";
+    }
     if (!telefoneValido(form.phone)) return "Telefone inválido. Informe DDD + número.";
     if (!emailValido(form.email)) return "E-mail inválido.";
     return null;
   };
 
-  const avisarDuplicata = async (): Promise<boolean> => {
-    const cpfDigits = apenasDigitos(form.cpf);
-    const phoneDigits = apenasDigitos(form.phone);
-    if (!cpfDigits && !phoneDigits) return true;
-    try {
-      const termo = cpfDigits || phoneDigits;
-      const items = await ClinicaBelezaAPI.patients.list({
-        search: termo,
-        situacao: "ativos",
-        page_size: 10,
-      });
-      const conflitos = items.filter((p) => {
-        if (editing && p.id === editing.id) return false;
-        const pCpf = apenasDigitos((p as Patient).cpf || "");
-        const pPhone = apenasDigitos((p as { telefone?: string; phone?: string }).telefone || (p as { phone?: string }).phone || "");
-        if (cpfDigits && pCpf && pCpf === cpfDigits) return true;
-        if (phoneDigits && pPhone && pPhone === phoneDigits) return true;
-        return false;
-      });
-      if (conflitos.length === 0) return true;
-      const nomes = conflitos.map((p) => entityName(p as Patient)).filter(Boolean).join(", ");
-      return confirm(
-        `Possível cadastro duplicado encontrado (${nomes || "outro cliente"}). Os registros não serão mesclados. Deseja continuar mesmo assim?`,
-      );
-    } catch {
-      return true;
+  const montarAviso = (data: PacientePrevencao): AvisoDuplicidade | null => {
+    if (data.cpf) {
+      const principal = data.cpf.situacao === "unificado";
+      const cadastro = {
+        paciente_id: principal ? data.cpf.principal_id : data.cpf.paciente_id,
+        codigo: principal ? data.cpf.principal_codigo : data.cpf.codigo,
+        nome: principal ? data.cpf.principal_nome : data.cpf.nome,
+        situacao: data.cpf.situacao,
+      };
+      return {
+        bloqueio: true,
+        titulo: "CPF já cadastrado",
+        texto: data.cpf.situacao === "arquivado"
+          ? "Este CPF está em um cadastro arquivado. Consulte esse cadastro antes de criar outro."
+          : "Já existe um cliente com este CPF nesta clínica. Não é possível criar outro cadastro.",
+        cadastro,
+        semelhantes: [],
+      };
     }
+    if (data.semelhantes.length === 0) return null;
+    return {
+      bloqueio: false,
+      titulo: "Possível cliente já cadastrado",
+      texto: "Encontramos um cadastro com informações semelhantes. Verifique se este cliente já está cadastrado antes de continuar. Telefone, nome ou e-mail iguais não impedem o cadastro.",
+      cadastro: null,
+      semelhantes: data.semelhantes,
+    };
   };
+
+  const consultarPrevencao = async () => {
+    return ClinicaBelezaAPI.patients.prevencao({
+      nome: form.name.trim(),
+      telefone: form.phone.trim(),
+      email: form.email.trim(),
+      nascimento: form.birth_date || undefined,
+      cpf: form.cpf_dispensa ? "" : form.cpf.trim(),
+      exclude: editing?.id,
+    });
+  };
+
+  const pedirDecisao = (aviso: AvisoDuplicidade) =>
+    new Promise<boolean>((resolve) => {
+      avisoResolucao.current = resolve;
+      setAvisoDuplicidade(aviso);
+    });
+
+  const responderAviso = (seguir: boolean) => {
+    setAvisoDuplicidade(null);
+    avisoResolucao.current?.(seguir);
+    avisoResolucao.current = null;
+  };
+
+  const abrirCadastroExistente = (id: number) => {
+    responderAviso(false);
+    const path = window.location.pathname.split("?")[0];
+    window.location.assign(`${path}?id=${id}`);
+  };
+
+  useEffect(() => {
+    if (!isFormView) return;
+    let vivo = true;
+    ClinicaBelezaAPI.patients.cadastroConfig.get()
+      .then((config) => {
+        if (vivo) setExigirCpf(Boolean(config.exigir_cpf_novos_clientes));
+      })
+      .catch(() => {
+        if (vivo) setExigirCpf(false);
+      });
+    ClinicaBelezaAPI.me.get()
+      .then((me) => {
+        if (vivo) setPodeDispensarCpf(Boolean(me.is_administrador));
+      })
+      .catch(() => {
+        if (vivo) setPodeDispensarCpf(false);
+      });
+    return () => {
+      vivo = false;
+    };
+  }, [isFormView]);
+
+  useEffect(() => {
+    if (!isFormView || editing) return;
+    const chave = [
+      form.name.trim(),
+      apenasDigitos(form.phone),
+      form.email.trim(),
+      form.birth_date,
+      form.cpf_dispensa ? "" : apenasDigitos(form.cpf),
+      editing?.id || "",
+    ].join("|");
+    const temCpf = cpfValido(form.cpf) && !form.cpf_dispensa;
+    const temContato = form.name.trim().split(/\s+/).length >= 2 && (apenasDigitos(form.phone).length >= 10 || form.email.includes("@") || Boolean(form.birth_date));
+    if (!temCpf && !temContato) return;
+    if (consultaVista.current === chave) return;
+    const timer = window.setTimeout(async () => {
+      try {
+        const previa = await consultarPrevencao();
+        const aviso = montarAviso(previa);
+        if (!aviso) {
+          consultaVista.current = chave;
+          return;
+        }
+        consultaVista.current = chave;
+        setAvisoDuplicidade((atual) => atual ?? aviso);
+      } catch {
+        /* a conferência na hora de salvar ainda impede o CPF repetido */
+      }
+    }, 600);
+    return () => window.clearTimeout(timer);
+  }, [isFormView, form.name, form.phone, form.email, form.birth_date, form.cpf, form.cpf_dispensa, editing?.id]);
 
   const save = async () => {
     const erroValidacao = validarFormulario();
@@ -217,8 +317,21 @@ export function usePacienteForm({
       setError(erroValidacao);
       return;
     }
-    const okDuplicata = await avisarDuplicata();
-    if (!okDuplicata) return;
+    try {
+      const previa = await consultarPrevencao();
+      const aviso = montarAviso(previa);
+      if (aviso?.bloqueio) {
+        await pedirDecisao(aviso);
+        return;
+      }
+      if (aviso && !editing) {
+        const seguir = await pedirDecisao(aviso);
+        if (!seguir) return;
+      }
+    } catch {
+      setError("Não foi possível conferir cadastros semelhantes. Tente novamente.");
+      return;
+    }
 
     setError("");
     const ativoAtual = editing ? entityActive(editing) : true;
@@ -226,7 +339,8 @@ export function usePacienteForm({
       name: form.name.trim(),
       phone: form.phone.trim() || null,
       email: form.email.trim() || null,
-      cpf: form.cpf.trim() || null,
+      cpf: !editing && form.cpf_dispensa ? null : form.cpf.trim() || null,
+      cpf_dispensa_motivo: !editing && form.cpf_dispensa ? form.cpf_dispensa_motivo.trim() : undefined,
       birth_date: form.birth_date || null,
       sexo: form.sexo || "",
       address: montarEnderecoPaciente(form) || null,
@@ -309,5 +423,11 @@ export function usePacienteForm({
     save,
     deletePaciente,
     reativarPaciente,
+    avisoDuplicidade,
+    exigirCpf,
+    podeDispensarCpf,
+    abrirCadastroExistente,
+    continuarAviso: () => responderAviso(true),
+    fecharAviso: () => responderAviso(false),
   };
 }

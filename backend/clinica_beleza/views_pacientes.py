@@ -129,7 +129,7 @@ class PatientListView(APIView):
 
     def post(self, request):
         data = _map_patient_data(request.data)
-        serializer = PatientSerializer(data=data)
+        serializer = PatientSerializer(data=data, context={"request": request})
         if serializer.is_valid():
             serializer.save()
             return Response(serializer.data, status=status.HTTP_201_CREATED)
@@ -161,7 +161,7 @@ class PatientDetailView(GetObjectMixin, APIView):
             return err
         data = _map_patient_data(request.data)
         foto_anterior = (obj.foto_url or "").strip()
-        serializer = PatientSerializer(obj, data=data, partial=True)
+        serializer = PatientSerializer(obj, data=data, partial=True, context={"request": request})
         if serializer.is_valid():
             serializer.save()
             if "foto_url" in data:
@@ -242,3 +242,68 @@ class PatientPrazoPagamentoView(GetObjectMixin, APIView):
             obj = Patient.objects.select_related("prazo_opcao").get(pk=obj.pk)
             return Response(PatientPrazoPagamentoSerializer(obj).data)
         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+
+
+class PatientPrevencaoView(APIView):
+    """GET /clinica-beleza/patients/prevencao/ — CPF bloqueia; o restante só avisa."""
+
+    permission_classes = CLINICA_RECEPCAO
+
+    def get(self, request):
+        from datetime import datetime
+
+        from .cpf_paciente import sugerir_duplicidades
+
+        nascimento = None
+        bruto = (request.query_params.get("nascimento") or "").strip()
+        if bruto:
+            for fmt in ("%Y-%m-%d", "%d/%m/%Y"):
+                try:
+                    nascimento = datetime.strptime(bruto, fmt).date()
+                    break
+                except ValueError:
+                    continue
+        exclude = request.query_params.get("exclude")
+        try:
+            exclude_pk = int(exclude) if exclude else None
+        except (TypeError, ValueError):
+            exclude_pk = None
+        return Response(sugerir_duplicidades(
+            nome=request.query_params.get("nome") or "",
+            telefone=request.query_params.get("telefone") or "",
+            email=request.query_params.get("email") or "",
+            nascimento=nascimento,
+            cpf=request.query_params.get("cpf") or "",
+            exclude_pk=exclude_pk,
+        ))
+
+
+class ClinicaCadastroConfigView(APIView):
+    """GET/PUT /clinica-beleza/cadastro-config/ — CPF obrigatório começa desligado."""
+
+    permission_classes = CLINICA_RECEPCAO
+
+    def get(self, request):
+        from .models import ClinicaCadastroConfig
+
+        config = ClinicaCadastroConfig.objects.order_by("id").first()
+        return Response({
+            "exigir_cpf_novos_clientes": bool(config and config.exigir_cpf_novos_clientes),
+        })
+
+    def put(self, request):
+        from .permissions import IsClinicaAdmin
+
+        if not IsClinicaAdmin().has_permission(request, self):
+            return Response(
+                {"detail": "Acesso permitido apenas para administrador da clínica."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+        from .models import ClinicaCadastroConfig
+
+        config = ClinicaCadastroConfig.objects.order_by("id").first()
+        if config is None:
+            config = ClinicaCadastroConfig(exigir_cpf_novos_clientes=False)
+        config.exigir_cpf_novos_clientes = bool(request.data.get("exigir_cpf_novos_clientes"))
+        config.save()
+        return Response({"exigir_cpf_novos_clientes": config.exigir_cpf_novos_clientes})

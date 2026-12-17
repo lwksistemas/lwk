@@ -590,13 +590,20 @@ def buscar_ou_criar_paciente_seguro(
     cpf_norm = normalizar_cpf(cpf_digits)
     telefone_limpo = (telefone or "").strip() or digits
 
+    from .cpf_paciente import travar_cpf_paciente
+
+    travar_cpf_paciente(loja_id, cpf_digits)
     existente = (
-        Patient.objects.filter(is_active=True)
-        .annotate(_cpf_digits=_cpf_digits_expr())
+        Patient.objects.annotate(_cpf_digits=_cpf_digits_expr())
         .filter(_cpf_digits=cpf_digits)
-        .order_by("id")
+        .order_by("-is_active", "id")
         .first()
     )
+    if existente is not None and not existente.is_active:
+        raise AgendamentoOnlineError(
+            "Este CPF já está cadastrado na clínica. Entre em contato com a recepção.",
+            "cpf",
+        )
 
     if existente is None:
         chave_nome = _nome_chave(nome_limpo)

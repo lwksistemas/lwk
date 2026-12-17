@@ -19,6 +19,7 @@ import {
   DEFAULT_COLUNAS_PACIENTES,
   resolveColunasPacientes,
 } from "@/lib/clinica-pacientes-colunas-config";
+import { formatCodigoCliente } from "@/lib/codigo-cliente";
 import type { Patient } from "../lib/paciente-form-utils";
 import { PacienteAcoesMenu, type PacienteListAction } from "./PacienteAcoesMenu";
 
@@ -84,11 +85,18 @@ function emptyMessageFor(
   return 'Nenhum cliente cadastrado. Clique em "Novo Cliente" para começar.';
 }
 
-function buildColumnRegistry(
-  mostrarCpf: boolean,
-  mostrarAniversario: boolean,
-): EntityListColumn<Patient>[] {
+function buildColumnRegistry(mostrarAniversario: boolean): EntityListColumn<Patient>[] {
   const cols: EntityListColumn<Patient>[] = [
+    {
+      key: "codigo",
+      header: "Código",
+      className: "whitespace-nowrap",
+      render: (p) => (
+        <span className="tabular-nums text-[13px] font-medium text-gray-800 dark:text-gray-200">
+          {p.id > 0 ? formatCodigoCliente(p.id) : "—"}
+        </span>
+      ),
+    },
     {
       key: "nome",
       header: "Cliente",
@@ -143,18 +151,16 @@ function buildColumnRegistry(
     },
   );
 
-  if (mostrarCpf) {
-    cols.push({
-      key: "cpf",
-      header: "CPF",
-      className: "whitespace-nowrap",
-      render: (p) => (
-        <span className="text-gray-700 dark:text-gray-300">
-          {formatCpf(patientCpf(p) || "") || "—"}
-        </span>
-      ),
-    });
-  }
+  cols.push({
+    key: "cpf",
+    header: "CPF",
+    className: "whitespace-nowrap",
+    render: (p) => (
+      <span className="text-gray-700 dark:text-gray-300">
+        {formatCpf(patientCpf(p) || "") || "—"}
+      </span>
+    ),
+  });
 
   cols.push(
     {
@@ -208,18 +214,38 @@ export function PacienteListView({
   podeVerProntuario = false,
   podeVerFinanceiro = false,
 }: PacienteListViewProps) {
-  const mostrarCpf = useMemo(() => {
+  const columns = useMemo(() => {
     const keys =
       colunasVisiveis && colunasVisiveis.length > 0
         ? colunasVisiveis
         : DEFAULT_COLUNAS_PACIENTES;
-    return keys.includes("cpf");
-  }, [colunasVisiveis]);
-
-  const columns = useMemo(
-    () => buildColumnRegistry(mostrarCpf, mostrarAniversario),
-    [mostrarCpf, mostrarAniversario],
-  );
+    const registro = buildColumnRegistry(mostrarAniversario);
+    const porChave = new Map(registro.map((coluna) => [coluna.key, coluna]));
+    const ordem: EntityListColumn<Patient>[] = [];
+    for (const key of keys) {
+      const coluna = porChave.get(key);
+      if (coluna) ordem.push(coluna);
+    }
+    if (mostrarAniversario && !ordem.some((coluna) => coluna.key === "aniversario")) {
+      const aniversario = porChave.get("aniversario");
+      const nome = ordem.findIndex((coluna) => coluna.key === "nome");
+      if (aniversario) ordem.splice(nome >= 0 ? nome + 1 : 0, 0, aniversario);
+    }
+    if (!ordem.some((coluna) => coluna.key === "nome")) {
+      const nome = porChave.get("nome");
+      if (nome) ordem.unshift(nome);
+    }
+    if (!ordem.some((coluna) => coluna.key === "idade")) {
+      const idade = porChave.get("idade");
+      const convenio = ordem.findIndex((coluna) => coluna.key === "convenio");
+      if (idade) ordem.splice(convenio >= 0 ? convenio : ordem.length, 0, idade);
+    }
+    if (!ordem.some((coluna) => coluna.key === "situacao")) {
+      const situacaoColuna = porChave.get("situacao");
+      if (situacaoColuna) ordem.push(situacaoColuna);
+    }
+    return ordem;
+  }, [colunasVisiveis, mostrarAniversario]);
 
   const resumoMobile = resolveColunasPacientes(
     colunasVisiveis && colunasVisiveis.length > 0 ? colunasVisiveis : DEFAULT_COLUNAS_PACIENTES,
@@ -242,6 +268,7 @@ export function PacienteListView({
   );
 
   const cellText = (p: Patient, key: string): string => {
+    if (key === "codigo") return p.id > 0 ? formatCodigoCliente(p.id) : "";
     if (key === "telefone") return formatTelefone(entityPhone(p)) || "Sem telefone";
     if (key === "email") return entityEmail(p) || "—";
     if (key === "cpf") return formatCpf(patientCpf(p) || "") || "—";

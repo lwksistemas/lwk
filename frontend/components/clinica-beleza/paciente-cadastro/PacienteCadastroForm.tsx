@@ -15,8 +15,11 @@ import {
 import { ClinicaBelezaPanel } from "@/components/clinica-beleza/ClinicaBelezaPageContent";
 import { PacienteAvatar } from "@/components/clinica-beleza/PacienteAvatar";
 import { calcularIdadeAnos } from "@/components/clinica-beleza/prontuario/prontuario-utils";
+import { formatCodigoCliente } from "@/lib/codigo-cliente";
 import { formatTelefone } from "@/lib/format-br";
+import { DadosCadastroSection } from "./DadosCadastroSection";
 import { PacienteDadosPessoaisSection } from "./PacienteDadosPessoaisSection";
+import { PacienteDuplicidadeAviso } from "./PacienteDuplicidadeAviso";
 import { PacienteEnderecoSection } from "./PacienteEnderecoSection";
 import type { PacienteCadastroFormProps } from "./paciente-cadastro-types";
 
@@ -49,6 +52,14 @@ export function PacienteCadastroForm({
   onVerAgendamentos,
   onVerFinanceiro,
   onAbrirWhatsApp,
+  dadosCadastro = null,
+  avisoDuplicidade = null,
+  onAbrirCadastroExistente,
+  onContinuarCadastro,
+  onFecharAviso,
+  exigirCpf = false,
+  podeDispensarCpf = false,
+  cpfPersistido = "",
 }: PacienteCadastroFormProps) {
   const onChange = (patch: Partial<typeof form>) => setForm((f) => ({ ...f, ...patch }));
   const idade = calcularIdadeAnos(form.birth_date || null);
@@ -108,6 +119,11 @@ export function PacienteCadastroForm({
                     <h2 className="text-base md:text-lg font-semibold text-gray-900 dark:text-gray-100 truncate uppercase">
                       {form.name || "Cliente"}
                     </h2>
+                    {patientId && patientId > 0 ? (
+                      <span className="text-xs font-medium tabular-nums text-gray-500 dark:text-gray-400">
+                        {formatCodigoCliente(patientId)}
+                      </span>
+                    ) : null}
                     <span
                       className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium ${
                         patientActive
@@ -181,6 +197,10 @@ export function PacienteCadastroForm({
               hideConvenio={hideConvenio}
               patientId={patientId}
               compactHeader={mostrarAtalhos}
+              exigirCpf={exigirCpf}
+              podeDispensarCpf={podeDispensarCpf}
+              editing={editing}
+              cpfPersistido={cpfPersistido}
             />
             <PacienteEnderecoSection
               form={form}
@@ -192,6 +212,9 @@ export function PacienteCadastroForm({
               fillHeight
             />
           </div>
+          {editing ? (
+            <DadosCadastroSection dados={dadosCadastro} form={form} onChange={onChange} />
+          ) : null}
         </ClinicaBelezaPanel>
       </div>
 
@@ -242,6 +265,14 @@ export function PacienteCadastroForm({
           </div>
         </div>
       </div>
+      {avisoDuplicidade && onFecharAviso && onAbrirCadastroExistente && onContinuarCadastro ? (
+        <PacienteDuplicidadeAviso
+          aviso={avisoDuplicidade}
+          onAbrir={onAbrirCadastroExistente}
+          onContinuar={onContinuarCadastro}
+          onFechar={onFecharAviso}
+        />
+      ) : null}
     </div>
   );
 }

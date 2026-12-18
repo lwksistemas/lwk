@@ -341,7 +341,10 @@ def _monitoramento_dict(pessoa, relogio, pos) -> dict:
         "estado_localizacao": estado_localizacao(pessoa, relogio, pos),
         "monitoramento": {
             "modo": pessoa.localizacao_modo or "economico",
-            "modos": [{"chave": k, "nome": v["nome"], "intervalo_s": v["intervalo_s"], "aviso_min": v["aviso_min"]} for k, v in MODOS.items()],
+            "modos": [{
+                "chave": k, "nome": v["nome"], "intervalo_s": v["intervalo_s"], "aviso_min": v["aviso_min"],
+                "aviso_efetivo_min": v["aviso_min"] + v["intervalo_s"] // 60,
+            } for k, v in MODOS.items()],
             "aviso_sem_localizacao": pessoa.aviso_sem_localizacao,
             "reforco_ligado": pessoa.reforco_ligado,
             "reforco_intervalo_s": pessoa.reforco_intervalo_s,

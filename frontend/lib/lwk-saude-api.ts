@@ -279,7 +279,7 @@ export type ModoLocalizacao = "economico" | "padrao" | "reforcado";
 
 export type MonitoramentoLocalizacao = {
   modo: ModoLocalizacao;
-  modos: { chave: ModoLocalizacao; nome: string; intervalo_s: number; aviso_min: number }[];
+  modos: { chave: ModoLocalizacao; nome: string; intervalo_s: number; aviso_min: number; aviso_efetivo_min?: number }[];
   aviso_sem_localizacao: boolean;
   reforco_ligado: boolean;
   reforco_intervalo_s: number;

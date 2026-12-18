@@ -578,6 +578,43 @@ class SemMedicaoDiretaTests(SimpleTestCase):
         self.assertEqual(cands, [])
 
 
+class AvisoLocalizacaoIndisponivelTests(SimpleTestCase):
+    """Posição que acaba de chegar não vira indisponível no minuto seguinte."""
+
+    def _d(self, chegada_min, momento_min, prazo_min, avisado_min):
+        from lwk_saude.area_service import decisao_sem_localizacao
+
+        agora = timezone.now()
+        return decisao_sem_localizacao(
+            agora - timedelta(minutes=chegada_min),
+            None if momento_min is None else agora - timedelta(minutes=momento_min),
+            agora,
+            timedelta(minutes=prazo_min),
+            None if avisado_min is None else agora - timedelta(minutes=avisado_min),
+        )
+
+    def test_ponto_recente_no_servidor_nao_oscila(self):
+        # Capturado há 10 min, chegou há 4. Encerra o aviso antigo e não reabre no minuto seguinte.
+        self.assertEqual(self._d(4, 10, 15, 7 * 60), "ok")
+        self.assertIsNone(self._d(5, 11, 15, None))
+
+    def test_intervalo_normal_de_11_min_nao_avisa(self):
+        self.assertIsNone(self._d(11, 16, 15, None))
+
+    def test_silencio_real_avisa_uma_vez(self):
+        self.assertEqual(self._d(20, 25, 15, None), "sem")
+        self.assertIsNone(self._d(20, 25, 15, 1))
+
+    def test_ponto_anterior_ao_aviso_nao_encerra(self):
+        self.assertIsNone(self._d(1, 180, 15, 60))
+
+    def test_prazo_do_modo_padrao_inclui_a_folga_do_envio(self):
+        from lwk_saude.area_service import prazo_sem_posicao
+
+        pessoa = SimpleNamespace(localizacao_modo="padrao", reforco_ate=None, reforco_intervalo_s=60)
+        self.assertEqual(prazo_sem_posicao(pessoa), timedelta(minutes=15))
+
+
 @override_settings(CACHES=CACHE)
 class AtrasoMensagemTests(SimpleTestCase):
     """Alerta atrasado: horário original, recebimento, atraso e motivo só quando comprovado."""

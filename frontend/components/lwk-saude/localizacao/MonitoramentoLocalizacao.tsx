@@ -109,7 +109,7 @@ export function MonitoramentoLocalizacao({ pessoaId, dados, aoSalvar }: { pessoa
             <span>
               Avisar os contatos quando a localização ficar indisponível
               <span className="block text-xs text-gray-500">
-                Prazo deste modo: {modoAtual?.aviso_min ?? "—"} min sem posição, com o relógio comunicando. Relógio sem comunicação tem aviso próprio.
+                Prazo deste modo: {modoAtual?.aviso_efetivo_min ?? (modoAtual ? modoAtual.aviso_min + Math.round(modoAtual.intervalo_s / 60) : "—")} min sem uma posição nova chegar ao servidor, com o relógio comunicando. Relógio sem comunicação tem aviso próprio.
                 A falta de posição nunca é tratada como “dentro da área”.
               </span>
             </span>

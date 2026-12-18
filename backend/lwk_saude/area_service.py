@@ -519,8 +519,38 @@ def estado_localizacao(pessoa, relogio, pos, agora=None) -> dict:
     return {"estado": "sem_area"}
 
 
+def prazo_sem_posicao(pessoa, agora=None) -> timedelta:
+    """Quanto tempo sem uma posição chegar ao servidor antes de avisar.
+
+    O relógio captura e só depois envia. Contar a hora da captura faz um envio normal
+    virar "indisponível" e, um minuto depois, "restabelecida". O prazo do modo começa
+    na chegada e ganha mais um intervalo de folga. No acompanhamento reforçado vale
+    o prazo curto, também pela chegada.
+    """
+    if reforco_ativo(pessoa, agora):
+        return timedelta(seconds=max(3 * (pessoa.reforco_intervalo_s or 30), 120))
+    info = modo(pessoa)
+    return timedelta(minutes=info["aviso_min"]) + timedelta(seconds=info["intervalo_s"])
+
+
+def decisao_sem_localizacao(chegada, momento, agora, prazo, avisado):
+    """'sem', 'ok' ou None. None não gera mensagem.
+
+    chegada: quando a última posição chegou ao servidor (ou a autorização, se nunca houve).
+    momento: hora da captura. Ponto anterior ao aviso não encerra o alerta.
+    """
+    if chegada is None:
+        return None
+    sem = agora - chegada > prazo
+    if sem and not avisado:
+        return "sem"
+    if not sem and avisado and momento is not None and momento > avisado - prazo:
+        return "ok"
+    return None
+
+
 def sem_localizacao(pessoa, agora) -> list[tuple]:
-    """Aviso de localização indisponível (opcional por pessoa, prazo do modo). Relógio sem comunicação é outro aviso."""
+    """Aviso de localização indisponível (opcional por pessoa). Relógio sem comunicação é outro aviso."""
     from .estado_relogio import SEM_SINAL
     from .localizacao_service import ultima
     from .models import Dispositivo
@@ -531,13 +561,14 @@ def sem_localizacao(pessoa, agora) -> list[tuple]:
     if relogio is None or relogio.ultimo_contato_em is None or agora - relogio.ultimo_contato_em > SEM_SINAL:
         return []
     pos = ultima(pessoa)
-    prazo = timedelta(minutes=modo(pessoa)["aviso_min"])
-    if reforco_ativo(pessoa, agora):
-        prazo = min(prazo, timedelta(seconds=max(3 * pessoa.reforco_intervalo_s, 120)))
-    referencia = pos.momento if pos else (pessoa.localizacao_autorizada_em or agora)
-    sem = agora - referencia > prazo
+    prazo = prazo_sem_posicao(pessoa, agora)
+    if pos is not None:
+        chegada, momento = pos.recebido_em or pos.momento, pos.momento
+    else:
+        chegada, momento = pessoa.localizacao_autorizada_em or agora, None
     avisado = pessoa.sem_localizacao_avisado_em
-    if sem and not avisado:
+    decisao = decisao_sem_localizacao(chegada, momento, agora, prazo, avisado)
+    if decisao == "sem":
         if PessoaMonitorada.objects.filter(id=pessoa.id, sem_localizacao_avisado_em__isnull=True).update(sem_localizacao_avisado_em=agora):
             from .estado_relogio import energia_dispositivo
 
@@ -546,11 +577,11 @@ def sem_localizacao(pessoa, agora) -> list[tuple]:
                 causas.append("permissão de localização desligada no relógio")
             if energia_dispositivo(relogio.id).get("economia"):
                 causas.append("economia de energia ligada no relógio (informado pelo relógio)")
-            return [("sem_localizacao", "", referencia, None, {
-                "desde": referencia, "prazo_min": round(prazo.total_seconds() / 60), "modo": modo(pessoa)["nome"],
+            return [("sem_localizacao", "", momento or chegada, None, {
+                "desde": momento or chegada, "prazo_min": round(prazo.total_seconds() / 60), "modo": modo(pessoa)["nome"],
                 "causas": causas, "ultimo_contato": relogio.ultimo_contato_em, "dispositivo_ids": [relogio.id],
             })]
-    elif not sem and avisado and pos and pos.momento > avisado - prazo:
+    elif decisao == "ok" and pos is not None:
         if PessoaMonitorada.objects.filter(id=pessoa.id, sem_localizacao_avisado_em=avisado).update(sem_localizacao_avisado_em=None):
             return [("localizacao_ok", "", pos.momento, pos.recebido_em, {"desde": avisado, "dispositivo_ids": [relogio.id]})]
     return []

@@ -409,17 +409,43 @@ def _limite_pressao(pessoa, tipo, sistolica, diastolica) -> str:
     return texto[:1].upper() + texto[1:]
 
 
-def _ocorrencia_sem_medicao(pessoa, agora, celular_vivo: bool) -> list:
-    """Relógio sem medições como ocorrência ativa/resolvida.
+def _janela_sem_medicao(relogios, ultima, agora):
+    """None = não abre: o relógio está carregando ou fora do pulso. Senão, o instante de onde conta o prazo.
 
-    Abre quando a última medição VÁLIDA (relógio ou Health Connect, sem registro manual e sem histórico
-    importado) é mais velha que sem_medicao_horas e algum aparelho comunica.
+    Sair do carregador ou voltar ao pulso recomeça a contagem. O prazo não usa a frequência antiga de antes disso.
+    """
+    from .dispositivo_service import ultimo_carregador
+    from .estado_relogio import RELATO_VALIDO, _no_pulso
+
+    for d in relogios:
+        if d.relogio_carregando and d.bateria_relogio_em and agora - d.bateria_relogio_em <= timedelta(hours=2):
+            return None
+        pulso = _no_pulso(d.id)
+        if pulso and pulso["valor"] is False and pulso["em"] and agora - pulso["em"] <= RELATO_VALIDO:
+            return None
+        saiu = ultimo_carregador(d.id)
+        if saiu is not None and saiu > ultima:
+            ultima = saiu
+        if pulso and pulso["valor"] is True and pulso.get("desde") and pulso["desde"] > ultima:
+            ultima = pulso["desde"]
+    return ultima
+
+
+def _ocorrencia_sem_medicao(pessoa, agora, celular_vivo: bool) -> list:
+    """Relógio sem frequência cardíaca como ocorrência ativa/resolvida.
+
+    Com relógio direto, só a frequência do app do relógio abre e encerra. A cópia do Samsung Health
+    (Health Connect) fica no histórico e não prova que o app está medindo.
+    Sem relógio direto, vale a medição que chega pelo celular.
+    Não abre com o relógio calado (já existe aviso de sem comunicação), no carregador ou fora do pulso.
     Encerra só com medição feita DEPOIS da abertura e dentro da janela (sem_medicao_horas).
-    Medição antiga que chega atrasada não abre nem encerra nada: vai só para o histórico.
     """
     from .resumo_service import _do_relogio
 
-    validas = _do_relogio(Medicao.objects.filter(pessoa=pessoa, tipo="frequencia_cardiaca", importacao=False, momento__lte=agora))
+    relogios = list(Dispositivo.objects.filter(pessoa=pessoa, tipo="relogio", revogado_em__isnull=True))
+    base = Medicao.objects.filter(pessoa=pessoa, tipo="frequencia_cardiaca", importacao=False, momento__lte=agora)
+    validas = base.filter(fonte="relogio") if relogios else _do_relogio(base)
+    extra_app = {"app_relogio": True} if relogios else {}
     ativa = Ocorrencia.objects.filter(pessoa=pessoa, tipo="sem_medicao", encerrada_em__isnull=True).first()
     if ativa:
         if not pessoa.sem_medicao_horas:
@@ -435,28 +461,29 @@ def _ocorrencia_sem_medicao(pessoa, agora, celular_vivo: bool) -> list:
         ativa.encerrada_em = agora
         ativa.encerrada_por = nova
         ativa.save(update_fields=["encerrada_em", "encerrada_por"])
-        return [("medicao_ok", formatar_valor("frequencia_cardiaca", nova.valor), nova.momento, nova.recebido_em, {"desde": ativa.referencia_em}, ativa)]
-    if not pessoa.sem_medicao_horas or not celular_vivo:
+        return [("medicao_ok", formatar_valor("frequencia_cardiaca", nova.valor), nova.momento, nova.recebido_em, {"desde": ativa.referencia_em, **extra_app}, ativa)]
+    if not pessoa.sem_medicao_horas:
+        return []
+    if relogios:
+        # Relógio calado: o aviso de sem comunicação já cobre. Este aviso é para quando ele fala e não mede.
+        if not any(d.ultimo_contato_em and agora - d.ultimo_contato_em <= SEM_SINAL for d in relogios):
+            return []
+    elif not celular_vivo:
         return []
     ultima = validas.order_by("-momento").values_list("momento", flat=True).first()
     # Sem nenhuma medição ainda: o relógio nem começou; não incomoda os contatos.
     if ultima is None:
         return []
-    # Relógio no carregador não mede: não é "sem medições". A janela conta a partir de quando saiu de lá.
-    from .dispositivo_service import ultimo_carregador
-
-    for d in Dispositivo.objects.filter(pessoa=pessoa, tipo="relogio", revogado_em__isnull=True):
-        if d.relogio_carregando and d.bateria_relogio_em and agora - d.bateria_relogio_em <= timedelta(hours=2):
+    if relogios:
+        ultima = _janela_sem_medicao(relogios, ultima, agora)
+        if ultima is None:
             return []
-        saiu = ultimo_carregador(d.id)
-        if saiu is not None and saiu > ultima:
-            ultima = saiu
     if agora - ultima < timedelta(hours=pessoa.sem_medicao_horas):
         return []
     ocorrencia = Ocorrencia.objects.create(
         pessoa=pessoa, tipo="sem_medicao", chave=agora.strftime("%Y%m%d%H%M%S%f"), aberta_em=agora, referencia_em=ultima, loja_id=pessoa.loja_id,
     )
-    return [("sem_medicao", "", ultima, None, None, ocorrencia)]
+    return [("sem_medicao", "", ultima, None, extra_app or None, ocorrencia)]
 
 
 def verificar_pessoa(loja, pessoa: PessoaMonitorada, agora=None, enviado_aparelho_em=None) -> list[AlertaEnviado]:

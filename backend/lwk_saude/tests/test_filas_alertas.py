@@ -457,7 +457,7 @@ class EstadoRelogioTests(SimpleTestCase):
         qs.filter.return_value.order_by.return_value.first.return_value = d
         ultima = kw.pop("ultima", None) if False else self._ultima
         with patch.object(er.Dispositivo, "objects", qs), \
-                patch("lwk_saude.resumo_service._ultima_do_relogio", return_value=ultima):
+                patch("lwk_saude.resumo_service._ultima_fc_do_app", return_value=ultima):
             return er.estado_relogio(self.pessoa, self.agora)
 
     _ultima = None
@@ -509,6 +509,73 @@ class EstadoRelogioTests(SimpleTestCase):
         self._ultima = self.agora - timedelta(minutes=10)
         er.registrar_no_pulso(9, True, self.agora - timedelta(minutes=2))
         self.assertEqual(self._estado()["estado"], "ativo")
+
+
+@override_settings(CACHES=CACHE)
+class SemMedicaoDiretaTests(SimpleTestCase):
+    """Com relógio direto, a cópia do Samsung Health não segura nem encerra o aviso de sem medição."""
+
+    def setUp(self):
+        from django.core.cache import cache
+
+        cache.clear()
+        self.agora = timezone.now()
+        self.pessoa = SimpleNamespace(id=1, sem_medicao_horas=2, loja_id=19)
+        self.relogio = SimpleNamespace(
+            id=2, ultimo_contato_em=self.agora - timedelta(minutes=4),
+            relogio_carregando=False, bateria_relogio_em=self.agora - timedelta(minutes=4),
+        )
+
+    def _rodar(self, relogios, ultima, celular_vivo=True, **rel):
+        from lwk_saude import alerta_service as al
+
+        if rel:
+            for k, v in rel.items():
+                setattr(self.relogio, k, v)
+        validas = MagicMock()
+        validas.order_by.return_value.values_list.return_value.first.return_value = ultima
+        base = MagicMock()
+        base.filter.return_value = validas
+        disp = MagicMock()
+        disp.filter.return_value = relogios
+        oc = MagicMock()
+        oc.filter.return_value.first.return_value = None
+        oc.create.return_value = SimpleNamespace(id=1)
+        with patch.object(al.Medicao, "objects", MagicMock(filter=MagicMock(return_value=base))), \
+                patch.object(al.Dispositivo, "objects", disp), \
+                patch.object(al.Ocorrencia, "objects", oc), \
+                patch("lwk_saude.resumo_service._do_relogio", return_value=validas):
+            return al._ocorrencia_sem_medicao(self.pessoa, self.agora, celular_vivo), base
+
+    def test_copia_do_celular_nao_segura_com_relogio_falando(self):
+        from lwk_saude.mensagem_service import construir, texto_whatsapp
+
+        cands, base = self._rodar([self.relogio], self.agora - timedelta(hours=5))
+        self.assertEqual(cands[0][0], "sem_medicao")
+        self.assertTrue(cands[0][4]["app_relogio"])
+        base.filter.assert_called_with(fonte="relogio")
+        texto = texto_whatsapp(construir(SimpleNamespace(nome="Pessoa"), "sem_medicao", "", cands[0][2], extra=cands[0][4]))
+        self.assertIn("app do relógio", texto)
+        self.assertIn("não substitui", texto)
+
+    def test_carregando_nao_abre(self):
+        cands, _ = self._rodar([self.relogio], self.agora - timedelta(hours=5), relogio_carregando=True)
+        self.assertEqual(cands, [])
+
+    def test_fora_do_pulso_nao_abre(self):
+        from lwk_saude.estado_relogio import registrar_no_pulso
+
+        registrar_no_pulso(2, False, self.agora - timedelta(minutes=5))
+        cands, _ = self._rodar([self.relogio], self.agora - timedelta(hours=5))
+        self.assertEqual(cands, [])
+
+    def test_relogio_calado_nao_abre(self):
+        cands, _ = self._rodar([self.relogio], self.agora - timedelta(hours=5), ultimo_contato_em=self.agora - timedelta(hours=2))
+        self.assertEqual(cands, [])
+
+    def test_frequencia_recente_do_app_nao_abre(self):
+        cands, _ = self._rodar([self.relogio], self.agora - timedelta(minutes=30))
+        self.assertEqual(cands, [])
 
 
 @override_settings(CACHES=CACHE)

@@ -293,6 +293,18 @@ def _ultima_do_relogio(pessoa):
     )
 
 
+def _ultima_fc_do_app(pessoa):
+    """Última frequência medida pelo app do relógio. A cópia do Health Connect não entra."""
+    return (
+        Medicao.objects.filter(
+            pessoa=pessoa, tipo="frequencia_cardiaca", fonte="relogio", importacao=False, momento__isnull=False,
+        )
+        .order_by("-momento")
+        .values_list("momento", flat=True)
+        .first()
+    )
+
+
 def _niveis_bateria(pessoa) -> list:
     from .bateria_service import niveis
 

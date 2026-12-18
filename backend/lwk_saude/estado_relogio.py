@@ -189,7 +189,7 @@ def _energia_saida(dispositivo_id: int, agora) -> dict:
 
 def estado_relogio(pessoa, agora=None) -> dict:
     from .dispositivo_service import inicio_carregador
-    from .resumo_service import _ultima_do_relogio
+    from .resumo_service import _ultima_fc_do_app
 
     agora = agora or timezone.now()
     relogio = Dispositivo.objects.filter(pessoa=pessoa, tipo="relogio", revogado_em__isnull=True).order_by("-ultimo_contato_em").first()
@@ -203,7 +203,8 @@ def estado_relogio(pessoa, agora=None) -> dict:
 
     if relogio is None:
         return saida("sem_relogio")
-    ultima = _ultima_do_relogio(pessoa)
+    # Passos e a cópia do Samsung Health não provam que o app do relógio está medindo o pulso.
+    ultima = _ultima_fc_do_app(pessoa)
     rede = rede_dispositivo(relogio.id)
     base = {
         "ultima_medicao_em": ultima.isoformat() if ultima else None,

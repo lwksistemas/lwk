@@ -331,17 +331,35 @@ def construir(pessoa, tipo: str, valor: str = "", medido_em=None, conta: str = "
             rodape=RODAPE_SEM_DADOS,
         )
     elif tipo == "sem_medicao":
-        m = Mensagem(
-            tipo, "⌚", "Relógio sem medições", "O sistema não está recebendo novas medições de frequência cardíaca do relógio.",
-            [pessoa_campo, ("Última medição", data_hora(medido_em)), ("Tempo sem novas medições", duracao(medido_em))],
-            listas=[("Possíveis causas", [
-                "Relógio fora do pulso.",
-                "Bateria descarregada.",
-                "Medição interrompida.",
-                "Falha de comunicação.",
-            ])],
-            orientacao=("Orientação", "verifique se a pessoa está utilizando o relógio e se o equipamento está funcionando corretamente."),
-        )
+        if x.get("app_relogio"):
+            m = Mensagem(
+                tipo, "⌚", "Relógio sem medir a frequência",
+                "O app do relógio parou de enviar a frequência cardíaca. O relógio continua se comunicando.",
+                [
+                    pessoa_campo,
+                    ("Última frequência do app do relógio", data_hora(medido_em)),
+                    ("Tempo sem essa medição", duracao(medido_em)),
+                ],
+                listas=[("Possíveis causas", [
+                    "Sensor de frequência parado.",
+                    "Permissão do sensor retirada no relógio.",
+                    "Medição interrompida.",
+                ])],
+                nota="A frequência que chega pelo celular não substitui a medição do app do relógio.",
+                orientacao=("Orientação", "abra o app LWK Saúde no relógio e confira se a medição de frequência está liberada."),
+            )
+        else:
+            m = Mensagem(
+                tipo, "⌚", "Relógio sem medições", "O sistema não está recebendo novas medições de frequência cardíaca do relógio.",
+                [pessoa_campo, ("Última medição", data_hora(medido_em)), ("Tempo sem novas medições", duracao(medido_em))],
+                listas=[("Possíveis causas", [
+                    "Relógio fora do pulso.",
+                    "Bateria descarregada.",
+                    "Medição interrompida.",
+                    "Falha de comunicação.",
+                ])],
+                orientacao=("Orientação", "verifique se a pessoa está utilizando o relógio e se o equipamento está funcionando corretamente."),
+            )
     elif tipo in ("bateria_relogio", "bateria_celular"):
         aparelho = "relógio" if tipo == "bateria_relogio" else "celular"
         nivel = x.get("nivel_bateria") or "baixa"
@@ -448,7 +466,8 @@ def construir(pessoa, tipo: str, valor: str = "", medido_em=None, conta: str = "
         )
     elif tipo == "medicao_ok":
         m = Mensagem(
-            tipo, "✅", "Medições restabelecidas", "O relógio voltou a enviar novas medições de frequência cardíaca.",
+            tipo, "✅", "Medições restabelecidas",
+            "O app do relógio voltou a enviar a frequência cardíaca." if x.get("app_relogio") else "O relógio voltou a enviar novas medições de frequência cardíaca.",
             [pessoa_campo, ("Última medição", valor or "—"), ("Data e horário", data_hora(medido_em))],
             nota="O recebimento de medições foi restabelecido.",
         )

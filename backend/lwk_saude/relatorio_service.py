@@ -1,4 +1,4 @@
-"""PDF do LWK Saúde (WeasyPrint). Mesmo desenho do relatório do app Android."""
+"""PDF do LWK Saúde (WeasyPrint). Resumo do período no formato de um app de saúde: passos, pulso, sono e sessões."""
 from datetime import date
 from html import escape
 
@@ -24,11 +24,6 @@ def _data_hora(iso: str | None) -> str:
     return timezone.localtime(instante).strftime("%d/%m/%Y %H:%M") if instante else "—"
 
 
-def _dia(iso: str) -> str:
-    d = date.fromisoformat(iso)
-    return d.strftime("%d/%m")
-
-
 def _duracao(minutos) -> str:
     if minutos is None:
         return "—"
@@ -39,10 +34,6 @@ def _duracao(minutos) -> str:
     if minutos < 48 * 60:
         return f"{minutos / 60:.1f} h".replace(".", ",")
     return f"{round(minutos / 1440)} dias"
-
-
-def _ou_traco(valor, sufixo: str = "") -> str:
-    return "—" if valor is None else f"{valor}{sufixo}"
 
 
 CSS = """
@@ -74,55 +65,44 @@ table.t td.n { font-weight: bold; }
 .nota { color: #6B7280; font-size: 7.5pt; margin-top: 2mm; }
 .rodape-aviso { margin-top: 6mm; padding: 3mm 4mm; border: 0.3mm dashed #D1D5DB; border-radius: 2mm; color: #6B7280; font-size: 8pt; }
 tr { page-break-inside: avoid; }
+table.cards { width: 100%; border-collapse: separate; border-spacing: 2.5mm 0; margin: 4mm 0 1mm; }
+table.cards td { width: 25%; background: #F9FAFB; border-radius: 3mm; padding: 3mm 3.5mm; border-top: 1.4mm solid #0F766E; vertical-align: top; }
+.nk { font-size: 8pt; color: #6B7280; } .nn { font-size: 16pt; font-weight: bold; line-height: 1.15; margin-top: 1mm; }
+.ns { font-size: 8pt; color: #4B5563; margin-top: 1mm; }
+.frase { margin: 4mm 0 1mm; font-size: 10pt; line-height: 1.45; }
+.barra { margin: 1.1mm 0; }
+.bl { display: inline-block; width: 24mm; color: #6B7280; font-size: 8pt; }
+.bt { display: inline-block; width: 108mm; height: 3.4mm; background: #F3F4F6; border-radius: 2mm; vertical-align: middle; }
+.bt i { display: block; height: 3.4mm; border-radius: 2mm; }
+.bv { display: inline-block; width: 36mm; text-align: right; font-weight: bold; font-size: 8.5pt; }
+.acima { color: #B91C1C; font-weight: normal; font-size: 7.5pt; }
+.vazio { color: #6B7280; font-size: 9pt; margin-top: 3mm; }
+h2 span { font-weight: normal; color: #6B7280; font-size: 8.5pt; }
 """
 
-
-def _linhas_tipos(resumo) -> str:
-    linhas = []
-    for t in resumo["tipos"]:
-        if t["registros"]:
-            fora = f' <span class="fora">({t["fora_do_limite"]} fora do limite)</span>' if t.get("fora_do_limite") else ""
-            linhas.append(
-                f'<tr><td class="n">{_e(t["nome"])}</td><td class="com">com dados</td>'
-                f'<td>{t["registros"]}{fora}</td><td>{_e(_data_hora(t["ultima"]))}</td>'
-                f'<td>{_e(t["ultimo_valor"])}</td><td>{_e(t.get("minimo") or "—")} / {_e(t.get("maximo") or "—")}</td>'
-                f'<td>{_e(_duracao(t["intervalo_mediano_min"]))}</td><td>{_e(_duracao(t["atraso_servidor_mediano_min"]))}</td></tr>',
-            )
-        else:
-            linhas.append(
-                f'<tr><td class="n">{_e(t["nome"])}</td><td class="sem">sem dados</td>'
-                "<td>—</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td></tr>",
-            )
-    return "".join(linhas)
+SEMANA = ("seg", "ter", "qua", "qui", "sex", "sáb", "dom")
+COR = {"passos": "#0F766E", "fc": "#E11D48", "sono": "#6D28D9", "exercicio": "#C2410C", "pressao": "#0369A1"}
 
 
-# Colunas do resumo por dia e o indicador de cada uma.
-COLUNAS_DIA = (
-    ("frequencia_cardiaca", "FC mín. / média / máx. (bpm)"),
-    ("spo2", "SpO2 mín. / média"),
-    ("passos", "Passos"),
-    ("sono", "Sono"),
-)
+def _mil(valor) -> str:
+    return f"{int(round(valor)):,}".replace(",", ".")
 
 
-def _celula_dia(d, tipo) -> str:
-    if tipo == "frequencia_cardiaca":
-        fc = "—" if d["fc_media"] is None else f'{d["fc_min"]} / {d["fc_media"]} / {d["fc_max"]}'
-        fora = f' <span class="fora">({d["fc_fora"]})</span>' if d["fc_fora"] else ""
-        return f"<td>{_e(fc)}{fora}</td>"
-    if tipo == "spo2":
-        texto = "—" if d["spo2_media"] is None else f'{d["spo2_min"]}% / {d["spo2_media"]}%'
-    elif tipo == "passos":
-        texto = "—" if d["passos"] is None else f'{d["passos"]:,}'.replace(",", ".")
-    else:
-        texto = "—" if d["sono_min"] is None else horas_minutos(d["sono_min"])
-    return f"<td>{_e(texto)}</td>"
+def _rotulo_dia(iso: str) -> str:
+    d = date.fromisoformat(iso[:10])
+    return f"{SEMANA[d.weekday()]} {d.strftime('%d/%m')}"
 
 
-def _linhas_dias(resumo, colunas) -> str:
-    return "".join(
-        f'<tr><td class="n">{_e(_dia(d["dia"]))}</td>' + "".join(_celula_dia(d, t) for t, _ in colunas) + "</tr>"
-        for d in resumo["por_dia"]
+def _entra(indicadores, tipo: str) -> bool:
+    return not indicadores or tipo in indicadores
+
+
+def _barra(rotulo: str, pct: float, texto: str, cor: str, extra: str = "") -> str:
+    largura = max(2, min(100, pct)) if pct else 0
+    miolo = f'<i style="width:{largura:.1f}%;background:{cor}"></i>' if largura else ""
+    return (
+        f'<div class="barra"><span class="bl">{_e(rotulo)}</span>'
+        f'<span class="bt">{miolo}</span><span class="bv">{_e(texto)}{extra}</span></div>'
     )
 
 
@@ -136,49 +116,218 @@ def _bateria(pareados) -> str:
     return " · ".join(partes) or "—"
 
 
-def html_relatorio(loja, pessoa, resumo, indicadores=None, quedas=None) -> str:
+def _listar(pessoa, resumo, tipo: str, limite: int = 20) -> list:
+    """Sessões de exercício ou medições de pressão do período. Falha de banco não derruba o PDF."""
+    from .models import Medicao
+
+    desde, ate = parse_datetime(resumo["desde"]), parse_datetime(resumo["ate"])
+    if not desde or not ate:
+        return []
+    return list(
+        Medicao.objects.filter(pessoa=pessoa, tipo=tipo, momento__gte=desde, momento__lte=ate)
+        .order_by("momento")
+        .values("momento", "valor", "valor2")[:limite]
+    )
+
+
+def _cards(pessoa, dias, exercicios=None) -> tuple[str, str]:
+    passos = [d["passos"] for d in dias if d.get("passos") is not None]
+    fc = [d for d in dias if d.get("fc_media") is not None]
+    sono = [d["sono_min"] for d in dias if d.get("sono_min") is not None]
+    cartoes = []
+    frases = []
+    if passos:
+        total = sum(passos)
+        media = round(total / len(passos))
+        melhor = max(dias, key=lambda d: d.get("passos") or 0)
+        cartoes.append(("Passos", _mil(total), f"média de {_mil(media)} por dia", COR["passos"]))
+        frases.append(f"Média de {_mil(media)} passos por dia. O dia com mais movimento foi {_rotulo_dia(melhor['dia'])}.")
+    if fc:
+        menor = min(d["fc_min"] for d in fc)
+        maior = max(d["fc_max"] for d in fc)
+        media = round(sum(d["fc_media"] for d in fc) / len(fc))
+        acima = [d for d in fc if d.get("fc_fora")]
+        cartoes.append(("Frequência", f"{media}", f"{menor}–{maior} bpm", COR["fc"]))
+        texto = f"A frequência cardíaca ficou entre {menor} e {maior} bpm."
+        if acima:
+            texto += f" Passou do limite ({pessoa.fc_minima}–{pessoa.fc_maxima} bpm) em {len(acima)} dia{'s' if len(acima) != 1 else ''}."
+        frases.append(texto)
+    if sono:
+        media = sum(sono) / len(sono)
+        cartoes.append(("Sono", horas_minutos(media), f"{len(sono)} noite{'s' if len(sono) != 1 else ''}", COR["sono"]))
+        frases.append(f"Sono médio de {horas_minutos(media)} nas noites registradas.")
+    if exercicios:
+        total = sum(m["valor"] or 0 for m in exercicios)
+        cartoes.append(("Exercício", str(len(exercicios)), horas_minutos(total), COR["exercicio"]))
+        frases.append(f"{len(exercicios)} sessão{'ões' if len(exercicios) != 1 else ''} de exercício, {horas_minutos(total)} no total.")
+    if not cartoes:
+        return "", ""
+    largura = 100 / len(cartoes)
+    celulas = "".join(
+        f'<td style="width:{largura:.0f}%;border-top-color:{cor}"><div class="nk">{_e(nome)}</div>'
+        f'<div class="nn" style="color:{cor}">{_e(valor)}</div><div class="ns">{_e(sub)}</div></td>'
+        for nome, valor, sub, cor in cartoes
+    )
+    return f'<table class="cards"><tr>{celulas}</tr></table>', " ".join(frases)
+
+
+def _secao_passos(dias) -> str:
+    if not any(d.get("passos") for d in dias):
+        return ""
+    topo = max(d["passos"] or 0 for d in dias) or 1
+    barras = "".join(
+        _barra(
+            _rotulo_dia(d["dia"]),
+            ((d["passos"] or 0) / topo * 100) if d.get("passos") is not None else 0,
+            _mil(d["passos"]) if d.get("passos") is not None else "—",
+            COR["passos"],
+        )
+        for d in dias
+    )
+    return f'<h2 style="border-color:{COR["passos"]};color:{COR["passos"]}">Passos <span>total de cada dia</span></h2>{barras}'
+
+
+def _secao_fc(dias) -> str:
+    amostras = [d for d in dias if d.get("fc_media") is not None]
+    if not amostras:
+        return ""
+    piso, topo = 40, max(160, max(d["fc_max"] for d in amostras))
+    faixa = topo - piso or 1
+    linhas = []
+    for d in dias:
+        if d.get("fc_media") is None:
+            linhas.append(_barra(_rotulo_dia(d["dia"]), 0, "—", COR["fc"]))
+            continue
+        esquerda = max(0, (d["fc_min"] - piso) / faixa * 100)
+        largura = max(2, (d["fc_max"] - d["fc_min"]) / faixa * 100)
+        if esquerda + largura > 100:
+            largura = 100 - esquerda
+        extra = '<span class="acima"> acima do limite</span>' if d.get("fc_fora") else ""
+        miolo = f'<i style="margin-left:{esquerda:.1f}%;width:{largura:.1f}%;background:{COR["fc"]}"></i>'
+        linhas.append(
+            f'<div class="barra"><span class="bl">{_e(_rotulo_dia(d["dia"]))}</span><span class="bt">{miolo}</span>'
+            f'<span class="bv">{d["fc_min"]}–{d["fc_max"]}{extra}</span></div>'
+        )
+    return (
+        f'<h2 style="border-color:{COR["fc"]};color:{COR["fc"]}">Frequência cardíaca <span>mínima e máxima do dia</span></h2>'
+        + "".join(linhas)
+        + '<div class="nota">Cada barra é a variação do pulso naquele dia. A média do período está no destaque.</div>'
+    )
+
+
+def _secao_sono(dias) -> str:
+    noites = [d for d in dias if d.get("sono_min")]
+    if not noites:
+        return ""
+    referencia = max(8 * 60, max(d["sono_min"] for d in noites))
+    barras = "".join(
+        _barra(
+            _rotulo_dia(d["dia"]),
+            (d["sono_min"] / referencia * 100) if d.get("sono_min") is not None else 0,
+            horas_minutos(d["sono_min"]) if d.get("sono_min") is not None else "—",
+            COR["sono"],
+        )
+        for d in dias
+    )
+    return f'<h2 style="border-color:{COR["sono"]};color:{COR["sono"]}">Sono <span>duração de cada noite</span></h2>{barras}'
+
+
+def _secao_pressao(leituras) -> str:
+    if not leituras:
+        return ""
+    linhas = []
+    for m in leituras:
+        momento = m["momento"].isoformat() if hasattr(m["momento"], "isoformat") else m["momento"]
+        leitura = f'{round(m["valor"])}/{round(m["valor2"] or 0)} mmHg'
+        linhas.append(f'<tr><td class="n">{_e(_data_hora(momento))}</td><td>{_e(leitura)}</td></tr>')
+    linhas = "".join(linhas)
+    return (
+        f'<h2 style="border-color:{COR["pressao"]};color:{COR["pressao"]}">Pressão arterial <span>medições do período</span></h2>'
+        f'<table class="t"><tr><th>Quando</th><th>Leitura</th></tr>{linhas}</table>'
+    )
+
+
+def _secao_exercicio(sessoes) -> str:
+    if not sessoes:
+        return ""
+    linhas = "".join(
+        f'<tr><td class="n">{_e(_data_hora(m["momento"].isoformat()))}</td><td>{_e(horas_minutos(m["valor"]))}</td></tr>'
+        for m in sessoes
+    )
+    return (
+        f'<h2 style="border-color:{COR["exercicio"]};color:{COR["exercicio"]}">Exercício <span>sessões do período</span></h2>'
+        f'<table class="t"><tr><th>Quando</th><th>Duração</th></tr>{linhas}</table>'
+    )
+
+
+def _secao_ausentes(resumo, indicadores) -> str:
+    nomes = [t["nome"] for t in resumo["tipos"] if not t["registros"] and _entra(indicadores, t["tipo"])]
+    if not nomes:
+        return ""
+    return f'<p class="vazio">Sem medição neste período: {_e(", ".join(nomes))}.</p>'
+
+
+def _aparelhos(resumo) -> str:
+    ativos = [d for d in resumo.get("dispositivos") or [] if d.get("ativo")]
+    relogio = next((d for d in ativos if d.get("tipo") == "relogio"), None)
+    celular = next((d for d in ativos if d.get("tipo") != "relogio"), None)
+    partes = []
+    if relogio:
+        partes.append(f'Relógio {relogio.get("nome") or "conectado"}')
+    if celular:
+        partes.append(f'Celular {celular.get("nome") or "conectado"}')
+    bateria = _bateria(ativos)
+    if bateria != "—":
+        partes.append(f"Bateria: {bateria}")
+    return " · ".join(partes)
+
+
+def html_relatorio(loja, pessoa, resumo, indicadores=None, quedas=None, pressoes=None, exercicios=None) -> str:
     """indicadores: tipos de medição que entram no relatório (vazio ou None = todos)."""
     if indicadores:
         resumo = {**resumo, "tipos": [t for t in resumo["tipos"] if t["tipo"] in indicadores]}
-    colunas = [c for c in COLUNAS_DIA if not indicadores or c[0] in indicadores]
-    com_dados = [t for t in resumo["tipos"] if t["registros"]]
-    if com_dados:
-        conclusao = (
-            '<div class="conclusao ok"><b>'
-            f'{len(com_dados)} de {len(resumo["tipos"])} indicadores com dados no período</b>'
-            f'Recebidas: {_e(", ".join(t["nome"] for t in com_dados))}.</div>'
-        )
-    else:
-        conclusao = (
-            '<div class="conclusao aviso"><b>Nenhum indicador com dados no período</b>'
-            "Confira se o celular está pareado, com internet e com o Samsung Health sincronizando "
-            "com o Health Connect.</div>"
-        )
-    pareados = [d for d in resumo["dispositivos"] if d["ativo"]]
-    celular = ", ".join(f'{d["nome"]} (app {d["versao_app"] or "?"})' for d in pareados) or "nenhum celular pareado"
+    dias = resumo.get("por_dia") or []
+    if indicadores:
+        dias = [
+            {
+                **d,
+                "passos": d.get("passos") if "passos" in indicadores else None,
+                "fc_media": d.get("fc_media") if "frequencia_cardiaca" in indicadores else None,
+                "fc_min": d.get("fc_min") if "frequencia_cardiaca" in indicadores else None,
+                "fc_max": d.get("fc_max") if "frequencia_cardiaca" in indicadores else None,
+                "fc_fora": d.get("fc_fora") if "frequencia_cardiaca" in indicadores else 0,
+                "sono_min": d.get("sono_min") if "sono" in indicadores else None,
+            }
+            for d in dias
+        ]
     gerado = timezone.localtime().strftime("%d/%m/%Y %H:%M")
     ultimos = "últimas 24 horas" if resumo["dias"] == 1 else f'últimos {resumo["dias"]} dias'
     periodo = f'{_data_hora(resumo["desde"])[:10]} a {_data_hora(resumo["ate"])[:10]} ({ultimos})'
+    cartoes, frase = _cards(pessoa, dias, exercicios if _entra(indicadores, "exercicio") else None)
+    if not cartoes and not any(t["registros"] for t in resumo["tipos"]):
+        frase = "Nenhuma medição chegou neste período. Confira se o relógio está no pulso e se o Samsung Health sincroniza com o Health Connect."
+    secoes = []
+    if _entra(indicadores, "passos"):
+        secoes.append(_secao_passos(dias))
+    if _entra(indicadores, "frequencia_cardiaca"):
+        secoes.append(_secao_fc(dias))
+    if _entra(indicadores, "sono"):
+        secoes.append(_secao_sono(dias))
+    if _entra(indicadores, "pressao"):
+        secoes.append(_secao_pressao(pressoes or []))
+    if _entra(indicadores, "exercicio"):
+        secoes.append(_secao_exercicio(exercicios or []))
+    aparelhos = _aparelhos(resumo)
     return f"""<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><style>{CSS}</style></head><body>
 <div class="topo"><div class="data">Gerado em<b>{_e(gerado)}</b></div>
-<h1>LWK Saúde</h1><div class="sub">Relatório de {_e(pessoa.nome)}</div></div>
+<h1>LWK Saúde</h1><div class="sub">{_e(pessoa.nome)} · {_e(periodo)}</div></div>
 <div class="conteudo">
-<div class="caixa"><table>
-<tr><td class="rot">Pessoa monitorada</td><td class="val">{_e(pessoa.nome)}</td></tr>
-<tr><td class="rot">Conta</td><td class="val">{_e(loja.nome)}</td></tr>
-<tr><td class="rot">Período</td><td class="val">{_e(periodo)}</td></tr>
-<tr><td class="rot">Celular pareado</td><td class="val">{_e(celular)}</td></tr>
-<tr><td class="rot">Último envio do celular</td><td class="val">{_e(_data_hora(resumo["ultimo_contato"].isoformat() if resumo["ultimo_contato"] else None))}</td></tr>
-<tr><td class="rot">Bateria</td><td class="val">{_e(_bateria(pareados))}</td></tr>
-<tr><td class="rot">Limites de alerta</td><td class="val">FC entre {pessoa.fc_minima} e {pessoa.fc_maxima} bpm · SpO2 a partir de {pessoa.spo2_minima}% · bateria abaixo de {pessoa.bateria_minima}%</td></tr>
-</table></div>
-{conclusao}
-<h2>Medições do período</h2>
-<table class="t"><tr><th>Medição</th><th>Situação</th><th>Registros</th><th>Última medição</th><th>Último valor</th><th>Mín. / máx.</th><th>Intervalo típico</th><th>Atraso até o LWK</th></tr>
-{_linhas_tipos(resumo)}</table>
-<div class="nota">Intervalo típico: tempo mais comum entre duas medições. Atraso até o LWK: tempo entre a medição no relógio e a chegada ao servidor (mediana).</div>
-{_tabela_dias(resumo, colunas)}
+{cartoes}
+{f'<p class="frase">{_e(frase)}</p>' if frase else ""}
+{"".join(secoes)}
+{_secao_ausentes(resumo, indicadores)}
 {_secao_quedas(quedas)}
+{f'<p class="nota">{_e(aparelhos)} · {_e(loja.nome)}</p>' if aparelhos else ""}
 <div class="rodape-aviso">{_e(AVISO)}</div>
 </div></body></html>"""
 
@@ -272,18 +421,6 @@ def _secao_quedas(quedas) -> str:
     )
 
 
-def _tabela_dias(resumo, colunas) -> str:
-    if not colunas:
-        return ""
-    cabecalho = "".join(f"<th>{_e(nome)}</th>" for _, nome in colunas)
-    nota = (
-        '<div class="nota">Entre parênteses, em vermelho: medições de FC fora do limite no dia.</div>'
-        if any(t == "frequencia_cardiaca" for t, _ in colunas)
-        else ""
-    )
-    return f'<h2>Resumo por dia</h2><table class="t"><tr><th>Dia</th>{cabecalho}</tr>{_linhas_dias(resumo, colunas)}</table>{nota}'
-
-
 def nome_arquivo(pessoa, desde, ate) -> str:
     """Ex.: Relatorio_Luiz_Henrique_Felix_07-12-2026_a_14-12-2026.pdf (sem acento, vale em qualquer celular)."""
     import re
@@ -311,7 +448,9 @@ def gerar_pdf(loja, pessoa, resumo, indicadores=None, aviso: str = "") -> bytes:
     if not indicadores or "quedas" in indicadores:
         desde, ate = parse_datetime(resumo["desde"]), parse_datetime(resumo["ate"])
         quedas = quedas_do_periodo(pessoa, desde, ate)
-    html = html_relatorio(loja, pessoa, resumo, indicadores, quedas)
+    pressoes = _listar(pessoa, resumo, "pressao") if _entra(indicadores, "pressao") else []
+    exercicios = _listar(pessoa, resumo, "exercicio") if _entra(indicadores, "exercicio") else []
+    html = html_relatorio(loja, pessoa, resumo, indicadores, quedas, pressoes, exercicios)
     if aviso:
         # Faixa no topo (ex.: "documento original não armazenado").
         html = html.replace('<div class="conteudo">', f'<div class="conteudo"><div class="conclusao aviso"><b>Atenção</b>{_e(aviso)}</div>', 1)

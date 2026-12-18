@@ -1,14 +1,22 @@
 import {
   Activity,
+  ArrowUp,
   Droplet,
   Dumbbell,
+  Flame,
   Footprints,
   Gauge,
   Heart,
   HeartPulse,
   Moon,
+  Mountain,
+  Route,
+  Ruler,
+  Scale,
+  TestTube,
   Thermometer,
   Wind,
+  Zap,
   type LucideIcon,
 } from "lucide-react";
 
@@ -30,12 +38,38 @@ export const SECUNDARIOS: Indicador[] = [
   { tipo: "temp_pele", nome: "Temperatura da pele", curto: "Temp. da pele", icone: Thermometer, cor: "#EA580C", fundo: "#FFF7ED" },
   { tipo: "temp_corporal", nome: "Temperatura corporal", curto: "Temp. corporal", icone: Thermometer, cor: "#EA580C", fundo: "#FFF7ED" },
   { tipo: "exercicio", nome: "Exercício", curto: "Exercício", icone: Dumbbell, cor: "#CA8A04", fundo: "#FEFCE8" },
+  { tipo: "calorias", nome: "Calorias", curto: "Calorias", icone: Flame, cor: "#B45309", fundo: "#FFFBEB" },
+  { tipo: "calorias_ativas", nome: "Calorias ativas", curto: "Calorias ativas", icone: Zap, cor: "#C2410C", fundo: "#FFF7ED" },
+  { tipo: "distancia", nome: "Distância", curto: "Distância", icone: Route, cor: "#155E75", fundo: "#ECFEFF" },
+  { tipo: "andares", nome: "Andares", curto: "Andares", icone: ArrowUp, cor: "#7C3AED", fundo: "#F5F3FF" },
+  { tipo: "elevacao", nome: "Elevação", curto: "Elevação", icone: Mountain, cor: "#0F766E", fundo: "#F0FDFA" },
+  { tipo: "vo2", nome: "VO₂ máx", curto: "VO₂ máx", icone: Activity, cor: "#0369A1", fundo: "#F0F9FF" },
+  { tipo: "peso", nome: "Peso", curto: "Peso", icone: Scale, cor: "#0F766E", fundo: "#F0FDFA" },
+  { tipo: "gordura", nome: "Gordura corporal", curto: "Gordura", icone: Scale, cor: "#B45309", fundo: "#FFFBEB" },
+  { tipo: "metabolismo", nome: "Metabolismo basal", curto: "Metabolismo", icone: Flame, cor: "#7C3AED", fundo: "#F5F3FF" },
+  { tipo: "glicemia", nome: "Glicemia", curto: "Glicemia", icone: TestTube, cor: "#BE123C", fundo: "#FFF1F2" },
+  { tipo: "altura", nome: "Altura", curto: "Altura", icone: Ruler, cor: "#155E75", fundo: "#ECFEFF" },
 ];
 
 export const TODOS = [...PRINCIPAIS, ...SECUNDARIOS];
 
 /** Até quanto tempo uma medição conta como recente, por tipo (o sono é uma vez por noite). */
-const RECENTE_MIN: Record<string, number> = { sono: 24 * 60, passos: 6 * 60, exercicio: 7 * 24 * 60 };
+const RECENTE_MIN: Record<string, number> = {
+  sono: 24 * 60,
+  passos: 6 * 60,
+  calorias: 6 * 60,
+  calorias_ativas: 6 * 60,
+  distancia: 6 * 60,
+  andares: 6 * 60,
+  elevacao: 6 * 60,
+  exercicio: 7 * 24 * 60,
+  peso: 14 * 24 * 60,
+  gordura: 14 * 24 * 60,
+  metabolismo: 14 * 24 * 60,
+  altura: 30 * 24 * 60,
+  vo2: 7 * 24 * 60,
+  glicemia: 24 * 60,
+};
 
 export type Frescor = "recente" | "antiga" | "sem_dados";
 

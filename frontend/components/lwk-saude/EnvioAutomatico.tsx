@@ -27,6 +27,17 @@ const INDICADORES: { tipo: string; nome: string }[] = [
   { tipo: "temp_pele", nome: "Temperatura da pele" },
   { tipo: "temp_corporal", nome: "Temperatura corporal" },
   { tipo: "exercicio", nome: "Exercício" },
+  { tipo: "calorias", nome: "Calorias" },
+  { tipo: "calorias_ativas", nome: "Calorias ativas" },
+  { tipo: "distancia", nome: "Distância" },
+  { tipo: "andares", nome: "Andares" },
+  { tipo: "elevacao", nome: "Elevação" },
+  { tipo: "vo2", nome: "VO₂ máx" },
+  { tipo: "peso", nome: "Peso" },
+  { tipo: "gordura", nome: "Gordura corporal" },
+  { tipo: "metabolismo", nome: "Metabolismo basal" },
+  { tipo: "glicemia", nome: "Glicemia" },
+  { tipo: "altura", nome: "Altura" },
   { tipo: "quedas", nome: "Possíveis quedas" },
 ];
 const NOME_INDICADOR = Object.fromEntries(INDICADORES.map((i) => [i.tipo, i.nome]));

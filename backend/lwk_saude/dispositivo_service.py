@@ -27,7 +27,10 @@ MAX_MEDICOES_POR_ENVIO = 2000
 # Medição com data no futuro além disso é recusada (relógio do celular errado).
 TOLERANCIA_FUTURO = timedelta(minutes=10)
 # O Samsung Health grava os passos do dia com fim às 23:59: intervalos podem terminar no futuro.
-TIPOS_INTERVALO = frozenset({"passos", "sono", "exercicio", "temp_pele"})
+TIPOS_INTERVALO = frozenset({
+    "passos", "calorias", "calorias_ativas", "distancia", "andares", "elevacao",
+    "sono", "exercicio", "temp_pele",
+})
 TOLERANCIA_FUTURO_INTERVALO = timedelta(hours=24)
 # O app manda no máximo 30 dias de histórico no primeiro envio.
 JANELA_PASSADO = timedelta(days=31)

@@ -99,6 +99,11 @@ export type ResumoDia = {
   spo2_min: number | null;
   spo2_media: number | null;
   passos: number | null;
+  calorias?: number | null;
+  calorias_ativas?: number | null;
+  distancia?: number | null;
+  andares?: number | null;
+  elevacao?: number | null;
   sono_min: number | null;
   pressao: string | null;
   alertas: number;

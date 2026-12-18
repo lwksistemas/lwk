@@ -56,6 +56,8 @@ export function ResumoDiario({ dias, pessoaId }: { dias: ResumoDia[]; pessoaId: 
     { titulo: "SpO2 mín./média", render: (d) => (d.spo2_media === null ? "—" : `${d.spo2_min}% / ${d.spo2_media}%`) },
     { titulo: "Pressão", render: (d) => (d.pressao ? `${d.pressao} mmHg` : "—") },
     { titulo: "Passos", render: (d) => (d.passos === null ? "—" : d.passos.toLocaleString("pt-BR")) },
+    ...(dias.some((d) => d.calorias != null) ? [{ titulo: "Calorias", render: (d: ResumoDia) => (d.calorias == null ? "—" : `${Math.round(d.calorias).toLocaleString("pt-BR")} kcal`) }] : []),
+    ...(dias.some((d) => d.distancia != null) ? [{ titulo: "Distância", render: (d: ResumoDia) => (d.distancia == null ? "—" : d.distancia >= 1000 ? `${(d.distancia / 1000).toLocaleString("pt-BR", { maximumFractionDigits: 1 })} km` : `${Math.round(d.distancia)} m`) }] : []),
     { titulo: "Sono", render: (d) => (d.sono_min === null ? "—" : horasMinutos(d.sono_min)) },
     { titulo: "Alertas", render: (d) => (d.alertas ? <span className="rounded-full bg-red-50 px-2 py-0.5 text-xs font-semibold text-red-700">{d.alertas}</span> : "—") },
   ];

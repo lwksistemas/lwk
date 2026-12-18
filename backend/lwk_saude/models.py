@@ -18,6 +18,17 @@ TIPOS_MEDICAO = (
     ("temp_pele", "Temperatura da pele"),
     ("temp_corporal", "Temperatura corporal"),
     ("passos", "Passos"),
+    ("calorias", "Calorias"),
+    ("calorias_ativas", "Calorias ativas"),
+    ("distancia", "Distância"),
+    ("andares", "Andares"),
+    ("elevacao", "Elevação"),
+    ("vo2", "VO₂ máx"),
+    ("peso", "Peso"),
+    ("gordura", "Gordura corporal"),
+    ("metabolismo", "Metabolismo basal"),
+    ("glicemia", "Glicemia"),
+    ("altura", "Altura"),
     ("sono", "Sono"),
     ("exercicio", "Exercício"),
 )
@@ -34,9 +45,25 @@ UNIDADE_TIPO = {
     "temp_pele": "°C",
     "temp_corporal": "°C",
     "passos": "passos",
+    "calorias": "kcal",
+    "calorias_ativas": "kcal",
+    "distancia": "m",
+    "andares": "andares",
+    "elevacao": "m",
+    "vo2": "ml/kg/min",
+    "peso": "kg",
+    "gordura": "%",
+    "metabolismo": "kcal",
+    "glicemia": "mg/dL",
+    "altura": "cm",
     "sono": "min",
     "exercicio": "min",
 }
+# Totais do dia e medidas de corpo: entram na tela e no PDF quando houver dado.
+TIPOS_SE_HOUVER = frozenset({
+    "calorias", "calorias_ativas", "distancia", "andares", "elevacao",
+    "vo2", "peso", "gordura", "metabolismo", "glicemia", "altura",
+})
 
 
 # De onde veio a medição (independente do app que gravou no Health Connect).

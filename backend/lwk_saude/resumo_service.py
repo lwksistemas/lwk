@@ -42,6 +42,24 @@ def formatar_valor(tipo: str, valor: float, valor2: float | None = None) -> str:
         return f"{_num(valor, 1)} °C"
     if tipo == "passos":
         return f"{_num(valor)} passos"
+    if tipo in ("calorias", "calorias_ativas", "metabolismo"):
+        return f"{_num(valor)} kcal"
+    if tipo == "distancia":
+        return f"{_num(valor / 1000, 1)} km" if valor >= 1000 else f"{_num(valor)} m"
+    if tipo == "andares":
+        return f"{_num(valor, 0 if float(valor).is_integer() else 1)} andares"
+    if tipo == "elevacao":
+        return f"{_num(valor)} m"
+    if tipo == "vo2":
+        return f"{_num(valor, 1)} ml/kg/min"
+    if tipo == "peso":
+        return f"{_num(valor, 1)} kg"
+    if tipo == "gordura":
+        return f"{_num(valor, 1)}%"
+    if tipo == "glicemia":
+        return f"{_num(valor)} mg/dL"
+    if tipo == "altura":
+        return f"{_num(valor)} cm"
     if tipo in ("sono", "exercicio"):
         return horas_minutos(valor)
     return _num(valor, 1)
@@ -116,7 +134,7 @@ def _resumo_tipo(pessoa, tipo, linhas) -> dict:
     atraso_hc = [_minutos(m["gravado_no_hc"] - _momento(m)) for m in ao_vivo if m["gravado_no_hc"] and m["gravado_no_hc"] >= _momento(m)]
     atraso_servidor = [_minutos(m["recebido_em"] - _momento(m)) for m in ao_vivo if m["recebido_em"] >= _momento(m)]
     valores = [m["valor"] for m in linhas]
-    numerico = tipo not in ("sono", "exercicio", "passos")
+    numerico = tipo not in ("sono", "exercicio", "passos", "calorias", "calorias_ativas", "distancia", "andares", "elevacao")
     return {
         **base,
         "registros": len(linhas),
@@ -163,10 +181,24 @@ def _dias(pessoa, por_tipo, desde, ate, alertas=None, quantidade=None) -> list[d
     spo2 = defaultdict(list)
     for m in por_tipo.get("spo2", []):
         spo2[dia_de(_momento(m))].append(m["valor"])
-    # Celular e Samsung Health podem contar os mesmos passos: vale a maior soma entre as origens.
-    passos = defaultdict(lambda: defaultdict(float))
-    for m in por_tipo.get("passos", []):
-        passos[dia_de(_momento(m))][m["origem"]] += m["valor"]
+    # Celular, Samsung Health e o app do relógio podem contar o mesmo dia: vale a maior soma entre as origens.
+    def por_origem(tipo):
+        grupos = defaultdict(lambda: defaultdict(float))
+        for m in por_tipo.get(tipo, []):
+            grupos[dia_de(_momento(m))][m["origem"]] += m["valor"]
+        return grupos
+
+    def maior(grupos, dia, casas=0):
+        if dia not in grupos:
+            return None
+        return round(max(grupos[dia].values()), casas)
+
+    passos = por_origem("passos")
+    calorias = por_origem("calorias")
+    calorias_ativas = por_origem("calorias_ativas")
+    distancia = por_origem("distancia")
+    andares = por_origem("andares")
+    elevacao = por_origem("elevacao")
     sono = defaultdict(float)
     for m in por_tipo.get("sono", []):
         sono[dia_de(m["fim"])] += m["valor"]
@@ -189,7 +221,12 @@ def _dias(pessoa, por_tipo, desde, ate, alertas=None, quantidade=None) -> list[d
             "fc_fora": sum(1 for v in f if fora_do_limite(pessoa, "frequencia_cardiaca", v)),
             "spo2_min": round(min(s)) if s else None,
             "spo2_media": round(sum(s) / len(s)) if s else None,
-            "passos": round(max(passos[dia].values())) if dia in passos else None,
+            "passos": maior(passos, dia),
+            "calorias": maior(calorias, dia),
+            "calorias_ativas": maior(calorias_ativas, dia),
+            "distancia": maior(distancia, dia),
+            "andares": maior(andares, dia, 1),
+            "elevacao": maior(elevacao, dia),
             "sono_min": round(sono[dia]) if dia in sono else None,
             "pressao": (
                 f"{round(sum(a for a, _ in pressao[dia]) / len(pressao[dia]))}/{round(sum(b for _, b in pressao[dia]) / len(pressao[dia]))}"
@@ -253,7 +290,10 @@ def _serie(linhas, desde=None, ate=None) -> list[dict]:
 
 
 # Indicadores com valor numérico (vão para gráfico de linha).
-TIPOS_SERIE = ("frequencia_cardiaca", "spo2", "pressao", "respiracao", "hrv", "fc_repouso", "temp_pele", "temp_corporal")
+TIPOS_SERIE = (
+    "frequencia_cardiaca", "spo2", "pressao", "respiracao", "hrv", "fc_repouso", "temp_pele", "temp_corporal",
+    "calorias", "calorias_ativas", "distancia", "andares", "elevacao", "vo2", "peso", "gordura", "metabolismo", "glicemia", "altura",
+)
 ORIGEM_CELULAR = "Android (contador do celular)"
 
 

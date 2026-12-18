@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  LWK Saúde no relógio (envio direto): mede frequência cardíaca, passos e queda pelo Health Services
+  LWK Saúde no relógio (envio direto): mede frequência, passos, calorias, distância, andares, elevação e queda pelo Health Services
   do Wear OS e envia para o LWK pelo Wi-Fi/4G do relógio, sem depender do Samsung Health nem do celular.
   A localização só é coletada quando o responsável autoriza no painel.
   Continua mandando a bateria para o app do celular pelo Bluetooth, quando houver.
@@ -21,6 +21,11 @@
     <uses-permission android:name="android.permission.BODY_SENSORS_BACKGROUND" android:maxSdkVersion="35" />
     <!-- Sensores: Wear OS 6 em diante -->
     <uses-permission android:name="android.permission.health.READ_HEART_RATE" />
+    <uses-permission android:name="android.permission.health.READ_STEPS" />
+    <uses-permission android:name="android.permission.health.READ_TOTAL_CALORIES_BURNED" />
+    <uses-permission android:name="android.permission.health.READ_DISTANCE" />
+    <uses-permission android:name="android.permission.health.READ_FLOORS_CLIMBED" />
+    <uses-permission android:name="android.permission.health.READ_ELEVATION_GAINED" />
     <uses-permission android:name="android.permission.health.READ_HEALTH_DATA_IN_BACKGROUND" />
     <!-- Passos e detecção de queda -->
     <uses-permission android:name="android.permission.ACTIVITY_RECOGNITION" />

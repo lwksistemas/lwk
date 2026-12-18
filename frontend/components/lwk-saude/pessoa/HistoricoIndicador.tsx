@@ -8,7 +8,11 @@ import { mensagemErro, SaudeAPI, type MedicaoDetalhe, type Paginado, type Period
 import { rotuloPeriodo } from "./FiltroPeriodo";
 import { TODOS, quando } from "./situacao";
 
-const UNIDADE: Record<string, string> = { frequencia_cardiaca: "bpm", fc_repouso: "bpm", spo2: "%", respiracao: "rpm", hrv: "ms", temp_pele: "°C", temp_corporal: "°C" };
+const UNIDADE: Record<string, string> = {
+  frequencia_cardiaca: "bpm", fc_repouso: "bpm", spo2: "%", respiracao: "rpm", hrv: "ms", temp_pele: "°C", temp_corporal: "°C",
+  calorias: "kcal", calorias_ativas: "kcal", distancia: "m", andares: "andares", elevacao: "m", vo2: "ml/kg/min",
+  peso: "kg", gordura: "%", metabolismo: "kcal", glicemia: "mg/dL", altura: "cm",
+};
 
 /** Janela com o histórico de um indicador no período: gráfico (quando numérico) e a lista das medições. */
 export function HistoricoIndicador({

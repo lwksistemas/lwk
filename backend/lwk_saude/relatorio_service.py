@@ -5,7 +5,8 @@ from html import escape
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 
-from .resumo_service import horas_minutos
+from .models import TIPOS_SE_HOUVER
+from .resumo_service import formatar_valor, horas_minutos
 
 AVISO = (
     "Relatório informativo gerado a partir dos dados do relógio. "
@@ -160,6 +161,16 @@ def _cards(pessoa, dias, exercicios=None) -> tuple[str, str]:
         total = sum(m["valor"] or 0 for m in exercicios)
         cartoes.append(("Exercício", str(len(exercicios)), horas_minutos(total), COR["exercicio"]))
         frases.append(f"{len(exercicios)} sessão{'ões' if len(exercicios) != 1 else ''} de exercício, {horas_minutos(total)} no total.")
+    calorias = [d["calorias"] for d in dias if d.get("calorias")]
+    if calorias:
+        total = round(sum(calorias))
+        cartoes.append(("Calorias", _mil(total), "kcal na semana", "#B45309"))
+        frases.append(f"{_mil(total)} kcal no período.")
+    distancias = [d["distancia"] for d in dias if d.get("distancia")]
+    if distancias:
+        total = sum(distancias)
+        cartoes.append(("Distância", formatar_valor("distancia", total), "no período", "#155E75"))
+        frases.append(f"Distância de {formatar_valor('distancia', total)} no período.")
     if not cartoes:
         return "", ""
     largura = 100 / len(cartoes)
@@ -185,6 +196,35 @@ def _secao_passos(dias) -> str:
         for d in dias
     )
     return f'<h2 style="border-color:{COR["passos"]};color:{COR["passos"]}">Passos <span>total de cada dia</span></h2>{barras}'
+
+
+def _secao_dia(dias, campo: str, titulo: str, subtitulo: str, cor: str, tipo: str) -> str:
+    if not any(d.get(campo) for d in dias):
+        return ""
+    topo = max(d.get(campo) or 0 for d in dias) or 1
+    barras = "".join(
+        _barra(
+            _rotulo_dia(d["dia"]),
+            ((d.get(campo) or 0) / topo * 100) if d.get(campo) is not None else 0,
+            formatar_valor(tipo, d[campo]) if d.get(campo) is not None else "—",
+            cor,
+        )
+        for d in dias
+    )
+    return f'<h2 style="border-color:{cor};color:{cor}">{_e(titulo)} <span>{_e(subtitulo)}</span></h2>{barras}'
+
+
+def _secao_lista(titulo: str, subtitulo: str, cor: str, linhas, tipo: str) -> str:
+    if not linhas:
+        return ""
+    corpo = "".join(
+        f'<tr><td class="n">{_e(_data_hora(m["momento"].isoformat()))}</td><td>{_e(formatar_valor(tipo, m["valor"], m.get("valor2")))}</td></tr>'
+        for m in linhas
+    )
+    return (
+        f'<h2 style="border-color:{cor};color:{cor}">{_e(titulo)} <span>{_e(subtitulo)}</span></h2>'
+        f'<table class="t"><tr><th>Quando</th><th>Leitura</th></tr>{corpo}</table>'
+    )
 
 
 def _secao_fc(dias) -> str:
@@ -261,7 +301,10 @@ def _secao_exercicio(sessoes) -> str:
 
 
 def _secao_ausentes(resumo, indicadores) -> str:
-    nomes = [t["nome"] for t in resumo["tipos"] if not t["registros"] and _entra(indicadores, t["tipo"])]
+    nomes = [
+        t["nome"] for t in resumo["tipos"]
+        if not t["registros"] and t["tipo"] not in TIPOS_SE_HOUVER and _entra(indicadores, t["tipo"])
+    ]
     if not nomes:
         return ""
     return f'<p class="vazio">Sem medição neste período: {_e(", ".join(nomes))}.</p>'
@@ -282,7 +325,7 @@ def _aparelhos(resumo) -> str:
     return " · ".join(partes)
 
 
-def html_relatorio(loja, pessoa, resumo, indicadores=None, quedas=None, pressoes=None, exercicios=None) -> str:
+def html_relatorio(loja, pessoa, resumo, indicadores=None, quedas=None, pressoes=None, exercicios=None, listas=None) -> str:
     """indicadores: tipos de medição que entram no relatório (vazio ou None = todos)."""
     if indicadores:
         resumo = {**resumo, "tipos": [t for t in resumo["tipos"] if t["tipo"] in indicadores]}
@@ -297,6 +340,11 @@ def html_relatorio(loja, pessoa, resumo, indicadores=None, quedas=None, pressoes
                 "fc_max": d.get("fc_max") if "frequencia_cardiaca" in indicadores else None,
                 "fc_fora": d.get("fc_fora") if "frequencia_cardiaca" in indicadores else 0,
                 "sono_min": d.get("sono_min") if "sono" in indicadores else None,
+                "calorias": d.get("calorias") if "calorias" in indicadores else None,
+                "calorias_ativas": d.get("calorias_ativas") if "calorias_ativas" in indicadores else None,
+                "distancia": d.get("distancia") if "distancia" in indicadores else None,
+                "andares": d.get("andares") if "andares" in indicadores else None,
+                "elevacao": d.get("elevacao") if "elevacao" in indicadores else None,
             }
             for d in dias
         ]
@@ -307,8 +355,19 @@ def html_relatorio(loja, pessoa, resumo, indicadores=None, quedas=None, pressoes
     if not cartoes and not any(t["registros"] for t in resumo["tipos"]):
         frase = "Nenhuma medição chegou neste período. Confira se o relógio está no pulso e se o Samsung Health sincroniza com o Health Connect."
     secoes = []
+    listas = listas or {}
     if _entra(indicadores, "passos"):
         secoes.append(_secao_passos(dias))
+    if _entra(indicadores, "calorias"):
+        secoes.append(_secao_dia(dias, "calorias", "Calorias", "total de cada dia", "#B45309", "calorias"))
+    if _entra(indicadores, "calorias_ativas"):
+        secoes.append(_secao_dia(dias, "calorias_ativas", "Calorias ativas", "total de cada dia", "#C2410C", "calorias_ativas"))
+    if _entra(indicadores, "distancia"):
+        secoes.append(_secao_dia(dias, "distancia", "Distância", "total de cada dia", "#155E75", "distancia"))
+    if _entra(indicadores, "andares"):
+        secoes.append(_secao_dia(dias, "andares", "Andares", "total de cada dia", "#7C3AED", "andares"))
+    if _entra(indicadores, "elevacao"):
+        secoes.append(_secao_dia(dias, "elevacao", "Elevação", "ganho de cada dia", "#0F766E", "elevacao"))
     if _entra(indicadores, "frequencia_cardiaca"):
         secoes.append(_secao_fc(dias))
     if _entra(indicadores, "sono"):
@@ -317,6 +376,16 @@ def html_relatorio(loja, pessoa, resumo, indicadores=None, quedas=None, pressoes
         secoes.append(_secao_pressao(pressoes or []))
     if _entra(indicadores, "exercicio"):
         secoes.append(_secao_exercicio(exercicios or []))
+    for tipo, titulo, cor in (
+        ("vo2", "VO₂ máx", "#0369A1"),
+        ("peso", "Peso", "#0F766E"),
+        ("gordura", "Gordura corporal", "#B45309"),
+        ("metabolismo", "Metabolismo basal", "#7C3AED"),
+        ("glicemia", "Glicemia", "#BE123C"),
+        ("altura", "Altura", "#155E75"),
+    ):
+        if _entra(indicadores, tipo):
+            secoes.append(_secao_lista(titulo, "leituras do período", cor, listas.get(tipo) or [], tipo))
     aparelhos = _aparelhos(resumo)
     return f"""<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><style>{CSS}</style></head><body>
 <div class="topo"><div class="data">Gerado em<b>{_e(gerado)}</b></div>
@@ -450,7 +519,11 @@ def gerar_pdf(loja, pessoa, resumo, indicadores=None, aviso: str = "") -> bytes:
         quedas = quedas_do_periodo(pessoa, desde, ate)
     pressoes = _listar(pessoa, resumo, "pressao") if _entra(indicadores, "pressao") else []
     exercicios = _listar(pessoa, resumo, "exercicio") if _entra(indicadores, "exercicio") else []
-    html = html_relatorio(loja, pessoa, resumo, indicadores, quedas, pressoes, exercicios)
+    listas = {
+        tipo: _listar(pessoa, resumo, tipo) if _entra(indicadores, tipo) else []
+        for tipo in ("vo2", "peso", "gordura", "metabolismo", "glicemia", "altura")
+    }
+    html = html_relatorio(loja, pessoa, resumo, indicadores, quedas, pressoes, exercicios, listas)
     if aviso:
         # Faixa no topo (ex.: "documento original não armazenado").
         html = html.replace('<div class="conteudo">', f'<div class="conteudo"><div class="conclusao aviso"><b>Atenção</b>{_e(aviso)}</div>', 1)

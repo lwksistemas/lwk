@@ -14,9 +14,16 @@ function noPeriodo(tipo: string, resumo: ResumoPessoa): { texto: string; registr
   const t = resumo.tipos.find((x) => x.tipo === tipo);
   const registros = t?.registros ?? 0;
   if (!registros) return { texto: `Sem medições em ${periodo}`, registros };
-  if (tipo === "passos") {
-    const total = resumo.por_dia.reduce((soma, d) => soma + (d.passos ?? 0), 0);
-    return { texto: `${periodo}: ${total.toLocaleString("pt-BR")} passos no total`, registros };
+  if (tipo === "passos" || tipo === "calorias" || tipo === "calorias_ativas" || tipo === "distancia" || tipo === "andares" || tipo === "elevacao") {
+    const total = resumo.por_dia.reduce((soma, d) => soma + (Number(d[tipo as keyof typeof d]) || 0), 0);
+    const texto = tipo === "distancia" || tipo === "elevacao"
+      ? (total >= 1000 ? `${(total / 1000).toLocaleString("pt-BR", { maximumFractionDigits: 1 })} km` : `${Math.round(total).toLocaleString("pt-BR")} m`)
+      : tipo === "andares"
+        ? `${total.toLocaleString("pt-BR", { maximumFractionDigits: 1 })} andares`
+        : tipo === "calorias" || tipo === "calorias_ativas"
+          ? `${Math.round(total).toLocaleString("pt-BR")} kcal`
+          : `${Math.round(total).toLocaleString("pt-BR")} passos`;
+    return { texto: `${periodo}: ${texto} no total`, registros };
   }
   if (tipo === "sono") {
     const noites = resumo.por_dia.map((d) => d.sono_min).filter((v): v is number => v != null);
@@ -34,10 +41,21 @@ function Card({ ind, resumo, aoAbrir }: { ind: Indicador; resumo: ResumoPessoa; 
   const foraNoPeriodo = resumo.tipos.find((x) => x.tipo === ind.tipo)?.fora_do_limite ?? 0;
   let ultimo = resumo.ultimos[ind.tipo];
   // Passos: o card mostra o total de hoje, não o último bloco de poucos minutos.
-  if (ind.tipo === "passos" && ultimo) {
+  const totalHoje = ind.tipo === "passos" || ind.tipo === "calorias" || ind.tipo === "calorias_ativas" || ind.tipo === "distancia" || ind.tipo === "andares" || ind.tipo === "elevacao";
+  if (totalHoje && ultimo) {
     const hoje = resumo.por_dia[resumo.por_dia.length - 1];
     const ehHoje = hoje && hoje.dia === new Date().toLocaleDateString("sv-SE");
-    if (ehHoje && hoje.passos !== null) ultimo = { ...ultimo, valor: `${hoje.passos.toLocaleString("pt-BR")} passos hoje` };
+    const valorHoje = hoje ? hoje[ind.tipo as "passos"] : null;
+    if (ehHoje && valorHoje != null) {
+      const texto = ind.tipo === "distancia" || ind.tipo === "elevacao"
+        ? (valorHoje >= 1000 ? `${(valorHoje / 1000).toLocaleString("pt-BR", { maximumFractionDigits: 1 })} km hoje` : `${Math.round(valorHoje).toLocaleString("pt-BR")} m hoje`)
+        : ind.tipo === "andares"
+          ? `${valorHoje.toLocaleString("pt-BR", { maximumFractionDigits: 1 })} andares hoje`
+          : ind.tipo === "passos"
+            ? `${Math.round(valorHoje).toLocaleString("pt-BR")} passos hoje`
+            : `${Math.round(valorHoje).toLocaleString("pt-BR")} kcal hoje`;
+      ultimo = { ...ultimo, valor: texto };
+    }
   }
   const estado = frescor(ind.tipo, ultimo?.em);
   const fora = Boolean(ultimo?.fora_do_limite) && estado === "recente";

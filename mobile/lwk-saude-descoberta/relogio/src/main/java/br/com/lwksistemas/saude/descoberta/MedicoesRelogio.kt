@@ -12,7 +12,9 @@ import androidx.health.services.client.HealthServices
 import androidx.health.services.client.PassiveListenerService
 import androidx.health.services.client.data.DataPointContainer
 import androidx.health.services.client.data.DataType
+import androidx.health.services.client.data.DeltaDataType
 import androidx.health.services.client.data.HealthEvent
+import androidx.health.services.client.data.IntervalDataPoint
 import androidx.health.services.client.data.PassiveListenerConfig
 import androidx.work.BackoffPolicy
 import androidx.work.Constraints
@@ -48,10 +50,20 @@ object Permissoes {
 
     fun tem(c: Context, p: String) = ContextCompat.checkSelfPermission(c, p) == PackageManager.PERMISSION_GRANTED
 
+    /** Totais do dia que o Health Services entrega além da frequência (Wear OS 6+). */
+    val atividade = listOf(
+        "android.permission.health.READ_STEPS",
+        "android.permission.health.READ_TOTAL_CALORIES_BURNED",
+        "android.permission.health.READ_DISTANCE",
+        "android.permission.health.READ_FLOORS_CLIMBED",
+        "android.permission.health.READ_ELEVATION_GAINED",
+    )
+
     /** Pedido 1: sensores, passos/queda e localização (em primeiro plano). */
     fun primeiras(c: Context, comLocalizacao: Boolean): Array<String> = buildList {
         add(sensor)
         add(Manifest.permission.ACTIVITY_RECOGNITION)
+        if (Build.VERSION.SDK_INT >= 36) addAll(atividade)
         if (Build.VERSION.SDK_INT >= 33) add(Manifest.permission.POST_NOTIFICATIONS)
         if (comLocalizacao) {
             add(Manifest.permission.ACCESS_FINE_LOCATION)
@@ -78,18 +90,28 @@ object Sensores {
         if (!Permissoes.sensores(c)) return "Sem permissão dos sensores."
         val cliente = HealthServices.getClient(c).passiveMonitoringClient
         val capacidades = cliente.getCapabilitiesAsync().await()
-        val tipos = setOf(DataType.HEART_RATE_BPM, DataType.STEPS_DAILY)
-            .filter { it in capacidades.supportedDataTypesPassiveMonitoring }.toSet()
+        val suportados = capacidades.supportedDataTypesPassiveMonitoring
+        val passosLiberado = Permissoes.tem(c, "android.permission.health.READ_STEPS") ||
+            Permissoes.tem(c, Manifest.permission.ACTIVITY_RECOGNITION)
+        val base = buildSet {
+            if (DataType.HEART_RATE_BPM in suportados) add(DataType.HEART_RATE_BPM)
+            if (passosLiberado && DataType.STEPS_DAILY in suportados) add(DataType.STEPS_DAILY)
+        }
+        val extras = listOf(
+            DataType.CALORIES_DAILY to "android.permission.health.READ_TOTAL_CALORIES_BURNED",
+            DataType.DISTANCE_DAILY to "android.permission.health.READ_DISTANCE",
+            DataType.FLOORS_DAILY to "android.permission.health.READ_FLOORS_CLIMBED",
+            DataType.ELEVATION_GAIN_DAILY to "android.permission.health.READ_ELEVATION_GAINED",
+        ).mapNotNull { (tipo, permissao) -> tipo.takeIf { Permissoes.tem(c, permissao) && tipo in suportados } }.toSet()
         // Queda só com a permissão de atividade (e se o relógio suporta).
         val eventos = if (Permissoes.tem(c, Manifest.permission.ACTIVITY_RECOGNITION)) {
             setOf(HealthEvent.Type.FALL_DETECTED).filter { it in capacidades.supportedHealthEventTypes }.toSet()
         } else emptySet()
-        if (tipos.isEmpty() && eventos.isEmpty()) return "Este relógio não oferece medição em segundo plano."
-        val config = PassiveListenerConfig.builder()
-            .setDataTypes(tipos)
-            .setHealthEventTypes(eventos)
-            .build()
-        cliente.setPassiveListenerServiceAsync(MedicoesService::class.java, config).await()
+        if (base.isEmpty() && extras.isEmpty() && eventos.isEmpty()) return "Este relógio não oferece medição em segundo plano."
+        // Tipo extra recusado pelo relógio não pode derrubar frequência e passos.
+        val ligou = runCatching { ligar(cliente, base + extras, eventos) }.isSuccess ||
+            (extras.isNotEmpty() && runCatching { ligar(cliente, base, eventos) }.isSuccess)
+        if (!ligou) return "Não foi possível ligar a medição."
         c.getSharedPreferences("estado_relogio", Context.MODE_PRIVATE).edit()
             .putBoolean("queda_ligada", eventos.isNotEmpty())
             .apply()
@@ -97,6 +119,18 @@ object Sensores {
     }
 
     fun quedaLigada(c: Context) = c.getSharedPreferences("estado_relogio", Context.MODE_PRIVATE).getBoolean("queda_ligada", false)
+
+    private suspend fun ligar(
+        cliente: androidx.health.services.client.PassiveMonitoringClient,
+        tipos: Set<DataType<*, *>>,
+        eventos: Set<HealthEvent.Type>,
+    ) {
+        val config = PassiveListenerConfig.builder()
+            .setDataTypes(tipos)
+            .setHealthEventTypes(eventos)
+            .build()
+        cliente.setPassiveListenerServiceAsync(MedicoesService::class.java, config).await()
+    }
 }
 
 /**
@@ -141,13 +175,21 @@ class MedicoesService : PassiveListenerService() {
                 if (Estado.fcForaDoLimite(this, ponto.value)) urgente = true
             }
         }
-        for (ponto in dataPoints.getData(DataType.STEPS_DAILY)) {
-            // Total do dia até agora: um registro por dia, atualizado a cada leitura.
-            val fim = ponto.getEndInstant(boot)
-            val dia = LocalDate.ofInstant(fim, ZoneId.systemDefault())
-            val inicio = dia.atStartOfDay(ZoneId.systemDefault()).toInstant()
-            itens += item("passos", "relogio-passos-$dia", inicio, fim, ponto.value.toDouble(), agora)
+        fun <T : Number> totalDoDia(tipo: DeltaDataType<T, IntervalDataPoint<T>>, chaveTipo: String) {
+            for (ponto in dataPoints.getData(tipo)) {
+                if (ponto.value.toDouble() <= 0.0) continue
+                // Total do dia até agora: um registro por dia, atualizado a cada leitura.
+                val fim = ponto.getEndInstant(boot)
+                val dia = LocalDate.ofInstant(fim, ZoneId.systemDefault())
+                val inicio = dia.atStartOfDay(ZoneId.systemDefault()).toInstant()
+                itens += item(chaveTipo, "relogio-$chaveTipo-$dia", inicio, fim, ponto.value.toDouble(), agora)
+            }
         }
+        totalDoDia(DataType.STEPS_DAILY, "passos")
+        totalDoDia(DataType.CALORIES_DAILY, "calorias")
+        totalDoDia(DataType.DISTANCE_DAILY, "distancia")
+        totalDoDia(DataType.FLOORS_DAILY, "andares")
+        totalDoDia(DataType.ELEVATION_GAIN_DAILY, "elevacao")
         FilaRelogio(this).adicionar(itens)
         // A cada lote de medições (alguns minutos): faixa de bateria e economia, sem esperar os 15 min.
         if (runCatching { EnergiaRelogio.verificar(this) }.getOrDefault(false) && !urgente) EnvioWorker.agora(this, urgente = true)
@@ -264,7 +306,8 @@ class EnvioWorker(contexto: Context, parametros: WorkerParameters) : CoroutineWo
             }
             Estado.envioFalhou(c, e.message ?: "Falha ao enviar.")
             Diario.registrar(c, "envio_falhou", detalhe = e.message ?: "")
-            Result.retry()
+            // 429 já contou. Tentar na hora só repete a recusa; o envio periódico manda de novo.
+            if (e.limite) Result.success() else Result.retry()
         } catch (e: Exception) {
             // Não chegou ao servidor: só marca "sem conexão" se o Android também não vê internet.
             if (Rede.rota(c) == "sem_conexao") Estado.marcarSemConexao(c)

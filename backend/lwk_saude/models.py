@@ -250,6 +250,7 @@ TIPOS_ALERTA = (
     ("bateria_relogio", "Bateria baixa do relógio"),
     # Localização
     ("fora_area", "Saída da área segura"),
+    ("parou_fora", "Parada fora da área segura"),
     ("voltou_area", "Retorno à área segura"),
     ("sem_localizacao", "Localização indisponível"),
     ("localizacao_ok", "Localização restabelecida"),

@@ -32,6 +32,7 @@ GRUPO = {
     "bateria_celular": "tecnico",
     "bateria_relogio": "tecnico",
     "fora_area": "localizacao",
+    "parou_fora": "localizacao",
     "voltou_area": "localizacao",
     "sem_localizacao": "tecnico",
     "localizacao_ok": "informativo",
@@ -170,7 +171,7 @@ def _num(v) -> str:
 # A partir disso a mensagem mostra horário original, recebimento, atraso e motivo (só informa;
 # a validade de cada ocorrência continua nas regras de alerta_service / entrega_service).
 ATRASO_INFORMAR_S = 120
-TIPOS_COM_ATRASO = ("queda", "fc_alta", "fc_baixa", "spo2_baixa", "pa_alta", "pa_baixa", "fora_area")
+TIPOS_COM_ATRASO = ("queda", "fc_alta", "fc_baixa", "spo2_baixa", "pa_alta", "pa_baixa", "fora_area", "parou_fora")
 SEM_MOTIVO = "não identificado"
 
 
@@ -379,6 +380,24 @@ def construir(pessoa, tipo: str, valor: str = "", medido_em=None, conta: str = "
             campos, campos_depois=campos_depois,
             orientacao=("Orientação", "verifique se o deslocamento da pessoa monitorada era esperado."),
         )
+        if x.get("atrasada"):
+            nota = "Esta posição chegou atrasada. O horário da detecção é o da saída, não o horário de agora."
+            if x.get("ja_voltou"):
+                nota += " Uma posição mais recente já indicou retorno à área segura."
+            m.nota = nota
+    elif tipo == "parou_fora":
+        m = Mensagem(
+            tipo, "📍", "Parada fora da área segura",
+            "A pessoa monitorada saiu da área segura e permaneceu parada em outro endereço.",
+            [
+                pessoa_campo,
+                ("Área de referência", x.get("area") or valor or "—"),
+                ("Distância da área", x.get("distancia") or "—"),
+                ("Permaneceu parada", f"cerca de {x.get('parado_min') or '—'} min"),
+                ("Horário da posição", data_hora_seg(medido_em)),
+            ],
+            orientacao=("Orientação", "confira no mapa se esse endereço era esperado."),
+        )
     elif tipo == "voltou_area":
         m = Mensagem(
             tipo, "🏠", "Retorno à área segura",
@@ -446,7 +465,7 @@ def construir(pessoa, tipo: str, valor: str = "", medido_em=None, conta: str = "
 
     _informar_atraso(m, tipo, medido_em, x)
     # Localização só onde é relevante: queda e área segura.
-    if tipo in ("queda", "queda_atrasada", "queda_historica", "queda_local", "fora_area"):
+    if tipo in ("queda", "queda_atrasada", "queda_historica", "queda_local", "fora_area", "parou_fora"):
         m.endereco, m.mapa = endereco or x.get("endereco", ""), mapa or x.get("mapa", "")
         if not (m.endereco or m.mapa) and tipo in ("queda", "queda_atrasada", "queda_historica"):
             # Sem posição: diz claramente (não deixa a família supor um local).
@@ -464,7 +483,7 @@ def construir(pessoa, tipo: str, valor: str = "", medido_em=None, conta: str = "
                 else "Localização obtida depois da ocorrência" if depois
                 else "Localização aproximada"
             )
-            queda = tipo != "fora_area"
+            queda = tipo.startswith("queda")
             if x.get("posicao_em"):
                 # Horário da ocorrência junto da localização (se a mensagem ainda não mostra com segundos).
                 ja_mostra = any(r == "Horário da ocorrência" for r, _ in m.campos) or "Horário da ocorrência:" in (m.nota or "")

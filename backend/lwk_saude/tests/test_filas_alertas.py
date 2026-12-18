@@ -898,15 +898,18 @@ class VerificarAreaTests(SimpleTestCase):
                                  area_atual_id=area_atual_id, fora_da_area_desde=None, reforco_ligado=False)
         pos = SimpleNamespace(id=9, latitude=-21.0, longitude=-48.0, precisao_m=precisao, momento=self.agora - timedelta(seconds=pos_idade_s),
                               recebido_em=self.agora)
-        areas_qs, pessoas_qs = MagicMock(), MagicMock()
+        areas_qs, pessoas_qs, locais = MagicMock(), MagicMock(), MagicMock()
         areas_qs.filter.return_value = [area]
         pessoas_qs.filter.return_value.update.return_value = atualizou
+        locais.filter.return_value.order_by.return_value = []
         with patch.object(ar.AreaSegura, "objects", areas_qs), patch.object(ar.PessoaMonitorada, "objects", pessoas_qs), \
                 patch.object(ar, "vigente", return_value=vigentes), \
                 patch("lwk_saude.localizacao_service.ultima", return_value=pos), \
                 patch("lwk_saude.localizacao_service.distancia_m", return_value=dist_m), \
                 patch("lwk_saude.localizacao_service.endereco_em_cache", return_value=""), \
+                patch("lwk_saude.models.Localizacao") as modelo_loc, \
                 patch.object(ar, "pedir_posicao") as pedir:
+            modelo_loc.objects = locais
             cands = ar.verificar(pessoa, self.agora)
         return cands, pessoa, pedir
 
@@ -958,6 +961,16 @@ class VerificarAreaTests(SimpleTestCase):
         neutro.assert_called()
 
 
+class LinkMapaTests(SimpleTestCase):
+    def test_posicao_abre_no_google_maps(self):
+        from lwk_saude.localizacao_service import link_mapa
+
+        self.assertEqual(
+            link_mapa(-21.1234567, -48.9876543),
+            "https://www.google.com/maps/search/?api=1&query=-21.123457,-48.987654",
+        )
+
+
 class MensagemSaidaAreaTests(SimpleTestCase):
     def test_campos_da_saida(self):
         from lwk_saude.mensagem_service import construir, texto_whatsapp
@@ -973,9 +986,159 @@ class MensagemSaidaAreaTests(SimpleTestCase):
         self.assertNotIn("sequestro", wa.lower())
         self.assertNotIn("desaparec", wa.lower())
 
+    def test_saida_atrasada_avisa_mesmo_com_retorno_posterior(self):
+        from lwk_saude.mensagem_service import construir, texto_whatsapp
+
+        agora = timezone.now()
+        m = construir(SimpleNamespace(id=1, nome="P"), "fora_area", "350 m de CASA", agora - timedelta(minutes=50), extra={
+            "area": "CASA", "distancia": "350 m", "limite": "200 m", "precisao_m": 45, "mapa": "https://mapa",
+            "endereco": "Rua Exemplo, 10", "latitude": -21.1, "longitude": -48.2,
+            "recebido_em": agora, "atrasada": True, "ja_voltou": True,
+        })
+        wa = texto_whatsapp(m)
+        self.assertIn("chegou atrasada", wa)
+        self.assertIn("retorno à área segura", wa)
+        self.assertIn("https://mapa", wa)
+        self.assertIn("Rua Exemplo, 10", wa)
+
+    def test_parada_fora_traz_mapa_e_e_prioritaria(self):
+        from lwk_saude.entrega_service import PRIORITARIOS, grupo_prazo
+        from lwk_saude.mensagem_service import construir, texto_whatsapp
+
+        agora = timezone.now()
+        m = construir(SimpleNamespace(id=1, nome="P"), "parou_fora", "CASA", agora - timedelta(minutes=6), extra={
+            "area": "CASA", "distancia": "800 m", "parado_min": 8, "precisao_m": 15, "mapa": "https://mapa",
+            "endereco": "Rua Nova, 20", "latitude": -21.2, "longitude": -48.3, "recebido_em": agora,
+        })
+        wa = texto_whatsapp(m)
+        self.assertIn("Parada fora da área segura", wa)
+        self.assertIn("outro endereço", wa)
+        self.assertIn("https://mapa", wa)
+        self.assertIn("Rua Nova, 20", wa)
+        self.assertIn("parou_fora", PRIORITARIOS)
+        self.assertEqual(grupo_prazo("parou_fora"), "seguranca")
+
     def test_saida_e_prioritaria_depois_da_saude(self):
         from lwk_saude.entrega_service import CRITICOS, PRIORITARIOS, grupo_prazo
 
         self.assertIn("fora_area", PRIORITARIOS)
         self.assertNotIn("fora_area", CRITICOS)
         self.assertEqual(grupo_prazo("fora_area"), "seguranca")
+
+
+class SaidaAtrasadaEParadaTests(SimpleTestCase):
+    def _area(self):
+        return SimpleNamespace(
+            id=5, nome="CASA", latitude=-21.0, longitude=-48.0, raio_m=200, ativo=True,
+            avisar_saida=True, avisar_retorno=True,
+        )
+
+    def test_posicao_atrasada_fora_avisa_sem_voltar_o_estado(self):
+        from lwk_saude import area_service as ar
+
+        agora = timezone.now()
+        pessoa = SimpleNamespace(
+            id=1, localizacao_ativa=True, area_estado="dentro",
+            area_estado_em=agora - timedelta(minutes=5), fora_da_area_desde=None,
+        )
+        ponto = SimpleNamespace(
+            id=3, latitude=-21.02, longitude=-48.02, precisao_m=45,
+            momento=agora - timedelta(minutes=50), recebido_em=agora - timedelta(minutes=2),
+        )
+        locais, alertas = MagicMock(), MagicMock()
+        locais.filter.return_value.order_by.return_value = [ponto]
+        alertas.filter.return_value.exists.return_value = False
+        with patch.object(ar.AreaSegura, "objects") as areas, \
+                patch("lwk_saude.models.Localizacao") as modelo_loc, \
+                patch("lwk_saude.models.AlertaEnviado") as modelo_alerta, \
+                patch("lwk_saude.localizacao_service.distancia_m", return_value=400), \
+                patch("lwk_saude.localizacao_service.endereco_em_cache", return_value="Rua Nova"), \
+                patch("lwk_saude.localizacao_service.link_mapa", return_value="https://mapa"), \
+                patch.object(ar, "vigente", return_value=True):
+            areas.filter.return_value = [self._area()]
+            modelo_loc.objects = locais
+            modelo_alerta.objects = alertas
+            cands = ar.saidas_atrasadas(pessoa, agora)
+        self.assertEqual([c[0] for c in cands], ["fora_area"])
+        self.assertTrue(cands[0][4]["atrasada"])
+        self.assertTrue(cands[0][4]["ja_voltou"])
+        self.assertEqual(cands[0][4]["mapa"], "https://mapa")
+        self.assertEqual(pessoa.area_estado, "dentro")
+        self.assertIsNone(pessoa.fora_da_area_desde)
+
+    def test_parada_avisa_uma_vez_e_de_novo_so_em_outro_endereco(self):
+        from lwk_saude import area_service as ar
+
+        agora = timezone.now()
+        pessoa = SimpleNamespace(
+            id=1, localizacao_ativa=True, area_estado="fora",
+            area_estado_em=agora - timedelta(minutes=20),
+            fora_da_area_desde=agora - timedelta(minutes=20),
+        )
+        antigo = SimpleNamespace(latitude=-21.02, longitude=-48.02, precisao_m=15, momento=agora - timedelta(minutes=8), recebido_em=agora)
+        atual = SimpleNamespace(id=9, latitude=-21.0201, longitude=-48.0201, precisao_m=15, momento=agora - timedelta(minutes=1), recebido_em=agora)
+
+        def distancia(lat1, lon1, lat2, lon2):
+            return 30 if abs(lat1 - lat2) < 0.01 else 800
+
+        locais, alertas = MagicMock(), MagicMock()
+        locais.filter.return_value.order_by.return_value = [atual, antigo]
+        primeiro = MagicMock()
+        primeiro.order_by.return_value.first.return_value = None
+        alertas.filter.return_value = primeiro
+        with patch.object(ar.AreaSegura, "objects") as areas, \
+                patch("lwk_saude.models.Localizacao") as modelo_loc, \
+                patch("lwk_saude.models.AlertaEnviado") as modelo_alerta, \
+                patch("lwk_saude.localizacao_service.distancia_m", side_effect=distancia), \
+                patch("lwk_saude.localizacao_service.endereco_em_cache", return_value=""), \
+                patch("lwk_saude.localizacao_service.endereco_da_posicao", return_value="Rua Nova"), \
+                patch("lwk_saude.localizacao_service.link_mapa", return_value="https://mapa"), \
+                patch.object(ar, "vigente", return_value=True):
+            areas.filter.return_value = [self._area()]
+            modelo_loc.objects = locais
+            modelo_alerta.objects = alertas
+            cands = ar.parada_fora(pessoa, atual, agora)
+        self.assertEqual([c[0] for c in cands], ["parou_fora"])
+        self.assertGreaterEqual(cands[0][4]["parado_min"], 5)
+        self.assertEqual(cands[0][4]["endereco"], "Rua Nova")
+
+        mesmo_lugar = MagicMock()
+        mesmo_lugar.contexto = {"localizacao": {"latitude": -21.0201, "longitude": -48.0201}}
+        primeiro.order_by.return_value.first.return_value = mesmo_lugar
+        with patch.object(ar.AreaSegura, "objects") as areas, \
+                patch("lwk_saude.models.Localizacao") as modelo_loc, \
+                patch("lwk_saude.models.AlertaEnviado") as modelo_alerta, \
+                patch("lwk_saude.localizacao_service.distancia_m", side_effect=distancia), \
+                patch.object(ar, "vigente", return_value=True):
+            areas.filter.return_value = [self._area()]
+            modelo_loc.objects = locais
+            modelo_alerta.objects = alertas
+            self.assertEqual(ar.parada_fora(pessoa, atual, agora), [])
+
+        outro = SimpleNamespace(id=10, latitude=-21.08, longitude=-48.08, precisao_m=15, momento=agora - timedelta(minutes=1), recebido_em=agora)
+        perto = SimpleNamespace(latitude=-21.0802, longitude=-48.0802, precisao_m=15, momento=agora - timedelta(minutes=8), recebido_em=agora)
+        locais.filter.return_value.order_by.return_value = [outro, perto]
+        with patch.object(ar.AreaSegura, "objects") as areas, \
+                patch("lwk_saude.models.Localizacao") as modelo_loc, \
+                patch("lwk_saude.models.AlertaEnviado") as modelo_alerta, \
+                patch("lwk_saude.localizacao_service.distancia_m", side_effect=distancia), \
+                patch("lwk_saude.localizacao_service.endereco_da_posicao", return_value="Outra rua"), \
+                patch("lwk_saude.localizacao_service.link_mapa", return_value="https://mapa2"), \
+                patch.object(ar, "vigente", return_value=True):
+            areas.filter.return_value = [self._area()]
+            modelo_loc.objects = locais
+            modelo_alerta.objects = alertas
+            de_novo = ar.parada_fora(pessoa, outro, agora)
+        self.assertEqual([c[0] for c in de_novo], ["parou_fora"])
+        self.assertEqual(de_novo[0][4]["endereco"], "Outra rua")
+
+    def test_saida_atrasada_nao_e_cancelada_no_envio(self):
+        atrasada = _envio(1, tipo="fora_area")
+        atrasada.alerta.contexto = {"atrasada": True}
+        atrasada.alerta.pessoa.fora_da_area_desde = None
+        self.assertEqual(es._situacao_resolvida(atrasada), "")
+
+        atual = _envio(2, tipo="fora_area")
+        atual.alerta.contexto = {}
+        atual.alerta.pessoa.fora_da_area_desde = None
+        self.assertIn("já tinha voltado", es._situacao_resolvida(atual))

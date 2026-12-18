@@ -29,7 +29,7 @@ SEM_SINAL = timedelta(hours=1)
 ATRASO_QUEDA_AVISO = timedelta(minutes=15)
 # Alertas em que a mensagem informa atraso e o motivo comprovado (mensagem_service._informar_atraso).
 TIPOS_ATRASO_MOTIVO = frozenset({
-    "queda", "queda_atrasada", "queda_historica", "fc_alta", "fc_baixa", "spo2_baixa", "pa_alta", "pa_baixa", "fora_area",
+    "queda", "queda_atrasada", "queda_historica", "fc_alta", "fc_baixa", "spo2_baixa", "pa_alta", "pa_baixa", "fora_area", "parou_fora",
 })
 
 
@@ -143,7 +143,7 @@ CAMPOS_LIMITE = (
     "fc_maxima", "fc_minima", "spo2_minima", "pa_sistolica_max", "pa_sistolica_min",
     "pa_diastolica_max", "pa_diastolica_min", "bateria_minima", "sem_medicao_horas",
 )
-CAMPOS_LOCAL = ("mapa", "endereco", "posicao_em", "precisao_m", "aparelho_local", "posicao_antiga", "posicao_depois")
+CAMPOS_LOCAL = ("mapa", "endereco", "latitude", "longitude", "posicao_em", "precisao_m", "aparelho_local", "posicao_antiga", "posicao_depois")
 
 
 def _json(v):
@@ -173,6 +173,10 @@ def _contexto(pessoa, extra: dict, ocorrencia) -> dict:
         **({"rede": {k: str(extra[k])[:40] for k in ("rede_no_evento", "rota_envio") if extra.get(k)}}
            if any(extra.get(k) for k in ("rede_no_evento", "rota_envio")) else {}),
         **({"motivo_atraso": extra["motivo_atraso"]} if extra.get("motivo_atraso") else {}),
+        # Saída percebida só quando a posição chegou atrasada: o envio não pode ser cancelado
+        # só porque a pessoa já voltou para a área.
+        **({"atrasada": True} if extra.get("atrasada") else {}),
+        **({"ja_voltou": True} if extra.get("ja_voltou") else {}),
         # Só o comando lwk_saude_teste_capacidade grava isto: provedor simulado, nada sai para fora.
         **({"simulacao": extra["simulacao"]} if isinstance(extra.get("simulacao"), dict) else {}),
     }

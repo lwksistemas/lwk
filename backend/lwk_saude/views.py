@@ -475,7 +475,7 @@ class PessoaDestinosView(GetObjectMixin, _DonoView):
 
 
 ALERTAS_SAUDE = ("fc_alta", "fc_baixa", "spo2_baixa", "pa_alta", "pa_baixa", "queda", "queda_atrasada", "queda_historica", "queda_local")
-ALERTAS_SEGURANCA = ("fora_area", "voltou_area")
+ALERTAS_SEGURANCA = ("fora_area", "parou_fora", "voltou_area")
 ALERTAS_INFORMATIVOS = ("comunicacao_ok", "medicao_ok", "bateria_ok")
 
 

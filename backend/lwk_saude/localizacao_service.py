@@ -49,7 +49,8 @@ def _coordenadas(lat, lon):
 
 
 def link_mapa(lat, lon) -> str:
-    return f"https://www.openstreetmap.org/?mlat={lat:.6f}&mlon={lon:.6f}#map=17/{lat:.6f}/{lon:.6f}"
+    """Link que o contato abre no Google Maps (app ou site) na posição do relógio."""
+    return f"https://www.google.com/maps/search/?api=1&query={lat:.6f},{lon:.6f}"
 
 
 def distancia_texto(metros: float) -> str:

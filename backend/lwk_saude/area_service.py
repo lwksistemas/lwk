@@ -5,7 +5,7 @@ Regras:
   e uma posição mostra, COM CERTEZA, que está fora de todas as áreas vigentes (distância − precisão > raio).
 - Saída "desta área" (saida_individual): avisa ao sair dela mesmo estando dentro de outra.
 - Fim do horário, pausa, edição ou exclusão da área NÃO é saída: o estado vira "neutro" sem aviso.
-- Posição mais velha que a que decidiu o estado não muda nada (ordem cronológica).
+- Posição mais velha que a que decidiu o estado não muda o estado. Se ela prova uma saída ainda não avisada, o contato é avisado mesmo assim.
 - Transições gravadas com UPDATE condicional: dois processos nunca avisam a mesma saída (atômico no banco).
 - Posição imprecisa: se for claramente fora, decide; se ficar em dúvida, pede posição nova ao relógio.
 """
@@ -126,9 +126,11 @@ def verificar(pessoa, agora) -> list[tuple]:
         neutralizar(pessoa, "área atual deixou de valer")
     pos = ultima(pessoa)
     if pos is None or agora - pos.momento > POSICAO_VALIDA:
-        return []
+        return saidas_atrasadas(pessoa, agora)
     if pessoa.area_estado_em and pos.momento <= pessoa.area_estado_em:
-        return []  # posição antiga (ou a mesma) não muda o estado
+        # A mais nova já decidiu o estado. Uma posição que chegou depois ainda pode
+        # provar uma saída que ficou sem aviso.
+        return saidas_atrasadas(pessoa, agora)
     erro = pos.precisao_m or 0
     medidas = [(distancia_m(pos.latitude, pos.longitude, a.latitude, a.longitude), a) for a in vigentes]
     dentro = [(d, a) for d, a in medidas if d <= a.raio_m and erro <= a.raio_m / 2]
@@ -176,7 +178,121 @@ def verificar(pessoa, agora) -> list[tuple]:
             area = next((a for a in vigentes if a.id == extra.get("area_id")), None)
             if ativar_reforco(pessoa, f"Saída da área {extra.get('area')}", area):
                 extra["reforco_ate"] = pessoa.reforco_ate
+    candidatos += saidas_atrasadas(pessoa, agora)
+    candidatos += parada_fora(pessoa, pos, agora)
     return candidatos
+
+
+# Permanência fora da área: dois horários diferentes, perto um do outro, por este tempo.
+PARADA_RAIO_M = 100
+PARADA_MIN = timedelta(minutes=5)
+PARADA_JANELA = timedelta(minutes=40)
+# Outro aviso de parada só se o ponto novo estiver mais longe que isto do último aviso.
+PARADA_IGUAL_M = 150
+
+
+def _fora_com_certeza(pos, areas) -> tuple | None:
+    """(distância, área mais próxima) se a posição está fora de todas. Senão None."""
+    from .localizacao_service import distancia_m
+
+    if not areas:
+        return None
+    erro = pos.precisao_m or 0
+    medidas = [(distancia_m(pos.latitude, pos.longitude, a.latitude, a.longitude), a) for a in areas]
+    if not all(d - erro > a.raio_m for d, a in medidas):
+        return None
+    return min(medidas, key=lambda m: m[0] - m[1].raio_m)
+
+
+def _ja_avisou_saida(pessoa, momento) -> bool:
+    from .models import AlertaEnviado
+
+    return AlertaEnviado.objects.filter(
+        pessoa=pessoa,
+        tipo="fora_area",
+        medido_em__gte=momento - timedelta(minutes=30),
+        medido_em__lte=momento + timedelta(minutes=30),
+    ).exists()
+
+
+def saidas_atrasadas(pessoa, agora) -> list[tuple]:
+    """Posição que chegou depois e prova uma saída ainda não avisada.
+
+    Não altera o estado atual: uma posição mais nova já pode ter mostrado a volta.
+    """
+    if not pessoa.localizacao_ativa or not pessoa.area_estado_em:
+        return []
+    from .models import Localizacao
+
+    # Janela de um dia: a saída de ontem que chegou atrasada ainda é avisada uma vez.
+    recebidas = Localizacao.objects.filter(
+        pessoa=pessoa,
+        recebido_em__gte=agora - timedelta(hours=24),
+        momento__lt=pessoa.area_estado_em,
+        momento__gte=agora - timedelta(hours=24),
+    ).order_by("momento")
+    vistos: set = set()
+    for pos in recebidas:
+        if pos.momento in vistos:
+            continue
+        vistos.add(pos.momento)
+        areas = [a for a in AreaSegura.objects.filter(pessoa=pessoa, ativo=True) if vigente(a, pos.momento)]
+        achado = _fora_com_certeza(pos, areas)
+        if achado is None:
+            continue
+        d, area = achado
+        if not area.avisar_saida or _ja_avisou_saida(pessoa, pos.momento):
+            continue
+        extra = _extra_saida(pessoa, area, d, pos)
+        extra["atrasada"] = True
+        if pessoa.area_estado == "dentro":
+            extra["ja_voltou"] = True
+        return [("fora_area", f"{round(d)} m de {area.nome}", pos.momento, pos.recebido_em, extra)]
+    return []
+
+
+def parada_fora(pessoa, pos, agora) -> list[tuple]:
+    """Avisa uma vez quando a pessoa permanece parada num endereço fora da área segura."""
+    if pessoa.area_estado != "fora" or not getattr(pessoa, "fora_da_area_desde", None) or pos is None:
+        return []
+    if pos.momento < pessoa.fora_da_area_desde:
+        return []
+    from .localizacao_service import distancia_m, endereco_da_posicao
+    from .models import AlertaEnviado, Localizacao
+
+    areas = [a for a in AreaSegura.objects.filter(pessoa=pessoa, ativo=True) if vigente(a, pos.momento)]
+    achado = _fora_com_certeza(pos, areas)
+    if achado is None:
+        return []
+    inicio = pos.momento - PARADA_JANELA
+    grupo = []
+    vistos: set = set()
+    for p in Localizacao.objects.filter(pessoa=pessoa, momento__gte=inicio, momento__lte=pos.momento).order_by("-momento"):
+        if p.momento in vistos:
+            continue
+        vistos.add(p.momento)
+        if distancia_m(p.latitude, p.longitude, pos.latitude, pos.longitude) > PARADA_RAIO_M:
+            break
+        if _fora_com_certeza(p, areas) is None:
+            break
+        grupo.append(p)
+    if len(grupo) < 2 or grupo[0].momento - grupo[-1].momento < PARADA_MIN:
+        return []
+    d, area = achado
+    ultimo = (
+        AlertaEnviado.objects.filter(pessoa=pessoa, tipo="parou_fora", medido_em__gte=pessoa.fora_da_area_desde)
+        .order_by("-medido_em")
+        .first()
+    )
+    if ultimo is not None:
+        loc = (ultimo.contexto or {}).get("localizacao") or {}
+        lat, lon = loc.get("latitude"), loc.get("longitude")
+        if lat is not None and lon is not None and distancia_m(lat, lon, pos.latitude, pos.longitude) <= PARADA_IGUAL_M:
+            return []
+    extra = _extra_saida(pessoa, area, d, pos)
+    extra["endereco"] = endereco_da_posicao(pos.latitude, pos.longitude) or extra.get("endereco") or ""
+    extra["parado_min"] = max(1, round((grupo[0].momento - grupo[-1].momento).total_seconds() / 60))
+    return [("parou_fora", area.nome, pos.momento, pos.recebido_em, extra)]
 
 
 # --- Posição nova sob demanda -----------------------------------------------------------------

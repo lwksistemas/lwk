@@ -297,7 +297,7 @@ class AgendaReenviarMensagemView(APIView):
                 ),
             })
 
-        from whatsapp.services import enviar_confirmacao_agendamento
+        from clinica_beleza.confirmacao_whatsapp import enviar_confirmacao_agendamento
         try:
             ok, err_msg = enviar_confirmacao_agendamento(appointment, user=request.user, config=config)
             if ok:

@@ -3,7 +3,7 @@ from datetime import date
 
 from django.utils import timezone
 
-from clinica_beleza.views_base import map_field_names
+from core.api_support import map_field_names
 
 from .models import PessoaMonitorada
 

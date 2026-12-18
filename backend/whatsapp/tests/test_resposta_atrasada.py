@@ -280,10 +280,12 @@ class RegistroPedidoTests(SimpleTestCase):
             return True, None
 
         manager = MagicMock()
-        with patch.object(services, "_enviar_confirmacao_agendamento", side_effect=enviar), \
+        from clinica_beleza import confirmacao_whatsapp
+
+        with patch.object(confirmacao_whatsapp, "_enviar_confirmacao_agendamento", side_effect=enviar), \
                 patch.object(services, "_whatsapp_log_db", return_value="loja_x"), \
                 patch("whatsapp.models.WhatsAppConfirmacaoPedido.objects", manager):
-            ok, _ = services.enviar_confirmacao_agendamento(ag, config=MagicMock(), origem="regra")
+            ok, _ = confirmacao_whatsapp.enviar_confirmacao_agendamento(ag, config=MagicMock(), origem="regra")
         self.assertTrue(ok)
         manager.using.assert_called_once_with("loja_x")
         kwargs = manager.using.return_value.create.call_args.kwargs
@@ -296,8 +298,10 @@ class RegistroPedidoTests(SimpleTestCase):
         from whatsapp import services
 
         manager = MagicMock()
-        with patch.object(services, "_enviar_confirmacao_agendamento", return_value=(False, "erro")), \
+        from clinica_beleza import confirmacao_whatsapp
+
+        with patch.object(confirmacao_whatsapp, "_enviar_confirmacao_agendamento", return_value=(False, "erro")), \
                 patch("whatsapp.models.WhatsAppConfirmacaoPedido.objects", manager):
-            ok, _ = services.enviar_confirmacao_agendamento(SimpleNamespace(id=1), config=MagicMock())
+            ok, _ = confirmacao_whatsapp.enviar_confirmacao_agendamento(SimpleNamespace(id=1), config=MagicMock())
         self.assertFalse(ok)
         manager.using.assert_not_called()

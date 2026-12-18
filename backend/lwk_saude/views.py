@@ -12,8 +12,8 @@ from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from clinica_beleza.pagination import paginate_queryset
-from clinica_beleza.views_base import MSG_ERRO_PDF, GetObjectMixin, resposta_erro_interno
+from core.api_support import MSG_ERRO_PDF, GetObjectMixin, resposta_erro_interno
+from core.pagination import paginate_queryset
 
 from .contato_service import aplicar_contato, contato_dict, destino_dict, salvar_destinos
 from .dispositivo_service import (

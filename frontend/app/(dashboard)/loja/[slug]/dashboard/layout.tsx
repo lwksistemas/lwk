@@ -1,7 +1,14 @@
+import { EfeitosDaClinica } from '@/components/clinica-beleza/EfeitosDaClinica';
+
 export default function DashboardLayout({
   children,
 }: {
   children: React.ReactNode;
 }) {
-  return <>{children}</>;
+  return (
+    <>
+      <EfeitosDaClinica />
+      {children}
+    </>
+  );
 }

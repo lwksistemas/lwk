@@ -101,9 +101,9 @@ class ContatoSiteAPIView(APIView):
         from .serializers import SolicitacaoContatoSerializer
 
         # REMOTE_ADDR é o gateway do Docker (igual para todos): usar o IP que o nginx acrescentou
-        from clinica_beleza.throttles import _get_client_ip
+        from core.client_ip import client_ip
 
-        chave = f"site-contato:{_get_client_ip(request)}"
+        chave = f"site-contato:{client_ip(request)}"
         cache.add(chave, 0, JANELA_CONTATO_SEGUNDOS)  # cria a janela só se ainda não existe
         try:
             tentativas = cache.incr(chave)  # incremento atômico

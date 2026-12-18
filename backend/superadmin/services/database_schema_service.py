@@ -116,8 +116,12 @@ def _reset_tenant_connection(alias: str) -> None:
     with contextlib.suppress(Exception):
         conn.close()
 
+# Login (auth) e tipos do Django (contenttypes) existem em todo schema de loja.
+# stores e products são catálogo antigo, sem uso em nenhum app: não criar.
+APPS_BASE_LOJA = ["contenttypes", "auth"]
+
 # Apps extras por slug de TipoLoja (única fonte para migrate / auditoria).
-# Cada tipo só carrega tabelas do próprio segmento (+ base compartilhada).
+# Cada tipo só carrega tabelas do próprio segmento (+ base da plataforma).
 TIPO_LOJA_EXTRA_APPS = {
     "clinica-de-estetica": ["clinica_beleza", "whatsapp", "nfse_integration"],
     "clinica-estetica": ["clinica_beleza", "whatsapp", "nfse_integration"],
@@ -142,8 +146,7 @@ def get_apps_esperados_para_loja(loja) -> list[str]:
     ser auditados (não criam tabelas com prefixo próprio em todos os schemas).
     """
     tipo_slug = (loja.tipo_loja.slug if loja.tipo_loja else "").strip() or "unknown"
-    base = ["contenttypes", "auth", "stores", "products"]
-    return base + TIPO_LOJA_EXTRA_APPS.get(tipo_slug, [])
+    return list(APPS_BASE_LOJA) + TIPO_LOJA_EXTRA_APPS.get(tipo_slug, [])
 
 
 def tipo_usa_app(tipo_slug: str, app_label: str) -> bool:
@@ -152,7 +155,7 @@ def tipo_usa_app(tipo_slug: str, app_label: str) -> bool:
 
 def apps_permitidos_para_tipo(tipo_slug: str) -> frozenset[str]:
     """Apps que podem migrar no schema de uma loja deste tipo."""
-    base = {"contenttypes", "auth", "stores", "products"}
+    base = set(APPS_BASE_LOJA)
     extra = TIPO_LOJA_EXTRA_APPS.get((tipo_slug or "").strip(), [])
     return frozenset(base) | frozenset(extra)
 

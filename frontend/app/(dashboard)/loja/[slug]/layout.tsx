@@ -5,9 +5,7 @@ import { useParams } from 'next/navigation';
 import RouteGuard from '@/components/RouteGuard';
 import { useSessionMonitor } from '@/hooks/useSessionMonitor';
 import { useInactivityLogout } from '@/hooks/useInactivityLogout';
-import { registrarSincronizacaoAoVoltarOnline } from '@/lib/offline-sync';
 import CapturaErrosNavegador from '@/components/suporte/CapturaErrosNavegador';
-import { PrefetchClinicaAgenda } from '@/hooks/clinica-beleza/agenda-data/PrefetchClinicaAgenda';
 import { authService, syncLojaTenantSlug } from '@/lib/auth';
 import { useLojaInadimplenciaGuard } from '@/hooks/useLojaInadimplenciaGuard';
 import {
@@ -29,11 +27,6 @@ export default function LojaLayout({
   useSessionMonitor();
   useInactivityLogout();
   const { aviso, avisoVisivel } = useLojaInadimplenciaGuard(slug);
-
-  // Modo offline: ao voltar online, sincronizar fila de agendamentos (e demais itens) pendentes
-  useEffect(() => {
-    registrarSincronizacaoAoVoltarOnline();
-  }, []);
 
   useEffect(() => {
     const valor = avisoVisivel ? "2.5rem" : "0px";
@@ -113,7 +106,6 @@ export default function LojaLayout({
   return (
     <RouteGuard allowedUserType="loja" requiredSlug={slug}>
       <CapturaErrosNavegador />
-      <PrefetchClinicaAgenda slug={slug} />
       <LojaAssinaturaAvisoBanner slug={slug} aviso={aviso} visivel={avisoVisivel} />
       <LojaAssinaturaAvisoSpacer visivel={avisoVisivel} />
       {children}

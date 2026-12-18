@@ -68,7 +68,7 @@ class RedispararConfirmacaoReagendamentoTest(SimpleTestCase):
 
         mock_agendar.assert_called_once_with(82, 6)
 
-    @patch("whatsapp.services.enviar_confirmacao_agendamento")
+    @patch("clinica_beleza.confirmacao_whatsapp.enviar_confirmacao_agendamento")
     @patch("clinica_beleza.agenda_service._agendar_confirmacao_reagendamento")
     @patch("whatsapp.confirmacao_agenda_service.antecedencias_da_config", return_value=[1])
     @patch("whatsapp.models.WhatsAppConfig")

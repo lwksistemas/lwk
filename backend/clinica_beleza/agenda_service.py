@@ -701,7 +701,7 @@ def enviar_confirmacao_reagendamento(appointment_id: int, loja_id: int) -> None:
     from superadmin.models import Loja
     from tenants.middleware import _configure_tenant_db_for_loja
     from whatsapp.models import WhatsAppConfig
-    from whatsapp.services import enviar_confirmacao_agendamento
+    from clinica_beleza.confirmacao_whatsapp import enviar_confirmacao_agendamento
 
     try:
         loja = Loja.objects.using("default").filter(pk=loja_id).first()

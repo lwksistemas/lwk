@@ -15,13 +15,9 @@ import {
 import apiClient from '@/lib/api-client';
 import { resolveLojaApiSlug } from '@/lib/resolve-loja-slug';
 import { useLojaTheme } from '@/hooks/useLojaTheme';
+import { AppPanel } from '@/components/shared/layout/PageContent';
 import { LojaThemedPageShell } from '@/components/loja/LojaThemedPageShell';
 import { assinaturaBackPath } from '@/lib/loja-theme';
-import { ClinicaBelezaPageContent, ClinicaBelezaPanel } from '@/components/clinica-beleza/ClinicaBelezaPageContent';
-import {
-  ClinicaBelezaStandardPageHeader,
-  useClinicaBelezaShellActions,
-} from '@/components/clinica-beleza/ClinicaBelezaPageHeaderContext';
 import { NovaCobrancaModal } from './components/NovaCobrancaModal';
 import { HistoricoPagamentos, type HistoricoPagamentoItem } from './components/HistoricoPagamentos';
 import { AssinaturaAvisoAlert } from '@/components/loja/AssinaturaAvisoAlert';
@@ -82,7 +78,6 @@ export default function AssinaturaLojaPage() {
   const params = useParams();
   const slug = params.slug as string;
   const { loja, theme, loading: loadingTheme } = useLojaTheme(slug);
-  const clinicShell = useClinicaBelezaShellActions();
   const [tipoLojaNome, setTipoLojaNome] = useState('');
 
   useEffect(() => {
@@ -288,16 +283,6 @@ export default function AssinaturaLojaPage() {
 
   if (loadingTheme || loading) {
     const spinner = <RefreshCw className="w-8 h-8 animate-spin text-muted-foreground" />;
-    if (clinicShell) {
-      return (
-        <>
-          <ClinicaBelezaStandardPageHeader title="Assinatura" subtitle={loja?.nome || ''} />
-          <ClinicaBelezaPageContent>
-            <div className="flex justify-center py-16">{spinner}</div>
-          </ClinicaBelezaPageContent>
-        </>
-      );
-    }
     return (
       <div
         className="min-h-screen flex items-center justify-center dark:bg-gray-950"
@@ -433,7 +418,7 @@ export default function AssinaturaLojaPage() {
           gerandoCobranca={gerandoCobranca}
           onCopiarPix={() => copiarPix(fin.pix_copy_paste)}
           corPrimaria={theme.corPrimaria}
-          neutralStyle={Boolean(clinicShell)}
+          neutralStyle={false}
         />
         {showModal && novaCobranca && (
           <NovaCobrancaModal
@@ -455,12 +440,7 @@ export default function AssinaturaLojaPage() {
     <Button
       variant="secondary"
       size="sm"
-      className={
-        clinicShell
-          ? 'text-white hover:opacity-90'
-          : 'bg-white/15 text-white border-white/20 hover:bg-white/25'
-      }
-      style={clinicShell ? { backgroundColor: theme.corPrimaria } : undefined}
+      className="bg-white/15 text-white border-white/20 hover:bg-white/25"
       onClick={atualizarPagina}
       disabled={atualizandoStatus || !data}
     >
@@ -473,11 +453,7 @@ export default function AssinaturaLojaPage() {
     <>
       <Badge
         variant={STATUS_BADGE[st] || 'secondary'}
-        className={
-          clinicShell
-            ? 'text-xs sm:text-sm gap-1'
-            : 'text-xs sm:text-sm gap-1 bg-white/20 text-white border-white/30'
-        }
+        className="text-xs sm:text-sm gap-1 bg-white/20 text-white border-white/30"
       >
         {STATUS_ICON[st] || <Clock className="w-4 h-4" />}
         {data.financeiro.status_pagamento}
@@ -487,25 +463,10 @@ export default function AssinaturaLojaPage() {
   ) : null;
 
   const historicoLista = (
-    <ClinicaBelezaPanel>
+    <AppPanel>
       <div className="p-3 sm:p-4">{renderHistorico()}</div>
-    </ClinicaBelezaPanel>
+    </AppPanel>
   );
-
-  if (clinicShell) {
-    return (
-      <>
-        <ClinicaBelezaStandardPageHeader
-          title="Assinatura"
-          subtitle={subtitle}
-          backHref={lojaBloqueada ? undefined : backHref}
-          showBack={!lojaBloqueada}
-          extraActions={headerActions}
-        />
-        <ClinicaBelezaPageContent>{historicoLista}</ClinicaBelezaPageContent>
-      </>
-    );
-  }
 
   return (
     <LojaThemedPageShell

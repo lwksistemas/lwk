@@ -11,8 +11,10 @@ class TenantAllowMigrateTest(SimpleTestCase):
         self.r = MultiTenantRouter()
 
     def test_apps_do_crm_podem_migrar_no_tenant(self):
-        for app in ("crm_vendas", "whatsapp", "nfse_integration", "stores", "auth"):
+        for app in ("crm_vendas", "whatsapp", "nfse_integration", "auth"):
             self.assertTrue(self.r.allow_migrate("loja_felix", app), app)
+        self.assertFalse(self.r.allow_migrate("loja_felix", "stores"))
+        self.assertFalse(self.r.allow_migrate("loja_felix", "products"))
 
     def test_clinica_beleza_pode_migrar_no_tenant(self):
         self.assertTrue(self.r.allow_migrate("loja_clinica", "clinica_beleza"))
@@ -29,6 +31,9 @@ class TenantAllowMigrateTest(SimpleTestCase):
         self.assertIn("clinica_beleza", permitidos)
         self.assertIn("crm_vendas", permitidos)
         self.assertIn("salao_cabeleireiro", permitidos)
+        self.assertIn("lwk_saude", permitidos)
+        self.assertNotIn("stores", permitidos)
+        self.assertNotIn("products", permitidos)
         self.assertNotIn("asaas_integration", permitidos)
 
     @patch("config.db_router._tipo_slug_para_db", return_value="crm-vendas")

@@ -54,7 +54,7 @@ def _reservar_lembrete(tipo: str, loja_id, appointment_id, timeout: int) -> str 
 def _enviar_lembrete_unico(tipo, loja_id, appointment_id, agendamento, config, timeout: int) -> bool:
     from django.core.cache import cache
 
-    from whatsapp.services import enviar_lembrete_agendamento
+    from clinica_beleza.confirmacao_whatsapp import enviar_lembrete_agendamento
 
     key = _reservar_lembrete(tipo, loja_id, appointment_id, timeout)
     if not key:
@@ -256,7 +256,7 @@ def send_cobrancas_pendentes_whatsapp():
     from superadmin.models import Loja
     from tenants.middleware import set_current_loja_id, set_current_tenant_db
     from whatsapp.models import WhatsAppLog
-    from whatsapp.services import enviar_cobranca_whatsapp
+    from clinica_beleza.confirmacao_whatsapp import enviar_cobranca_whatsapp
 
     hoje = timezone.localtime(timezone.now()).date()
     lojas = Loja.objects.filter(

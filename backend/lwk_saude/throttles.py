@@ -3,7 +3,7 @@ import hashlib
 
 from rest_framework.throttling import SimpleRateThrottle
 
-from clinica_beleza.throttles import _get_client_ip
+from core.client_ip import client_ip as _get_client_ip
 
 
 class PareamentoThrottle(SimpleRateThrottle):

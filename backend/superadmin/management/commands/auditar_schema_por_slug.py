@@ -104,7 +104,7 @@ class Command(BaseCommand):
             self.stdout.write(
                 self.style.WARNING(
                     "  ⚠ Slug de tipo não mapeado em TIPO_LOJA_EXTRA_APPS — "
-                    "só stores/products serão esperados além do vazio.",
+                    "só auth e contenttypes serão esperados além do vazio.",
                 ),
             )
 

@@ -19,6 +19,22 @@ def _loja_id_from_instance(instance_name: str) -> int | None:
     return loja_id_from_evolution_instance(instance_name)
 
 
+def _loja_usa_app(loja_id, app_label: str) -> bool:
+    """A mensagem recebida só entra no app dono daquela conta."""
+    if not loja_id:
+        return False
+    try:
+        from superadmin.models import Loja
+        from superadmin.services.database_schema_service import tipo_usa_app
+
+        loja = Loja.objects.using("default").select_related("tipo_loja").filter(id=loja_id).first()
+        slug = (loja.tipo_loja.slug if loja and loja.tipo_loja else "") or ""
+        return tipo_usa_app(slug, app_label)
+    except Exception:
+        logger.exception("Evolution webhook: tipo da loja %s", loja_id)
+        return False
+
+
 def _extract_phone_from_jid(jid: str) -> str:
     return re.sub(r"\D", "", (jid or "").split("@")[0])
 
@@ -257,6 +273,8 @@ class EvolutionWebhookView(View):
         if not button_id and not texto:
             logger.debug("Evolution webhook loja=%s: mensagem sem texto/botão. keys=%s", loja_id, list(message.keys()) if message else list(data.keys()))
             return
+        if not _loja_usa_app(loja_id, "clinica_beleza"):
+            return
         from clinica_beleza.agenda_confirmacao_service import processar_resposta_whatsapp
         try:
             result = processar_resposta_whatsapp(loja_id, recebida, texto=texto, button_id=button_id)
@@ -292,7 +310,7 @@ class EvolutionWebhookView(View):
             return
 
         if event_name == "messages.update":
-            if loja_id and isinstance(event.get("data"), dict):
+            if loja_id and isinstance(event.get("data"), dict) and _loja_usa_app(loja_id, "lwk_saude"):
                 try:
                     from lwk_saude.entrega_service import status_whatsapp
 

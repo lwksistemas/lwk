@@ -17,12 +17,13 @@ def _apps_permitidos_schema_loja() -> frozenset[str]:
     recria tabelas legado (asaas, admin, token_blacklist) depois do
     «Limpar legado».
     """
-    from superadmin.services.database_schema_service import TIPO_LOJA_EXTRA_APPS
+    from superadmin.services.database_schema_service import APPS_BASE_LOJA, TIPO_LOJA_EXTRA_APPS
 
-    apps = {"contenttypes", "auth", "stores", "products"}
+    apps = set(APPS_BASE_LOJA)
     for extra in TIPO_LOJA_EXTRA_APPS.values():
         apps.update(extra)
-    apps.update(MultiTenantRouter.loja_apps)
+    # stores/products continuam no roteador para não cair no banco public, mas não criam tabela.
+    apps.update(MultiTenantRouter.loja_apps - {"stores", "products"})
     return frozenset(apps)
 
 

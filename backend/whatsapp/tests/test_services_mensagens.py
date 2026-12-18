@@ -5,15 +5,17 @@ from unittest.mock import MagicMock, patch
 from django.test import SimpleTestCase
 
 from whatsapp.models import WhatsAppConfig
-from whatsapp.services import (
-    _evolution_ready,
-    _normalize_phone,
+from clinica_beleza.confirmacao_whatsapp import (
     _render_mensagem_template,
-    _resolve_whatsapp_credentials,
-    _send_whatsapp_meta,
     msg_cobranca,
     msg_confirmacao,
     msg_lembrete,
+)
+from whatsapp.services import (
+    _evolution_ready,
+    _normalize_phone,
+    _resolve_whatsapp_credentials,
+    _send_whatsapp_meta,
 )
 
 

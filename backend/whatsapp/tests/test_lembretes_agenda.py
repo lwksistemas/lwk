@@ -5,7 +5,7 @@ from unittest.mock import patch
 
 from django.test import SimpleTestCase
 
-from whatsapp.services import enviar_lembrete_agendamento
+from clinica_beleza.confirmacao_whatsapp import enviar_lembrete_agendamento
 from whatsapp.tasks import (
     _JANELA_2H_ANTES,
     _JANELA_2H_DEPOIS,
@@ -33,7 +33,7 @@ class TelefonePacienteLembreteTest(SimpleTestCase):
         self.assertFalse(_paciente_aceita_whatsapp(patient))
 
     @patch("whatsapp.services.send_whatsapp", return_value=(True, None))
-    @patch("whatsapp.services.msg_lembrete", return_value="Lembrete")
+    @patch("clinica_beleza.confirmacao_whatsapp.msg_lembrete", return_value="Lembrete")
     def test_enviar_lembrete_usa_campo_telefone(self, _msg, mock_send):
         agendamento = SimpleNamespace(
             patient=SimpleNamespace(phone=None, telefone="16997438862"),

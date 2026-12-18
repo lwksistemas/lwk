@@ -4,7 +4,7 @@ from unittest.mock import MagicMock, patch
 from django.test import SimpleTestCase
 
 from whatsapp.connection_service import _ensure_evolution_webhook, _invalidate_evolution_webhook_cache
-from whatsapp.services import enviar_confirmacao_agendamento
+from clinica_beleza.confirmacao_whatsapp import enviar_confirmacao_agendamento
 from whatsapp.sync_context import whatsapp_sync_only
 
 
@@ -24,7 +24,7 @@ class EvolutionWebhookCacheTest(SimpleTestCase):
 
 class EnviarConfirmacaoAgendamentoTest(SimpleTestCase):
     @patch("whatsapp.services.send_whatsapp")
-    @patch("whatsapp.services.msg_confirmacao", return_value="Olá Cliente 😊\n\n🔗 https://link")
+    @patch("clinica_beleza.confirmacao_whatsapp.msg_confirmacao", return_value="Olá Cliente 😊\n\n🔗 https://link")
     @patch("clinica_beleza.agenda_confirmacao_service.url_confirmacao_frontend", return_value="https://lwksistemas.com.br/confirmar/x")
     @patch("clinica_beleza.agenda_confirmacao_service.gerar_token_confirmacao", return_value="tok-front")
     def test_envia_mensagem_original_sincrona(self, _tok, _url, _msg, mock_send):

@@ -1,4 +1,4 @@
-"""Busca tomador da NFS-e por CPF/CNPJ (CRM Clientes/Leads + NFS-e emitidas)."""
+"""Busca o tomador na nota já emitida. O cadastro fica no app da conta."""
 import re
 from typing import Any
 
@@ -86,52 +86,6 @@ def _tomador_payload(
     }
 
 
-def _payload_from_conta(conta, digits: str = "") -> dict[str, Any]:
-    cpf_cnpj = conta.cnpj or ""
-    if not somente_digitos_documento(cpf_cnpj) and digits:
-        cpf_cnpj = formatar_cnpj(digits) if len(digits) == 14 else digits
-    return _tomador_payload(
-        fonte="conta",
-        conta_id=conta.id,
-        cpf_cnpj=cpf_cnpj,
-        nome=conta.razao_social or conta.nome,
-        email=conta.email or "",
-        logradouro=conta.logradouro or "",
-        numero=conta.numero or "",
-        complemento=conta.complemento or "",
-        bairro=conta.bairro or "",
-        cidade=conta.cidade or "",
-        uf=conta.uf or "",
-        cep=conta.cep or "",
-        nfse_atividade_padrao=getattr(conta, "nfse_atividade_padrao", "") or "",
-    )
-
-
-def _payload_from_lead(lead, digits: str = "") -> dict[str, Any]:
-    """Preferência: conta vinculada (Clientes) se o CNPJ bate ou lead sem documento próprio."""
-    if lead.conta_id and lead.conta:
-        conta = lead.conta
-        if _digitos_equivalentes(conta.cnpj, digits) or not somente_digitos_documento(lead.cpf_cnpj):
-            return _payload_from_conta(conta, digits)
-
-    cpf_cnpj = lead.cpf_cnpj or ""
-    if not somente_digitos_documento(cpf_cnpj) and digits:
-        cpf_cnpj = formatar_cnpj(digits) if len(digits) == 14 else digits
-    return _tomador_payload(
-        fonte="lead",
-        cpf_cnpj=cpf_cnpj,
-        nome=lead.empresa or lead.nome,
-        email=lead.email or "",
-        logradouro=lead.logradouro or "",
-        numero=lead.numero or "",
-        complemento=lead.complemento or "",
-        bairro=lead.bairro or "",
-        cidade=lead.cidade or "",
-        uf=lead.uf or "",
-        cep=lead.cep or "",
-    )
-
-
 def _payload_from_nfse(nf, digits: str) -> dict[str, Any]:
     cpf_cnpj = nf.tomador_cpf_cnpj or ""
     if not somente_digitos_documento(cpf_cnpj):
@@ -142,42 +96,6 @@ def _payload_from_nfse(nf, digits: str) -> dict[str, Any]:
         nome=nf.tomador_nome or "",
         email=nf.tomador_email or "",
     )
-
-
-def _buscar_conta_crm(loja_id: int, digits: str):
-    """Varre todas as contas (Clientes) da loja — mesma base de /crm-vendas/contas/."""
-    try:
-        from crm_vendas.models import Conta
-    except Exception:
-        return None
-
-    try:
-        qs = Conta.objects.filter(loja_id=loja_id)
-        for conta in qs.iterator():
-            if _digitos_equivalentes(conta.cnpj, digits):
-                return conta
-    except Exception:
-        return None
-    return None
-
-
-def _buscar_lead_crm(loja_id: int, digits: str):
-    """Varre leads e contas vinculadas — mesma base de /crm-vendas/leads/."""
-    try:
-        from crm_vendas.models import Lead
-    except Exception:
-        return None
-
-    try:
-        qs = Lead.objects.filter(loja_id=loja_id).select_related("conta")
-        for lead in qs.iterator():
-            if _digitos_equivalentes(lead.cpf_cnpj, digits):
-                return lead
-            if lead.conta_id and lead.conta and _digitos_equivalentes(lead.conta.cnpj, digits):
-                return lead
-    except Exception:
-        return None
-    return None
 
 
 def _buscar_nfse_por_documento(loja_id: int, digits: str):
@@ -207,44 +125,6 @@ def _buscar_nfse_por_documento(loja_id: int, digits: str):
     return None
 
 
-def _payload_from_paciente(patient, digits: str) -> dict[str, Any]:
-    cpf = patient.cpf or ""
-    if not somente_digitos_documento(cpf) and digits:
-        cpf = digits
-    endereco = (getattr(patient, "endereco", None) or getattr(patient, "address", None) or "") or ""
-    return _tomador_payload(
-        fonte="paciente",
-        cpf_cnpj=cpf,
-        nome=patient.nome or "",
-        email=patient.email or "",
-        logradouro=str(endereco).strip() or "",
-        numero="S/N",
-        cidade=(getattr(patient, "cidade", None) or "") or "",
-        uf=(getattr(patient, "estado", None) or getattr(patient, "uf", None) or "") or "",
-    )
-
-
-def _buscar_paciente_clinica(loja_id: int, digits: str):
-    """Busca paciente da Clínica da Beleza pelo CPF (schema tenant).
-
-    Em lojas só CRM a tabela Patient pode não existir — engole o erro.
-    """
-    try:
-        from clinica_beleza.models import Patient
-    except Exception:
-        return None
-
-    try:
-        qs = Patient.objects.filter(loja_id=loja_id, is_active=True)
-        for patient in qs.iterator():
-            if _digitos_equivalentes(getattr(patient, "cpf", None), digits):
-                return patient
-    except Exception:
-        # Schema CRM sem tabelas da clínica, migration pendente, etc.
-        return None
-    return None
-
-
 def _loja_emite_nota_da_clinica(loja_id: int) -> bool:
     """Clínica da beleza e salão usam o cadastro de paciente, não o cliente do CRM."""
     try:
@@ -271,17 +151,15 @@ def buscar_tomador_nfse_loja(loja_id: int, documento: str) -> dict[str, Any] | N
         return None
 
     if _loja_emite_nota_da_clinica(loja_id):
-        paciente = _buscar_paciente_clinica(loja_id, digits)
-        if paciente:
-            return _payload_from_paciente(paciente, digits)
-    else:
-        conta = _buscar_conta_crm(loja_id, digits)
-        if conta:
-            return _payload_from_conta(conta, digits)
+        from clinica_beleza.nfse_tomador import buscar as buscar_paciente
 
-        lead = _buscar_lead_crm(loja_id, digits)
-        if lead:
-            return _payload_from_lead(lead, digits)
+        achado = buscar_paciente(loja_id, digits)
+    else:
+        from crm_vendas.nfse_tomador import buscar as buscar_cliente
+
+        achado = buscar_cliente(loja_id, digits)
+    if achado:
+        return achado
 
     nf = _buscar_nfse_por_documento(loja_id, digits)
     if nf:

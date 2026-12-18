@@ -36,9 +36,9 @@ from superadmin.services.database_schema_service import TIPO_LOJA_EXTRA_APPS
 
 def _tipos_loja_para_app(app_label: str) -> list[str]:
     """Retorna slugs de tipo_loja que incluem o app_label dado."""
-    # stores e products existem em TODOS os tipos
+    # Catálogo antigo: nenhum tipo cria essas tabelas.
     if app_label in ("stores", "products"):
-        return []  # vazio = todos
+        return ["__nenhum__"]
     resultado = []
     for tipo_slug, apps in TIPO_LOJA_EXTRA_APPS.items():
         if app_label in apps:

@@ -176,7 +176,7 @@ def liberar_envio(appointment_id: int, regra_dias: int, *, modulo: str = MODULO_
 
 def enviar_confirmacao_da_regra(agendamento, regra_dias: int, *, config, user=None) -> bool:
     """Envia o link se a regra ainda não foi disparada para este agendamento."""
-    from .services import enviar_confirmacao_agendamento
+    from clinica_beleza.confirmacao_whatsapp import enviar_confirmacao_agendamento
 
     ap_id = getattr(agendamento, "id", None)
     if not ap_id:

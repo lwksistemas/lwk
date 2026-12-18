@@ -680,7 +680,7 @@ class CelularMedicoesView(_CelularAutenticadoView):
                 modelo=dados.get("modelo"),
             )
             resultado["posicoes"] = receber_posicoes(dispositivo, dados.get("localizacoes"))
-            from .area_service import config_relogio, precisa_posicao, precisao_insuficiente_agora
+            from .area_service import config_relogio, pedir_se_incerta, precisa_posicao
             from .localizacao_service import ultima
 
             pessoa = dispositivo.pessoa
@@ -692,8 +692,8 @@ class CelularMedicoesView(_CelularAutenticadoView):
                 loja = loja_saude_por_slug(request.headers.get("X-Lwk-Loja") or "")
                 if loja is not None:
                     posicao_recebida(loja, pessoa)
-                # Posição em dúvida para alguma área (perto do limite ou imprecisa): pede outra na hora.
-                if not pedir and precisao_insuficiente_agora(pessoa, ultima(pessoa)):
+                # Posição em dúvida: pede outra, no máximo uma vez a cada 5 minutos.
+                if not pedir and pedir_se_incerta(pessoa, ultima(pessoa)):
                     pedir = "precisao_insuficiente"
             # Configuração de localização (frequência, áreas, reforço): o relógio aplica e confirma a versão.
             if pessoa.localizacao_ativa:

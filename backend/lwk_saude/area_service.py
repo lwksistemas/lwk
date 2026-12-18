@@ -317,7 +317,7 @@ def precisa_posicao(pessoa) -> str:
 
 
 def precisao_insuficiente_agora(pessoa, pos) -> bool:
-    """Rápido, na chegada da posição: está em dúvida para alguma área vigente? (pede outra na hora)."""
+    """Rápido, na chegada da posição: está em dúvida para alguma área vigente?"""
     from .localizacao_service import distancia_m
 
     if pos is None or pos.precisao_m is None:
@@ -329,6 +329,25 @@ def precisao_insuficiente_agora(pessoa, pos) -> bool:
         if not (d - pos.precisao_m > a.raio_m) and not (d <= a.raio_m and pos.precisao_m <= a.raio_m / 2):
             return True
     return False
+
+
+# Uma posição em dúvida pede outra leitura. Sem esta espera, o relógio manda de novo na hora
+# e o ciclo enche o limite de envios: a posição seguinte é recusada e o contato não é avisado.
+ESPERA_POSICAO_INCERTA = 5 * 60
+
+
+def pedir_se_incerta(pessoa, pos) -> bool:
+    """True no máximo uma vez a cada 5 minutos, mesmo que a dúvida continue."""
+    if not precisao_insuficiente_agora(pessoa, pos):
+        return False
+    chave = f"lwk_saude:pedir_incerta:{pessoa.loja_id}:{pessoa.id}"
+    try:
+        if cache.get(chave):
+            return False
+        cache.set(chave, 1, ESPERA_POSICAO_INCERTA)
+    except Exception:
+        return False
+    return True
 
 
 # --- Acompanhamento reforçado ------------------------------------------------------------------

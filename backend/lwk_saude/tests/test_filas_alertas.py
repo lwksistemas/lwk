@@ -1142,3 +1142,21 @@ class SaidaAtrasadaEParadaTests(SimpleTestCase):
         atual.alerta.contexto = {}
         atual.alerta.pessoa.fora_da_area_desde = None
         self.assertIn("já tinha voltado", es._situacao_resolvida(atual))
+
+
+@override_settings(CACHES=CACHE)
+class PedirPosicaoIncertaTests(SimpleTestCase):
+    def test_duvida_pede_outra_posicao_so_uma_vez(self):
+        from django.core.cache import cache
+
+        from lwk_saude import area_service as ar
+
+        cache.clear()
+        pessoa = SimpleNamespace(id=1, loja_id=19)
+        pos = SimpleNamespace(precisao_m=80)
+        with patch.object(ar, "precisao_insuficiente_agora", return_value=True):
+            self.assertTrue(ar.pedir_se_incerta(pessoa, pos))
+            self.assertFalse(ar.pedir_se_incerta(pessoa, pos))
+        outra = SimpleNamespace(id=2, loja_id=19)
+        with patch.object(ar, "precisao_insuficiente_agora", return_value=False):
+            self.assertFalse(ar.pedir_se_incerta(outra, pos))

@@ -39,6 +39,7 @@ export interface ProfissionalFormState {
   data_nascimento: string;
   sexo: string;
   criar_acesso: boolean;
+  pode_alterar_valor_procedimento: boolean;
   perfil: PerfilAcesso;
   username: string;
   login_username: string;
@@ -80,6 +81,7 @@ export const DEFAULT_PROFISSIONAL_FORM: ProfissionalFormState = {
   data_nascimento: "",
   sexo: "",
   criar_acesso: false,
+  pode_alterar_valor_procedimento: false,
   perfil: "profissional",
   username: "",
   login_username: "",

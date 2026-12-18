@@ -95,7 +95,7 @@ _OWNER_PROFESSIONAL_EDITABLE_FIELDS = frozenset({
     "especialidade", "telefone", "email",
     "cpf", "data_nascimento", "sexo",
     "nome", "specialty", "name", "phone",
-    "registro", "uf", "is_profissional",
+    "registro", "uf", "is_profissional", "pode_alterar_valor_procedimento",
     "is_active", "active", "foto_url",
 })
 
@@ -128,6 +128,11 @@ def _map_professional_data(raw_data):
 
     if "is_profissional" in data and isinstance(data["is_profissional"], str):
         data["is_profissional"] = data["is_profissional"].strip().lower() in ("1", "true", "yes", "on")
+
+    if "pode_alterar_valor_procedimento" in data and isinstance(data["pode_alterar_valor_procedimento"], str):
+        data["pode_alterar_valor_procedimento"] = data["pode_alterar_valor_procedimento"].strip().lower() in (
+            "1", "true", "yes", "on",
+        )
 
     for key in ("criar_acesso", "perfil"):
         data.pop(key, None)

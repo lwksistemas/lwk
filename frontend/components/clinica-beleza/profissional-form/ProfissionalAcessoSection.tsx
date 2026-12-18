@@ -1,6 +1,31 @@
 import { suggestUsernameFromName } from "./profissional-form-utils";
 import { INPUT_CLASS, LABEL_CLASS, type ProfissionalFormState } from "./profissional-form-types";
 
+function LiberacaoValorProcedimento({
+  form,
+  onFieldChange,
+}: {
+  form: ProfissionalFormState;
+  onFieldChange: (field: keyof ProfissionalFormState, value: string | boolean) => void;
+}) {
+  return (
+    <label className="flex items-start gap-2 cursor-pointer">
+      <input
+        type="checkbox"
+        checked={form.pode_alterar_valor_procedimento}
+        onChange={(e) => onFieldChange("pode_alterar_valor_procedimento", e.target.checked)}
+        className="mt-0.5 rounded border-gray-300 dark:border-neutral-600 text-purple-600"
+      />
+      <span className="text-sm text-gray-700 dark:text-gray-300">
+        Pode alterar o valor do procedimento no recebimento
+        <span className="block text-xs text-gray-500">
+          Vale para o perfil Administrador. Desmarcado, o valor permanece o cadastrado.
+        </span>
+      </span>
+    </label>
+  );
+}
+
 interface ProfissionalAcessoSectionProps {
   form: ProfissionalFormState;
   onFieldChange: (field: keyof ProfissionalFormState, value: string | boolean) => void;
@@ -14,6 +39,7 @@ export function ProfissionalAcessoSection({ form, onFieldChange }: ProfissionalA
         <p className="text-sm text-gray-700 dark:text-gray-300">
           Este profissional já entra com o usuário <strong>{form.login_username}</strong>.
         </p>
+        <LiberacaoValorProcedimento form={form} onFieldChange={onFieldChange} />
       </section>
     );
   }
@@ -35,6 +61,7 @@ export function ProfissionalAcessoSection({ form, onFieldChange }: ProfissionalA
           <option value="estoque">Estoque</option>
         </select>
       </div>
+      <LiberacaoValorProcedimento form={form} onFieldChange={onFieldChange} />
       <label className="flex items-center gap-2 cursor-pointer">
         <input
           type="checkbox"

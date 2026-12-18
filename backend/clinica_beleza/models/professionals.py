@@ -67,6 +67,11 @@ class Professional(ProfissionalBase):
         verbose_name="É profissional",
         help_text="Se False, é apenas administrador (não aparece na agenda nem recebe agendamentos).",
     )
+    pode_alterar_valor_procedimento = models.BooleanField(
+        default=False,
+        verbose_name="Pode alterar o valor do procedimento",
+        help_text="Se marcado, o administrador pode mudar o valor do procedimento ao receber o pagamento.",
+    )
     foto_url = models.URLField(
         blank=True,
         default="",

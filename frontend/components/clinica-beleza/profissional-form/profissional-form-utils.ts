@@ -36,6 +36,7 @@ export type ProfissionalApiRow = {
   sexo?: string;
   foto_url?: string;
   login_username?: string;
+  pode_alterar_valor_procedimento?: boolean;
 };
 
 export function mapProfissionalFormFromApi(prof: ProfissionalApiRow): ProfissionalFormState {
@@ -53,6 +54,7 @@ export function mapProfissionalFormFromApi(prof: ProfissionalApiRow): Profission
     sexo: prof.sexo || "",
     foto_url: prof.foto_url || "",
     login_username: prof.login_username || "",
+    pode_alterar_valor_procedimento: Boolean(prof.pode_alterar_valor_procedimento),
   };
 }
 
@@ -182,6 +184,7 @@ export function buildProfissionalSaveBody(
     sexo: form.sexo || null,
     foto_url: form.foto_url.trim() || "",
     active: true,
+    pode_alterar_valor_procedimento: form.pode_alterar_valor_procedimento,
   };
   if (form.criar_acesso && !form.login_username) {
     body.criar_acesso = true;

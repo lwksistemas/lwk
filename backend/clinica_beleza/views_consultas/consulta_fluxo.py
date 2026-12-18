@@ -14,7 +14,7 @@ from ..consulta_service import (
     trocar_profissional_consulta,
 )
 from ..models import Consulta, ProcedureProtocol, Professional
-from ..permissions import CLINICA_CLINICAL, CLINICA_CONSULTA_OPERACIONAL, CLINICA_FINANCEIRO, IsClinicaAdmin
+from ..permissions import CLINICA_CLINICAL, CLINICA_CONSULTA_OPERACIONAL, CLINICA_FINANCEIRO
 from ..serializers import ConsultaSerializer
 from .helpers import get_consulta_or_404
 
@@ -126,11 +126,16 @@ class ConsultaReceberView(APIView):
         desconto = request.data.get("desconto")
         entradas = request.data.get("entradas")
         valor_procedimentos = request.data.get("valor_procedimentos")
-        if valor_procedimentos not in (None, "") and not IsClinicaAdmin().has_permission(request, self):
-            return Response(
-                {"error": "Apenas o administrador pode alterar o valor do procedimento."},
-                status=status.HTTP_403_FORBIDDEN,
-            )
+        if valor_procedimentos not in (None, ""):
+            from tenants.middleware import get_current_loja_id
+
+            from ..permissions import usuario_pode_alterar_valor_procedimento
+
+            if not usuario_pode_alterar_valor_procedimento(request.user, get_current_loja_id()):
+                return Response(
+                    {"error": "A alteração do valor do procedimento não está liberada para este usuário."},
+                    status=status.HTTP_403_FORBIDDEN,
+                )
 
         forma = str(request.data.get("forma_cobranca") or "").strip()
         try:

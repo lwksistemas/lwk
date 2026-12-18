@@ -132,7 +132,7 @@ export function ModalReceberConsulta({
       .get()
       .then((me) => {
         if (!ativo) return;
-        setPodeEditarValorProc(Boolean(me.is_administrador));
+        setPodeEditarValorProc(Boolean(me.pode_alterar_valor_procedimento));
       })
       .catch(() => {
         if (ativo) setPodeEditarValorProc(false);

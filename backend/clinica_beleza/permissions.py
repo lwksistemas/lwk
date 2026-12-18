@@ -253,6 +253,38 @@ CAMPOS_FINANCEIROS_CONSULTA = (
 )
 
 
+def usuario_pode_alterar_valor_procedimento(user, loja_id) -> bool:
+    """Administrador da loja com a liberação marcada no próprio cadastro de profissional."""
+    if not user or not getattr(user, "is_authenticated", True) or not loja_id:
+        return False
+    if getattr(user, "is_superuser", False):
+        administrador = True
+    else:
+        loja = Loja.objects.filter(pk=loja_id).only("owner_id").first()
+        administrador = bool(loja and loja.owner_id == user.id)
+        if not administrador:
+            administrador = ProfissionalUsuario.objects.filter(
+                user_id=user.id,
+                loja_id=loja_id,
+                perfil=ProfissionalUsuario.PERFIL_ADMINISTRADOR,
+            ).exists()
+    if not administrador:
+        return False
+    from .models import Professional
+
+    professional_id = (
+        ProfissionalUsuario.objects.filter(user_id=user.id, loja_id=loja_id)
+        .values_list("professional_id", flat=True)
+        .first()
+    )
+    if not professional_id:
+        return False
+    return Professional.objects.filter(
+        pk=professional_id,
+        pode_alterar_valor_procedimento=True,
+    ).exists()
+
+
 def is_clinica_admin(request) -> bool:
     """True se o usuário é superuser, owner da loja ou perfil administrador.
 

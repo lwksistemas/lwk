@@ -289,22 +289,52 @@ class ConsultaReceberIntegrationTests(ClinicaBelezaIntegrationTestCase):
         client.credentials(HTTP_AUTHORIZATION=f"Bearer {token}", HTTP_X_SESSION_ID=sid)
         return client
 
-    def test_admin_pode_alterar_valor_procedimento(self):
+    def test_admin_so_altera_valor_procedimento_com_a_liberacao_no_cadastro(self):
         consulta = self._consulta_com_procedimento()
         client = self.api_client_as_owner()
+        payload = {
+            "payment_method": "CASH",
+            "amount": "80",
+            "mark_as_paid": True,
+            "valor_procedimentos": "80",
+        }
+        sem_liberacao = client.post(
+            f"/api/clinica-beleza/consultas/{consulta.id}/receber/",
+            payload,
+            format="json",
+            **self.tenant_headers(),
+        )
+        self.assertEqual(sem_liberacao.status_code, 403, sem_liberacao.content)
+        linha = AppointmentProcedure.objects.get(appointment=consulta.appointment)
+        self.assertEqual(linha.valor, Decimal("150.00"))
+
+        profissional = consulta.professional
+        ProfissionalUsuario.objects.create(
+            user=self.owner,
+            loja=self.loja,
+            professional_id=profissional.id,
+            perfil=ProfissionalUsuario.PERFIL_ADMINISTRADOR,
+        )
+        ainda = client.post(
+            f"/api/clinica-beleza/consultas/{consulta.id}/receber/",
+            payload,
+            format="json",
+            **self.tenant_headers(),
+        )
+        self.assertEqual(ainda.status_code, 403, ainda.content)
+        linha.refresh_from_db()
+        self.assertEqual(linha.valor, Decimal("150.00"))
+
+        profissional.pode_alterar_valor_procedimento = True
+        profissional.save(update_fields=["pode_alterar_valor_procedimento"])
         response = client.post(
             f"/api/clinica-beleza/consultas/{consulta.id}/receber/",
-            {
-                "payment_method": "CASH",
-                "amount": "80",
-                "mark_as_paid": True,
-                "valor_procedimentos": "80",
-            },
+            payload,
             format="json",
             **self.tenant_headers(),
         )
         self.assertEqual(response.status_code, 201, response.content)
-        linha = AppointmentProcedure.objects.get(appointment=consulta.appointment)
+        linha.refresh_from_db()
         self.assertEqual(linha.valor, Decimal("80.00"))
         self.assertEqual(response.json()["consulta"]["valor_procedimentos"], 80.0)
         payment = Payment.objects.get(appointment=consulta.appointment)
@@ -313,6 +343,8 @@ class ConsultaReceberIntegrationTests(ClinicaBelezaIntegrationTestCase):
     def test_profissional_nao_pode_alterar_valor_procedimento(self):
         consulta = self._consulta_com_procedimento()
         user = User.objects.create_user("prof-receber@t.com", "prof-receber@t.com", "pass12345")
+        consulta.professional.pode_alterar_valor_procedimento = True
+        consulta.professional.save(update_fields=["pode_alterar_valor_procedimento"])
         ProfissionalUsuario.objects.create(
             user=user,
             loja=self.loja,

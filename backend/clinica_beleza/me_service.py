@@ -108,4 +108,11 @@ def build_me_payload(user, loja_id: int | None) -> dict:
         "pode_importar_backup": pode_importar_backup,
         "pode_unificar_cadastros": unificacao["pode_unificar"],
         "pode_reverter_unificacao": unificacao["pode_reverter"],
+        "pode_alterar_valor_procedimento": _pode_alterar_valor_procedimento(user, loja_id),
     }
+
+
+def _pode_alterar_valor_procedimento(user, loja_id) -> bool:
+    from .permissions import usuario_pode_alterar_valor_procedimento
+
+    return usuario_pode_alterar_valor_procedimento(user, loja_id)

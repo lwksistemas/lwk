@@ -19,6 +19,7 @@ export const meApi = {
       pode_ver_financeiro?: boolean;
       pode_unificar_cadastros?: boolean;
       pode_reverter_unificacao?: boolean;
+      pode_alterar_valor_procedimento?: boolean;
     }>("/me/"),
 };
 

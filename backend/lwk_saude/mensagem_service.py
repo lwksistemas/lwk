@@ -465,7 +465,7 @@ def construir(pessoa, tipo: str, valor: str = "", medido_em=None, conta: str = "
 
     _informar_atraso(m, tipo, medido_em, x)
     # Localização só onde é relevante: queda e área segura.
-    if tipo in ("queda", "queda_atrasada", "queda_historica", "queda_local", "fora_area", "parou_fora"):
+    if tipo in ("queda", "queda_atrasada", "queda_historica", "queda_local", "fora_area", "parou_fora", "teste"):
         m.endereco, m.mapa = endereco or x.get("endereco", ""), mapa or x.get("mapa", "")
         if not (m.endereco or m.mapa) and tipo in ("queda", "queda_atrasada", "queda_historica"):
             # Sem posição: diz claramente (não deixa a família supor um local).
@@ -498,13 +498,15 @@ def construir(pessoa, tipo: str, valor: str = "", medido_em=None, conta: str = "
                     m.campos_local.append(("Atenção", AVISO_ANTERIOR))
             if x.get("precisao_m") is not None:
                 m.campos_local.append(("Precisão estimada", f"cerca de {int(round(float(x['precisao_m'])))} m"))
-            else:
+            elif tipo != "teste":
                 m.campos_local.append(("Precisão estimada", "não informada pelo dispositivo"))
             if not m.endereco and x.get("latitude") is not None and x.get("longitude") is not None:
                 # Endereço ainda não identificado: as coordenadas vão no texto (o alerta não espera o endereço).
                 m.campos_local.append(("Coordenadas", f"{x['latitude']:.6f}, {x['longitude']:.6f}"))
             if x.get("aparelho_local"):
                 m.campos_local.append(("Dispositivo da localização", x["aparelho_local"]))
+    if tipo == "teste" and not m.mapa:
+        m.campos.append(("Localização", "nenhuma posição recebida do relógio"))
     if x.get("contato"):
         m.saudacao = f"Olá, {x['contato']}!"
     if x.get("teste"):

@@ -1018,6 +1018,22 @@ class MensagemSaidaAreaTests(SimpleTestCase):
         self.assertIn("parou_fora", PRIORITARIOS)
         self.assertEqual(grupo_prazo("parou_fora"), "seguranca")
 
+    def test_teste_leva_o_link_da_posicao(self):
+        from lwk_saude.mensagem_service import construir, texto_whatsapp
+
+        m = construir(SimpleNamespace(id=1, nome="P"), "teste", extra={
+            "contato": "Ana", "teste": True,
+            "mapa": "https://www.google.com/maps/search/?api=1&query=-21.100000,-48.200000",
+            "endereco": "Rua do teste", "precisao_m": 12,
+            "latitude": -21.1, "longitude": -48.2,
+        })
+        wa = texto_whatsapp(m)
+        self.assertIn("[TESTE]", wa)
+        self.assertIn("Visualizar no mapa", wa)
+        self.assertIn("google.com/maps", wa)
+        self.assertIn("Rua do teste", wa)
+        self.assertIn("não existe ocorrência real", wa.lower())
+
     def test_saida_e_prioritaria_depois_da_saude(self):
         from lwk_saude.entrega_service import CRITICOS, PRIORITARIOS, grupo_prazo
 

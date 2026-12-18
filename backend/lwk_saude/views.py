@@ -445,7 +445,14 @@ class ContatoTesteView(GetObjectMixin, _DonoView):
             por_email=bool(contato.email) and canal in ("email", "ambos"),
         )
         loja = contexto_saude(request)
-        m = construir(pessoa, "teste", conta=loja.nome, extra={"contato": contato.nome})
+        from .localizacao_service import extra_ultima_posicao
+
+        pessoa = (
+            PessoaMonitorada.objects.filter(destinos__contato=contato, ativo=True).first()
+            or pessoa
+        )
+        extra = {"contato": contato.nome, "teste": True, **extra_ultima_posicao(pessoa)}
+        m = construir(pessoa, "teste", conta=loja.nome, extra=extra)
         envios = entregar(loja, [destino], texto_whatsapp(m), assunto(m, pessoa.nome), html_email(m))
         return Response({"envios": envios})
 

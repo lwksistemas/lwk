@@ -123,6 +123,16 @@ def dados_posicao(pos: Localizacao, referencia, buscar_endereco: bool = False) -
     }
 
 
+def extra_ultima_posicao(pessoa) -> dict:
+    """Última posição para a mensagem de teste: mapa, endereço e precisão. Vazio se não houver."""
+    if not getattr(pessoa, "pk", None) or not getattr(pessoa, "localizacao_ativa", False):
+        return {}
+    pos = ultima(pessoa)
+    if pos is None:
+        return {}
+    return dados_posicao(pos, timezone.now(), buscar_endereco=True)
+
+
 def ultima_posicao_texto(pessoa) -> str:
     """Para o alerta de queda: onde estava (se autorizado e recente)."""
     if not pessoa.localizacao_ativa:

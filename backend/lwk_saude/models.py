@@ -251,6 +251,7 @@ TIPOS_ALERTA = (
     # Localização
     ("fora_area", "Saída da área segura"),
     ("parou_fora", "Parada fora da área segura"),
+    ("trajeto_fora", "Localização no trajeto"),
     ("voltou_area", "Retorno à área segura"),
     ("sem_localizacao", "Localização indisponível"),
     ("localizacao_ok", "Localização restabelecida"),

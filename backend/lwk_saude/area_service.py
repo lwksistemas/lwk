@@ -180,8 +180,12 @@ def verificar(pessoa, agora) -> list[tuple]:
                 extra["reforco_ate"] = pessoa.reforco_ate
     candidatos += saidas_atrasadas(pessoa, agora)
     candidatos += parada_fora(pessoa, pos, agora)
+    candidatos += trajeto_fora(pessoa, pos, agora, {c[0] for c in candidatos})
     return candidatos
 
+
+# No trajeto, um link novo a cada 5 minutos se a pessoa se deslocou. Parada no mesmo ponto não repete.
+TRAJETO_CADA = timedelta(minutes=5)
 
 # Permanência fora da área: dois horários diferentes, perto um do outro, por este tempo.
 PARADA_RAIO_M = 100
@@ -293,6 +297,38 @@ def parada_fora(pessoa, pos, agora) -> list[tuple]:
     extra["endereco"] = endereco_da_posicao(pos.latitude, pos.longitude) or extra.get("endereco") or ""
     extra["parado_min"] = max(1, round((grupo[0].momento - grupo[-1].momento).total_seconds() / 60))
     return [("parou_fora", area.nome, pos.momento, pos.recebido_em, extra)]
+
+
+def trajeto_fora(pessoa, pos, agora, ja_nesta_rodada: set) -> list[tuple]:
+    """Enquanto está fora, manda o link de 5 em 5 minutos se o ponto mudou. O mesmo lugar não repete."""
+    if pessoa.area_estado != "fora" or not getattr(pessoa, "fora_da_area_desde", None) or pos is None:
+        return []
+    if pos.momento < pessoa.fora_da_area_desde or ja_nesta_rodada & {"fora_area", "parou_fora"}:
+        return []
+    from .localizacao_service import distancia_m
+    from .models import AlertaEnviado
+
+    areas = [a for a in AreaSegura.objects.filter(pessoa=pessoa, ativo=True) if vigente(a, pos.momento)]
+    achado = _fora_com_certeza(pos, areas)
+    if achado is None:
+        return []
+    ultimo = (
+        AlertaEnviado.objects.filter(
+            pessoa=pessoa,
+            tipo__in=("fora_area", "parou_fora", "trajeto_fora"),
+            medido_em__gte=pessoa.fora_da_area_desde,
+        )
+        .order_by("-medido_em")
+        .first()
+    )
+    if ultimo is None or pos.momento - ultimo.medido_em < TRAJETO_CADA:
+        return []
+    loc = (ultimo.contexto or {}).get("localizacao") or {}
+    lat, lon = loc.get("latitude"), loc.get("longitude")
+    if lat is not None and lon is not None and distancia_m(lat, lon, pos.latitude, pos.longitude) <= PARADA_RAIO_M:
+        return []
+    d, area = achado
+    return [("trajeto_fora", area.nome, pos.momento, pos.recebido_em, _extra_saida(pessoa, area, d, pos))]
 
 
 # --- Posição nova sob demanda -----------------------------------------------------------------

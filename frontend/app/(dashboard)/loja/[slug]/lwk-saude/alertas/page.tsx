@@ -27,6 +27,7 @@ const TIPOS = {
   seguranca: [
     ["fora_area", "Saída da área segura"],
     ["parou_fora", "Parada fora da área segura"],
+    ["trajeto_fora", "Localização no trajeto"],
     ["voltou_area", "Retorno à área segura"],
   ],
   tecnico: [

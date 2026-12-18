@@ -29,7 +29,7 @@ SEM_SINAL = timedelta(hours=1)
 ATRASO_QUEDA_AVISO = timedelta(minutes=15)
 # Alertas em que a mensagem informa atraso e o motivo comprovado (mensagem_service._informar_atraso).
 TIPOS_ATRASO_MOTIVO = frozenset({
-    "queda", "queda_atrasada", "queda_historica", "fc_alta", "fc_baixa", "spo2_baixa", "pa_alta", "pa_baixa", "fora_area", "parou_fora",
+    "queda", "queda_atrasada", "queda_historica", "fc_alta", "fc_baixa", "spo2_baixa", "pa_alta", "pa_baixa", "fora_area", "parou_fora", "trajeto_fora",
 })
 
 
@@ -328,6 +328,18 @@ def _situacao(d: Dispositivo | None, agora) -> str:
     return f"também sem comunicação desde {data_hora(d.ultimo_contato_em)}"
 
 
+def _ultima_posicao_extra(pessoa, agora) -> dict:
+    """Último ponto já gravado, para o aviso de relógio sem comunicação."""
+    if not getattr(pessoa, "localizacao_ativa", False):
+        return {}
+    from .localizacao_service import dados_posicao, ultima
+
+    pos = ultima(pessoa)
+    if pos is None:
+        return {}
+    return dados_posicao(pos, agora, buscar_endereco=False)
+
+
 def _alertas_comunicacao(pessoa, agora):
     """Devolve ([candidatos], [(dispositivo, campos)]).
 
@@ -361,13 +373,17 @@ def _alertas_comunicacao(pessoa, agora):
                 "celular_em": celular.ultimo_contato_em if celular else None,
                 "relogio_em": relogio.ultimo_contato_em if relogio else None,
                 "dispositivo_ids": [d.id for d in dispositivos],
+                **_ultima_posicao_extra(pessoa, agora),
             },
         ))
     else:
         for d in novos:
             if d.tipo == "relogio":
                 bateria = f"{d.bateria_relogio}% em {data_hora(d.bateria_relogio_em)}" if d.bateria_relogio is not None else ""
-                alertas.append(("relogio_sem_sinal", "", d.ultimo_contato_em, None, {"bateria": bateria, "outro": _situacao(celular, agora), "dispositivo_ids": [d.id]}))
+                alertas.append(("relogio_sem_sinal", "", d.ultimo_contato_em, None, {
+                    "bateria": bateria, "outro": _situacao(celular, agora), "dispositivo_ids": [d.id],
+                    **_ultima_posicao_extra(pessoa, agora),
+                }))
             else:
                 alertas.append(("celular_sem_sinal", "", d.ultimo_contato_em, None, {"outro": _situacao(relogio, agora) if relogio else "", "dispositivo_ids": [d.id]}))
     for d in novos:

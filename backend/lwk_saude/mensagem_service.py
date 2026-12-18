@@ -33,6 +33,7 @@ GRUPO = {
     "bateria_relogio": "tecnico",
     "fora_area": "localizacao",
     "parou_fora": "localizacao",
+    "trajeto_fora": "localizacao",
     "voltou_area": "localizacao",
     "sem_localizacao": "tecnico",
     "localizacao_ok": "informativo",
@@ -398,6 +399,18 @@ def construir(pessoa, tipo: str, valor: str = "", medido_em=None, conta: str = "
             ],
             orientacao=("Orientação", "confira no mapa se esse endereço era esperado."),
         )
+    elif tipo == "trajeto_fora":
+        m = Mensagem(
+            tipo, "📍", "Ainda fora da área segura",
+            "A pessoa monitorada continua fora da área segura. Esta é a posição mais recente do trajeto.",
+            [
+                pessoa_campo,
+                ("Área de referência", x.get("area") or valor or "—"),
+                ("Distância da área", x.get("distancia") or "—"),
+                ("Horário da posição", data_hora_seg(medido_em)),
+            ],
+            orientacao=("Orientação", "confira no mapa se esse deslocamento era esperado."),
+        )
     elif tipo == "voltou_area":
         m = Mensagem(
             tipo, "🏠", "Retorno à área segura",
@@ -465,7 +478,7 @@ def construir(pessoa, tipo: str, valor: str = "", medido_em=None, conta: str = "
 
     _informar_atraso(m, tipo, medido_em, x)
     # Localização só onde é relevante: queda e área segura.
-    if tipo in ("queda", "queda_atrasada", "queda_historica", "queda_local", "fora_area", "parou_fora", "teste"):
+    if tipo in ("queda", "queda_atrasada", "queda_historica", "queda_local", "fora_area", "parou_fora", "trajeto_fora", "relogio_sem_sinal", "sem_comunicacao", "teste"):
         m.endereco, m.mapa = endereco or x.get("endereco", ""), mapa or x.get("mapa", "")
         if not (m.endereco or m.mapa) and tipo in ("queda", "queda_atrasada", "queda_historica"):
             # Sem posição: diz claramente (não deixa a família supor um local).

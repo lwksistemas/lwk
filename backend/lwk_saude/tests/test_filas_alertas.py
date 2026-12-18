@@ -898,18 +898,22 @@ class VerificarAreaTests(SimpleTestCase):
                                  area_atual_id=area_atual_id, fora_da_area_desde=None, reforco_ligado=False)
         pos = SimpleNamespace(id=9, latitude=-21.0, longitude=-48.0, precisao_m=precisao, momento=self.agora - timedelta(seconds=pos_idade_s),
                               recebido_em=self.agora)
-        areas_qs, pessoas_qs, locais = MagicMock(), MagicMock(), MagicMock()
+        areas_qs, pessoas_qs, locais, alertas = MagicMock(), MagicMock(), MagicMock(), MagicMock()
         areas_qs.filter.return_value = [area]
         pessoas_qs.filter.return_value.update.return_value = atualizou
         locais.filter.return_value.order_by.return_value = []
+        alertas.filter.return_value.order_by.return_value.first.return_value = None
+        alertas.filter.return_value.exists.return_value = False
         with patch.object(ar.AreaSegura, "objects", areas_qs), patch.object(ar.PessoaMonitorada, "objects", pessoas_qs), \
                 patch.object(ar, "vigente", return_value=vigentes), \
                 patch("lwk_saude.localizacao_service.ultima", return_value=pos), \
                 patch("lwk_saude.localizacao_service.distancia_m", return_value=dist_m), \
                 patch("lwk_saude.localizacao_service.endereco_em_cache", return_value=""), \
                 patch("lwk_saude.models.Localizacao") as modelo_loc, \
+                patch("lwk_saude.models.AlertaEnviado") as modelo_alerta, \
                 patch.object(ar, "pedir_posicao") as pedir:
             modelo_loc.objects = locais
+            modelo_alerta.objects = alertas
             cands = ar.verificar(pessoa, self.agora)
         return cands, pessoa, pedir
 
@@ -1148,6 +1152,74 @@ class SaidaAtrasadaEParadaTests(SimpleTestCase):
         self.assertEqual([c[0] for c in de_novo], ["parou_fora"])
         self.assertEqual(de_novo[0][4]["endereco"], "Outra rua")
 
+    def test_trajeto_manda_link_se_andou_e_calado_se_parou(self):
+        from lwk_saude import area_service as ar
+
+        agora = timezone.now()
+        pessoa = SimpleNamespace(
+            id=1, localizacao_ativa=True, area_estado="fora",
+            area_estado_em=agora - timedelta(minutes=20),
+            fora_da_area_desde=agora - timedelta(minutes=20),
+        )
+        pos = SimpleNamespace(
+            id=9, latitude=-21.05, longitude=-48.05, precisao_m=15,
+            momento=agora - timedelta(minutes=1), recebido_em=agora,
+        )
+        saida = MagicMock()
+        saida.medido_em = agora - timedelta(minutes=12)
+        saida.contexto = {"localizacao": {"latitude": -21.02, "longitude": -48.02}}
+
+        def distancia(lat1, lon1, lat2, lon2):
+            return 40 if abs(lat1 - lat2) < 0.01 else 800
+
+        alertas = MagicMock()
+        alertas.filter.return_value.order_by.return_value.first.return_value = saida
+        with patch.object(ar.AreaSegura, "objects") as areas, \
+                patch("lwk_saude.models.AlertaEnviado") as modelo_alerta, \
+                patch("lwk_saude.localizacao_service.distancia_m", side_effect=distancia), \
+                patch("lwk_saude.localizacao_service.endereco_em_cache", return_value=""), \
+                patch("lwk_saude.localizacao_service.link_mapa", return_value="https://mapa"), \
+                patch.object(ar, "vigente", return_value=True):
+            areas.filter.return_value = [self._area()]
+            modelo_alerta.objects = alertas
+            andou = ar.trajeto_fora(pessoa, pos, agora, set())
+        self.assertEqual([c[0] for c in andou], ["trajeto_fora"])
+        self.assertEqual(andou[0][4]["mapa"], "https://mapa")
+
+        saida.contexto = {"localizacao": {"latitude": -21.05, "longitude": -48.05}}
+        with patch.object(ar.AreaSegura, "objects") as areas, \
+                patch("lwk_saude.models.AlertaEnviado") as modelo_alerta, \
+                patch("lwk_saude.localizacao_service.distancia_m", side_effect=distancia), \
+                patch.object(ar, "vigente", return_value=True):
+            areas.filter.return_value = [self._area()]
+            modelo_alerta.objects = alertas
+            self.assertEqual(ar.trajeto_fora(pessoa, pos, agora, set()), [])
+
+        saida.medido_em = agora - timedelta(minutes=2)
+        saida.contexto = {"localizacao": {"latitude": -21.02, "longitude": -48.02}}
+        with patch.object(ar.AreaSegura, "objects") as areas, \
+                patch("lwk_saude.models.AlertaEnviado") as modelo_alerta, \
+                patch("lwk_saude.localizacao_service.distancia_m", side_effect=distancia), \
+                patch.object(ar, "vigente", return_value=True):
+            areas.filter.return_value = [self._area()]
+            modelo_alerta.objects = alertas
+            self.assertEqual(ar.trajeto_fora(pessoa, pos, agora, set()), [])
+
+    def test_relogio_sem_sinal_leva_ultima_localizacao(self):
+        from lwk_saude.mensagem_service import construir, texto_whatsapp
+
+        agora = timezone.now()
+        m = construir(SimpleNamespace(id=1, nome="P"), "relogio_sem_sinal", "", agora - timedelta(hours=1), extra={
+            "bateria": "20% em 13:00", "outro": "comunicando normalmente",
+            "mapa": "https://www.google.com/maps/search/?api=1&query=-21.1,-48.2",
+            "endereco": "", "precisao_m": 18, "latitude": -21.1, "longitude": -48.2,
+            "posicao_em": agora - timedelta(hours=1, minutes=5), "posicao_antiga": True,
+        })
+        wa = texto_whatsapp(m)
+        self.assertIn("Relógio sem comunicação", wa)
+        self.assertIn("Última localização conhecida", wa)
+        self.assertIn("google.com/maps", wa)
+
     def test_saida_atrasada_nao_e_cancelada_no_envio(self):
         atrasada = _envio(1, tipo="fora_area")
         atrasada.alerta.contexto = {"atrasada": True}
@@ -1158,6 +1230,11 @@ class SaidaAtrasadaEParadaTests(SimpleTestCase):
         atual.alerta.contexto = {}
         atual.alerta.pessoa.fora_da_area_desde = None
         self.assertIn("já tinha voltado", es._situacao_resolvida(atual))
+
+        trajeto = _envio(3, tipo="trajeto_fora")
+        trajeto.alerta.contexto = {}
+        trajeto.alerta.pessoa.fora_da_area_desde = None
+        self.assertIn("já tinha voltado", es._situacao_resolvida(trajeto))
 
 
 @override_settings(CACHES=CACHE)

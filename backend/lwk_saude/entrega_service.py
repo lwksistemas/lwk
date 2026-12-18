@@ -25,7 +25,7 @@ logger = logging.getLogger(__name__)
 # Alertas que saem antes dos outros e expiram mais cedo na fila.
 CRITICOS = frozenset({"queda", "queda_atrasada", "queda_local", "fc_alta", "fc_baixa", "spo2_baixa", "pa_alta", "pa_baixa"})
 # Segurança: saída da área segura. Filas e tentativas dos prioritários; na rodada saem logo depois dos de saúde.
-SEGURANCA = frozenset({"fora_area", "parou_fora"})
+SEGURANCA = frozenset({"fora_area", "parou_fora", "trajeto_fora"})
 PRIORITARIOS = CRITICOS | SEGURANCA
 # Espera antes da 2ª, 3ª e 4ª tentativa (falha confirmada: o provedor recusou ou não foi alcançado).
 ESPERAS = (timedelta(minutes=1), timedelta(minutes=5), timedelta(minutes=15))
@@ -217,6 +217,8 @@ def _situacao_resolvida(envio: EnvioNotificacao) -> str:
     if alerta.tipo == "sem_medicao" and alerta.ocorrencia_id and alerta.ocorrencia.encerrada_em:
         return "As medições já tinham voltado antes do envio."
     if alerta.tipo == "fora_area" and not alerta.pessoa.fora_da_area_desde and not (alerta.contexto or {}).get("atrasada"):
+        return "A pessoa já tinha voltado para a área segura antes do envio."
+    if alerta.tipo == "trajeto_fora" and not alerta.pessoa.fora_da_area_desde:
         return "A pessoa já tinha voltado para a área segura antes do envio."
     return ""
 

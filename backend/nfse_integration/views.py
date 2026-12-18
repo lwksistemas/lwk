@@ -37,6 +37,44 @@ from .xml_nfse_loja import resolver_xml_nfse_loja
 logger = logging.getLogger(__name__)
 
 
+def _anotar_repasse_se_houver(queryset, loja_id: int):
+    """Marca nota com PDF de repasse só no CRM, e só se a tabela já existir.
+
+    Clínica não tem esse cadastro. Sem a tabela, a lista inteira quebrava.
+    """
+    try:
+        from superadmin.models import Loja
+        from superadmin.services.database_schema_service import tipo_usa_app
+
+        loja = Loja.objects.using("default").select_related("tipo_loja").filter(pk=loja_id).first()
+        slug = (loja.tipo_loja.slug if loja and loja.tipo_loja else "") or ""
+        if not tipo_usa_app(slug, "crm_vendas"):
+            return queryset
+        from django.db import connections
+        from tenants.middleware import get_current_tenant_db
+
+        db = get_current_tenant_db()
+        if not db or db == "default":
+            return queryset
+        with connections[db].cursor() as cur:
+            cur.execute("SELECT to_regclass(%s)", ["crm_repasse_prestadora"])
+            row = cur.fetchone()
+            if not row or not row[0]:
+                return queryset
+    except Exception:
+        logger.exception("NFSe: repasse indisponível na loja %s", loja_id)
+        return queryset
+
+    from django.db.models import Exists, OuterRef
+    from crm_vendas.models import RepassePrestadora
+
+    return queryset.annotate(
+        tem_repasse=Exists(
+            RepassePrestadora.objects.filter(loja_id=loja_id, nfse_id=OuterRef("pk")),
+        ),
+    )
+
+
 class NFSeViewSet(viewsets.ReadOnlyModelViewSet):
     """ViewSet para NFS-e.
 
@@ -74,15 +112,8 @@ class NFSeViewSet(viewsets.ReadOnlyModelViewSet):
         if not loja_id:
             return NFSe.objects.none()
 
-        from django.db.models import Exists, OuterRef
-
-        from crm_vendas.models import RepassePrestadora
-
-        queryset = NFSe.objects.filter(loja_id=loja_id).annotate(
-            tem_repasse=Exists(
-                RepassePrestadora.objects.filter(loja_id=loja_id, nfse_id=OuterRef("pk")),
-            ),
-        ).order_by("-data_emissao")
+        queryset = NFSe.objects.filter(loja_id=loja_id).order_by("-data_emissao")
+        queryset = _anotar_repasse_se_houver(queryset, loja_id)
 
         status_filter = self.request.query_params.get("status")
         if status_filter:

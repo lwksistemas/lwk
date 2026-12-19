@@ -241,6 +241,92 @@ def _medicao_valida(item, agora):
     }
 
 
+def _gravidade_fc(valor, pessoa) -> float:
+    """Quanto o batimento saiu da faixa. 0 = dentro do limite."""
+    maxima = getattr(pessoa, "fc_maxima", None) or 0
+    minima = getattr(pessoa, "fc_minima", None) or 0
+    if maxima and valor > maxima:
+        return valor - maxima
+    if minima and valor < minima:
+        return minima - valor
+    return 0.0
+
+
+def _preferir_fc(atual: dict, nova: dict, pessoa) -> dict:
+    """No mesmo minuto fica a batida fora da faixa; se as duas estão normais, a mais nova."""
+    ga = _gravidade_fc(atual["valor"], pessoa)
+    gn = _gravidade_fc(nova["valor"], pessoa)
+    if gn != ga:
+        return nova if gn > ga else atual
+    return nova if (nova["inicio"], nova["valor"]) >= (atual["inicio"], atual["valor"]) else atual
+
+
+def _resumir_fc_relogio(limpas: list, pessoa) -> list:
+    """Uma frequência do relógio por minuto. Cada batida por segundo inchava a tabela e a fila."""
+    outras = []
+    grupos = {}
+    for campos in limpas:
+        chave = campos.get("chave") or ""
+        if campos.get("tipo") != "frequencia_cardiaca" or not chave.startswith("relogio-fc-"):
+            outras.append(campos)
+            continue
+        minuto = campos["inicio"].replace(second=0, microsecond=0)
+        atual = grupos.get(minuto)
+        grupos[minuto] = campos if atual is None else _preferir_fc(atual, campos, pessoa)
+    for minuto, campos in grupos.items():
+        campos["chave"] = f"relogio-fc-m-{int(minuto.timestamp())}"
+        outras.append(campos)
+    return outras
+
+
+def _apagar_fc_solta(pessoa, limpas: list) -> None:
+    """Tira as batidas por segundo do mesmo minuto que a linha estável acabou de gravar."""
+    chaves = [c["chave"] for c in limpas if str(c.get("chave", "")).startswith("relogio-fc-m-")]
+    if not chaves or pessoa is None:
+        return
+    inicios = [c["inicio"].replace(second=0, microsecond=0) for c in limpas if str(c.get("chave", "")).startswith("relogio-fc-m-")]
+    (
+        Medicao.objects.filter(
+            pessoa=pessoa,
+            tipo="frequencia_cardiaca",
+            inicio__gte=min(inicios),
+            inicio__lt=max(inicios) + timedelta(minutes=1),
+            chave__startswith="relogio-fc-",
+        )
+        .exclude(chave__in=chaves)
+        .delete()
+    )
+
+
+def compactar_frequencia_relogio() -> int:
+    """Apaga o histórico de uma batida por segundo e deixa a mais recente de cada minuto."""
+    from django.db import connection
+
+    with connection.cursor() as cursor:
+        cursor.execute(
+            """
+            DELETE FROM lwk_saude_medicao AS m
+            USING (
+                SELECT id
+                FROM (
+                    SELECT id,
+                           row_number() OVER (
+                               PARTITION BY pessoa_id, date_trunc('minute', inicio)
+                               ORDER BY inicio DESC, id DESC
+                           ) AS n
+                    FROM lwk_saude_medicao
+                    WHERE tipo = 'frequencia_cardiaca'
+                      AND chave LIKE 'relogio-fc-%%'
+                      AND chave NOT LIKE 'relogio-fc-m-%%'
+                ) ranked
+                WHERE n > 1
+            ) AS extra
+            WHERE m.id = extra.id
+            """
+        )
+        return cursor.rowcount
+
+
 def _nivel(valor):
     numero = _numero(valor)
     if numero is None or not 0 <= numero <= 100:
@@ -352,7 +438,7 @@ def receber_medicoes(
             if atual is not None and campos["fim"] < atual["fim"]:
                 continue
             por_chave[chave_unica] = campos
-    limpas = list(por_chave.values())
+    limpas = _resumir_fc_relogio(list(por_chave.values()), dispositivo.pessoa)
 
     pessoa = dispositivo.pessoa
     novas = 0
@@ -401,6 +487,7 @@ def receber_medicoes(
             setattr(dispositivo, campo, texto)
             campos_update.append(campo)
     dispositivo.save(update_fields=campos_update)
+    _apagar_fc_solta(pessoa, limpas)
     return {
         "recebidas": len(itens),
         "validas": len(limpas),

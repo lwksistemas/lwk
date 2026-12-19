@@ -19,7 +19,7 @@ export default function DashboardPage() {
       } else if (userType === 'loja') {
         const lojaSlug = authService.getLojaSlug();
         if (lojaSlug) {
-          router.push(`/loja/dashboard?slug=${lojaSlug}`);
+          router.push(`/loja/${lojaSlug}/dashboard`);
         } else {
           router.push('/loja/login');
         }

@@ -67,7 +67,7 @@ class Command(BaseCommand):
             # Garantir que o schema tem as migrations (ex.: loja_id) aplicadas
             try:
                 from django.core.management import call_command
-                for app in ["stores", "products", "clinica_beleza"]:
+                for app in ["clinica_beleza"]:
                     call_command("migrate", app, "--database", loja.database_name, verbosity=0)
             except Exception as e_mig:
                 self.stdout.write(self.style.WARNING(f"   Migrations: {e_mig}"))

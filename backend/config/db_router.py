@@ -22,8 +22,7 @@ def _apps_permitidos_schema_loja() -> frozenset[str]:
     apps = set(APPS_BASE_LOJA)
     for extra in TIPO_LOJA_EXTRA_APPS.values():
         apps.update(extra)
-    # stores/products continuam no roteador para não cair no banco public, mas não criam tabela.
-    apps.update(MultiTenantRouter.loja_apps - {"stores", "products"})
+    apps.update(MultiTenantRouter.loja_apps)
     return frozenset(apps)
 
 
@@ -73,9 +72,7 @@ class MultiTenantRouter:
             "crm_vendas",
             "lwk_saude",
             "nfse_integration",
-            "products",
             "salao_cabeleireiro",
-            "stores",
             "whatsapp",
         ),
     )

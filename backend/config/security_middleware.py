@@ -435,8 +435,6 @@ class SecurityIsolationMiddleware:
             "/api/crm-vendas/",
             "/api/salao-cabeleireiro/",
             "/api/lwk-saude/",
-            "/api/stores/",
-            "/api/products/",
         )
         if not any(path.startswith(route) for route in store_routes):
             return False

@@ -115,10 +115,6 @@ class Command(BaseCommand):
             
             self.stdout.write('   🔄 Aplicando migrations...')
             
-            # Migrations básicas
-            call_command('migrate', 'stores', '--database', db_name, verbosity=0)
-            call_command('migrate', 'products', '--database', db_name, verbosity=0)
-            
             # Migrations específicas
             if tipo_loja_nome == 'Clínica de Estética':
                 call_command('migrate', 'clinica_estetica', '--database', db_name, verbosity=0)

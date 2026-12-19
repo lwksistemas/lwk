@@ -117,7 +117,6 @@ def _reset_tenant_connection(alias: str) -> None:
         conn.close()
 
 # Login (auth) e tipos do Django (contenttypes) existem em todo schema de loja.
-# stores e products são catálogo antigo, sem uso em nenhum app: não criar.
 APPS_BASE_LOJA = ["contenttypes", "auth"]
 
 # Apps extras por slug de TipoLoja (única fonte para migrate / auditoria).

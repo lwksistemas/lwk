@@ -10,10 +10,7 @@ from django.core.management.base import BaseCommand
 from config.db_router import MultiTenantRouter
 from core.mixins import LojaIsolationMixin
 
-# Subconjunto de loja_apps: modelos com LojaIsolationMixin (stores/products são legado).
-_LOJA_APPS_ISOLATION = tuple(
-    sorted(MultiTenantRouter.loja_apps - frozenset({"stores", "products"})),
-)
+_LOJA_APPS_ISOLATION = tuple(sorted(MultiTenantRouter.loja_apps))
 
 
 class Command(BaseCommand):

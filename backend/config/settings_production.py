@@ -54,8 +54,6 @@ INSTALLED_APPS = [
     "corsheaders",
     "django_q",
     "core",  # App base com modelos abstratos
-    "stores",
-    "products",
     "suporte",
     "tenants",
     "superadmin",

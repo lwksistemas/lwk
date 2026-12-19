@@ -122,7 +122,7 @@ class Command(BaseCommand):
             self.stdout.write(self.style.ERROR(f"   Erro ao criar loja: {e}"))
             return
 
-        # 6. Schema (stores, products no schema da loja)
+        # 6. Schema da loja
         self.stdout.write("\n5. Configurando schema do banco...")
         try:
             DatabaseSchemaService.configurar_schema_completo(loja)

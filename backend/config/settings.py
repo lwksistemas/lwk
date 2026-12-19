@@ -29,8 +29,6 @@ INSTALLED_APPS = [
     "corsheaders",
     "django_q",  # ✅ Task queue para jobs agendados
     "core",  # App base com modelos abstratos
-    "stores",
-    "products",
     "suporte",  # App de suporte/chamados
     "tenants",  # App de gerenciamento de tenants
     "superadmin",  # App de super admin

@@ -49,8 +49,6 @@ def api_root(request):
             },
             "superadmin": "/api/superadmin/",
             "suporte": "/api/suporte/",
-            "stores": "/api/stores/",
-            "products": "/api/products/",
             "asaas": "/api/asaas/",
             "clinica_beleza": "/api/clinica-beleza/",
             "salao_cabeleireiro": "/api/salao-cabeleireiro/",
@@ -85,8 +83,6 @@ urlpatterns = [
     path("api/auth/token/refresh/", SessionAwareTokenRefreshView.as_view(), name="token_refresh"),
 
     # APIs
-    path("api/stores/", include("stores.urls")),
-    path("api/products/", include("products.urls")),
     path("api/suporte/", include("suporte.urls")),
     path("api/superadmin/", include("superadmin.urls")),  # API Super Admin
     path("api/asaas/", include("asaas_integration.urls")),  # API Asaas

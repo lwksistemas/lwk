@@ -1,6 +1,5 @@
 """Corrige migrations inconsistentes em schemas de lojas.
 
-- Marca stores.0001_initial quando faltando.
 - Marca superadmin.0001_initial quando whatsapp.0002* já está aplicada
   (histórico legado; não cria tabelas superadmin_* no tenant).
 - Marca pais ausentes no grafo (ex.: auth.0004 quando 0005 já está aplicada).
@@ -82,13 +81,6 @@ class Command(BaseCommand):
                 with conn.cursor() as cursor:
                     cursor.execute(f'SET search_path TO "{schema_name}", public;')
                     mudou = False
-
-                    if not _migration_applied(cursor, "stores", "0001_initial"):
-                        _fake_mark(cursor, "stores", "0001_initial")
-                        self.stdout.write(self.style.SUCCESS(
-                            f"  ✅ Loja {loja.nome} (ID: {loja.id}): stores.0001_initial marcada",
-                        ))
-                        mudou = True
 
                     # WhatsApp 0002 depende de superadmin.0001 no histórico Django,
                     # mas as tabelas superadmin ficam no public — só alinhar django_migrations.

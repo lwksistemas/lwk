@@ -285,6 +285,9 @@ def _apagar_fc_solta(pessoa, limpas: list) -> None:
     if not chaves or pessoa is None:
         return
     inicios = [c["inicio"].replace(second=0, microsecond=0) for c in limpas if str(c.get("chave", "")).startswith("relogio-fc-m-")]
+    from .models import Ocorrencia
+
+    presas = Ocorrencia.objects.filter(encerrada_por_id__isnull=False).values("encerrada_por_id")
     (
         Medicao.objects.filter(
             pessoa=pessoa,
@@ -294,6 +297,7 @@ def _apagar_fc_solta(pessoa, limpas: list) -> None:
             chave__startswith="relogio-fc-",
         )
         .exclude(chave__in=chaves)
+        .exclude(id__in=presas)
         .delete()
     )
 
@@ -318,6 +322,10 @@ def compactar_frequencia_relogio() -> int:
                     WHERE tipo = 'frequencia_cardiaca'
                       AND chave LIKE 'relogio-fc-%%'
                       AND chave NOT LIKE 'relogio-fc-m-%%'
+                      AND id NOT IN (
+                          SELECT encerrada_por_id FROM lwk_saude_ocorrencia
+                          WHERE encerrada_por_id IS NOT NULL
+                      )
                 ) ranked
                 WHERE n > 1
             ) AS extra

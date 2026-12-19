@@ -11,8 +11,12 @@ Uso: TARGET [app ...]
   frontend clinica_beleza  só a tela da clínica da beleza
   frontend salao_cabeleireiro  só a tela do salão de cabeleireiro
   frontend lwk_saude    só a tela do LWK Saúde
-  backend [app ...]     API + worker; migrate/ensure só desse app e só nas lojas desse tipo
-  all [app ...]         frontend + backend + worker (sem Evolution/mídia)
+  backend [app ...]     API + workers do recorte; migrate/ensure só desse app e só nas lojas desse tipo
+                        sem app: API, worker geral e workers do Saúde
+                        clinica_beleza, crm_vendas, salao_cabeleireiro, whatsapp, nfse_integration:
+                          API + worker geral (workers do Saúde ficam no ar)
+                        lwk_saude: API + workers do Saúde (worker geral fica no ar)
+  all [app ...]         frontend geral + o mesmo recorte de backend (sem Evolution/mídia)
   infra                 Evolution e mídia
 
 Apps: clinica_beleza  crm_vendas  salao_cabeleireiro  lwk_saude  whatsapp  nfse_integration
@@ -130,17 +134,76 @@ lwk_backend_migrate() {
   lwk_gravar_sha_deploy
 }
 
-# Serviços que rodam o código do backend: API, worker geral e os workers das filas do LWK Saúde
-# (só se existirem no compose deste ambiente). Todos precisam do mesmo código depois do deploy.
-lwk_backend_services() {
+# lwk_saude no recorte do deploy (aceita o nome com hífen, como no frontend).
+lwk_app_e_saude() {
+  case "$1" in
+    lwk_saude|lwk-saude) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+# Sem app: tudo. Com app: Saúde só se o recorte incluir lwk_saude.
+lwk_backend_inclui_saude() {
+  local app
+  [[ $# -eq 0 ]] && return 0
+  for app in "$@"; do
+    lwk_app_e_saude "$app" && return 0
+  done
+  return 1
+}
+
+# Worker geral fica no ar num deploy só do Saúde, quando o compose tem os workers próprios.
+# Sem esses workers (beta), o worker geral é o único e precisa da imagem nova.
+lwk_backend_inclui_worker_geral() {
   local compose_file="$1"
-  local svcs="backend worker"
+  shift
+  if [[ $# -eq 0 ]] || lwk_backend_tem_outro_app "$@"; then
+    return 0
+  fi
+  if lwk_compose_tem_worker_saude "$compose_file"; then
+    return 1
+  fi
+  return 0
+}
+
+# Há algum app no recorte que não é o Saúde?
+lwk_backend_tem_outro_app() {
+  local app
+  [[ $# -eq 0 ]] && return 0
+  for app in "$@"; do
+    lwk_app_e_saude "$app" || return 0
+  done
+  return 1
+}
+
+lwk_compose_tem_worker_saude() {
+  local compose_file="$1"
   local s
   for s in worker-saude-alertas worker-saude; do
     if docker compose -f "$compose_file" config --services 2>/dev/null | grep -qx "$s"; then
-      svcs="$svcs $s"
+      return 0
     fi
   done
+  return 1
+}
+
+# API sempre: o gunicorn atende todos os tipos. Workers conforme o recorte.
+# Workers do Saúde só entram se o serviço existir neste compose.
+lwk_backend_services() {
+  local compose_file="$1"
+  shift
+  local svcs="backend"
+  local s
+  if lwk_backend_inclui_worker_geral "$compose_file" "$@"; then
+    svcs="$svcs worker"
+  fi
+  if lwk_backend_inclui_saude "$@"; then
+    for s in worker-saude-alertas worker-saude; do
+      if docker compose -f "$compose_file" config --services 2>/dev/null | grep -qx "$s"; then
+        svcs="$svcs $s"
+      fi
+    done
+  fi
   echo "$svcs"
 }
 
@@ -165,7 +228,7 @@ lwk_deploy_target() {
       ;;
     backend)
       # shellcheck disable=SC2207
-      local be_svcs=($(lwk_backend_services "$compose_file"))
+      local be_svcs=($(lwk_backend_services "$compose_file" "${apps[@]}"))
       echo "=== Rebuild só ${be_svcs[*]} ==="
       lwk_compose_up_build "$compose_file" "${be_svcs[@]}"
       lwk_backend_migrate "$compose_file" "${apps[@]}"
@@ -173,7 +236,7 @@ lwk_deploy_target() {
     all)
       echo "=== Rebuild frontend + backend + worker (sem infra) ==="
       # shellcheck disable=SC2207
-      local all_svcs=($(lwk_backend_services "$compose_file") frontend)
+      local all_svcs=($(lwk_backend_services "$compose_file" "${apps[@]}") frontend)
       lwk_compose_up_build "$compose_file" "${all_svcs[@]}"
       lwk_backend_migrate "$compose_file" "${apps[@]}"
       ;;

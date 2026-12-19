@@ -1,3 +1,4 @@
+import type { EstadoRelogio } from "@/lib/lwk-saude-api";
 import {
   Activity,
   ArrowUp,
@@ -113,6 +114,35 @@ export type EstadoSituacao = { texto: string; detalhe: string; tipo: keyof typeo
  * Situação geral da pessoa. Celular comunicando não quer dizer que o relógio esteja medindo:
  * "Em dia" só quando os dois estão recentes.
  */
+/** O card do relógio já sabe disso. O selo do topo usa o mesmo estado, senão “Em dia” convive com “fora do pulso”. */
+const PELO_RELOGIO: Record<Exclude<EstadoRelogio, "ativo" | "sem_relogio">, EstadoSituacao> = {
+  fora_do_pulso: {
+    texto: "Fora do pulso",
+    detalhe: "O relógio não está no pulso. A frequência mostrada é a última leitura, não o momento atual.",
+    tipo: "atencao",
+  },
+  carregando: {
+    texto: "Relógio carregando",
+    detalhe: "No carregador o relógio não mede.",
+    tipo: "atencao",
+  },
+  sem_comunicacao: {
+    texto: "Relógio sem comunicação",
+    detalhe: "O relógio não fala com o servidor.",
+    tipo: "erro",
+  },
+  sem_medicoes: {
+    texto: "Sem medições",
+    detalhe: "O relógio comunica, mas não envia medições recentes.",
+    tipo: "atencao",
+  },
+  desconhecido: {
+    texto: "Estado desconhecido",
+    detalhe: "Ainda não há dados suficientes para saber a situação do relógio.",
+    tipo: "atencao",
+  },
+};
+
 export function situacaoMonitoramento(p: {
   ativo: boolean;
   pareado: boolean;
@@ -121,12 +151,15 @@ export function situacaoMonitoramento(p: {
   sem_medicao_horas: number;
   tem_celular?: boolean;
   relogio_direto?: boolean;
+  /** Estado calculado no servidor. Sem ele, vale só comunicação e idade da última medição. */
+  estado_relogio?: EstadoRelogio | null;
 }): EstadoSituacao {
   if (!p.ativo) return { texto: "Desativado", detalhe: "Monitoramento desligado no cadastro.", tipo: "neutro" };
   if (!p.pareado) return { texto: "Sem aparelho pareado", detalhe: "Pareie o celular (QR code) ou o relógio (código).", tipo: "atencao" };
   // Quem fala com o servidor: celular, relógio direto ou os dois.
   const quem = p.relogio_direto && p.tem_celular === false ? "O relógio" : p.relogio_direto ? "O celular e o relógio" : "O celular";
   if (idadeMs(p.ultimo_contato) > HORA_MS) return { texto: "Sem comunicação", detalhe: `${quem} não fala com o servidor há mais de 1 hora.`, tipo: "erro" };
+  if (p.estado_relogio && p.estado_relogio !== "ativo" && p.estado_relogio !== "sem_relogio") return PELO_RELOGIO[p.estado_relogio];
   const limite = (p.sem_medicao_horas || 2) * HORA_MS;
   if (!p.ultima_do_relogio) return { texto: "Parcial", detalhe: "Comunicando, sem medições do relógio.", tipo: "atencao" };
   if (idadeMs(p.ultima_do_relogio) > limite) return { texto: "Desatualizado", detalhe: "Comunicando, relógio sem medições recentes.", tipo: "atencao" };

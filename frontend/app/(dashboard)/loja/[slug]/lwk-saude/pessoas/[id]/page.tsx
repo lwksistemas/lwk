@@ -2,13 +2,14 @@
 
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { FileDown, MapPin, Pencil, QrCode, Watch } from "lucide-react";
 import { Avatar } from "@/components/lwk-saude/Comuns";
 import { GraficoLinha, GraficoPassos, GraficoPressao, GraficoSono } from "@/components/lwk-saude/Graficos";
 import { CardsIndicadores } from "@/components/lwk-saude/pessoa/CardsIndicadores";
 import { ContatosPessoa } from "@/components/lwk-saude/pessoa/ContatosPessoa";
 import { DispositivosVinculados, separarDispositivos } from "@/components/lwk-saude/pessoa/DispositivosVinculados";
+import { FaixaAoVivo } from "@/components/lwk-saude/pessoa/FaixaAoVivo";
 import { FiltroPeriodo } from "@/components/lwk-saude/pessoa/FiltroPeriodo";
 import { HistoricoIndicador } from "@/components/lwk-saude/pessoa/HistoricoIndicador";
 import { ModalPareamento } from "@/components/lwk-saude/pessoa/ModalPareamento";
@@ -18,7 +19,7 @@ import { ResumoDiario } from "@/components/lwk-saude/pessoa/ResumoDiario";
 import { quando, situacaoMonitoramento, SITUACAO } from "@/components/lwk-saude/pessoa/situacao";
 import { BotaoPrimario } from "@/components/lwk-saude/SaudeShell";
 import { SincronizacaoPessoa } from "@/components/lwk-saude/SincronizacaoPessoa";
-import { mensagemErro, SaudeAPI, type Pareamento, type Periodo, type ResumoPessoa } from "@/lib/lwk-saude-api";
+import { AlertasAPI, mensagemErro, SaudeAPI, type AlertaSaude, type LocalizacaoPessoa, type Pareamento, type Periodo, type ResumoPessoa } from "@/lib/lwk-saude-api";
 
 export default function PessoaSaudePage() {
   const { slug, id } = useParams<{ slug: string; id: string }>();
@@ -33,20 +34,57 @@ export default function PessoaSaudePage() {
   const [modalRelogio, setModalRelogio] = useState(false);
   const [baixando, setBaixando] = useState(false);
   const [historico, setHistorico] = useState<string | null>(null);
+  const [localizacao, setLocalizacao] = useState<LocalizacaoPessoa | null>(null);
+  const [localErro, setLocalErro] = useState(false);
+  const [alertasHoje, setAlertasHoje] = useState<AlertaSaude[] | null>(null);
+  const [alertasErro, setAlertasErro] = useState(false);
+  const [atualizadoEm, setAtualizadoEm] = useState<Date | null>(null);
+  const seq = useRef(0);
 
   const carregar = useCallback(() => {
+    const id = ++seq.current;
+    const hoje = new Date().toLocaleDateString("sv-SE");
     SaudeAPI.resumo(pessoaId, periodo)
       .then((dados) => {
+        if (id !== seq.current) return;
         setResumo(dados);
         setErro("");
+        setAtualizadoEm(new Date());
       })
-      .catch((e) => setErro(mensagemErro(e, "Não foi possível carregar a pessoa.")));
+      .catch((e) => {
+        if (id === seq.current) setErro(mensagemErro(e, "Não foi possível carregar a pessoa."));
+      });
+    SaudeAPI.localizacao(pessoaId)
+      .then((dados) => {
+        if (id !== seq.current) return;
+        setLocalizacao(dados);
+        setLocalErro(false);
+      })
+      .catch(() => {
+        if (id === seq.current) setLocalErro(true);
+      });
+    AlertasAPI.alertas({ pessoa: pessoaId, desde: hoje, ate: hoje, page_size: 100 })
+      .then((pagina) => {
+        if (id !== seq.current) return;
+        setAlertasHoje(pagina.results);
+        setAlertasErro(false);
+      })
+      .catch(() => {
+        if (id === seq.current) setAlertasErro(true);
+      });
   }, [pessoaId, periodo]);
 
   useEffect(() => {
-    carregar();
-    const timer = window.setInterval(carregar, 60_000);
-    return () => window.clearInterval(timer);
+    const tick = () => {
+      if (document.visibilityState === "visible") carregar();
+    };
+    tick();
+    const timer = window.setInterval(tick, 15_000);
+    document.addEventListener("visibilitychange", tick);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", tick);
+    };
   }, [carregar]);
 
   const gerarQr = useCallback(async () => {
@@ -103,6 +141,7 @@ export default function PessoaSaudePage() {
     ultimo_contato: resumo.ultimo_contato,
     ultima_do_relogio: resumo.ultima_do_relogio,
     sem_medicao_horas: pessoa.sem_medicao_horas,
+    estado_relogio: resumo.monitoramento_relogio?.estado,
   });
   const sel = SITUACAO[monitoramento.tipo];
   const serieFc = resumo.series.frequencia_cardiaca ?? [];
@@ -134,6 +173,7 @@ export default function PessoaSaudePage() {
               <span className="rounded-full px-2.5 py-1 font-semibold" style={{ color: sel.cor, background: sel.fundo }}>{monitoramento.texto}</span>
               <span className="text-gray-500">{monitoramento.detalhe}</span>
               <span>Última sincronização: {quando(resumo.ultimo_contato)}</span>
+              {atualizadoEm ? <span>Atualizado às {atualizadoEm.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit", second: "2-digit" })}</span> : null}
             </p>
           </div>
           <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:flex-wrap">
@@ -161,6 +201,15 @@ export default function PessoaSaudePage() {
 
       {erro ? <p className="rounded-xl bg-red-50 p-3 text-sm text-red-700">{erro}</p> : null}
 
+      <FaixaAoVivo
+        localizacao={localizacao}
+        localErro={localErro}
+        alertas={alertasHoje}
+        alertasErro={alertasErro}
+        hrefLocalizacao={`${base}/localizacao?pessoa=${pessoa.id}`}
+        hrefAlertas={`${base}/alertas`}
+      />
+
       <ModoTesteFaixa
         modo={resumo.modo_teste}
         aoEncerrar={async () => {
@@ -173,7 +222,15 @@ export default function PessoaSaudePage() {
         }}
       />
 
-      <CardsIndicadores resumo={resumo} aoAbrir={setHistorico} />
+      <CardsIndicadores
+        resumo={resumo}
+        aoAbrir={setHistorico}
+        leituraParada={
+          resumo.monitoramento_relogio?.estado === "fora_do_pulso" || resumo.monitoramento_relogio?.estado === "carregando"
+            ? resumo.monitoramento_relogio.estado
+            : null
+        }
+      />
 
       <DispositivosVinculados
         monitoramento={resumo.monitoramento_relogio}

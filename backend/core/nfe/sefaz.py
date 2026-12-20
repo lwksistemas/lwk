@@ -39,7 +39,8 @@ URL_EVENTO = {
     True: "https://hom.nfe.fazenda.gov.br/NFeRecepcaoEvento4/NFeRecepcaoEvento4.asmx",
 }
 ACAO_DIST = "http://www.portalfiscal.inf.br/nfe/wsdl/NFeDistribuicaoDFe/nfeDistDFeInteresse"
-ACAO_EVENTO = "http://www.portalfiscal.inf.br/nfe/wsdl/NFeRecepcaoEvento4/nfeRecepcaoEvento"
+# Ambiente Nacional (manifestação) exige o sufixo NF. A UF usa o nome sem ele.
+ACAO_EVENTO = "http://www.portalfiscal.inf.br/nfe/wsdl/NFeRecepcaoEvento4/nfeRecepcaoEventoNF"
 CIENCIA = "210210"
 CSTAT_DOCUMENTOS = "138"
 CSTAT_VAZIO = "137"
@@ -252,8 +253,21 @@ def assinar_evento(evento_xml: str, key_pem: bytes, cert_pem: bytes) -> str:
         digest_algorithm="sha256",
         c14n_algorithm="http://www.w3.org/TR/2001/REC-xml-c14n-20010315",
     )
+    # A SEFAZ rejeita 404 quando a assinatura usa o prefixo ds:.
+    signer.namespaces = {None: "http://www.w3.org/2000/09/xmldsig#"}
     assinado = signer.sign(evento, key=key_pem, cert=cert_pem, reference_uri=f"#{inf.get('Id')}", id_attribute="Id")
     return etree.tostring(assinado, encoding="unicode")
+
+
+def envelope_evento(corpo: str) -> str:
+    """A manifestação no Ambiente Nacional recebe o envEvento direto em nfeDadosMsg."""
+    ns = "http://www.portalfiscal.inf.br/nfe/wsdl/NFeRecepcaoEvento4"
+    return (
+        '<?xml version="1.0" encoding="utf-8"?>'
+        '<soap12:Envelope xmlns:soap12="http://www.w3.org/2003/05/soap-envelope">'
+        f'<soap12:Body><nfeDadosMsg xmlns="{ns}">{corpo}</nfeDadosMsg></soap12:Body>'
+        "</soap12:Envelope>"
+    )
 
 
 def envelope_soap(operacao: str, namespace: str, corpo: str) -> str:
@@ -352,7 +366,7 @@ def resultado_ciencia(xml_bytes: bytes) -> None:
 def enviar_ciencia(*, cnpj: str, chave: str, homologacao: bool, key_pem: bytes, cert_pem: bytes) -> bool:
     evento = assinar_evento(xml_evento_ciencia(cnpj=cnpj, chave=chave, homologacao=homologacao), key_pem, cert_pem)
     corpo = f'<envEvento xmlns="{NS_NFE}" versao="1.00"><idLote>1</idLote>{evento}</envEvento>'
-    envelope = envelope_soap("nfeRecepcaoEvento", "http://www.portalfiscal.inf.br/nfe/wsdl/NFeRecepcaoEvento4", corpo)
+    envelope = envelope_evento(corpo)
     bruto = postar_soap(URL_EVENTO[homologacao], ACAO_EVENTO, envelope, key_pem, cert_pem)
     resultado_ciencia(bruto)
     return True

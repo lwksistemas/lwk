@@ -18,7 +18,9 @@ from clinica_beleza.estoque_nfe_pendente_service import (
     sincronizar_loja,
 )
 from clinica_beleza.estoque_nfe_sefaz import (
+    ACAO_EVENTO,
     SefazNfeErro,
+    assinar_evento,
     classificar_documento,
     contexto_tls,
     interpretar_ret_dist,
@@ -98,6 +100,35 @@ class NfeEntradaLeituraTests(SimpleTestCase):
         self.assertTrue(ctx.exception.consumo_indevido)
         self.assertEqual(ctx.exception.ult_nsu, "000000000000042")
         self.assertEqual(ctx.exception.max_nsu, "000000000000099")
+
+    def test_assinatura_nao_usa_prefixo_recusado_pela_sefaz(self):
+        from datetime import datetime, timedelta, timezone
+
+        from cryptography.hazmat.primitives import serialization
+        from cryptography.hazmat.primitives.asymmetric import rsa
+
+        chave = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+        nome = x509.Name([x509.NameAttribute(x509.NameOID.COMMON_NAME, "teste")])
+        agora = datetime.now(timezone.utc)
+        cert = (
+            x509.CertificateBuilder()
+            .subject_name(nome)
+            .issuer_name(nome)
+            .public_key(chave.public_key())
+            .serial_number(1)
+            .not_valid_before(agora)
+            .not_valid_after(agora + timedelta(days=1))
+            .sign(chave, hashes.SHA256())
+        )
+        key_pem = chave.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption())
+        xml = assinar_evento(
+            xml_evento_ciencia(cnpj="22222222000191", chave=CHAVE, homologacao=True),
+            key_pem,
+            cert.public_bytes(serialization.Encoding.PEM),
+        )
+        self.assertNotIn("ds:", xml)
+        self.assertIn("<Signature", xml)
+        self.assertTrue(ACAO_EVENTO.endswith("nfeRecepcaoEventoNF"))
 
     def test_evento_de_ciencia_aponta_a_chave(self):
         xml = xml_evento_ciencia(cnpj="22222222000191", chave=CHAVE, homologacao=True)

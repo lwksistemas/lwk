@@ -31,10 +31,14 @@ class Command(BaseCommand):
 
         loja = Loja.objects.filter(slug="lwkfinanceiro").first()
         if loja is None:
+            atalho = "lwk"
+            if Loja.objects.filter(atalho__iexact=atalho).exists() or Loja.objects.filter(slug__iexact=atalho).exists():
+                atalho = "lwkfinanceiro"
             loja = Loja(
                 nome="LWK Financeiro",
                 slug="lwkfinanceiro",
-                atalho="lwkfinanceiro",
+                atalho=atalho,
+                login_page_url=f"/loja/{atalho}/login",
                 database_name="loja_lwkfinanceiro",
                 tipo_loja=tipo,
                 plano=plano,
@@ -48,6 +52,8 @@ class Command(BaseCommand):
             self.stdout.write(f"Loja criada: id={loja.id}")
         else:
             self.stdout.write(f"Loja já existia: id={loja.id}")
+            self._atualizar_atalho(loja)
+            loja.refresh_from_db()
 
         if not loja.database_created:
             DatabaseSchemaService.configurar_schema_completo(loja)
@@ -68,4 +74,26 @@ class Command(BaseCommand):
             f"Cobrança {'criada' if criado else 'já existia'} "
             f"em demonstração até {financeiro.degustacao_ate}. Sem boleto."
         )
-        self.stdout.write(self.style.SUCCESS("Loja interna pronta em /loja/lwkfinanceiro/financeiro"))
+        endereco = loja.atalho or loja.slug
+        self.stdout.write(self.style.SUCCESS(f"Loja interna pronta em /loja/{endereco}/financeiro"))
+
+    def _atualizar_atalho(self, loja):
+        """Troca só o endereço público. Schema, slug interno e arquivos ficam."""
+        if loja.atalho == "lwk":
+            return
+        ocupado = (
+            Loja.objects.filter(atalho__iexact="lwk").exclude(pk=loja.pk).exists()
+            or Loja.objects.filter(slug__iexact="lwk").exclude(pk=loja.pk).exists()
+        )
+        if ocupado:
+            self.stdout.write("Atalho lwk já está em uso. O endereço atual foi mantido.")
+            return
+        Loja.objects.filter(pk=loja.pk).update(
+            atalho="lwk",
+            login_page_url="/loja/lwk/login",
+        )
+        from superadmin.loja_utils import invalidate_loja_info_publica_cache
+
+        loja.atalho = "lwk"
+        invalidate_loja_info_publica_cache(loja)
+        self.stdout.write("Atalho público atualizado para lwk. Schema preservado.")

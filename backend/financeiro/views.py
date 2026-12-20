@@ -4,6 +4,9 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from core.tenant_access import user_can_access_loja
+
+from .eu_service import montar_eu
 from .models import Conta, Lancamento
 from .painel_service import montar_painel
 from .permissao import loja_e_financeira, pode
@@ -26,6 +29,18 @@ def _data(valor: str | None):
         return datetime.strptime(valor[:10], "%Y-%m-%d").date()
     except ValueError:
         return None
+
+
+class EuView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        loja = _loja_atual()
+        if loja is None or not loja_e_financeira(loja):
+            return Response({"detail": "Esta loja não usa o LWK Financeiro."}, status=404)
+        if not user_can_access_loja(request.user, loja):
+            return Response({"detail": "Sem permissão para esta loja."}, status=403)
+        return Response(montar_eu(request.user, loja))
 
 
 class PainelView(APIView):

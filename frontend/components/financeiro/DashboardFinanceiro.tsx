@@ -37,7 +37,7 @@ export function DashboardFinanceiro({ slug, painel, periodo, onPeriodo, vazio }:
   const fatias = painel.composicao.map((item) => ({ ...item, valorN: Number(item.valor) }));
 
   return (
-    <div className="space-y-4">
+    <div className="min-w-0 space-y-4">
       <section className="relative overflow-hidden rounded-3xl bg-gradient-to-r from-[#0B3A4A] via-[#0E7490] to-[#14B8A6] p-5 text-white shadow-sm sm:p-7">
         <div className="relative z-10 max-w-xl">
           <p className="text-2xl font-bold sm:text-3xl">{saudacao()}</p>
@@ -72,7 +72,7 @@ export function DashboardFinanceiro({ slug, painel, periodo, onPeriodo, vazio }:
       <section className="grid gap-3 xl:grid-cols-5">
         <article className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm xl:col-span-3">
           <h2 className="font-semibold">Evolução financeira</h2>
-          <div className="h-64">
+          <div className="h-64 min-w-0 overflow-hidden">
             {vazio ? <p className="pt-16 text-center text-sm text-slate-500">Nenhuma movimentação realizada neste período.</p> : (
               <ResponsiveContainer width="100%" height="100%">
                 <ComposedChart data={evolucao}>
@@ -93,7 +93,7 @@ export function DashboardFinanceiro({ slug, painel, periodo, onPeriodo, vazio }:
           <h2 className="font-semibold">Composição das despesas</h2>
           {vazio || fatias.length === 0 ? <p className="pt-16 text-center text-sm text-slate-500">Sem despesas realizadas neste período.</p> : (
             <div className="grid items-center gap-2 sm:grid-cols-2">
-              <div className="h-52">
+              <div className="h-52 min-w-0 overflow-hidden">
                 <ResponsiveContainer width="100%" height="100%">
                   <PieChart>
                     <Pie data={fatias} dataKey="valorN" nameKey="categoria" innerRadius={48} outerRadius={72} onClick={(fatia) => router.push(`${base}/lancamentos?categoria=${encodeURIComponent(fatia.categoria)}`)}>
@@ -172,7 +172,7 @@ export function DashboardFinanceiro({ slug, painel, periodo, onPeriodo, vazio }:
       <article className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
         <h2 className="font-semibold">Fluxo de caixa (próximos 30 dias)</h2>
         <p className="text-xs text-slate-500">Projeção a partir de {dataCurta(painel.referencia)}. O fluxo realizado entra em uma próxima etapa.</p>
-        <div className="h-52">
+        <div className="h-52 min-w-0 overflow-hidden">
           {fluxo.length === 0 ? <p className="pt-12 text-center text-sm text-slate-500">Sem projeção: não há saldo nem lançamentos previstos.</p> : (
             <ResponsiveContainer width="100%" height="100%">
               <AreaChart data={fluxo}>

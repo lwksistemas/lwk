@@ -1,0 +1,116 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { LogOut, UserRound } from "lucide-react";
+import apiClient from "@/lib/api-client";
+import { authService } from "@/lib/auth";
+
+type Eu = { nome: string; perfil: string; iniciais: string; foto: string | null };
+
+export function FinanceiroUsuario({ slug }: { slug: string }) {
+  const [eu, setEu] = useState<Eu | null>(null);
+  const [aberto, setAberto] = useState(false);
+
+  useEffect(() => {
+    let ativo = true;
+    apiClient
+      .get<Eu>("/financeiro/eu/")
+      .then((resposta) => {
+        if (ativo) setEu(resposta.data);
+      })
+      .catch(() => {
+        if (ativo) setEu(null);
+      });
+    return () => {
+      ativo = false;
+    };
+  }, [slug]);
+
+  useEffect(() => {
+    const titulo = "LWK Financeiro";
+    document.title = titulo;
+    const metas: Array<[string, string, string]> = [
+      ["meta", "apple-mobile-web-app-title", titulo],
+      ["meta", "apple-mobile-web-app-capable", "yes"],
+      ["meta", "theme-color", "#0B1F3A"],
+    ];
+    const criados: HTMLElement[] = [];
+    for (const [tag, nome, valor] of metas) {
+      const seletor = tag === "meta" && nome.startsWith("apple")
+        ? `meta[name="${nome}"]`
+        : `meta[name="${nome}"]`;
+      let el = document.head.querySelector<HTMLElement>(seletor);
+      if (!el) {
+        el = document.createElement("meta");
+        el.setAttribute("name", nome);
+        document.head.appendChild(el);
+        criados.push(el);
+      }
+      el.setAttribute("content", valor);
+    }
+    let icone = document.head.querySelector<HTMLLinkElement>('link[rel="apple-touch-icon"]');
+    const criouIcone = !icone;
+    if (!icone) {
+      icone = document.createElement("link");
+      icone.rel = "apple-touch-icon";
+      document.head.appendChild(icone);
+    }
+    icone.href = "/icons/financeiro-192.png";
+    return () => {
+      criados.forEach((el) => el.remove());
+      if (criouIcone) icone?.remove();
+    };
+  }, []);
+
+  const nome = eu?.nome || "Usuário";
+  const perfil = eu?.perfil || "";
+  const letras = eu?.iniciais || "?";
+
+  return (
+    <div className="relative">
+      <button
+        type="button"
+        className="flex items-center gap-2 rounded-full bg-slate-100 py-1 pl-1 pr-2 text-xs font-medium"
+        aria-label="Menu do usuário"
+        aria-expanded={aberto}
+        onClick={() => setAberto((v) => !v)}
+      >
+        {eu?.foto ? (
+          <img src={eu.foto} alt="" className="h-7 w-7 rounded-full object-cover" />
+        ) : (
+          <span className="flex h-7 w-7 items-center justify-center rounded-full bg-[#0B1F3A] text-[11px] font-bold text-white">
+            {letras}
+          </span>
+        )}
+        <span className="hidden max-w-[9rem] truncate sm:inline">{nome}</span>
+      </button>
+      {aberto && (
+        <>
+          <button type="button" className="fixed inset-0 z-30 cursor-default" aria-label="Fechar menu do usuário" onClick={() => setAberto(false)} />
+          <div className="absolute right-0 z-40 mt-2 w-56 rounded-xl border border-slate-200 bg-white py-1 shadow-lg">
+            <div className="border-b border-slate-100 px-3 py-2">
+              <p className="truncate text-sm font-semibold">{nome}</p>
+              {perfil && <p className="text-xs text-slate-500">{perfil}</p>}
+            </div>
+            <a href={`/loja/${slug}/trocar-senha`} className="flex items-center gap-2 px-3 py-2 text-sm hover:bg-slate-50" onClick={() => setAberto(false)}>
+              <UserRound className="h-4 w-4" />
+              Trocar senha
+            </a>
+            <button
+              type="button"
+              className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm hover:bg-slate-50"
+              onClick={() => {
+                setAberto(false);
+                authService.logout();
+                window.location.href = `/loja/${slug}/login`;
+              }}
+            >
+              <LogOut className="h-4 w-4" />
+              Sair
+            </button>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}

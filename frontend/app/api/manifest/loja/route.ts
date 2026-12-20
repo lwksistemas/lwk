@@ -36,10 +36,15 @@ export async function GET(request: NextRequest) {
     }
     const loja: LojaInfoPublica = await res.json();
     const nomeCurto = nomeCurtoLoja(loja.nome);
-    const shortName = nomeCurto.length > 12 ? `${nomeCurto.slice(0, 11)}…` : nomeCurto;
     const tipo = (loja.tipo_loja_nome || "").toLowerCase();
     const financeiro = tipo.includes("financeiro") && !tipo.includes("clínica") && !tipo.includes("clinica");
-    const themeColor = loja.cor_primaria?.trim() || (financeiro ? "#0B1F3A" : "#ec4899");
+    const nomeApp = financeiro ? "LWK Financeiro" : nomeCurto;
+    const shortName = financeiro
+      ? "Financeiro"
+      : nomeCurto.length > 12
+        ? `${nomeCurto.slice(0, 11)}…`
+        : nomeCurto;
+    const themeColor = financeiro ? "#0B1F3A" : loja.cor_primaria?.trim() || "#ec4899";
     const slugTrim = slug.trim();
 
     const host = (
@@ -55,24 +60,31 @@ export async function GET(request: NextRequest) {
     const scope = noHostProprio ? "/" : `/loja/${slugTrim}/`;
     const iconBase = `/api/pwa-icon?slug=${encodeURIComponent(slugTrim)}`;
 
+    const icones = financeiro
+      ? [
+          { src: "/icons/financeiro-192.png", sizes: "192x192", type: "image/png", purpose: "any" },
+          { src: "/icons/financeiro-512.png", sizes: "512x512", type: "image/png", purpose: "any" },
+          { src: "/icons/financeiro-512.png", sizes: "512x512", type: "image/png", purpose: "maskable" },
+        ]
+      : [
+          { src: `${iconBase}&size=192`, sizes: "192x192", type: "image/png", purpose: "any" },
+          { src: `${iconBase}&size=192`, sizes: "192x192", type: "image/png", purpose: "maskable" },
+          { src: `${iconBase}&size=512`, sizes: "512x512", type: "image/png", purpose: "any" },
+          { src: `${iconBase}&size=512`, sizes: "512x512", type: "image/png", purpose: "maskable" },
+        ];
     const manifest = {
-      name: nomeCurto,
+      name: nomeApp,
       short_name: shortName,
       description: financeiro
-        ? `LWK Financeiro - ${nomeCurto}`
+        ? "LWK Financeiro"
         : `Gestão ${loja.tipo_loja_nome || "da loja"} - ${nomeCurto}`,
       start_url: startUrl,
       display: "standalone",
-      background_color: "#ffffff",
+      background_color: financeiro ? "#071E36" : "#ffffff",
       theme_color: themeColor,
-      orientation: "portrait-primary",
+      orientation: financeiro ? "any" : "portrait-primary",
       scope,
-      icons: [
-        { src: `${iconBase}&size=192`, sizes: "192x192", type: "image/png", purpose: "any" },
-        { src: `${iconBase}&size=192`, sizes: "192x192", type: "image/png", purpose: "maskable" },
-        { src: `${iconBase}&size=512`, sizes: "512x512", type: "image/png", purpose: "any" },
-        { src: `${iconBase}&size=512`, sizes: "512x512", type: "image/png", purpose: "maskable" },
-      ],
+      icons: icones,
     };
 
     return new Response(JSON.stringify(manifest), {

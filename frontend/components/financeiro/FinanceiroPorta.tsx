@@ -39,6 +39,12 @@ export default function FinanceiroPorta({ slug, secao }: { slug: string; secao: 
           router.replace(`/loja/${slug}/assinatura`);
           return;
         }
+        const atalho = String(resposta.data?.atalho || "").trim();
+        if (atalho && atalho !== slug) {
+          const caminho = secao === "dashboard" ? "" : `/${secao}`;
+          router.replace(`/loja/${atalho}/financeiro${caminho}`);
+          return;
+        }
         aplicarCookieAppLoja(tipo);
         setNome(String(resposta.data?.nome || "Ambiente financeiro"));
         setPronto(true);
@@ -49,7 +55,7 @@ export default function FinanceiroPorta({ slug, secao }: { slug: string; secao: 
     return () => {
       ativo = false;
     };
-  }, [demonstracao, router, slug]);
+  }, [demonstracao, router, secao, slug]);
 
   if (!pronto) {
     return (

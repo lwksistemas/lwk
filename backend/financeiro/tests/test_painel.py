@@ -3,8 +3,26 @@ from decimal import Decimal
 
 from django.test import SimpleTestCase
 
+from financeiro.eu_service import iniciais, perfil_acesso
 from financeiro.painel_service import montar_painel
+from superadmin.management.commands.ensure_all import ENSURES
 from superadmin.services.database_schema_service import apps_permitidos_para_tipo
+
+
+class EuTests(SimpleTestCase):
+    def test_iniciais_e_perfil_do_administrador(self):
+        self.assertEqual(iniciais("Ana Souza"), "AS")
+        self.assertEqual(iniciais("Ana"), "AN")
+        usuario = type("U", (), {
+            "is_authenticated": True,
+            "is_superuser": True,
+            "id": 1,
+        })()
+        loja = type("L", (), {"is_active": True, "owner_id": 9})()
+        self.assertEqual(perfil_acesso(usuario, loja), "Administrador")
+
+    def test_ensure_do_tipo_financeiro_entra_no_deploy(self):
+        self.assertIn(("ensure_tipo_financeiro", {}), ENSURES)
 
 
 class IsolamentoTipoTests(SimpleTestCase):

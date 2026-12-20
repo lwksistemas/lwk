@@ -2,8 +2,9 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { Bell, ChevronDown, HelpCircle, Menu, PanelLeftClose, PanelLeftOpen, UserRound, X } from "lucide-react";
+import { Bell, ChevronDown, HelpCircle, Menu, PanelLeftClose, PanelLeftOpen, X } from "lucide-react";
 import { menuFinanceiro, MENU_INFERIOR } from "@/lib/financeiro-menu";
+import { FinanceiroUsuario } from "./FinanceiroUsuario";
 
 export function FinanceiroShell({
   slug,
@@ -79,7 +80,7 @@ export function FinanceiroShell({
   );
 
   return (
-    <div className="min-h-screen bg-[#F3F6FB] text-slate-900">
+    <div className="min-h-screen overflow-x-hidden bg-[#F3F6FB] text-slate-900">
       <div className="lg:flex">
         <aside className={`sticky top-0 hidden h-screen shrink-0 lg:block ${recolhido ? "w-[76px]" : "w-64"}`}>{menu}</aside>
         {aberto && (
@@ -98,10 +99,7 @@ export function FinanceiroShell({
             </div>
             <button type="button" className="rounded-full p-2 text-slate-500 hover:bg-slate-100" aria-label="Notificações"><Bell className="h-5 w-5" /></button>
             <button type="button" className="rounded-full p-2 text-slate-500 hover:bg-slate-100" aria-label="Ajuda"><HelpCircle className="h-5 w-5" /></button>
-            <div className="flex items-center gap-2 rounded-full bg-slate-100 px-2 py-1 text-xs font-medium">
-              <UserRound className="h-4 w-4" />
-              <span className="hidden sm:inline">Administrador</span>
-            </div>
+            <FinanceiroUsuario slug={slug} />
           </header>
           {demonstracao && (
             <p className="bg-amber-100 px-4 py-2 text-center text-xs font-medium text-amber-900">
@@ -116,7 +114,7 @@ export function FinanceiroShell({
           const Icone = item.icone;
           const ativo = item.id === secao;
           return (
-            <Link key={item.id} href={item.href} className={`flex flex-col items-center gap-1 px-1 py-2 text-[10px] ${ativo ? "text-emerald-300" : "text-slate-300"}`}>
+            <Link key={item.id} href={item.href} className={`flex min-w-0 flex-col items-center gap-1 px-1 py-2 text-[10px] ${ativo ? "text-emerald-300" : "text-slate-300"}`}>
               <Icone className="h-4 w-4" />
               {item.curto || item.rotulo}
             </Link>

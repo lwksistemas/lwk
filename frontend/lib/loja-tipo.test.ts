@@ -5,6 +5,7 @@ import {
   homePathForTipo,
   isTipoClinicaBeleza,
   isTipoCRMVendas,
+  isTipoFinanceiro,
   isTipoSalaoCabeleireiro,
 } from '@/lib/loja-tipo';
 
@@ -28,6 +29,19 @@ describe('tipos em produção', () => {
     expect(isTipoSalaoCabeleireiro('Salão Cabeleireiro')).toBe(true);
     expect(homePathForTipo('beleza', 'Salão Cabeleireiro')).toBe(
       '/loja/beleza/salao-cabeleireiro',
+    );
+  });
+
+  it('abre o LWK Financeiro na rota própria e não mistura com a clínica', () => {
+    expect(isTipoFinanceiro('LWK Financeiro')).toBe(true);
+    expect(isTipoFinanceiro('Clínica da Beleza')).toBe(false);
+    expect(homePathForTipo('minha-empresa', 'LWK Financeiro')).toBe('/loja/minha-empresa/financeiro');
+    expect(themeLabelForTipo('LWK Financeiro')).toBe('LWK Financeiro');
+    expect(configuracoesPathForTipo('minha-empresa', 'LWK Financeiro')).toBe(
+      '/loja/minha-empresa/financeiro/configuracoes',
+    );
+    expect(homePathForTipo('clinicaharmonis', 'Clínica da Beleza')).toBe(
+      '/loja/clinicaharmonis/dashboard',
     );
   });
 

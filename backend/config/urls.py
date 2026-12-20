@@ -53,6 +53,7 @@ def api_root(request):
             "clinica_beleza": "/api/clinica-beleza/",
             "salao_cabeleireiro": "/api/salao-cabeleireiro/",
             "lwk_saude": "/api/lwk-saude/",
+            "financeiro": "/api/financeiro/",
             "notificacoes": "/api/notificacoes/",
             "push": "/api/push/",
             "crm_vendas": "/api/crm-vendas/",
@@ -91,6 +92,7 @@ urlpatterns = [
     path("api/clinica-beleza/", include("clinica_beleza.urls")),
     path("api/salao-cabeleireiro/", include("salao_cabeleireiro.urls")),
     path("api/lwk-saude/", include("lwk_saude.urls")),
+    path("api/financeiro/", include("financeiro.urls")),
     # Link curto de confirmação do familiar (LWK Saúde).
     path("api/c/<str:codigo>/", ConfirmarCurtoView.as_view(), name="saude-confirmar-curto"),
     path("api/whatsapp/", include("whatsapp.urls")),

@@ -1,0 +1,50 @@
+from datetime import date
+from decimal import Decimal
+
+from django.test import SimpleTestCase
+
+from financeiro.painel_service import montar_painel
+from superadmin.services.database_schema_service import apps_permitidos_para_tipo
+
+
+class IsolamentoTipoTests(SimpleTestCase):
+    def test_financeiro_nao_entra_no_schema_da_clinica_nem_do_crm(self):
+        self.assertIn("financeiro", apps_permitidos_para_tipo("financeiro"))
+        self.assertNotIn("financeiro", apps_permitidos_para_tipo("clinica-beleza"))
+        self.assertNotIn("financeiro", apps_permitidos_para_tipo("crm-vendas"))
+        self.assertNotIn("financeiro", apps_permitidos_para_tipo("lwk-saude"))
+        self.assertIn("clinica_beleza", apps_permitidos_para_tipo("clinica-beleza"))
+
+
+class PainelTests(SimpleTestCase):
+    def test_transferencia_nao_vira_receita_nem_despesa(self):
+        hoje = date(2026, 12, 20)
+        contas = [
+            {"id": 1, "nome": "Itaú", "tipo": "banco", "saldo_inicial": Decimal("100.00"), "ativa": True},
+            {"id": 2, "nome": "Caixa", "tipo": "caixa", "saldo_inicial": Decimal("0"), "ativa": True},
+        ]
+        lancamentos = [
+            {
+                "tipo": "receita", "status": "realizado", "valor": Decimal("50.00"), "valor_pago": Decimal("50.00"),
+                "pagamento": date(2026, 12, 2), "vencimento": date(2026, 12, 2), "categoria": "Serviços",
+                "descricao": "Consulta", "conta_id": 1, "conta_destino_id": None,
+            },
+            {
+                "tipo": "transferencia", "status": "realizado", "valor": Decimal("30.00"), "valor_pago": Decimal("30.00"),
+                "pagamento": date(2026, 12, 3), "vencimento": date(2026, 12, 3), "categoria": "",
+                "descricao": "Para o caixa", "conta_id": 1, "conta_destino_id": 2,
+            },
+            {
+                "tipo": "despesa", "status": "previsto", "valor": Decimal("10.00"), "valor_pago": Decimal("4.00"),
+                "pagamento": None, "vencimento": date(2026, 12, 1), "categoria": "Aluguel",
+                "descricao": "Aluguel", "conta_id": 1, "conta_destino_id": None,
+            },
+        ]
+        painel = montar_painel(hoje, "mes_atual", lancamentos, contas)
+        self.assertEqual(painel["receitas"], "50.00")
+        self.assertEqual(painel["despesas"], "0.00")
+        self.assertEqual(painel["resultado"], "50.00")
+        self.assertEqual(painel["saldo"], "150.00")
+        self.assertEqual(painel["aberto"]["pagar"], "6.00")
+        self.assertEqual(painel["aberto"]["vencido"], "6.00")
+        self.assertEqual(painel["demonstracao"], False)

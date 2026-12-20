@@ -71,6 +71,7 @@ class MultiTenantRouter:
             "clinica_beleza",
             "crm_vendas",
             "lwk_saude",
+            "financeiro",
             "nfse_integration",
             "salao_cabeleireiro",
             "whatsapp",

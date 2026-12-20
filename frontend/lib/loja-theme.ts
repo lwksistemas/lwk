@@ -4,6 +4,7 @@ import {
   homePathForTipo,
   isTipoCRMVendas,
   isTipoClinicaBeleza,
+  isTipoFinanceiro,
   isTipoLwkSaude,
   isTipoSalaoCabeleireiro,
 } from '@/lib/loja-tipo';
@@ -46,6 +47,7 @@ function defaultColorsForTipo(tipoLojaNome: string): { primary: string; secondar
   if (isTipoClinicaBeleza(tipoLojaNome)) return { primary: '#EC4899', secondary: '#DB2777' };
   if (isTipoSalaoCabeleireiro(tipoLojaNome)) return { primary: '#7A3044', secondary: '#642838' };
   if (isTipoLwkSaude(tipoLojaNome)) return { primary: '#0F766E', secondary: '#14B8A6' };
+  if (isTipoFinanceiro(tipoLojaNome)) return { primary: '#16A34A', secondary: '#0B1F3A' };
   return { primary: DEFAULT_PRIMARY, secondary: DEFAULT_SECONDARY };
 }
 
@@ -85,5 +87,6 @@ export function themeLabelForTipo(tipoLojaNome: string): string {
   if (isTipoClinicaBeleza(tipoLojaNome)) return 'Clínica da Beleza';
   if (isTipoSalaoCabeleireiro(tipoLojaNome)) return 'Salão de Cabeleireiro';
   if (isTipoLwkSaude(tipoLojaNome)) return 'LWK Saúde';
+  if (isTipoFinanceiro(tipoLojaNome)) return 'LWK Financeiro';
   return 'Dashboard';
 }

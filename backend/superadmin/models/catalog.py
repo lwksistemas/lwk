@@ -65,6 +65,7 @@ class TipoLoja(models.Model):
                 "cabelereiro": "SALAO",
                 "clinica-estetica": "CLIBEL",
                 "lwk-saude": "SAUDE",
+                "financeiro": "FINANC",
             }
             self.codigo = slug_to_codigo.get((self.slug or "").strip(), "")
         super().save(*args, **kwargs)

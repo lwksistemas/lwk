@@ -1,0 +1,78 @@
+import type { LucideIcon } from "lucide-react";
+import {
+  ArrowDownLeft,
+  ArrowLeftRight,
+  ArrowUpRight,
+  BarChart3,
+  CreditCard,
+  FolderTree,
+  Landmark,
+  LayoutDashboard,
+  PieChart,
+  Settings,
+  Wallet,
+  WalletCards,
+} from "lucide-react";
+
+export interface ItemMenuFinanceiro {
+  id: string;
+  rotulo: string;
+  href: string;
+  icone: LucideIcon;
+  curto?: string;
+  filhos?: { id: string; rotulo: string; href: string }[];
+}
+
+export function menuFinanceiro(slug: string): ItemMenuFinanceiro[] {
+  const base = `/loja/${slug}/financeiro`;
+  return [
+    { id: "dashboard", rotulo: "Dashboard", href: base, icone: LayoutDashboard, curto: "Dashboard" },
+    { id: "lancamentos", rotulo: "Lançamentos", href: `${base}/lancamentos`, icone: ArrowLeftRight, curto: "Lançamentos" },
+    { id: "pagar", rotulo: "Contas a pagar", href: `${base}/pagar`, icone: ArrowUpRight, curto: "Pagar" },
+    { id: "receber", rotulo: "Contas a receber", href: `${base}/receber`, icone: ArrowDownLeft, curto: "Receber" },
+    { id: "contas", rotulo: "Contas bancárias", href: `${base}/contas`, icone: Landmark },
+    { id: "cartoes", rotulo: "Cartões de crédito", href: `${base}/cartoes`, icone: CreditCard },
+    { id: "fluxo", rotulo: "Fluxo de caixa", href: `${base}/fluxo`, icone: Wallet },
+    { id: "orcamento", rotulo: "Orçamento", href: `${base}/orcamento`, icone: PieChart },
+    { id: "relatorios", rotulo: "Relatórios", href: `${base}/relatorios`, icone: BarChart3, curto: "Relatórios" },
+    {
+      id: "cadastros",
+      rotulo: "Cadastros",
+      href: `${base}/cadastros`,
+      icone: FolderTree,
+      filhos: [
+        { id: "categorias", rotulo: "Categorias de receitas e despesas", href: `${base}/cadastros/categorias` },
+        { id: "centros", rotulo: "Centros de custos", href: `${base}/cadastros/centros` },
+        { id: "clientes", rotulo: "Clientes", href: `${base}/cadastros/clientes` },
+        { id: "fornecedores", rotulo: "Fornecedores", href: `${base}/cadastros/fornecedores` },
+        { id: "formas", rotulo: "Formas de pagamento", href: `${base}/cadastros/formas` },
+      ],
+    },
+    { id: "configuracoes", rotulo: "Configurações", href: `${base}/configuracoes`, icone: Settings },
+  ];
+}
+
+export const MENU_INFERIOR = ["dashboard", "lancamentos", "pagar", "receber", "relatorios"];
+
+export function tituloSecao(id: string): string {
+  const nomes: Record<string, string> = {
+    lancamentos: "Lançamentos",
+    pagar: "Contas a pagar",
+    receber: "Contas a receber",
+    contas: "Contas bancárias",
+    cartoes: "Cartões de crédito",
+    fluxo: "Fluxo de caixa",
+    orcamento: "Orçamento",
+    relatorios: "Relatórios",
+    cadastros: "Cadastros",
+    categorias: "Categorias de receitas e despesas",
+    centros: "Centros de custos",
+    clientes: "Clientes",
+    fornecedores: "Fornecedores",
+    formas: "Formas de pagamento",
+    configuracoes: "Configurações",
+  };
+  return nomes[id] || "LWK Financeiro";
+}
+
+export const ICONE_CONTA = WalletCards;

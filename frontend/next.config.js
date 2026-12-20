@@ -69,7 +69,9 @@ const assetPrefix =
         ? "/fe-salao"
         : frontendApp === "lwk-saude"
           ? "/fe-saude"
-          : undefined;
+          : frontendApp === "financeiro"
+            ? "/fe-financeiro"
+            : undefined;
 
 const nextConfig = {
   output: "standalone",

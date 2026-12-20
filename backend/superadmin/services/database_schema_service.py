@@ -133,6 +133,7 @@ TIPO_LOJA_EXTRA_APPS = {
     "cabeleireiro": ["salao_cabeleireiro"],
     "cabelereiro": ["salao_cabeleireiro"],
     "lwk-saude": ["lwk_saude", "whatsapp"],
+    "financeiro": ["financeiro"],
 }
 
 # Falha de migration nestes apps aborta criação/recuperação de loja tipo CRM Vendas (NFS-e no tenant).

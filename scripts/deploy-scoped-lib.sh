@@ -11,15 +11,16 @@ Uso: TARGET [app ...]
   frontend clinica_beleza  só a tela da clínica da beleza
   frontend salao_cabeleireiro  só a tela do salão de cabeleireiro
   frontend lwk_saude    só a tela do LWK Saúde
+  frontend financeiro   só a tela do LWK Financeiro
   backend [app ...]     API + workers do recorte; migrate/ensure só desse app e só nas lojas desse tipo
                         sem app: API, worker geral e workers do Saúde
-                        clinica_beleza, crm_vendas, salao_cabeleireiro, whatsapp, nfse_integration:
+                        clinica_beleza, crm_vendas, salao_cabeleireiro, financeiro, whatsapp, nfse_integration:
                           API + worker geral (workers do Saúde ficam no ar)
                         lwk_saude: API + workers do Saúde (worker geral fica no ar)
   all [app ...]         frontend geral + o mesmo recorte de backend (sem Evolution/mídia)
   infra                 Evolution e mídia
 
-Apps: clinica_beleza  crm_vendas  salao_cabeleireiro  lwk_saude  whatsapp  nfse_integration
+Apps: clinica_beleza  crm_vendas  salao_cabeleireiro  lwk_saude  financeiro  whatsapp  nfse_integration
 
 Exemplos:
   bash scripts/deploy-beta-isolated.sh frontend
@@ -222,6 +223,7 @@ lwk_deploy_target() {
         clinica_beleza|clinica-beleza) fe_svc="frontend-clinica" ;;
         salao_cabeleireiro|salao-cabeleireiro) fe_svc="frontend-salao" ;;
         lwk_saude|lwk-saude) fe_svc="frontend-saude" ;;
+        financeiro) fe_svc="frontend-financeiro" ;;
       esac
       echo "=== Rebuild só ${fe_svc} ==="
       lwk_compose_up_build "$compose_file" "$fe_svc"

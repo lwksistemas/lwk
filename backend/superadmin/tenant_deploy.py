@@ -53,6 +53,7 @@ ENSURE_POR_APP: dict[str, tuple[str, ...]] = {
         "ensure_salao_lembrete_schedule",
     ),
     "lwk_saude": ("ensure_tipo_lwk_saude", "ensure_lwk_saude_alertas_schedule"),
+    "financeiro": ("ensure_tipo_financeiro",),
     "crm_vendas": (
         "ensure_relatorio_comissao_table",
         "ensure_crm_config_colunas",

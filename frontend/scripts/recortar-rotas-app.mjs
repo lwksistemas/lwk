@@ -81,6 +81,28 @@ const TIRAR_DO_SAUDE = [
   "app/loja/[slug]/agendamento-online",
 ];
 
+const TIRAR_DO_FINANCEIRO = [
+  "app/(dashboard)/loja/[slug]/lwk-saude",
+  "app/(dashboard)/loja/[slug]/clinica-beleza",
+  "app/(dashboard)/loja/[slug]/clinica",
+  "app/(dashboard)/loja/[slug]/crm-vendas",
+  "app/(dashboard)/loja/[slug]/salao-cabeleireiro",
+  "app/(dashboard)/loja/[slug]/cabeleireiro",
+  "app/(dashboard)/loja/[slug]/hotel",
+  "app/(dashboard)/loja/[slug]/agenda",
+  "app/(dashboard)/loja/[slug]/relatorios",
+  "app/(dashboard)/loja/[slug]/dashboard",
+  "app/(dashboard)/superadmin",
+  "app/confirmar-agendamento",
+  "app/enviar-foto",
+  "app/assinar-consentimento",
+  "app/assinar-recibo",
+  "app/teleconsulta",
+  "app/assinar-reserva",
+  "app/relatorio-comissao",
+  "app/loja/[slug]/agendamento-online",
+];
+
 const alvos =
   app === "crm-vendas"
     ? TIRAR_DO_CRM
@@ -90,7 +112,9 @@ const alvos =
         ? TIRAR_DO_SALAO
         : app === "lwk-saude"
           ? TIRAR_DO_SAUDE
-          : [];
+          : app === "financeiro"
+            ? TIRAR_DO_FINANCEIRO
+            : [];
 
 if (alvos.length === 0) {
   console.log(`recortar-rotas: app=${app || "all"} — site completo`);

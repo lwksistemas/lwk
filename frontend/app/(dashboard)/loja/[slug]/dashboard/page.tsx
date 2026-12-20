@@ -5,7 +5,7 @@ import dynamic from 'next/dynamic';
 import { useRouter, useParams } from 'next/navigation';
 import apiClient from '@/lib/api-client';
 import { useLojaAuth } from '@/hooks/useLojaAuth';
-import { aplicarCookieAppLoja, isTipoClinicaBeleza, isTipoCRMVendas, isTipoLwkSaude, isTipoSalaoCabeleireiro } from '@/lib/loja-tipo';
+import { aplicarCookieAppLoja, isTipoClinicaBeleza, isTipoCRMVendas, isTipoFinanceiro, isTipoLwkSaude, isTipoSalaoCabeleireiro } from '@/lib/loja-tipo';
 import {
   readLojaInfoPublicaCache,
   writeLojaInfoPublicaCache,
@@ -196,6 +196,18 @@ export default function LojaDashboardDinamicoPage() {
     return (
       <div className="min-h-screen flex items-center justify-center bg-gray-50 dark:bg-gray-900">
         <p className="text-gray-600 dark:text-gray-400">Abrindo o LWK Saúde...</p>
+      </div>
+    );
+  }
+
+  if (isTipoFinanceiro(lojaInfo.tipo_loja_nome)) {
+    if (typeof window !== 'undefined') {
+      aplicarCookieAppLoja(lojaInfo.tipo_loja_nome);
+      window.location.replace(`/loja/${lojaInfo.slug}/financeiro`);
+    }
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-gray-50 dark:bg-gray-900">
+        <p className="text-gray-600 dark:text-gray-400">Abrindo o LWK Financeiro...</p>
       </div>
     );
   }

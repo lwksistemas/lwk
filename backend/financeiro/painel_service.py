@@ -1,0 +1,288 @@
+"""Painel do LWK Financeiro. Saldo é o dinheiro nas contas. Resultado é receita menos despesa no período."""
+from __future__ import annotations
+
+from datetime import date, timedelta
+from decimal import Decimal, ROUND_HALF_UP
+
+PERIODOS = (
+    "mes_atual",
+    "mes_anterior",
+    "trimestre",
+    "semestre",
+    "ano_atual",
+    "ano_anterior",
+    "personalizado",
+)
+
+
+def dinheiro(valor) -> Decimal:
+    return Decimal(str(valor or "0")).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+
+
+def _inicio_mes(dia: date) -> date:
+    return dia.replace(day=1)
+
+
+def _fim_mes(dia: date) -> date:
+    if dia.month == 12:
+        return date(dia.year, 12, 31)
+    return date(dia.year, dia.month + 1, 1) - timedelta(days=1)
+
+
+def _mes_anterior(dia: date) -> date:
+    return _inicio_mes(dia) - timedelta(days=1)
+
+
+def intervalo_periodo(hoje: date, codigo: str, inicio: date | None = None, fim: date | None = None) -> tuple[date, date]:
+    if codigo == "mes_anterior":
+        fim_p = _mes_anterior(hoje)
+        return _inicio_mes(fim_p), fim_p
+    if codigo == "trimestre":
+        mes_ini = ((hoje.month - 1) // 3) * 3 + 1
+        return date(hoje.year, mes_ini, 1), hoje
+    if codigo == "semestre":
+        mes_ini = 1 if hoje.month <= 6 else 7
+        return date(hoje.year, mes_ini, 1), hoje
+    if codigo == "ano_atual":
+        return date(hoje.year, 1, 1), hoje
+    if codigo == "ano_anterior":
+        return date(hoje.year - 1, 1, 1), date(hoje.year - 1, 12, 31)
+    if codigo == "personalizado" and inicio and fim and inicio <= fim:
+        return inicio, fim
+    return _inicio_mes(hoje), hoje
+
+
+def periodo_anterior(codigo: str, inicio: date, fim: date) -> tuple[date, date]:
+    if codigo in {"mes_atual", "mes_anterior"}:
+        fim_ant = _mes_anterior(inicio)
+        return _inicio_mes(fim_ant), fim_ant
+    if codigo == "trimestre":
+        fim_ant = inicio - timedelta(days=1)
+        mes_ini = ((fim_ant.month - 1) // 3) * 3 + 1
+        return date(fim_ant.year, mes_ini, 1), fim_ant
+    if codigo == "semestre":
+        fim_ant = inicio - timedelta(days=1)
+        mes_ini = 1 if fim_ant.month <= 6 else 7
+        return date(fim_ant.year, mes_ini, 1), fim_ant
+    if codigo in {"ano_atual", "ano_anterior"}:
+        return date(inicio.year - 1, 1, 1), date(inicio.year - 1, 12, 31)
+    dias = (fim - inicio).days
+    fim_ant = inicio - timedelta(days=1)
+    return fim_ant - timedelta(days=dias), fim_ant
+
+
+def variacao(atual: Decimal, anterior: Decimal) -> Decimal | None:
+    if anterior == 0:
+        return None
+    return ((atual - anterior) / abs(anterior) * Decimal("100")).quantize(Decimal("0.1"), rounding=ROUND_HALF_UP)
+
+
+def _no_intervalo(dia: date | None, inicio: date, fim: date) -> bool:
+    return bool(dia and inicio <= dia <= fim)
+
+
+def _realizado(item: dict) -> bool:
+    return item.get("status") == "realizado" and item.get("pagamento") is not None
+
+
+def _soma(itens, tipo: str, inicio: date, fim: date) -> Decimal:
+    total = Decimal("0")
+    for item in itens:
+        if item.get("tipo") != tipo or item.get("status") == "cancelado":
+            continue
+        if item.get("tipo") == "transferencia":
+            continue
+        if not _realizado(item) or not _no_intervalo(item.get("pagamento"), inicio, fim):
+            continue
+        total += dinheiro(item.get("valor_pago") or item.get("valor"))
+    return total
+
+
+def saldo_contas(contas: list[dict], lancamentos: list[dict]) -> list[dict]:
+    saidas: dict[int, Decimal] = {}
+    entradas: dict[int, Decimal] = {}
+    for item in lancamentos:
+        if not _realizado(item):
+            continue
+        valor = dinheiro(item.get("valor_pago") or item.get("valor"))
+        origem = item.get("conta_id")
+        destino = item.get("conta_destino_id")
+        if item.get("tipo") == "transferencia":
+            if origem:
+                saidas[origem] = saidas.get(origem, Decimal("0")) + valor
+            if destino:
+                entradas[destino] = entradas.get(destino, Decimal("0")) + valor
+            continue
+        if item.get("tipo") == "receita" and origem:
+            entradas[origem] = entradas.get(origem, Decimal("0")) + valor
+        elif item.get("tipo") == "despesa" and origem:
+            saidas[origem] = saidas.get(origem, Decimal("0")) + valor
+    linhas = []
+    for conta in contas:
+        if not conta.get("ativa", True) or conta.get("tipo") == "cartao":
+            continue
+        saldo = dinheiro(conta.get("saldo_inicial")) + entradas.get(conta["id"], Decimal("0")) - saidas.get(conta["id"], Decimal("0"))
+        linhas.append({
+            "id": conta["id"],
+            "nome": conta.get("nome") or "",
+            "instituicao": conta.get("instituicao") or "",
+            "tipo": conta.get("tipo") or "banco",
+            "saldo": saldo,
+        })
+    return linhas
+
+
+def _restante(item: dict) -> Decimal:
+    return max(dinheiro(item.get("valor")) - dinheiro(item.get("valor_pago")), Decimal("0"))
+
+
+def montar_painel(
+    hoje: date,
+    codigo: str,
+    lancamentos: list[dict],
+    contas: list[dict],
+    inicio: date | None = None,
+    fim: date | None = None,
+) -> dict:
+    if codigo not in PERIODOS:
+        codigo = "mes_atual"
+    ini, fim_p = intervalo_periodo(hoje, codigo, inicio, fim)
+    ant_ini, ant_fim = periodo_anterior(codigo, ini, fim_p)
+    receitas = _soma(lancamentos, "receita", ini, fim_p)
+    despesas = _soma(lancamentos, "despesa", ini, fim_p)
+    receitas_ant = _soma(lancamentos, "receita", ant_ini, ant_fim)
+    despesas_ant = _soma(lancamentos, "despesa", ant_ini, ant_fim)
+    resultado = receitas - despesas
+    margem = None if receitas == 0 else (resultado / receitas * Decimal("100")).quantize(Decimal("0.1"), rounding=ROUND_HALF_UP)
+    saldos = saldo_contas(contas, lancamentos)
+    saldo = sum((linha["saldo"] for linha in saldos), Decimal("0"))
+
+    pagar = Decimal("0")
+    receber = Decimal("0")
+    cartao = Decimal("0")
+    vencido = Decimal("0")
+    contas_tipo = {conta["id"]: conta.get("tipo") for conta in contas}
+    abertos = []
+    for item in lancamentos:
+        if item.get("status") != "previsto" or item.get("tipo") == "transferencia":
+            continue
+        falta = _restante(item)
+        if falta <= 0:
+            continue
+        vencimento = item.get("vencimento")
+        atrasado = bool(vencimento and vencimento < hoje)
+        if item.get("tipo") == "despesa":
+            if contas_tipo.get(item.get("conta_id")) == "cartao":
+                cartao += falta
+            else:
+                pagar += falta
+        elif item.get("tipo") == "receita":
+            receber += falta
+        if atrasado:
+            vencido += falta
+        if vencimento:
+            abertos.append({
+                "descricao": item.get("descricao") or "",
+                "categoria": item.get("categoria") or "",
+                "vencimento": vencimento,
+                "valor": falta,
+                "tipo": item.get("tipo"),
+                "vencido": atrasado,
+            })
+    abertos.sort(key=lambda linha: (not linha["vencido"], linha["vencimento"]))
+
+    evolucao = []
+    cursor = _inicio_mes(fim_p)
+    for _ in range(6):
+        mes_ini = _inicio_mes(cursor)
+        mes_fim = _fim_mes(cursor)
+        rec = _soma(lancamentos, "receita", mes_ini, mes_fim)
+        desp = _soma(lancamentos, "despesa", mes_ini, mes_fim)
+        evolucao.append({
+            "mes": mes_ini.strftime("%Y-%m"),
+            "receitas": rec,
+            "despesas": desp,
+            "resultado": rec - desp,
+        })
+        cursor = mes_ini - timedelta(days=1)
+    evolucao.reverse()
+
+    grupos: dict[str, Decimal] = {}
+    for item in lancamentos:
+        if item.get("tipo") != "despesa" or not _realizado(item):
+            continue
+        if not _no_intervalo(item.get("pagamento"), ini, fim_p):
+            continue
+        nome = item.get("categoria") or "Outros"
+        grupos[nome] = grupos.get(nome, Decimal("0")) + dinheiro(item.get("valor_pago") or item.get("valor"))
+    composicao = []
+    for nome, valor in sorted(grupos.items(), key=lambda par: -par[1]):
+        percentual = Decimal("0") if despesas == 0 else (valor / despesas * Decimal("100")).quantize(Decimal("0.1"), rounding=ROUND_HALF_UP)
+        composicao.append({"categoria": nome, "valor": valor, "percentual": percentual})
+
+    fluxo = []
+    projetado = saldo
+    recebimentos = Decimal("0")
+    pagamentos = Decimal("0")
+    for dia in range(30):
+        data = hoje + timedelta(days=dia)
+        entra = Decimal("0")
+        sai = Decimal("0")
+        for item in lancamentos:
+            if item.get("status") != "previsto" or item.get("vencimento") != data:
+                continue
+            falta = _restante(item)
+            if item.get("tipo") == "receita":
+                entra += falta
+            elif item.get("tipo") == "despesa" and contas_tipo.get(item.get("conta_id")) != "cartao":
+                sai += falta
+        recebimentos += entra
+        pagamentos += sai
+        projetado = projetado + entra - sai
+        if dia in {0, 4, 9, 14, 19, 24, 29}:
+            fluxo.append({"data": data, "saldo": projetado})
+
+    def num(valor: Decimal) -> str:
+        return f"{dinheiro(valor):f}"
+
+    return {
+        "periodo": codigo,
+        "inicio": ini.isoformat(),
+        "fim": fim_p.isoformat(),
+        "referencia": hoje.isoformat(),
+        "demonstracao": False,
+        "receitas": num(receitas),
+        "receitas_variacao": None if variacao(receitas, receitas_ant) is None else f"{variacao(receitas, receitas_ant):f}",
+        "despesas": num(despesas),
+        "despesas_variacao": None if variacao(despesas, despesas_ant) is None else f"{variacao(despesas, despesas_ant):f}",
+        "saldo": num(saldo),
+        "contas": len(saldos),
+        "resultado": num(resultado),
+        "margem": None if margem is None else f"{margem:f}",
+        "saldos": [{**linha, "saldo": num(linha["saldo"])} for linha in saldos],
+        "evolucao": [
+            {**linha, "receitas": num(linha["receitas"]), "despesas": num(linha["despesas"]), "resultado": num(linha["resultado"])}
+            for linha in evolucao
+        ],
+        "composicao": [
+            {**linha, "valor": num(linha["valor"]), "percentual": f"{linha['percentual']:f}"}
+            for linha in composicao
+        ],
+        "aberto": {
+            "pagar": num(pagar),
+            "receber": num(receber),
+            "cartao": num(cartao),
+            "vencido": num(vencido),
+        },
+        "vencimentos": [
+            {**linha, "valor": num(linha["valor"]), "vencimento": linha["vencimento"].isoformat()}
+            for linha in abertos[:6]
+        ],
+        "fluxo": {
+            "saldo_atual": num(saldo),
+            "recebimentos": num(recebimentos),
+            "pagamentos": num(pagamentos),
+            "saldo_projetado": num(projetado),
+            "pontos": [{**ponto, "saldo": num(ponto["saldo"]), "data": ponto["data"].isoformat()} for ponto in fluxo],
+        },
+    }

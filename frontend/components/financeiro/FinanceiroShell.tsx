@@ -1,0 +1,128 @@
+"use client";
+
+import Link from "next/link";
+import { useState } from "react";
+import { Bell, ChevronDown, HelpCircle, Menu, PanelLeftClose, PanelLeftOpen, UserRound, X } from "lucide-react";
+import { menuFinanceiro, MENU_INFERIOR } from "@/lib/financeiro-menu";
+
+export function FinanceiroShell({
+  slug,
+  secao,
+  ambiente,
+  demonstracao,
+  children,
+}: {
+  slug: string;
+  secao: string;
+  ambiente: string;
+  demonstracao: boolean;
+  children: React.ReactNode;
+}) {
+  const itens = menuFinanceiro(slug);
+  const [aberto, setAberto] = useState(false);
+  const [recolhido, setRecolhido] = useState(false);
+  const [cadastros, setCadastros] = useState(secao === "cadastros" || ["categorias", "centros", "clientes", "fornecedores", "formas"].includes(secao));
+  const inferior = itens.filter((item) => MENU_INFERIOR.includes(item.id));
+
+  const menu = (
+    <nav className="flex h-full flex-col bg-[#071E36] text-white">
+      <div className="flex items-center gap-2 px-4 py-4">
+        <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-500 text-sm font-black">L</div>
+        {!recolhido && (
+          <div className="min-w-0">
+            <p className="truncate text-sm font-bold">LWK Financeiro</p>
+            <p className="truncate text-[11px] text-emerald-200">Controle financeiro</p>
+          </div>
+        )}
+      </div>
+      <div className="flex-1 space-y-1 overflow-y-auto px-2 pb-4">
+        {itens.map((item) => {
+          const ativo = item.id === secao || item.filhos?.some((filho) => filho.id === secao);
+          const Icone = item.icone;
+          if (item.filhos) {
+            return (
+              <div key={item.id}>
+                <button
+                  type="button"
+                  onClick={() => setCadastros((v) => !v)}
+                  className={`flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm ${ativo ? "bg-white/10" : "hover:bg-white/5"}`}
+                >
+                  <Icone className="h-4 w-4 shrink-0 text-emerald-300" />
+                  {!recolhido && <span className="flex-1">{item.rotulo}</span>}
+                  {!recolhido && <ChevronDown className={`h-4 w-4 transition ${cadastros ? "rotate-180" : ""}`} />}
+                </button>
+                {cadastros && !recolhido && (
+                  <div className="ml-9 space-y-1 py-1">
+                    {item.filhos.map((filho) => (
+                      <Link key={filho.id} href={filho.href} onClick={() => setAberto(false)} className={`block rounded-lg px-2 py-1.5 text-xs ${filho.id === secao ? "bg-emerald-500 text-white" : "text-slate-200 hover:bg-white/10"}`}>
+                        {filho.rotulo}
+                      </Link>
+                    ))}
+                  </div>
+                )}
+              </div>
+            );
+          }
+          return (
+            <Link key={item.id} href={item.href} onClick={() => setAberto(false)} title={item.rotulo} className={`flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm ${ativo ? "bg-emerald-500 font-semibold text-white" : "text-slate-100 hover:bg-white/10"}`}>
+              <Icone className="h-4 w-4 shrink-0" />
+              {!recolhido && <span className="truncate">{item.rotulo}</span>}
+            </Link>
+          );
+        })}
+      </div>
+      <button type="button" onClick={() => setRecolhido((v) => !v)} className="m-3 hidden items-center gap-2 rounded-xl px-3 py-2 text-xs text-slate-300 hover:bg-white/10 lg:flex">
+        {recolhido ? <PanelLeftOpen className="h-4 w-4" /> : <PanelLeftClose className="h-4 w-4" />}
+        {!recolhido && "Recolher menu"}
+      </button>
+    </nav>
+  );
+
+  return (
+    <div className="min-h-screen bg-[#F3F6FB] text-slate-900">
+      <div className="lg:flex">
+        <aside className={`sticky top-0 hidden h-screen shrink-0 lg:block ${recolhido ? "w-[76px]" : "w-64"}`}>{menu}</aside>
+        {aberto && (
+          <div className="fixed inset-0 z-40 lg:hidden">
+            <button type="button" className="absolute inset-0 bg-slate-900/50" aria-label="Fechar menu" onClick={() => setAberto(false)} />
+            <aside className="relative h-full w-72 max-w-[85vw] shadow-2xl">{menu}</aside>
+          </div>
+        )}
+        <div className="min-w-0 flex-1 pb-24 lg:pb-6">
+          <header className="sticky top-0 z-20 flex items-center gap-2 border-b border-slate-200 bg-white/95 px-3 py-2 backdrop-blur sm:px-5" style={{ paddingTop: "max(0.5rem, env(safe-area-inset-top))" }}>
+            <button type="button" className="rounded-xl p-2 hover:bg-slate-100 lg:hidden" aria-label="Abrir menu" onClick={() => setAberto(true)}>
+              {aberto ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
+            </button>
+            <div className="min-w-0 flex-1">
+              <p className="truncate rounded-full border border-slate-200 bg-slate-50 px-3 py-1.5 text-sm font-semibold">{ambiente}</p>
+            </div>
+            <button type="button" className="rounded-full p-2 text-slate-500 hover:bg-slate-100" aria-label="Notificações"><Bell className="h-5 w-5" /></button>
+            <button type="button" className="rounded-full p-2 text-slate-500 hover:bg-slate-100" aria-label="Ajuda"><HelpCircle className="h-5 w-5" /></button>
+            <div className="flex items-center gap-2 rounded-full bg-slate-100 px-2 py-1 text-xs font-medium">
+              <UserRound className="h-4 w-4" />
+              <span className="hidden sm:inline">Administrador</span>
+            </div>
+          </header>
+          {demonstracao && (
+            <p className="bg-amber-100 px-4 py-2 text-center text-xs font-medium text-amber-900">
+              Ambiente de demonstração. Estes números não são de uma loja real.
+            </p>
+          )}
+          <main className="mx-auto max-w-[1400px] px-3 py-4 sm:px-5">{children}</main>
+        </div>
+      </div>
+      <nav className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 border-t border-slate-200 bg-[#071E36] text-white lg:hidden" style={{ paddingBottom: "env(safe-area-inset-bottom)" }}>
+        {inferior.map((item) => {
+          const Icone = item.icone;
+          const ativo = item.id === secao;
+          return (
+            <Link key={item.id} href={item.href} className={`flex flex-col items-center gap-1 px-1 py-2 text-[10px] ${ativo ? "text-emerald-300" : "text-slate-300"}`}>
+              <Icone className="h-4 w-4" />
+              {item.curto || item.rotulo}
+            </Link>
+          );
+        })}
+      </nav>
+    </div>
+  );
+}

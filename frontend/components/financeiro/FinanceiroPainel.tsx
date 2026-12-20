@@ -1,0 +1,85 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import apiClient from "@/lib/api-client";
+import { painelDemonstracao } from "@/lib/financeiro-demo";
+import { painelVazio, type PainelFinanceiro, type PeriodoFinanceiro } from "@/lib/financeiro-tipos";
+import { tituloSecao } from "@/lib/financeiro-menu";
+import { DashboardFinanceiro } from "./DashboardFinanceiro";
+import { FinanceiroShell } from "./FinanceiroShell";
+
+function hojeIso(): string {
+  const agora = new Date();
+  const mes = String(agora.getMonth() + 1).padStart(2, "0");
+  const dia = String(agora.getDate()).padStart(2, "0");
+  return `${agora.getFullYear()}-${mes}-${dia}`;
+}
+
+export default function FinanceiroPainel({
+  slug,
+  secao,
+  ambiente,
+  demonstracao,
+}: {
+  slug: string;
+  secao: string;
+  ambiente: string;
+  demonstracao: boolean;
+}) {
+  const router = useRouter();
+  const params = useSearchParams();
+  const categoria = params.get("categoria") || "";
+  const [periodo, setPeriodo] = useState<PeriodoFinanceiro>("mes_atual");
+  const [painel, setPainel] = useState<PainelFinanceiro>(() =>
+    demonstracao ? painelDemonstracao("mes_atual") : painelVazio(hojeIso()),
+  );
+  const [aviso, setAviso] = useState("");
+
+  useEffect(() => {
+    if (demonstracao) {
+      setPainel(painelDemonstracao(periodo));
+      setAviso("");
+      return;
+    }
+    let ativo = true;
+    apiClient
+      .get("/financeiro/painel/", { params: { periodo } })
+      .then((resposta) => {
+        if (ativo) setPainel(resposta.data as PainelFinanceiro);
+      })
+      .catch((erro: { response?: { status?: number; data?: { detail?: string } } }) => {
+        if (!ativo) return;
+        const status = erro.response?.status;
+        if (status === 401) {
+          router.replace(`/loja/${slug}/login`);
+          return;
+        }
+        if (status === 403) setAviso("Seu usuário não tem permissão para ver o painel desta loja.");
+        else setAviso("Não foi possível carregar o painel. Os valores abaixo estão zerados.");
+        setPainel(painelVazio(hojeIso()));
+      });
+    return () => {
+      ativo = false;
+    };
+  }, [demonstracao, periodo, router, slug]);
+
+  const semMovimento = Number(painel.receitas) === 0 && Number(painel.despesas) === 0 && painel.saldos.length === 0;
+
+  return (
+    <FinanceiroShell slug={slug} secao={secao} ambiente={ambiente} demonstracao={demonstracao}>
+      {aviso && <p className="mb-3 rounded-xl bg-amber-50 px-3 py-2 text-sm text-amber-900">{aviso}</p>}
+      {secao === "dashboard" ? (
+        <DashboardFinanceiro slug={slug} painel={painel} periodo={periodo} onPeriodo={setPeriodo} vazio={semMovimento && !demonstracao} />
+      ) : (
+        <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
+          <h1 className="text-xl font-bold">{tituloSecao(secao)}</h1>
+          {categoria && <p className="mt-2 text-sm text-slate-600">Categoria selecionada: {categoria}</p>}
+          <p className="mt-3 max-w-2xl text-sm text-slate-600">
+            Esta área entra na próxima etapa. A loja, as permissões e as tabelas financeiras já ficam separadas dos outros aplicativos.
+          </p>
+        </section>
+      )}
+    </FinanceiroShell>
+  );
+}

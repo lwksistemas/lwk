@@ -37,6 +37,7 @@ INSTALLED_APPS = [
     "clinica_beleza.apps.ClinicaBelezaConfig",  # App de clínica da beleza
     "salao_cabeleireiro.apps.SalaoCabeleireiroConfig",  # Salão de Cabeleireiro
     "lwk_saude.apps.LwkSaudeConfig",  # LWK Saúde (monitoramento pelo relógio)
+    "financeiro.apps.FinanceiroConfig",  # LWK Financeiro
     "notificacoes.apps.NotificacoesConfig",  # Base de notificações (in-app, push, email, etc.)
     "push.apps.PushConfig",  # Push notifications (VAPID)
     "whatsapp.apps.WhatsappConfig",  # WhatsApp oficial (Meta Cloud API) - ETAPA 4

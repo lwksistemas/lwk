@@ -1,0 +1,74 @@
+from datetime import datetime
+
+from rest_framework.permissions import IsAuthenticated
+from rest_framework.response import Response
+from rest_framework.views import APIView
+
+from .models import Conta, Lancamento
+from .painel_service import montar_painel
+from .permissao import loja_e_financeira, pode
+
+
+def _loja_atual():
+    from superadmin.models import Loja
+    from tenants.middleware import get_current_loja_id
+
+    loja_id = get_current_loja_id()
+    if not loja_id:
+        return None
+    return Loja.objects.using("default").select_related("tipo_loja").filter(pk=loja_id).first()
+
+
+def _data(valor: str | None):
+    if not valor:
+        return None
+    try:
+        return datetime.strptime(valor[:10], "%Y-%m-%d").date()
+    except ValueError:
+        return None
+
+
+class PainelView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        loja = _loja_atual()
+        if loja is None or not loja_e_financeira(loja):
+            return Response({"detail": "Esta loja não usa o LWK Financeiro."}, status=404)
+        if not pode(request.user, loja, "ver_painel"):
+            return Response({"detail": "Sem permissão para ver o painel financeiro."}, status=403)
+        hoje = _data(request.query_params.get("hoje")) or datetime.now().date()
+        lancamentos = [
+            {
+                "tipo": item.tipo,
+                "status": item.status,
+                "valor": item.valor,
+                "valor_pago": item.valor_pago,
+                "pagamento": item.data_pagamento,
+                "vencimento": item.data_vencimento,
+                "categoria": item.categoria_nome,
+                "descricao": item.descricao,
+                "conta_id": item.conta_id,
+                "conta_destino_id": item.conta_destino_id,
+            }
+            for item in Lancamento.objects.all()
+        ]
+        contas = [
+            {
+                "id": conta.id,
+                "nome": conta.nome,
+                "instituicao": conta.instituicao,
+                "tipo": conta.tipo,
+                "saldo_inicial": conta.saldo_inicial,
+                "ativa": conta.ativa,
+            }
+            for conta in Conta.objects.all()
+        ]
+        return Response(montar_painel(
+            hoje,
+            (request.query_params.get("periodo") or "mes_atual").strip(),
+            lancamentos,
+            contas,
+            _data(request.query_params.get("inicio")),
+            _data(request.query_params.get("fim")),
+        ))

@@ -37,7 +37,9 @@ export async function GET(request: NextRequest) {
     const loja: LojaInfoPublica = await res.json();
     const nomeCurto = nomeCurtoLoja(loja.nome);
     const shortName = nomeCurto.length > 12 ? `${nomeCurto.slice(0, 11)}…` : nomeCurto;
-    const themeColor = loja.cor_primaria?.trim() || "#ec4899";
+    const tipo = (loja.tipo_loja_nome || "").toLowerCase();
+    const financeiro = tipo.includes("financeiro") && !tipo.includes("clínica") && !tipo.includes("clinica");
+    const themeColor = loja.cor_primaria?.trim() || (financeiro ? "#0B1F3A" : "#ec4899");
     const slugTrim = slug.trim();
 
     const host = (
@@ -56,7 +58,9 @@ export async function GET(request: NextRequest) {
     const manifest = {
       name: nomeCurto,
       short_name: shortName,
-      description: `Gestão ${loja.tipo_loja_nome || "da loja"} - ${nomeCurto}`,
+      description: financeiro
+        ? `LWK Financeiro - ${nomeCurto}`
+        : `Gestão ${loja.tipo_loja_nome || "da loja"} - ${nomeCurto}`,
       start_url: startUrl,
       display: "standalone",
       background_color: "#ffffff",

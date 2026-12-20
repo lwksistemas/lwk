@@ -5,6 +5,7 @@
 import {
   isTipoClinicaBeleza,
   isTipoCRMVendas,
+  isTipoFinanceiro,
   isTipoSalaoCabeleireiro,
 } from '@/lib/loja-tipo';
 
@@ -13,6 +14,7 @@ export const LOGIN_BACKGROUND_PATHS = {
   clinicaBeleza: '/login-backgrounds/clinica-beleza.jpg',
   crm: '/login-backgrounds/crm-vendas.jpg',
   salao: '/login-backgrounds/salao-cabeleireiro.jpg',
+  financeiro: '/login-backgrounds/financeiro.jpg',
   default: '/login-backgrounds/default.jpg',
 } as const;
 
@@ -23,6 +25,7 @@ const FALLBACK_COLORS: Record<LoginBackgroundKey, string> = {
   clinicaBeleza: '#3d1a24',
   crm: '#1e3a5f',
   salao: '#4a2430',
+  financeiro: '#1c1917',
   default: '#1f2937',
 };
 
@@ -31,6 +34,7 @@ export const LOGIN_THEME_COLORS: Record<LoginBackgroundKey, string> = {
   clinicaBeleza: '#c4737b',
   crm: '#3b7d5c',
   salao: '#b76e7a',
+  financeiro: '#16A34A',
   default: '#4a6a8a',
 };
 
@@ -39,6 +43,7 @@ export function getLoginThemeColor(tipoLojaNome: string): string {
   if (isTipoClinicaBeleza(tipo)) return LOGIN_THEME_COLORS.clinicaBeleza;
   if (isTipoCRMVendas(tipo)) return LOGIN_THEME_COLORS.crm;
   if (isTipoSalaoCabeleireiro(tipo)) return LOGIN_THEME_COLORS.salao;
+  if (isTipoFinanceiro(tipo)) return LOGIN_THEME_COLORS.financeiro;
   return LOGIN_THEME_COLORS.default;
 }
 
@@ -52,6 +57,7 @@ export function getDefaultLoginBackground(tipoLojaNome: string): string {
   if (isTipoClinicaBeleza(tipo)) return LOCAL.clinicaBeleza;
   if (isTipoCRMVendas(tipo)) return LOCAL.crm;
   if (isTipoSalaoCabeleireiro(tipo)) return LOCAL.salao;
+  if (isTipoFinanceiro(tipo)) return LOCAL.financeiro;
   return LOCAL.default;
 }
 
@@ -91,6 +97,7 @@ export function getLoginBackgroundHintFromSlug(slug: string): string {
   if (s.includes('salao') || s.includes('cabeleireiro') || s.includes('cabelereiro')) return LOCAL.salao;
   if (s.includes('beleza') || s.includes('estetica')) return LOCAL.clinicaBeleza;
   if (s.includes('crm') || s.includes('vendas')) return LOCAL.crm;
+  if (s === 'lwk' || s === 'lwkfinanceiro') return LOCAL.financeiro;
 
   return LOCAL.default;
 }

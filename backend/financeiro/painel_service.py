@@ -224,7 +224,7 @@ def montar_painel(
     projetado = saldo
     recebimentos = Decimal("0")
     pagamentos = Decimal("0")
-    for dia in range(30):
+    for dia in range(31):
         data = hoje + timedelta(days=dia)
         entra = Decimal("0")
         sai = Decimal("0")
@@ -239,7 +239,7 @@ def montar_painel(
         recebimentos += entra
         pagamentos += sai
         projetado = projetado + entra - sai
-        if dia in {0, 4, 9, 14, 19, 24, 29}:
+        if dia in {0, 5, 10, 15, 20, 25, 30}:
             fluxo.append({"data": data, "saldo": projetado})
 
     def num(valor: Decimal) -> str:

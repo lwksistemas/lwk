@@ -66,3 +66,19 @@ class PainelTests(SimpleTestCase):
         self.assertEqual(painel["aberto"]["pagar"], "6.00")
         self.assertEqual(painel["aberto"]["vencido"], "6.00")
         self.assertEqual(painel["demonstracao"], False)
+
+    def test_fluxo_ignora_o_filtro_e_cobre_os_proximos_30_dias(self):
+        hoje = date(2026, 12, 20)
+        previsto = {
+            "tipo": "despesa", "status": "previsto", "valor": Decimal("10.00"), "valor_pago": Decimal("0"),
+            "pagamento": None, "vencimento": date(2026, 11, 2), "categoria": "Aluguel",
+            "descricao": "Mês passado", "conta_id": 1, "conta_destino_id": None,
+        }
+        futuro = montar_painel(hoje, "ano_anterior", [previsto], [])
+        atual = montar_painel(hoje, "mes_atual", [previsto], [])
+        datas = [ponto["data"] for ponto in futuro["fluxo"]["pontos"]]
+        self.assertEqual(datas[0], "2026-12-20")
+        self.assertEqual(datas[-1], "2027-01-19")
+        self.assertTrue(all(data >= "2026-12-20" for data in datas))
+        self.assertEqual([ponto["data"] for ponto in atual["fluxo"]["pontos"]], datas)
+        self.assertEqual(futuro["fluxo"]["pagamentos"], "0.00")

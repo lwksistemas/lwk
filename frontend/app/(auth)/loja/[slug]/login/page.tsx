@@ -268,6 +268,7 @@ export default function LojaLoginDinamicoPage() {
   const hasBackgroundImage = Boolean(loginBackground);
   const loginBackgroundFallback = getLoginBackgroundFallbackColor(backgroundUrl);
   // Cor temática baseada na imagem de fundo padrão (não na cor da loja)
+  const financeiro = isTipoFinanceiro(lojaInfo.tipo_loja_nome);
   const corTema = getLoginThemeColor(lojaInfo.tipo_loja_nome);
 
   return (
@@ -287,8 +288,8 @@ export default function LojaLoginDinamicoPage() {
         {/* Header */}
         <div>
           <div className="mx-auto flex items-center justify-center">
-            {isTipoFinanceiro(lojaInfo.tipo_loja_nome) && !loginLogo ? (
-              <LogoFinanceiro />
+            {financeiro && !loginLogo ? (
+              <LogoFinanceiro compacto />
             ) : loginLogo ? (
               <Image
                 src={loginLogo}
@@ -309,15 +310,25 @@ export default function LojaLoginDinamicoPage() {
               </div>
             )}
           </div>
-          <h2 className="mt-3 text-center text-xl sm:text-2xl font-bold text-gray-900 dark:text-white">
-            {lojaInfo.nome}
-          </h2>
-          <p className="mt-1 text-center text-xs sm:text-sm text-gray-600 dark:text-gray-300">
-            {themeLabelForTipo(lojaInfo.tipo_loja_nome)}
-          </p>
-          <p className="text-center text-xs text-gray-500 dark:text-gray-400">
-            Portal da Loja
-          </p>
+          {financeiro ? (
+            <>
+              <h2 className="mt-3 text-center text-xl sm:text-2xl font-bold text-gray-900 dark:text-white">Bem-vindo!</h2>
+              <p className="mt-1 text-center text-sm text-gray-600 dark:text-gray-300">Controle financeiro inteligente</p>
+              <p className="text-center text-xs text-gray-500 dark:text-gray-400">Acesse sua conta para continuar</p>
+            </>
+          ) : (
+            <>
+              <h2 className="mt-3 text-center text-xl sm:text-2xl font-bold text-gray-900 dark:text-white">
+                {lojaInfo.nome}
+              </h2>
+              <p className="mt-1 text-center text-xs sm:text-sm text-gray-600 dark:text-gray-300">
+                {themeLabelForTipo(lojaInfo.tipo_loja_nome)}
+              </p>
+              <p className="text-center text-xs text-gray-500 dark:text-gray-400">
+                Portal da Loja
+              </p>
+            </>
+          )}
         </div>
         
         {/* Form */}
@@ -418,6 +429,7 @@ export default function LojaLoginDinamicoPage() {
           username={credentials.username}
           senha={credentials.password}
           cor={corTema}
+          rotulo={financeiro ? "Reconhecimento facial" : undefined}
           disabled={loading}
           onErro={setError}
           onAtivarComSenha={() => authService.login(credentials, 'loja', slug)}

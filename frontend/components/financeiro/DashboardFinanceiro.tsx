@@ -21,21 +21,22 @@ function CardIndicador({ titulo, valor, detalhe, tom, icone }: { titulo: string;
   );
 }
 
-function IlustracaoFinanceira() {
-  return (
-    <svg viewBox="0 0 220 120" className="h-24 w-44" aria-hidden>
-      <rect x="18" y="28" width="70" height="78" rx="8" fill="#ECFDF5" stroke="#16A34A" strokeWidth="2" />
-      <path d="M30 46h46M30 58h46M30 70h28" stroke="#166534" strokeWidth="3" strokeLinecap="round" />
-      <rect x="96" y="46" width="64" height="60" rx="8" fill="#F8FAFC" stroke="#0F766E" strokeWidth="2" />
-      <rect x="108" y="58" width="16" height="12" rx="2" fill="#99F6E4" />
-      <rect x="128" y="58" width="16" height="12" rx="2" fill="#99F6E4" />
-      <rect x="108" y="76" width="16" height="12" rx="2" fill="#5EEAD4" />
-      <rect x="128" y="76" width="16" height="12" rx="2" fill="#14B8A6" />
-      <path d="M176 96c8-18 18-28 28-28 4 10 2 22-6 32-10 4-20 2-22-4z" fill="#4ADE80" />
-      <path d="M188 78c6-16 16-22 22-20" fill="none" stroke="#166534" strokeWidth="2" />
-      <circle cx="206" cy="52" r="6" fill="#86EFAC" />
-    </svg>
-  );
+function isoMaisDias(iso: string, dias: number): string {
+  const [ano, mes, dia] = iso.slice(0, 10).split("-").map(Number);
+  const data = new Date(Date.UTC(ano, (mes || 1) - 1, dia || 1));
+  data.setUTCDate(data.getUTCDate() + dias);
+  const m = String(data.getUTCMonth() + 1).padStart(2, "0");
+  const d = String(data.getUTCDate()).padStart(2, "0");
+  return `${data.getUTCFullYear()}-${m}-${d}`;
+}
+
+function eixoReais(valor: number): string {
+  return new Intl.NumberFormat("pt-BR", {
+    style: "currency",
+    currency: "BRL",
+    notation: Math.abs(valor) >= 10000 ? "compact" : "standard",
+    maximumFractionDigits: Math.abs(valor) >= 10000 ? 1 : 0,
+  }).format(valor);
 }
 
 export function DashboardFinanceiro({ slug, painel, periodo, onPeriodo, vazio }: { slug: string; painel: PainelFinanceiro; periodo: PeriodoFinanceiro; onPeriodo: (p: PeriodoFinanceiro) => void; vazio: boolean }) {
@@ -52,24 +53,28 @@ export function DashboardFinanceiro({ slug, painel, periodo, onPeriodo, vazio }:
   }));
   const fluxo = painel.fluxo.pontos.map((ponto) => ({ ...ponto, nome: dataCurta(ponto.data), saldoN: Number(ponto.saldo) }));
   const fluxoGrafico = fluxo.length > 0 ? fluxo : [
-    { nome: dataCurta(painel.inicio), saldoN: Number(painel.fluxo.saldo_atual) },
-    { nome: dataCurta(painel.fim), saldoN: Number(painel.fluxo.saldo_atual) },
+    { nome: dataCurta(painel.referencia), saldoN: Number(painel.fluxo.saldo_atual) },
+    { nome: dataCurta(isoMaisDias(painel.referencia, 30)), saldoN: Number(painel.fluxo.saldo_atual) },
   ];
+  const evolucaoZerada = evolucao.every((ponto) => ponto.receitasN === 0 && ponto.despesasN === 0 && ponto.resultadoN === 0);
+  const fluxoZerado = fluxoGrafico.every((ponto) => ponto.saldoN === 0);
   const fatias = painel.composicao.map((item) => ({ ...item, valorN: Number(item.valor), neutro: false }));
   const semMovimento = evolucao.every((ponto) => ponto.receitasN === 0 && ponto.despesasN === 0);
   const fatiasGrafico = fatias.length > 0 ? fatias : [{ categoria: "Sem despesas", valorN: 1, percentual: "0", neutro: true }];
 
   return (
     <div className="min-w-0 space-y-4">
-      <section className="relative overflow-hidden rounded-3xl bg-gradient-to-r from-[#0B3A4A] via-[#0E7490] to-[#14B8A6] p-4 text-white shadow-sm sm:p-6">
-        <div className="relative z-10 max-w-xl">
+      <section className="relative overflow-hidden rounded-3xl bg-[#0B3A4A] text-white shadow-sm">
+        <div className="absolute inset-y-0 right-0 hidden w-[48%] sm:block" aria-hidden>
+          <img src="/financeiro/banner.jpg" alt="" className="h-full w-full object-cover object-right" />
+          <div className="absolute inset-0 bg-gradient-to-r from-[#0B3A4A] via-[#0B3A4A]/55 to-transparent" />
+        </div>
+        <div className="relative z-10 p-4 sm:w-[58%] sm:p-6">
+        <div>
           <p className="text-xl font-bold sm:text-3xl">{saudacao()}</p>
           <p className="mt-1 text-sm text-cyan-50">Acompanhe a saúde financeira da sua empresa.</p>
         </div>
-        <div className="pointer-events-none absolute right-4 top-3 hidden sm:block" aria-hidden>
-          <IlustracaoFinanceira />
-        </div>
-        <label className="relative z-10 mt-3 inline-flex items-center gap-2 rounded-full bg-white px-3 py-1.5 text-sm text-slate-800 shadow sm:mt-4">
+        <label className="mt-3 inline-flex items-center gap-2 rounded-full bg-white px-3 py-1.5 text-sm text-slate-800 shadow sm:mt-4">
           <CalendarDays className="h-4 w-4 text-emerald-600" />
           <span className="text-xs font-medium text-slate-500">Período</span>
           <select className="bg-transparent font-semibold outline-none" value={periodo} onChange={(e) => onPeriodo(e.target.value as PeriodoFinanceiro)} aria-label="Período">
@@ -82,6 +87,7 @@ export function DashboardFinanceiro({ slug, painel, periodo, onPeriodo, vazio }:
             <input type="date" value={fim} onChange={(e) => setFim(e.target.value)} className="rounded-lg px-2 py-1 text-sm" aria-label="Fim" />
           </div>
         )}
+        </div>
       </section>
 
       <section className="grid grid-cols-2 gap-3 lg:grid-cols-4">
@@ -100,7 +106,7 @@ export function DashboardFinanceiro({ slug, painel, periodo, onPeriodo, vazio }:
                 <ComposedChart data={evolucao}>
                   <CartesianGrid strokeDasharray="3 3" vertical={false} />
                   <XAxis dataKey="nome" fontSize={12} />
-                  <YAxis fontSize={11} width={48} />
+                  <YAxis fontSize={11} width={72} domain={evolucaoZerada ? [0, 1] : ["auto", "auto"]} ticks={evolucaoZerada ? [0] : undefined} tickFormatter={(valor) => eixoReais(Number(valor))} />
                   <Tooltip formatter={(valor) => dinheiro(Number(valor))} />
                   <Legend />
                   <Bar dataKey="receitasN" name="Receitas" fill="#22C55E" radius={[6, 6, 0, 0]} />
@@ -113,7 +119,7 @@ export function DashboardFinanceiro({ slug, painel, periodo, onPeriodo, vazio }:
         <article className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm lg:col-span-2">
           <h2 className="font-semibold">Composição das despesas</h2>
             <div className="grid items-center gap-2 sm:grid-cols-2">
-              <div className="h-40 min-w-0 overflow-hidden sm:h-48">
+              <div className="relative h-40 min-w-0 overflow-hidden sm:h-48">
                 <ResponsiveContainer width="100%" height="100%">
                   <PieChart>
                     <Pie data={fatiasGrafico} dataKey="valorN" nameKey="categoria" innerRadius={42} outerRadius={64} onClick={(fatia) => { if (!fatia.neutro) router.push(`${base}/lancamentos?categoria=${encodeURIComponent(fatia.categoria)}`); }}>
@@ -122,9 +128,11 @@ export function DashboardFinanceiro({ slug, painel, periodo, onPeriodo, vazio }:
                     <Tooltip formatter={(valor, _nome, item) => item?.payload?.neutro ? "Sem despesas" : dinheiro(Number(valor))} />
                   </PieChart>
                 </ResponsiveContainer>
+                <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
+                  <span className="text-sm font-bold text-slate-800">{dinheiro(painel.despesas)}</span>
+                </div>
               </div>
               <ul className="space-y-1 text-sm">
-                <li className="font-semibold">{dinheiro(painel.despesas)}</li>
                 {fatias.length === 0 && <li className="text-slate-500">Sem despesas registradas</li>}
                 {fatias.map((fatia, indice) => (
                   <li key={fatia.categoria}>
@@ -198,7 +206,7 @@ export function DashboardFinanceiro({ slug, painel, periodo, onPeriodo, vazio }:
               <AreaChart data={fluxoGrafico}>
                 <CartesianGrid strokeDasharray="3 3" vertical={false} />
                 <XAxis dataKey="nome" fontSize={12} />
-                <YAxis fontSize={11} width={48} />
+                <YAxis fontSize={11} width={72} domain={fluxoZerado ? [0, 1] : ["auto", "auto"]} ticks={fluxoZerado ? [0] : undefined} tickFormatter={(valor) => eixoReais(Number(valor))} />
                 <Tooltip formatter={(valor) => dinheiro(Number(valor))} />
                 <Area dataKey="saldoN" name="Saldo projetado" stroke="#16A34A" fill="#BBF7D0" />
               </AreaChart>

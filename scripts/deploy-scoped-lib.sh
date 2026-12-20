@@ -35,18 +35,18 @@ Etapa de schema (migrate/ensure):
 EOF
 }
 
-lwk_compose_up_build() {
+lwk_compose_build() {
   local compose_file="$1"
   shift
-  # BuildKit acelera o rebuild reaproveitando camadas em cache (ex.: pip/npm install
-  # quando só o código mudou). Separar build do restart reduz o tempo em que o
-  # container fica indisponível: builda a imagem nova (com cache) e só então recria.
   export DOCKER_BUILDKIT="${DOCKER_BUILDKIT:-1}"
   export COMPOSE_DOCKER_CLI_BUILD="${COMPOSE_DOCKER_CLI_BUILD:-1}"
   docker compose -f "$compose_file" build "$@"
+}
+
+lwk_compose_recriar() {
+  local compose_file="$1"
+  shift
   docker compose -f "$compose_file" up -d --no-build "$@"
-  # Cache de build acumula em /var/lib/containerd e enche o disco da VM.
-  # Limpeza soft: remove cache antigo; mantém ~48h para o próximo deploy.
   if [[ "${SKIP_DOCKER_CLEANUP:-0}" != "1" ]]; then
     local cleanup_script
     cleanup_script="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/docker-cleanup-disk.sh"
@@ -54,6 +54,116 @@ lwk_compose_up_build() {
       bash "$cleanup_script" soft || echo "  (aviso) limpeza Docker falhou — disco pode continuar alto"
     fi
   fi
+}
+
+lwk_compose_up_build() {
+  # A tela pode trocar assim que a imagem fica pronta: não abre o banco.
+  lwk_compose_build "$@"
+  lwk_compose_recriar "$@"
+}
+
+# Guarda o id da imagem em execução para voltar se a API nova não responder.
+lwk_guardar_imagens() {
+  local compose_file="$1"
+  local destino="$2"
+  shift 2
+  local svc cid
+  : > "$destino"
+  for svc in "$@"; do
+    cid="$(docker compose -f "$compose_file" ps -q "$svc" 2>/dev/null || true)"
+    if [[ -n "$cid" ]]; then
+      docker inspect -f "$svc {{.Config.Image}} {{.Image}}" "$cid" >> "$destino"
+    fi
+  done
+}
+
+lwk_restaurar_imagens() {
+  local compose_file="$1"
+  local origem="$2"
+  shift 2
+  local svc nome antigo
+  while read -r svc nome antigo; do
+    [[ -z "${svc:-}" ]] && continue
+    echo "  restaurando $svc"
+    docker tag "$antigo" "$nome"
+  done < "$origem"
+  docker compose -f "$compose_file" up -d --no-build "$@"
+}
+
+# 401/403/404 significam que o processo subiu e a autenticação respondeu.
+lwk_aguardar_api() {
+  local i code
+  for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do
+    code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 3 http://127.0.0.1:8080/api/financeiro/painel/ || true)"
+    case "$code" in
+      200|401|403|404)
+        echo "  API saudável (HTTP $code)"
+        return 0
+        ;;
+    esac
+    sleep 2
+  done
+  echo "  API não ficou saudável"
+  return 1
+}
+
+# Migrations rodam na imagem nova, com a API atual ainda atendendo.
+# Campo removido, model removido ou renomeado exige janela: a versão no ar quebraria.
+lwk_migrar_antes_de_subir() {
+  local compose_file="$1"
+  shift
+  local apps=("$@")
+  local plano
+  if ! lwk_deve_rodar_schema; then
+    echo "=== Etapa de schema pulada (código puro). Use FORCE_SCHEMA=1 para forçar. ==="
+    return 0
+  fi
+  echo "=== Plano das migrations, com a API atual ainda no ar ==="
+  plano="$(docker compose -f "$compose_file" run --rm --no-deps backend python manage.py migrate --plan 2>&1)"
+  printf '%s\n' "$plano"
+  if printf '%s\n' "$plano" | grep -Eq 'Remove field|Delete model|Rename field|Rename model'; then
+    echo "Esta migration não convive com a API que está no ar."
+    echo "Janela de manutenção: backup, parar a API, aplicar a migration, subir a versão nova e testar o retorno."
+    return 1
+  fi
+  echo "=== Aplicando migrations antes de reiniciar a API ==="
+  docker compose -f "$compose_file" run --rm --no-deps backend python manage.py migrate --noinput
+  if [[ ${#apps[@]} -gt 0 ]]; then
+    echo "=== Schema pontual: ${apps[*]} ==="
+    docker compose -f "$compose_file" run --rm --no-deps backend python manage.py deploy_app "${apps[@]}"
+  else
+    echo "=== Schema completo (todas as lojas / apps) ==="
+    docker compose -f "$compose_file" run --rm --no-deps backend python manage.py migrate_all_lojas
+    docker compose -f "$compose_file" run --rm --no-deps backend python manage.py ensure_all
+  fi
+}
+
+lwk_publicar_backend() {
+  local compose_file="$1"
+  shift
+  local apps=("$@")
+  local be_svcs mapa
+  # shellcheck disable=SC2207
+  be_svcs=($(lwk_backend_services "$compose_file" "${apps[@]}"))
+  mapa="$(mktemp)"
+  echo "=== Build de ${be_svcs[*]}, sem tirar a API do ar ==="
+  lwk_guardar_imagens "$compose_file" "$mapa" "${be_svcs[@]}"
+  lwk_compose_build "$compose_file" "${be_svcs[@]}"
+  if ! lwk_migrar_antes_de_subir "$compose_file" "${apps[@]}"; then
+    echo "Publicação interrompida. A API em execução não foi substituída."
+    rm -f "$mapa"
+    return 1
+  fi
+  echo "=== Trocando a API pela imagem nova ==="
+  lwk_compose_recriar "$compose_file" "${be_svcs[@]}"
+  if ! lwk_aguardar_api; then
+    echo "A API nova não respondeu. Voltando às imagens anteriores."
+    lwk_restaurar_imagens "$compose_file" "$mapa" "${be_svcs[@]}"
+    rm -f "$mapa"
+    return 1
+  fi
+  rm -f "$mapa"
+  lwk_gravar_sha_deploy
 }
 
 # Arquivo onde gravamos o SHA do último deploy de backend bem-sucedido.
@@ -229,18 +339,12 @@ lwk_deploy_target() {
       lwk_compose_up_build "$compose_file" "$fe_svc"
       ;;
     backend)
-      # shellcheck disable=SC2207
-      local be_svcs=($(lwk_backend_services "$compose_file" "${apps[@]}"))
-      echo "=== Rebuild só ${be_svcs[*]} ==="
-      lwk_compose_up_build "$compose_file" "${be_svcs[@]}"
-      lwk_backend_migrate "$compose_file" "${apps[@]}"
+      lwk_publicar_backend "$compose_file" "${apps[@]}"
       ;;
     all)
-      echo "=== Rebuild frontend + backend + worker (sem infra) ==="
-      # shellcheck disable=SC2207
-      local all_svcs=($(lwk_backend_services "$compose_file" "${apps[@]}") frontend)
-      lwk_compose_up_build "$compose_file" "${all_svcs[@]}"
-      lwk_backend_migrate "$compose_file" "${apps[@]}"
+      echo "=== API primeiro; a tela geral entra depois que a API responde ==="
+      lwk_publicar_backend "$compose_file" "${apps[@]}"
+      lwk_compose_up_build "$compose_file" frontend
       ;;
     infra)
       # shellcheck disable=SC2206

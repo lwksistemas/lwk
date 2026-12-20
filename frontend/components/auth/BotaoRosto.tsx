@@ -11,6 +11,7 @@ type Props = AlvoRosto & {
   onAtivarComSenha: () => Promise<LoginResponse>;
   onSucesso: (sessao: LoginResponse) => void | Promise<void>;
   onErro: (mensagem: string) => void;
+  rotulo?: string;
 };
 
 export default function BotaoRosto({
@@ -23,6 +24,7 @@ export default function BotaoRosto({
   onAtivarComSenha,
   onSucesso,
   onErro,
+  rotulo = 'Facial',
 }: Props) {
   const [ocupado, setOcupado] = useState(false);
 
@@ -55,7 +57,7 @@ export default function BotaoRosto({
       className="w-full py-3 px-4 min-h-[48px] font-semibold rounded-md border bg-white disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
       style={{ color: cor, borderColor: cor }}
     >
-      {ocupado ? 'Confirmando o rosto...' : 'Facial'}
+      {ocupado ? 'Confirmando o rosto...' : rotulo}
     </button>
   );
 }

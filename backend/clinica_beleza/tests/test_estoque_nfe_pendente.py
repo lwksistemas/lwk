@@ -128,6 +128,9 @@ class NfeEntradaLeituraTests(SimpleTestCase):
         )
         self.assertNotIn("ds:", xml)
         self.assertIn("<Signature", xml)
+        self.assertIn("http://www.w3.org/2000/09/xmldsig#rsa-sha1", xml)
+        self.assertIn("http://www.w3.org/2000/09/xmldsig#sha1", xml)
+        self.assertNotIn("rsa-sha256", xml)
         self.assertTrue(ACAO_EVENTO.endswith("nfeRecepcaoEventoNF"))
 
     def test_evento_de_ciencia_aponta_a_chave(self):

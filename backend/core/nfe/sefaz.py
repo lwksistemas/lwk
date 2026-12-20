@@ -247,13 +247,18 @@ def assinar_evento(evento_xml: str, key_pem: bytes, cert_pem: bytes) -> str:
 
     evento = etree.fromstring(evento_xml.encode("utf-8"))
     inf = next(el for el in evento if _local(el.tag) == "infEvento")
+    from signxml.algorithms import DigestAlgorithm, SignatureMethod
+
     signer = XMLSigner(
         method=methods.enveloped,
         signature_algorithm="rsa-sha256",
         digest_algorithm="sha256",
         c14n_algorithm="http://www.w3.org/TR/2001/REC-xml-c14n-20010315",
     )
-    # A SEFAZ rejeita 404 quando a assinatura usa o prefixo ds:.
+    # O schema da NF-e fixa rsa-sha1 e sha1. SHA-256 volta cStat 225.
+    # O prefixo ds: volta cStat 404.
+    signer.sign_alg = SignatureMethod.RSA_SHA1
+    signer.digest_alg = DigestAlgorithm.SHA1
     signer.namespaces = {None: "http://www.w3.org/2000/09/xmldsig#"}
     assinado = signer.sign(evento, key=key_pem, cert=cert_pem, reference_uri=f"#{inf.get('Id')}", id_attribute="Id")
     return etree.tostring(assinado, encoding="unicode")

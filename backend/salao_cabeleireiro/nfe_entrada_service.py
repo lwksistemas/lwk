@@ -338,9 +338,9 @@ def sincronizar_loja(loja) -> dict:
             estado.save(update_fields=["ultimo_erro", "consultado_em"])
             erro = estado.ultimo_erro
             bloqueado = True
-    _ciencias(cred, avisar_espera=bloqueado)
+    falhas = _ciencias(cred, avisar_espera=bloqueado)
     if not bloqueado:
-        baixadas, erro_xml = _baixar_xmls(cred, estado)
+        baixadas, erro_xml = _baixar_xmls(cred, estado, falhas)
         novas += baixadas
         if erro_xml:
             return {"ok": False, "detail": erro_xml, "novas": novas, "pendentes": listar_abertas()}
@@ -359,12 +359,13 @@ def _ciencia_recente(nota, agora) -> bool:
     return bool(atualizado and agora - atualizado < timedelta(hours=1))
 
 
-def _ciencias(cred, *, avisar_espera: bool) -> None:
+def _ciencias(cred, *, avisar_espera: bool) -> set[int]:
     from core.nfe.sefaz import SefazNfeErro, enviar_ciencia
 
     from .models import NotaEntradaSalao
 
     agora = timezone.now()
+    falhas: set[int] = set()
     notas = NotaEntradaSalao.objects.filter(status=NotaEntradaSalao.STATUS_RESUMO).order_by("id")[:20]
     for nota in notas:
         if _ciencia_recente(nota, agora):
@@ -380,21 +381,25 @@ def _ciencias(cred, *, avisar_espera: bool) -> None:
         except SefazNfeErro as exc:
             nota.ultimo_erro = str(exc)[:500]
             nota.save(update_fields=["ultimo_erro", "updated_at"])
+            falhas.add(nota.id)
             continue
         if avisar_espera:
             nota.ultimo_erro = (
                 "Ciência registrada. O XML completo entra na próxima consulta liberada pela SEFAZ."
             )
             nota.save(update_fields=["ultimo_erro", "updated_at"])
+    return falhas
 
 
-def _aplicar_consulta_chave(nota, ret, *, cnpj_loja: str) -> bool:
+def _aplicar_consulta_chave(nota, ret, *, cnpj_loja: str, ciencia_ok: bool = True) -> bool:
     from core.nfe.sefaz import classificar_documento, mensagem_sem_xml_completo, xml_completo_da_distribuicao
 
     xml = xml_completo_da_distribuicao(ret, nota.chave)
     if not xml:
-        nota.ultimo_erro = mensagem_sem_xml_completo(ret)[:500]
-        nota.save(update_fields=["ultimo_erro", "updated_at"])
+        mensagem = mensagem_sem_xml_completo(ret)[:500]
+        if ciencia_ok or not (nota.ultimo_erro or "").strip() or not mensagem.startswith("Ciência registrada"):
+            nota.ultimo_erro = mensagem
+            nota.save(update_fields=["ultimo_erro", "updated_at"])
         return False
     info = classificar_documento(xml)
     parsed = (info or {}).get("parsed") or {}
@@ -407,12 +412,13 @@ def _aplicar_consulta_chave(nota, ret, *, cnpj_loja: str) -> bool:
     return True
 
 
-def _baixar_xmls(cred, estado) -> tuple[int, str]:
+def _baixar_xmls(cred, estado, falhas_ciencia: set[int] | None = None) -> tuple[int, str]:
     from core.nfe.sefaz import SefazNfeErro, consultar_por_chave
 
     from .models import NotaEntradaSalao
 
     novas = 0
+    falhas = falhas_ciencia or set()
     notas = list(NotaEntradaSalao.objects.filter(status=NotaEntradaSalao.STATUS_RESUMO).order_by("id")[:20])
     for nota in notas:
         if len(nota.chave or "") != 44:
@@ -435,7 +441,7 @@ def _baixar_xmls(cred, estado) -> tuple[int, str]:
             nota.ultimo_erro = str(exc)[:500]
             nota.save(update_fields=["ultimo_erro", "updated_at"])
             continue
-        if _aplicar_consulta_chave(nota, ret, cnpj_loja=cred["cnpj"]):
+        if _aplicar_consulta_chave(nota, ret, cnpj_loja=cred["cnpj"], ciencia_ok=nota.id not in falhas):
             novas += 1
     return novas, ""
 

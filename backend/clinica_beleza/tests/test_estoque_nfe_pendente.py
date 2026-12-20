@@ -1,8 +1,12 @@
 """Leitura da chave da NF-e e do retorno da distribuição, sem consultar a SEFAZ."""
 import base64
 import gzip
+import ssl
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
+
+from cryptography import x509
+from cryptography.hazmat.primitives import hashes
 
 from django.test import SimpleTestCase
 from django.utils import timezone
@@ -16,6 +20,7 @@ from clinica_beleza.estoque_nfe_pendente_service import (
 from clinica_beleza.estoque_nfe_sefaz import (
     SefazNfeErro,
     classificar_documento,
+    contexto_tls,
     interpretar_ret_dist,
     mensagem_sem_xml_completo,
     resultado_ciencia,
@@ -223,3 +228,42 @@ class SincronizarResumoTests(SimpleTestCase):
         baixa.assert_called_once()
         self.assertTrue(resultado["ok"])
         self.assertEqual(resultado["novas"], 1)
+
+
+class RaizLetsEncryptTests(SimpleTestCase):
+    def test_raiz_yr_confere_com_a_publicada(self):
+        from core.nfe.sefaz import _RAIZ_YR
+
+        cert = x509.load_pem_x509_certificate(_RAIZ_YR.read_bytes())
+        self.assertEqual(cert.subject.rfc4514_string(), "CN=Root YR,O=ISRG,C=US")
+        self.assertEqual(
+            cert.fingerprint(hashes.SHA256()).hex().upper(),
+            "E57B7E6F150C419102E8D5C055729FF967B9D1A829BF00CEC89CA604EBF4A86F",
+        )
+
+    def test_contexto_inclui_a_raiz_yr_e_as_raizes_do_sistema(self):
+        ctx = contexto_tls()
+        assuntos = [
+            x509.load_der_x509_certificate(der).subject.rfc4514_string()
+            for der in ctx.get_ca_certs(binary_form=True)
+        ]
+        self.assertIn("CN=Root YR,O=ISRG,C=US", assuntos)
+        self.assertEqual(ctx.verify_mode, ssl.CERT_REQUIRED)
+
+
+class CienciaFalhouTests(SimpleTestCase):
+    def test_resumo_nao_apaga_o_erro_da_ciencia(self):
+        resumo = (
+            "<resNFe xmlns='http://www.portalfiscal.inf.br/nfe'>"
+            f"<chNFe>{CHAVE}</chNFe></resNFe>"
+        ).encode()
+        nota = SimpleNamespace(
+            chave=CHAVE,
+            ultimo_erro="A conexão com a SEFAZ foi recusada na verificação do certificado do servidor.",
+            save=MagicMock(),
+        )
+        ret = {"c_stat": "138", "motivo": "Documento localizado", "documentos": [{"xml": resumo}], "vazio": False}
+        ok = _aplicar_consulta_chave(nota, ret, cnpj_loja="22222222000191", ciencia_ok=False)
+        self.assertFalse(ok)
+        self.assertIn("recusada", nota.ultimo_erro)
+        nota.save.assert_not_called()

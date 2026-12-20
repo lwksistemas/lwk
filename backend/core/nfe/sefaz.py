@@ -7,12 +7,15 @@ from __future__ import annotations
 import base64
 import gzip
 import logging
+import ssl
 import tempfile
 from datetime import datetime
+from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import defusedxml.ElementTree as ET
 import requests
+from requests.adapters import HTTPAdapter
 from cryptography.hazmat.primitives.serialization import (
     Encoding,
     NoEncryption,
@@ -21,6 +24,10 @@ from cryptography.hazmat.primitives.serialization import (
 )
 
 logger = logging.getLogger(__name__)
+
+# A ciência usa www.nfe.fazenda.gov.br, cuja cadeia termina em ISRG Root YR.
+# Essa raiz ainda não está na confiança do sistema. A fila (www1) usa outra cadeia.
+_RAIZ_YR = Path(__file__).with_name("certs") / "isrg-root-yr.pem"
 
 NS_NFE = "http://www.portalfiscal.inf.br/nfe"
 URL_DIST = {
@@ -268,19 +275,41 @@ def pem_do_pfx(pfx: bytes, senha: str) -> tuple[bytes, bytes]:
     return key_pem, cert_pem
 
 
+def contexto_tls() -> ssl.SSLContext:
+    """Confiança do sistema mais a raiz YR da Let's Encrypt, usada pelo servidor da ciência."""
+    contexto = ssl.create_default_context()
+    contexto.load_verify_locations(cafile=str(_RAIZ_YR))
+    return contexto
+
+
+class _AdaptadorSefaz(HTTPAdapter):
+    def init_poolmanager(self, connections, maxsize, block=False, **pool_kwargs):
+        pool_kwargs["ssl_context"] = contexto_tls()
+        return super().init_poolmanager(connections, maxsize, block, **pool_kwargs)
+
+
 def postar_soap(url: str, acao: str, envelope: str, key_pem: bytes, cert_pem: bytes, timeout: int = 40) -> bytes:
     with tempfile.NamedTemporaryFile() as cert_file, tempfile.NamedTemporaryFile() as key_file:
         cert_file.write(cert_pem)
         cert_file.flush()
         key_file.write(key_pem)
         key_file.flush()
-        resposta = requests.post(
-            url,
-            data=envelope.encode("utf-8"),
-            headers={"Content-Type": f'application/soap+xml; charset=utf-8; action="{acao}"'},
-            cert=(cert_file.name, key_file.name),
-            timeout=timeout,
-        )
+        sessao = requests.Session()
+        sessao.mount("https://", _AdaptadorSefaz())
+        try:
+            resposta = sessao.post(
+                url,
+                data=envelope.encode("utf-8"),
+                headers={"Content-Type": f'application/soap+xml; charset=utf-8; action="{acao}"'},
+                cert=(cert_file.name, key_file.name),
+                timeout=timeout,
+            )
+        except requests.exceptions.SSLError as exc:
+            raise SefazNfeErro(
+                "A conexão com a SEFAZ foi recusada na verificação do certificado do servidor."
+            ) from exc
+        except requests.exceptions.RequestException as exc:
+            raise SefazNfeErro("Não foi possível conectar à SEFAZ. A consulta seguinte tenta de novo.") from exc
     if resposta.status_code >= 400:
         raise SefazNfeErro(f"A SEFAZ respondeu {resposta.status_code} na consulta da NF-e.")
     return resposta.content

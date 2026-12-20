@@ -15,6 +15,7 @@ from core.nfe.sefaz import (  # noqa: F401
     codigo_uf,
     consultar_distribuicao,
     consultar_por_chave,
+    contexto_tls,
     enviar_ciencia,
     interpretar_ret_dist,
     mensagem_sem_xml_completo,

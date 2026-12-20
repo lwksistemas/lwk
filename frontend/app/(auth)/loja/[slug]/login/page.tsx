@@ -5,7 +5,8 @@ import Image from 'next/image';
 import { useRouter, useParams } from 'next/navigation';
 import Link from 'next/link';
 import { authService, markInternalNavigation } from '@/lib/auth';
-import { aplicarCookieAppLoja, homePathForTipo } from '@/lib/loja-tipo';
+import { aplicarCookieAppLoja, homePathForTipo, isTipoFinanceiro } from '@/lib/loja-tipo';
+import { LogoFinanceiro } from '@/components/financeiro/LogoFinanceiro';
 import { resolveLoginBackground, getLoginBackgroundHintFromSlug, getLoginBackgroundFallbackColor, preloadLoginBackground, getLoginThemeColor, cacheLojaLoginContext, getInitialLoginBackgroundForSlug, preloadImageUrl } from '@/lib/login-default-backgrounds';
 import { themeLabelForTipo } from '@/lib/loja-theme';
 import { LoginBackgroundLayer } from '@/components/auth/LoginBackgroundLayer';
@@ -286,7 +287,9 @@ export default function LojaLoginDinamicoPage() {
         {/* Header */}
         <div>
           <div className="mx-auto flex items-center justify-center">
-            {loginLogo ? (
+            {isTipoFinanceiro(lojaInfo.tipo_loja_nome) && !loginLogo ? (
+              <LogoFinanceiro />
+            ) : loginLogo ? (
               <Image
                 src={loginLogo}
                 alt={lojaInfo.nome}

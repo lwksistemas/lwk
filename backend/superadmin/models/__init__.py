@@ -17,7 +17,7 @@ from .mercadopago import MercadoPagoConfig
 from .nfse import NFSeEmitida
 from .rosto import CredencialRosto
 from .security import HistoricoAcessoGlobal, ViolacaoSeguranca
-from .session import UserSession
+from .session import SessaoFinanceiro, UserSession
 from .users import LoginLockout, ProfissionalUsuario, UsuarioSistema, VendedorUsuario
 from .whatsapp_gateway import WhatsappApiKey, WhatsappCustomer, WhatsappInstance
 
@@ -38,6 +38,7 @@ __all__ = [
     "MercadoPagoConfig",
     "NFSeEmitida",
     "PagamentoLoja",
+    "SessaoFinanceiro",
     "PlanoAssinatura",
     "ProfissionalUsuario",
     "TipoLoja",

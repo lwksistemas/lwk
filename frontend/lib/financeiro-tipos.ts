@@ -81,10 +81,10 @@ export function dinheiro(valor: string | number | null | undefined): string {
 }
 
 export function variacaoTexto(valor: string | null): string {
-  if (valor == null || valor === "") return "sem período anterior";
+  if (valor == null || valor === "") return "Sem dados do período anterior";
   const n = Number(valor);
   const sinal = n > 0 ? "+" : "";
-  return `${sinal}${n.toFixed(1).replace(".", ",")}%`;
+  return `${sinal}${n.toFixed(1).replace(".", ",")}% vs. período anterior`;
 }
 
 export function dataCurta(iso: string): string {

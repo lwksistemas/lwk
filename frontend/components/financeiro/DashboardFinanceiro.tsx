@@ -10,14 +10,31 @@ const CORES = ["#F59E0B", "#3B82F6", "#22C55E", "#A855F7", "#94A3B8"];
 
 function CardIndicador({ titulo, valor, detalhe, tom, icone }: { titulo: string; valor: string; detalhe: string; tom: string; icone: React.ReactNode }) {
   return (
-    <article className={`rounded-2xl border bg-white p-4 shadow-sm ${tom}`}>
-      <div className="mb-3 flex items-center justify-between">
-        <p className="text-sm font-medium text-slate-600">{titulo}</p>
-        <span className="rounded-xl bg-white/80 p-2 shadow-sm">{icone}</span>
+    <article className={`rounded-2xl border p-3 shadow-sm sm:p-4 ${tom}`}>
+      <div className="mb-2 flex items-center justify-between gap-2">
+        <p className="text-sm font-medium">{titulo}</p>
+        <span className="rounded-2xl bg-white/80 p-2 shadow-sm">{icone}</span>
       </div>
-      <p className="text-xl font-bold tracking-tight sm:text-2xl">{valor}</p>
-      <p className="mt-1 text-xs text-slate-500">{detalhe}</p>
+      <p className="text-2xl font-bold tracking-tight sm:text-3xl">{valor}</p>
+      <p className="mt-1 text-xs opacity-80">{detalhe}</p>
     </article>
+  );
+}
+
+function IlustracaoFinanceira() {
+  return (
+    <svg viewBox="0 0 220 120" className="h-24 w-44" aria-hidden>
+      <rect x="18" y="28" width="70" height="78" rx="8" fill="#ECFDF5" stroke="#16A34A" strokeWidth="2" />
+      <path d="M30 46h46M30 58h46M30 70h28" stroke="#166534" strokeWidth="3" strokeLinecap="round" />
+      <rect x="96" y="46" width="64" height="60" rx="8" fill="#F8FAFC" stroke="#0F766E" strokeWidth="2" />
+      <rect x="108" y="58" width="16" height="12" rx="2" fill="#99F6E4" />
+      <rect x="128" y="58" width="16" height="12" rx="2" fill="#99F6E4" />
+      <rect x="108" y="76" width="16" height="12" rx="2" fill="#5EEAD4" />
+      <rect x="128" y="76" width="16" height="12" rx="2" fill="#14B8A6" />
+      <path d="M176 96c8-18 18-28 28-28 4 10 2 22-6 32-10 4-20 2-22-4z" fill="#4ADE80" />
+      <path d="M188 78c6-16 16-22 22-20" fill="none" stroke="#166534" strokeWidth="2" />
+      <circle cx="206" cy="52" r="6" fill="#86EFAC" />
+    </svg>
   );
 }
 
@@ -34,20 +51,25 @@ export function DashboardFinanceiro({ slug, painel, periodo, onPeriodo, vazio }:
     resultadoN: Number(ponto.resultado),
   }));
   const fluxo = painel.fluxo.pontos.map((ponto) => ({ ...ponto, nome: dataCurta(ponto.data), saldoN: Number(ponto.saldo) }));
-  const fatias = painel.composicao.map((item) => ({ ...item, valorN: Number(item.valor) }));
+  const fluxoGrafico = fluxo.length > 0 ? fluxo : [
+    { nome: dataCurta(painel.inicio), saldoN: Number(painel.fluxo.saldo_atual) },
+    { nome: dataCurta(painel.fim), saldoN: Number(painel.fluxo.saldo_atual) },
+  ];
+  const fatias = painel.composicao.map((item) => ({ ...item, valorN: Number(item.valor), neutro: false }));
+  const semMovimento = evolucao.every((ponto) => ponto.receitasN === 0 && ponto.despesasN === 0);
+  const fatiasGrafico = fatias.length > 0 ? fatias : [{ categoria: "Sem despesas", valorN: 1, percentual: "0", neutro: true }];
 
   return (
     <div className="min-w-0 space-y-4">
-      <section className="relative overflow-hidden rounded-3xl bg-gradient-to-r from-[#0B3A4A] via-[#0E7490] to-[#14B8A6] p-5 text-white shadow-sm sm:p-7">
+      <section className="relative overflow-hidden rounded-3xl bg-gradient-to-r from-[#0B3A4A] via-[#0E7490] to-[#14B8A6] p-4 text-white shadow-sm sm:p-6">
         <div className="relative z-10 max-w-xl">
-          <p className="text-2xl font-bold sm:text-3xl">{saudacao()}</p>
-          <p className="mt-1 text-sm text-cyan-50 sm:text-base">Acompanhe a saúde financeira da sua empresa.</p>
+          <p className="text-xl font-bold sm:text-3xl">{saudacao()}</p>
+          <p className="mt-1 text-sm text-cyan-50">Acompanhe a saúde financeira da sua empresa.</p>
         </div>
-        <div className="pointer-events-none absolute right-6 top-4 hidden h-24 w-40 items-end justify-center gap-2 sm:flex" aria-hidden>
-          <div className="h-16 w-20 rounded-lg bg-slate-900/80" />
-          <div className="h-14 w-8 rounded-full bg-emerald-300/90" />
+        <div className="pointer-events-none absolute right-4 top-3 hidden sm:block" aria-hidden>
+          <IlustracaoFinanceira />
         </div>
-        <label className="relative z-10 mt-5 inline-flex items-center gap-2 rounded-full bg-white px-3 py-2 text-sm text-slate-800 shadow">
+        <label className="relative z-10 mt-3 inline-flex items-center gap-2 rounded-full bg-white px-3 py-1.5 text-sm text-slate-800 shadow sm:mt-4">
           <CalendarDays className="h-4 w-4 text-emerald-600" />
           <span className="text-xs font-medium text-slate-500">Período</span>
           <select className="bg-transparent font-semibold outline-none" value={periodo} onChange={(e) => onPeriodo(e.target.value as PeriodoFinanceiro)} aria-label="Período">
@@ -62,18 +84,18 @@ export function DashboardFinanceiro({ slug, painel, periodo, onPeriodo, vazio }:
         )}
       </section>
 
-      <section className="grid grid-cols-2 gap-3 xl:grid-cols-4">
-        <CardIndicador titulo="Receitas do período" valor={dinheiro(painel.receitas)} detalhe={variacaoTexto(painel.receitas_variacao) + " vs. período anterior"} tom="border-emerald-100" icone={<ArrowUpRight className="h-5 w-5 text-emerald-600" />} />
-        <CardIndicador titulo="Despesas do período" valor={dinheiro(painel.despesas)} detalhe={variacaoTexto(painel.despesas_variacao) + " vs. período anterior"} tom="border-rose-100" icone={<ArrowDownRight className="h-5 w-5 text-rose-600" />} />
-        <CardIndicador titulo="Saldo disponível" valor={dinheiro(painel.saldo)} detalhe={`Em ${painel.contas} ${painel.contas === 1 ? "conta" : "contas"} · posição em ${dataCurta(painel.referencia)}`} tom="border-sky-100" icone={<Wallet className="h-5 w-5 text-sky-600" />} />
-        <CardIndicador titulo="Resultado do período" valor={dinheiro(painel.resultado)} detalhe={painel.margem ? `Margem: ${painel.margem.replace(".", ",")}%` : "Sem margem neste período"} tom="border-violet-100" icone={<Sparkles className="h-5 w-5 text-violet-600" />} />
+      <section className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <CardIndicador titulo="Receitas do período" valor={dinheiro(painel.receitas)} detalhe={variacaoTexto(painel.receitas_variacao)} tom="border-emerald-200 bg-emerald-50 text-emerald-950" icone={<ArrowUpRight className="h-6 w-6 text-emerald-600" />} />
+        <CardIndicador titulo="Despesas do período" valor={dinheiro(painel.despesas)} detalhe={variacaoTexto(painel.despesas_variacao)} tom="border-rose-200 bg-rose-50 text-rose-950" icone={<ArrowDownRight className="h-6 w-6 text-rose-600" />} />
+        <CardIndicador titulo="Saldo disponível" valor={dinheiro(painel.saldo)} detalhe={`Em ${painel.contas} ${painel.contas === 1 ? "conta" : "contas"} · posição em ${dataCurta(painel.referencia)}`} tom="border-sky-200 bg-sky-50 text-sky-950" icone={<Wallet className="h-6 w-6 text-sky-600" />} />
+        <CardIndicador titulo="Resultado do período" valor={dinheiro(painel.resultado)} detalhe={painel.margem ? `Margem: ${painel.margem.replace(".", ",")}%` : "Sem margem neste período"} tom="border-violet-200 bg-violet-50 text-violet-950" icone={<Sparkles className="h-6 w-6 text-violet-600" />} />
       </section>
 
-      <section className="grid gap-3 xl:grid-cols-5">
-        <article className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm xl:col-span-3">
+      <section className="grid gap-3 lg:grid-cols-5">
+        <article className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm lg:col-span-3">
           <h2 className="font-semibold">Evolução financeira</h2>
-          <div className="h-64 min-w-0 overflow-hidden">
-            {vazio ? <p className="pt-16 text-center text-sm text-slate-500">Nenhuma movimentação realizada neste período.</p> : (
+          {semMovimento && <p className="text-xs text-slate-500">{vazio ? "Não há contas nem lançamentos neste período." : "Nenhuma movimentação neste período."}</p>}
+          <div className="h-40 min-w-0 overflow-hidden sm:h-52">
               <ResponsiveContainer width="100%" height="100%">
                 <ComposedChart data={evolucao}>
                   <CartesianGrid strokeDasharray="3 3" vertical={false} />
@@ -86,25 +108,24 @@ export function DashboardFinanceiro({ slug, painel, periodo, onPeriodo, vazio }:
                   <Line dataKey="resultadoN" name="Resultado" stroke="#2563EB" strokeWidth={2} dot={false} />
                 </ComposedChart>
               </ResponsiveContainer>
-            )}
           </div>
         </article>
-        <article className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm xl:col-span-2">
+        <article className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm lg:col-span-2">
           <h2 className="font-semibold">Composição das despesas</h2>
-          {vazio || fatias.length === 0 ? <p className="pt-16 text-center text-sm text-slate-500">Sem despesas realizadas neste período.</p> : (
             <div className="grid items-center gap-2 sm:grid-cols-2">
-              <div className="h-52 min-w-0 overflow-hidden">
+              <div className="h-40 min-w-0 overflow-hidden sm:h-48">
                 <ResponsiveContainer width="100%" height="100%">
                   <PieChart>
-                    <Pie data={fatias} dataKey="valorN" nameKey="categoria" innerRadius={48} outerRadius={72} onClick={(fatia) => router.push(`${base}/lancamentos?categoria=${encodeURIComponent(fatia.categoria)}`)}>
-                      {fatias.map((fatia, indice) => <Cell key={fatia.categoria} fill={CORES[indice % CORES.length]} className="cursor-pointer" />)}
+                    <Pie data={fatiasGrafico} dataKey="valorN" nameKey="categoria" innerRadius={42} outerRadius={64} onClick={(fatia) => { if (!fatia.neutro) router.push(`${base}/lancamentos?categoria=${encodeURIComponent(fatia.categoria)}`); }}>
+                      {fatiasGrafico.map((fatia, indice) => <Cell key={fatia.categoria} fill={fatia.neutro ? "#CBD5E1" : CORES[indice % CORES.length]} />)}
                     </Pie>
-                    <Tooltip formatter={(valor) => dinheiro(Number(valor))} />
+                    <Tooltip formatter={(valor, _nome, item) => item?.payload?.neutro ? "Sem despesas" : dinheiro(Number(valor))} />
                   </PieChart>
                 </ResponsiveContainer>
               </div>
               <ul className="space-y-1 text-sm">
                 <li className="font-semibold">{dinheiro(painel.despesas)}</li>
+                {fatias.length === 0 && <li className="text-slate-500">Sem despesas registradas</li>}
                 {fatias.map((fatia, indice) => (
                   <li key={fatia.categoria}>
                     <button type="button" className="flex w-full items-center gap-2 text-left hover:underline" onClick={() => router.push(`${base}/lancamentos?categoria=${encodeURIComponent(fatia.categoria)}`)}>
@@ -116,7 +137,6 @@ export function DashboardFinanceiro({ slug, painel, periodo, onPeriodo, vazio }:
                 ))}
               </ul>
             </div>
-          )}
         </article>
       </section>
 
@@ -172,10 +192,10 @@ export function DashboardFinanceiro({ slug, painel, periodo, onPeriodo, vazio }:
       <article className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
         <h2 className="font-semibold">Fluxo de caixa (próximos 30 dias)</h2>
         <p className="text-xs text-slate-500">Projeção a partir de {dataCurta(painel.referencia)}. O fluxo realizado entra em uma próxima etapa.</p>
-        <div className="h-52 min-w-0 overflow-hidden">
-          {fluxo.length === 0 ? <p className="pt-12 text-center text-sm text-slate-500">Sem projeção: não há saldo nem lançamentos previstos.</p> : (
+        {fluxo.length === 0 && <p className="text-xs text-slate-500">Sem projeção: não há lançamentos previstos. A linha mostra o saldo atual, sem valores inventados.</p>}
+        <div className="h-36 min-w-0 overflow-hidden sm:h-44">
             <ResponsiveContainer width="100%" height="100%">
-              <AreaChart data={fluxo}>
+              <AreaChart data={fluxoGrafico}>
                 <CartesianGrid strokeDasharray="3 3" vertical={false} />
                 <XAxis dataKey="nome" fontSize={12} />
                 <YAxis fontSize={11} width={48} />
@@ -183,7 +203,6 @@ export function DashboardFinanceiro({ slug, painel, periodo, onPeriodo, vazio }:
                 <Area dataKey="saldoN" name="Saldo projetado" stroke="#16A34A" fill="#BBF7D0" />
               </AreaChart>
             </ResponsiveContainer>
-          )}
         </div>
         <div className="grid grid-cols-2 gap-2 text-xs sm:grid-cols-4">
           <p>Saldo atual<br /><strong>{dinheiro(painel.fluxo.saldo_atual)}</strong></p>

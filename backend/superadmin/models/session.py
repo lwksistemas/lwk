@@ -40,3 +40,23 @@ class UserSession(models.Model):
         self.save(update_fields=["last_activity"])
 
 
+class SessaoFinanceiro(models.Model):
+    """Até três aparelhos no LWK Financeiro. Os outros apps continuam com uma sessão."""
+
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="sessoes_financeiras")
+    loja_id = models.PositiveIntegerField(db_index=True)
+    session_id = models.CharField(max_length=64, unique=True, db_index=True)
+    token_hash = models.CharField(max_length=64)
+    senha_hash = models.CharField(max_length=256)
+    created_at = models.DateTimeField(auto_now_add=True)
+    last_activity = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        db_table = "financeiro_sessao_aparelho"
+
+    def is_expired(self, timeout_minutes=60):
+        from datetime import timedelta
+
+        return (timezone.now() - self.last_activity) > timedelta(minutes=timeout_minutes)
+
+

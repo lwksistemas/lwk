@@ -77,8 +77,15 @@ class SecureLogoutView(APIView):
             user_id = request.user.id
             username = request.user.username
 
-            # Destruir sessão
-            SessionManager.destroy_session(user_id)
+            from core.auth_cookies import get_session_id_from_request
+            from financeiro.sessao_service import revogar_sessao
+            from superadmin.models import SessaoFinanceiro
+
+            sid = get_session_id_from_request(request)
+            if sid and SessaoFinanceiro.objects.filter(user_id=user_id, session_id=sid).exists():
+                revogar_sessao(user_id, sid)
+            else:
+                SessionManager.destroy_session(user_id)
 
             logger.info(f"👋 Logout: {username} (ID: {user_id})")
 

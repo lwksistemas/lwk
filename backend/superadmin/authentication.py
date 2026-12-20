@@ -143,6 +143,32 @@ class SessionAwareJWTAuthentication(JWTAuthentication):
                 "message": "Identificador de sessão ausente. Faça login novamente.",
             })
 
+        from superadmin.models import SessaoFinanceiro
+        from financeiro.sessao_service import rota_aceita_sessao_financeira, validar_sessao
+
+        eh_financeira = SessaoFinanceiro.objects.filter(
+            user_id=user.id, session_id=client_session_id,
+        ).exists()
+        eh_logout = request.path.rstrip("/").endswith("/auth/logout")
+        aceita_financeira = rota_aceita_sessao_financeira(request.path)
+        if eh_financeira and eh_logout:
+            return user, token
+        if eh_financeira and aceita_financeira:
+            financeira = validar_sessao(user.id, client_session_id)
+            if not financeira["valid"]:
+                raise AuthenticationFailed({
+                    "detail": financeira.get("message") or "Sessão financeira inválida.",
+                    "code": financeira.get("reason") or "FINANCE_SESSION",
+                    "message": financeira.get("message") or "Sessão financeira inválida.",
+                })
+            return user, token
+        if eh_financeira or (aceita_financeira and not eh_logout):
+            raise AuthenticationFailed({
+                "detail": "Esta sessão não vale neste aplicativo.",
+                "code": "APP_SESSION_MISMATCH",
+                "message": "Entre novamente no aplicativo correspondente.",
+            })
+
         # Validar sessão única com cache
         validation = self._validate_with_cache(user.id, client_session_id)
 

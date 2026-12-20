@@ -451,8 +451,19 @@ class LoginService:
             access_token["loja_slug"] = loja_login.slug
 
         access = str(access_token)
-        session_id = SessionManager.create_session(user.id, access)
+        session_id = self._abrir_sessao(user, access, loja_login)
         return access, str(refresh), session_id
+
+    @staticmethod
+    def _abrir_sessao(user, access: str, loja_login) -> str:
+        """Financeiro guarda até três aparelhos. Os outros apps seguem com uma sessão."""
+        from financeiro.permissao import loja_e_financeira
+
+        if loja_login is not None and loja_e_financeira(loja_login):
+            from financeiro.sessao_service import criar_sessao
+
+            return criar_sessao(user.id, access, loja_login.id)
+        return SessionManager.create_session(user.id, access)
 
     def _build_response(self, user, real_user_type, loja_login, loja_slug, access, refresh_str, session_id) -> dict:
         response_data = {

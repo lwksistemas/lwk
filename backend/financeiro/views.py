@@ -12,6 +12,20 @@ from .painel_service import montar_painel
 from .permissao import loja_e_financeira, pode
 
 
+def _exigir_sessao_da_loja(request, loja):
+    from core.auth_cookies import get_session_id_from_request
+
+    from .sessao_service import validar_sessao
+
+    resultado = validar_sessao(request.user.id, get_session_id_from_request(request), loja.id)
+    if not resultado["valid"]:
+        return Response(
+            {"detail": resultado.get("message") or "Sessão inválida para esta loja."},
+            status=403,
+        )
+    return None
+
+
 def _loja_atual():
     from superadmin.models import Loja
     from tenants.middleware import get_current_loja_id
@@ -38,6 +52,9 @@ class EuView(APIView):
         loja = _loja_atual()
         if loja is None or not loja_e_financeira(loja):
             return Response({"detail": "Esta loja não usa o LWK Financeiro."}, status=404)
+        negada = _exigir_sessao_da_loja(request, loja)
+        if negada is not None:
+            return negada
         if not user_can_access_loja(request.user, loja):
             return Response({"detail": "Sem permissão para esta loja."}, status=403)
         return Response(montar_eu(request.user, loja))
@@ -50,6 +67,9 @@ class PainelView(APIView):
         loja = _loja_atual()
         if loja is None or not loja_e_financeira(loja):
             return Response({"detail": "Esta loja não usa o LWK Financeiro."}, status=404)
+        negada = _exigir_sessao_da_loja(request, loja)
+        if negada is not None:
+            return negada
         if not pode(request.user, loja, "ver_painel"):
             return Response({"detail": "Sem permissão para ver o painel financeiro."}, status=403)
         hoje = _data(request.query_params.get("hoje")) or datetime.now().date()

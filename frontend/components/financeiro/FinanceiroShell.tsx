@@ -5,6 +5,7 @@ import { useState } from "react";
 import { Bell, ChevronDown, HelpCircle, Menu, PanelLeftClose, PanelLeftOpen, X } from "lucide-react";
 import { menuFinanceiro, MENU_INFERIOR } from "@/lib/financeiro-menu";
 import { FinanceiroUsuario } from "./FinanceiroUsuario";
+import { LogoFinanceiro } from "./LogoFinanceiro";
 
 export function FinanceiroShell({
   slug,
@@ -28,7 +29,7 @@ export function FinanceiroShell({
   const menu = (
     <nav className="flex h-full flex-col bg-[#071E36] text-white">
       <div className="flex items-center gap-2 px-4 py-4">
-        <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-500 text-sm font-black">L</div>
+        <LogoFinanceiro compacto claro />
         {!recolhido && (
           <div className="min-w-0">
             <p className="truncate text-sm font-bold">LWK Financeiro</p>
@@ -89,7 +90,7 @@ export function FinanceiroShell({
             <aside className="relative h-full w-72 max-w-[85vw] shadow-2xl">{menu}</aside>
           </div>
         )}
-        <div className="min-w-0 flex-1 pb-24 lg:pb-6">
+        <div className="min-w-0 flex-1 pb-28 lg:pb-6">
           <header className="sticky top-0 z-20 flex items-center gap-2 border-b border-slate-200 bg-white/95 px-3 py-2 backdrop-blur sm:px-5" style={{ paddingTop: "max(0.5rem, env(safe-area-inset-top))" }}>
             <button type="button" className="rounded-xl p-2 hover:bg-slate-100 lg:hidden" aria-label="Abrir menu" onClick={() => setAberto(true)}>
               {aberto ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}

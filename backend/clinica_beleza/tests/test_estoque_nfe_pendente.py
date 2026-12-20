@@ -1,14 +1,26 @@
 """Leitura da chave da NF-e e do retorno da distribuição, sem consultar a SEFAZ."""
 import base64
 import gzip
+from types import SimpleNamespace
+from unittest.mock import MagicMock, patch
 
 from django.test import SimpleTestCase
+from django.utils import timezone
 
-from clinica_beleza.estoque_nfe_pendente_service import destinatario_confere, numero_da_chave
+from clinica_beleza.estoque_nfe_pendente_service import (
+    _aplicar_consulta_chave,
+    destinatario_confere,
+    numero_da_chave,
+    sincronizar_loja,
+)
 from clinica_beleza.estoque_nfe_sefaz import (
     SefazNfeErro,
     classificar_documento,
     interpretar_ret_dist,
+    mensagem_sem_xml_completo,
+    resultado_ciencia,
+    xml_completo_da_distribuicao,
+    xml_dist_chave,
     xml_evento_ciencia,
 )
 from clinica_beleza.estoque_xml_import_service import parse_nfe_xml
@@ -87,3 +99,127 @@ class NfeEntradaLeituraTests(SimpleTestCase):
         self.assertIn("210210", xml)
         self.assertIn(CHAVE, xml)
         self.assertIn("<tpAmb>2</tpAmb>", xml)
+
+    def test_consulta_por_chave_nao_usa_o_cursor_da_fila(self):
+        xml = xml_dist_chave(cnpj="22222222000191", uf="SP", chave=CHAVE, homologacao=False)
+        self.assertIn("<consChNFe>", xml)
+        self.assertIn(f"<chNFe>{CHAVE}</chNFe>", xml)
+        self.assertIn("<cUFAutor>35</cUFAutor>", xml)
+        self.assertIn("<tpAmb>1</tpAmb>", xml)
+        self.assertNotIn("ultNSU", xml)
+
+    def test_resumo_nao_conta_como_xml_dos_produtos(self):
+        resumo = (
+            "<resNFe xmlns='http://www.portalfiscal.inf.br/nfe'>"
+            f"<chNFe>{CHAVE}</chNFe><CNPJ>11111111000191</CNPJ></resNFe>"
+        ).encode()
+        ret = {"c_stat": "138", "motivo": "Documento localizado", "documentos": [{"xml": resumo}], "vazio": False}
+        self.assertIsNone(xml_completo_da_distribuicao(ret, CHAVE))
+        self.assertIn("ainda não liberou", mensagem_sem_xml_completo(ret))
+
+    def test_xml_completo_da_chave_entra(self):
+        ret = {"c_stat": "138", "motivo": "Documento localizado", "documentos": [{"xml": _nfe()}], "vazio": False}
+        xml = xml_completo_da_distribuicao(ret, CHAVE)
+        self.assertIn(b"TOXINA", xml)
+
+    def test_rejeicao_da_ciencia_guarda_o_motivo_do_evento(self):
+        bruto = (
+            "<retEnvEvento><cStat>128</cStat><xMotivo>Lote de Evento Processado</xMotivo>"
+            "<retEvento><infEvento><cStat>575</cStat>"
+            "<xMotivo>Rejeicao: O autor do evento diverge do destinatario da NF-e</xMotivo>"
+            "</infEvento></retEvento></retEnvEvento>"
+        ).encode()
+        with self.assertRaises(SefazNfeErro) as ctx:
+            resultado_ciencia(bruto)
+        self.assertIn("575", str(ctx.exception))
+        self.assertIn("diverge", str(ctx.exception))
+
+    def test_ciencia_registrada_passa(self):
+        bruto = (
+            "<retEnvEvento><cStat>128</cStat><xMotivo>Lote de Evento Processado</xMotivo>"
+            "<retEvento><infEvento><cStat>135</cStat><xMotivo>Evento registrado</xMotivo>"
+            "</infEvento></retEvento></retEnvEvento>"
+        ).encode()
+        resultado_ciencia(bruto)
+
+
+class AplicarXmlDoResumoTests(SimpleTestCase):
+    def _ret_completo(self):
+        return {"c_stat": "138", "motivo": "Documento localizado", "documentos": [{"xml": _nfe()}], "vazio": False}
+
+    def test_xml_completo_grava_a_nota_pendente(self):
+        nota = SimpleNamespace(chave=CHAVE, numero="123", loja_id=6, ultimo_erro="", save=MagicMock())
+        with patch("clinica_beleza.estoque_nfe_pendente_service._salvar_completo") as salvar:
+            ok = _aplicar_consulta_chave(nota, self._ret_completo(), cnpj_loja="22222222000191")
+        self.assertTrue(ok)
+        salvar.assert_called_once()
+        self.assertIn(b"TOXINA", salvar.call_args.args[1])
+
+    def test_so_o_resumo_nao_vira_nota(self):
+        resumo = (
+            "<resNFe xmlns='http://www.portalfiscal.inf.br/nfe'>"
+            f"<chNFe>{CHAVE}</chNFe></resNFe>"
+        ).encode()
+        nota = SimpleNamespace(chave=CHAVE, ultimo_erro="", save=MagicMock())
+        ret = {"c_stat": "138", "motivo": "Documento localizado", "documentos": [{"xml": resumo}], "vazio": False}
+        with patch("clinica_beleza.estoque_nfe_pendente_service._salvar_completo") as salvar:
+            ok = _aplicar_consulta_chave(nota, ret, cnpj_loja="22222222000191")
+        self.assertFalse(ok)
+        salvar.assert_not_called()
+        self.assertIn("ainda não liberou", nota.ultimo_erro)
+
+    def test_rejeicao_da_sefaz_fica_na_nota(self):
+        nota = SimpleNamespace(chave=CHAVE, ultimo_erro="", save=MagicMock())
+        ret = {"c_stat": "632", "motivo": "Solicitação fora de prazo", "documentos": [], "vazio": False}
+        ok = _aplicar_consulta_chave(nota, ret, cnpj_loja="22222222000191")
+        self.assertFalse(ok)
+        self.assertIn("fora de prazo", nota.ultimo_erro)
+
+
+def _estado():
+    estado = MagicMock()
+    estado.ult_nsu = "000000000000508"
+    estado.max_nsu = "000000000000508"
+    estado.consultado_em = timezone.now()
+    estado.ultimo_erro = ""
+    return estado
+
+
+class SincronizarResumoTests(SimpleTestCase):
+    def _rodar(self, *, pode, puxar, baixar=(0, "")):
+        estado = _estado()
+        cred = {"cnpj": "22222222000191", "uf": "SP", "homologacao": False, "key_pem": b"", "cert_pem": b""}
+        with patch("clinica_beleza.estoque_nfe_pendente_service._credencial_loja", return_value=cred), \
+             patch("clinica_beleza.models.NfeDistribuicaoEstado") as modelo, \
+             patch("clinica_beleza.estoque_nfe_pendente_service._pode_consultar", return_value=pode), \
+             patch("clinica_beleza.estoque_nfe_pendente_service._puxar_lote", side_effect=puxar) as fila, \
+             patch("clinica_beleza.estoque_nfe_pendente_service._ciencias") as ciencias, \
+             patch("clinica_beleza.estoque_nfe_pendente_service._baixar_xmls", return_value=baixar) as baixa:
+            modelo.objects.get_or_create.return_value = (estado, False)
+            resultado = sincronizar_loja(SimpleNamespace(id=6))
+        return resultado, fila, ciencias, baixa
+
+    def test_consumo_indevido_ainda_registra_ciencia_e_nao_baixa(self):
+        erro = SefazNfeErro("Consumo indevido", consumo_indevido=True, ult_nsu="000000000000508", max_nsu="000000000000508")
+        resultado, fila, ciencias, baixa = self._rodar(pode=True, puxar=erro)
+        fila.assert_called_once()
+        ciencias.assert_called_once()
+        self.assertTrue(ciencias.call_args.kwargs["avisar_espera"])
+        baixa.assert_not_called()
+        self.assertFalse(resultado["ok"])
+        self.assertIn("consumo indevido", resultado["detail"].lower())
+
+    def test_fila_em_espera_nao_pula_a_ciencia(self):
+        resultado, fila, ciencias, baixa = self._rodar(pode=False, puxar=None)
+        fila.assert_not_called()
+        ciencias.assert_called_once()
+        baixa.assert_not_called()
+        self.assertFalse(resultado["ok"])
+
+    def test_fila_livre_baixa_o_xml_pela_chave(self):
+        resultado, _fila, ciencias, baixa = self._rodar(pode=True, puxar=lambda *a, **k: 0, baixar=(1, ""))
+        ciencias.assert_called_once()
+        self.assertFalse(ciencias.call_args.kwargs["avisar_espera"])
+        baixa.assert_called_once()
+        self.assertTrue(resultado["ok"])
+        self.assertEqual(resultado["novas"], 1)

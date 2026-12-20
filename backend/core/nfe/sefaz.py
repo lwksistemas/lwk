@@ -172,6 +172,45 @@ def xml_dist_nsu(*, cnpj: str, uf: str, ult_nsu: str, homologacao: bool) -> str:
     )
 
 
+def xml_dist_chave(*, cnpj: str, uf: str, chave: str, homologacao: bool) -> str:
+    """Pede o XML de uma nota já resumida. Não usa NSU e não mexe no cursor da fila."""
+    if len(chave or "") != 44 or not chave.isdigit():
+        raise SefazNfeErro("A chave da NF-e está incompleta para buscar o XML.")
+    ambiente = "2" if homologacao else "1"
+    return (
+        f'<distDFeInt xmlns="{NS_NFE}" versao="1.01">'
+        f"<tpAmb>{ambiente}</tpAmb>"
+        f"<cUFAutor>{codigo_uf(uf)}</cUFAutor>"
+        f"<CNPJ>{cnpj}</CNPJ>"
+        f"<consChNFe><chNFe>{chave}</chNFe></consChNFe>"
+        f"</distDFeInt>"
+    )
+
+
+def xml_completo_da_distribuicao(ret: dict, chave: str) -> bytes | None:
+    """O nfeProc desta chave, se a SEFAZ já liberou os produtos. Resumo não serve."""
+    for doc in ret.get("documentos") or []:
+        try:
+            info = classificar_documento(doc.get("xml") or b"")
+        except Exception:
+            logger.warning("Documento da consulta por chave não pôde ser lido")
+            continue
+        if not info or info.get("tipo") != "completo":
+            continue
+        if (info.get("parsed") or {}).get("chave") == chave:
+            return info["xml"]
+    return None
+
+
+def mensagem_sem_xml_completo(ret: dict) -> str:
+    """Texto da nota que continua em resumo depois da consulta pela chave."""
+    c_stat = (ret.get("c_stat") or "").strip()
+    motivo = (ret.get("motivo") or "").strip()
+    if c_stat in {CSTAT_DOCUMENTOS, CSTAT_VAZIO, ""}:
+        return "Ciência registrada. A SEFAZ ainda não liberou o XML com os produtos."
+    return (motivo or "Ciência registrada. A SEFAZ ainda não liberou o XML com os produtos.")[:500]
+
+
 def xml_evento_ciencia(*, cnpj: str, chave: str, homologacao: bool, agora: datetime | None = None) -> str:
     momento = agora or datetime.now(ZoneInfo("America/Sao_Paulo"))
     dh = momento.strftime("%Y-%m-%dT%H:%M:%S%z")
@@ -254,16 +293,37 @@ def consultar_distribuicao(*, cnpj: str, uf: str, ult_nsu: str, homologacao: boo
     return interpretar_ret_dist(bruto)
 
 
+def consultar_por_chave(*, cnpj: str, uf: str, chave: str, homologacao: bool, key_pem: bytes, cert_pem: bytes) -> dict:
+    """XML completo de uma NF-e. O retorno não deve ser gravado como cursor da fila."""
+    corpo = xml_dist_chave(cnpj=cnpj, uf=uf, chave=chave, homologacao=homologacao)
+    envelope = envelope_soap("nfeDistDFeInteresse", "http://www.portalfiscal.inf.br/nfe/wsdl/NFeDistribuicaoDFe", corpo)
+    bruto = postar_soap(URL_DIST[homologacao], ACAO_DIST, envelope, key_pem, cert_pem)
+    return interpretar_ret_dist(bruto)
+
+
+def resultado_ciencia(xml_bytes: bytes) -> None:
+    """135, 136 e 573 registram a ciência. Qualquer outro cStat explica a rejeição."""
+    root = ET.fromstring(xml_bytes)
+    c_stat = ""
+    motivo = ""
+    for el in root.iter():
+        local = _local(el.tag)
+        if local == "cStat" and (el.text or "").strip():
+            c_stat = el.text.strip()
+            if c_stat in CSTAT_EVENTO_OK:
+                return
+        elif local == "xMotivo" and (el.text or "").strip():
+            motivo = el.text.strip()
+    detalhe = motivo or "A SEFAZ não registrou a ciência desta nota."
+    if c_stat:
+        detalhe = f"{detalhe} ({c_stat})"
+    raise SefazNfeErro(detalhe[:500])
+
+
 def enviar_ciencia(*, cnpj: str, chave: str, homologacao: bool, key_pem: bytes, cert_pem: bytes) -> bool:
     evento = assinar_evento(xml_evento_ciencia(cnpj=cnpj, chave=chave, homologacao=homologacao), key_pem, cert_pem)
     corpo = f'<envEvento xmlns="{NS_NFE}" versao="1.00"><idLote>1</idLote>{evento}</envEvento>'
     envelope = envelope_soap("nfeRecepcaoEvento", "http://www.portalfiscal.inf.br/nfe/wsdl/NFeRecepcaoEvento4", corpo)
     bruto = postar_soap(URL_EVENTO[homologacao], ACAO_EVENTO, envelope, key_pem, cert_pem)
-    root = ET.fromstring(bruto)
-    c_stat = ""
-    for el in root.iter():
-        if _local(el.tag) == "cStat" and (el.text or "").strip():
-            c_stat = el.text.strip()
-            if c_stat in CSTAT_EVENTO_OK:
-                return True
-    return c_stat in CSTAT_EVENTO_OK
+    resultado_ciencia(bruto)
+    return True

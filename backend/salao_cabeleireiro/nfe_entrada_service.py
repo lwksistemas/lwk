@@ -312,14 +312,10 @@ def _pode_consultar(estado) -> bool:
 
 
 def sincronizar_loja(loja) -> dict:
-    from core.nfe.sefaz import (
-        SefazNfeErro,
-        classificar_documento,
-        consultar_distribuicao,
-        enviar_ciencia,
-    )
+    """Busca notas novas e pede o XML dos produtos pela chave de cada resumo."""
+    from core.nfe.sefaz import SefazNfeErro, classificar_documento, consultar_distribuicao
 
-    from .models import NfeDistribuicaoSalao, NotaEntradaSalao
+    from .models import NfeDistribuicaoSalao
 
     try:
         cred = _credencial(loja)
@@ -330,28 +326,51 @@ def sincronizar_loja(loja) -> dict:
         loja_id=loja.id,
         defaults={"ult_nsu": "000000000000000", "max_nsu": "000000000000000"},
     )
-    if not _pode_consultar(estado):
-        hora = timezone.localtime((estado.consultado_em or timezone.now()) + timedelta(hours=1)).strftime("%H:%M")
-        return {
-            "ok": False,
-            "detail": f"A SEFAZ pediu para aguardar. Tente de novo após {hora}.",
-            "novas": 0,
-            "pendentes": listar_abertas(),
-        }
-
+    bloqueado = not _pode_consultar(estado)
+    erro = ""
     novas = 0
-    try:
-        novas += _puxar_lote(loja, cred, estado, consultar_distribuicao, classificar_documento)
-    except SefazNfeErro as exc:
-        estado.ultimo_erro = str(exc)[:500]
-        estado.consultado_em = timezone.now()
-        estado.save(update_fields=["ultimo_erro", "consultado_em"])
-        return {"ok": False, "detail": estado.ultimo_erro, "novas": novas, "pendentes": listar_abertas()}
-
-    resumos = list(NotaEntradaSalao.objects.filter(status=NotaEntradaSalao.STATUS_RESUMO).order_by("id")[:20])
-    for nota in resumos:
+    if not bloqueado:
         try:
-            ok = enviar_ciencia(
+            novas += _puxar_lote(loja, cred, estado, consultar_distribuicao, classificar_documento)
+        except SefazNfeErro as exc:
+            estado.ultimo_erro = str(exc)[:500]
+            estado.consultado_em = timezone.now()
+            estado.save(update_fields=["ultimo_erro", "consultado_em"])
+            erro = estado.ultimo_erro
+            bloqueado = True
+    _ciencias(cred, avisar_espera=bloqueado)
+    if not bloqueado:
+        baixadas, erro_xml = _baixar_xmls(cred, estado)
+        novas += baixadas
+        if erro_xml:
+            return {"ok": False, "detail": erro_xml, "novas": novas, "pendentes": listar_abertas()}
+    if bloqueado:
+        if not erro:
+            hora = timezone.localtime((estado.consultado_em or timezone.now()) + timedelta(hours=1)).strftime("%H:%M")
+            erro = f"A SEFAZ pediu para aguardar. Tente de novo após {hora}."
+        return {"ok": False, "detail": erro, "novas": novas, "pendentes": listar_abertas()}
+    return {"ok": True, "detail": "Consulta concluída.", "novas": novas, "pendentes": listar_abertas()}
+
+
+def _ciencia_recente(nota, agora) -> bool:
+    if not (nota.ultimo_erro or "").startswith("Ciência registrada"):
+        return False
+    atualizado = getattr(nota, "updated_at", None)
+    return bool(atualizado and agora - atualizado < timedelta(hours=1))
+
+
+def _ciencias(cred, *, avisar_espera: bool) -> None:
+    from core.nfe.sefaz import SefazNfeErro, enviar_ciencia
+
+    from .models import NotaEntradaSalao
+
+    agora = timezone.now()
+    notas = NotaEntradaSalao.objects.filter(status=NotaEntradaSalao.STATUS_RESUMO).order_by("id")[:20]
+    for nota in notas:
+        if _ciencia_recente(nota, agora):
+            continue
+        try:
+            enviar_ciencia(
                 cnpj=cred["cnpj"],
                 chave=nota.chave,
                 homologacao=cred["homologacao"],
@@ -362,19 +381,63 @@ def sincronizar_loja(loja) -> dict:
             nota.ultimo_erro = str(exc)[:500]
             nota.save(update_fields=["ultimo_erro", "updated_at"])
             continue
-        if not ok:
-            nota.ultimo_erro = "A SEFAZ não registrou a ciência desta nota."
+        if avisar_espera:
+            nota.ultimo_erro = (
+                "Ciência registrada. O XML completo entra na próxima consulta liberada pela SEFAZ."
+            )
             nota.save(update_fields=["ultimo_erro", "updated_at"])
-    estado.refresh_from_db()
-    if resumos and _pode_consultar(estado):
+
+
+def _aplicar_consulta_chave(nota, ret, *, cnpj_loja: str) -> bool:
+    from core.nfe.sefaz import classificar_documento, mensagem_sem_xml_completo, xml_completo_da_distribuicao
+
+    xml = xml_completo_da_distribuicao(ret, nota.chave)
+    if not xml:
+        nota.ultimo_erro = mensagem_sem_xml_completo(ret)[:500]
+        nota.save(update_fields=["ultimo_erro", "updated_at"])
+        return False
+    info = classificar_documento(xml)
+    parsed = (info or {}).get("parsed") or {}
+    if so_digitos(parsed.get("destinatario_documento") or "") != so_digitos(cnpj_loja):
+        nota.ultimo_erro = MSG_DESTINATARIO
+        nota.save(update_fields=["ultimo_erro", "updated_at"])
+        return False
+    _salvar_completo(parsed, xml, nota.loja_id)
+    logger.info("NF-e %s passou de resumo para pendente (loja %s)", nota.numero, nota.loja_id)
+    return True
+
+
+def _baixar_xmls(cred, estado) -> tuple[int, str]:
+    from core.nfe.sefaz import SefazNfeErro, consultar_por_chave
+
+    from .models import NotaEntradaSalao
+
+    novas = 0
+    notas = list(NotaEntradaSalao.objects.filter(status=NotaEntradaSalao.STATUS_RESUMO).order_by("id")[:20])
+    for nota in notas:
+        if len(nota.chave or "") != 44:
+            continue
         try:
-            novas += _puxar_lote(loja, cred, estado, consultar_distribuicao, classificar_documento)
+            ret = consultar_por_chave(
+                cnpj=cred["cnpj"],
+                uf=cred["uf"],
+                chave=nota.chave,
+                homologacao=cred["homologacao"],
+                key_pem=cred["key_pem"],
+                cert_pem=cred["cert_pem"],
+            )
         except SefazNfeErro as exc:
-            estado.ultimo_erro = str(exc)[:500]
-            estado.consultado_em = timezone.now()
-            estado.save(update_fields=["ultimo_erro", "consultado_em"])
-            return {"ok": False, "detail": estado.ultimo_erro, "novas": novas, "pendentes": listar_abertas()}
-    return {"ok": True, "detail": "Consulta concluída.", "novas": novas, "pendentes": listar_abertas()}
+            if exc.consumo_indevido:
+                estado.ultimo_erro = str(exc)[:500]
+                estado.consultado_em = timezone.now()
+                estado.save(update_fields=["ultimo_erro", "consultado_em"])
+                return novas, estado.ultimo_erro
+            nota.ultimo_erro = str(exc)[:500]
+            nota.save(update_fields=["ultimo_erro", "updated_at"])
+            continue
+        if _aplicar_consulta_chave(nota, ret, cnpj_loja=cred["cnpj"]):
+            novas += 1
+    return novas, ""
 
 
 def _puxar_lote(loja, cred, estado, consultar, classificar) -> int:

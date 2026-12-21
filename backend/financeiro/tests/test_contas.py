@@ -104,16 +104,9 @@ class PainelContaTests(SimpleTestCase):
 
 
 def setUpModule():
-    from django.db import connection
+    from financeiro.tests.schema_teste import garantir_schema_financeiro
 
-    existentes = set(connection.introspection.table_names())
-    pendentes = [modelo for modelo in (Conta, Lancamento, AuditoriaConta) if modelo._meta.db_table not in existentes]
-    if not pendentes:
-        return
-    with connection.constraint_checks_disabled():
-        with connection.schema_editor() as editor:
-            for modelo in pendentes:
-                editor.create_model(modelo)
+    garantir_schema_financeiro()
 
 
 class ContaPersistidaTests(TestCase):

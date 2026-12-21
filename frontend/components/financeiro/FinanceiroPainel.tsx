@@ -6,6 +6,7 @@ import apiClient from "@/lib/api-client";
 import { painelDemonstracao } from "@/lib/financeiro-demo";
 import { painelVazio, type PainelFinanceiro, type PeriodoFinanceiro } from "@/lib/financeiro-tipos";
 import { tituloSecao } from "@/lib/financeiro-menu";
+import { CategoriasFinanceiras } from "./CategoriasFinanceiras";
 import { ContasFinanceiras } from "./ContasFinanceiras";
 import { DashboardFinanceiro } from "./DashboardFinanceiro";
 import { FinanceiroShell } from "./FinanceiroShell";
@@ -76,6 +77,8 @@ export default function FinanceiroPainel({
         <DashboardFinanceiro slug={slug} painel={painel} periodo={periodo} onPeriodo={setPeriodo} vazio={semMovimento && !demonstracao} perfil={perfil} />
       ) : secao === "contas" ? (
         <ContasFinanceiras perfil={perfil} demonstracao={demonstracao} />
+      ) : secao === "categorias" ? (
+        <CategoriasFinanceiras perfil={perfil} demonstracao={demonstracao} />
       ) : (
         <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
           <h1 className="text-xl font-bold">{tituloSecao(secao)}</h1>

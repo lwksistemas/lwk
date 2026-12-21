@@ -8,6 +8,18 @@ from rest_framework.views import APIView
 from core.api_support import GetObjectMixin
 from core.tenant_access import user_can_access_loja
 
+from .categoria_service import (
+    CategoriaInvalida,
+    CategoriaProtegida,
+)
+from .categoria_service import apresentar as apresentar_categoria
+from .categoria_service import atualizar as atualizar_categoria
+from .categoria_service import criar as criar_categoria
+from .categoria_service import excluir as excluir_categoria
+from .categoria_service import importar as importar_categorias
+from .categoria_service import listar as listar_categorias
+from .categoria_service import situacao as situacao_categoria
+from .categoria_service import sugestoes as sugestoes_categoria
 from .conta_service import (
     AjustePendente,
     ContaInvalida,
@@ -24,7 +36,7 @@ from .conta_service import (
 )
 from .eu_service import montar_eu
 from .instituicoes import INSTITUICOES
-from .models import Conta, Lancamento
+from .models import Categoria, Conta, Lancamento
 from .painel_service import _partes, montar_painel, saldo_calculado
 from .permissao import loja_e_financeira, pode
 from .sessao_service import encerrar_outras, encerrar_sessao, listar_sessoes
@@ -331,3 +343,115 @@ class ContaExtratoView(GetObjectMixin, APIView):
         if bloqueio is not None:
             return bloqueio
         return Response(extrato(conta))
+
+
+def _perfil(loja) -> str:
+    return (getattr(loja, "perfil_financeiro", "") or "").strip().lower()
+
+
+class CategoriasView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        _, erro = _acesso(request, ("ver_painel", "ver_lancamentos", "configurar"))
+        if erro is not None:
+            return erro
+        return Response(listar_categorias())
+
+    def post(self, request):
+        _, erro = _acesso(request, ("configurar",))
+        if erro is not None:
+            return erro
+        try:
+            categoria = criar_categoria(request.data, request.user.id)
+        except CategoriaInvalida as exc:
+            return Response(exc.erros, status=400)
+        return Response(apresentar_categoria(categoria), status=status.HTTP_201_CREATED)
+
+
+class CategoriaView(GetObjectMixin, APIView):
+    permission_classes = [IsAuthenticated]
+    model_class = Categoria
+    not_found_message = "Categoria não encontrada."
+
+    def get(self, request, pk):
+        _, erro = _acesso(request, ("ver_painel", "ver_lancamentos", "configurar"))
+        if erro is not None:
+            return erro
+        categoria, bloqueio = self.object_or_404(pk)
+        if bloqueio is not None:
+            return bloqueio
+        return Response(apresentar_categoria(categoria))
+
+    def patch(self, request, pk):
+        _, erro = _acesso(request, ("configurar",))
+        if erro is not None:
+            return erro
+        categoria, bloqueio = self.object_or_404(pk)
+        if bloqueio is not None:
+            return bloqueio
+        try:
+            categoria = atualizar_categoria(categoria, request.data, request.user.id)
+        except CategoriaInvalida as exc:
+            return Response(exc.erros, status=400)
+        except CategoriaProtegida as exc:
+            return Response({"detail": exc.mensagem}, status=409)
+        return Response(apresentar_categoria(categoria))
+
+    def delete(self, request, pk):
+        _, erro = _acesso(request, ("configurar",))
+        if erro is not None:
+            return erro
+        categoria, bloqueio = self.object_or_404(pk)
+        if bloqueio is not None:
+            return bloqueio
+        try:
+            excluir_categoria(categoria, request.user.id)
+        except CategoriaProtegida as exc:
+            return Response({"detail": exc.mensagem}, status=409)
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class CategoriaSituacaoView(GetObjectMixin, APIView):
+    permission_classes = [IsAuthenticated]
+    model_class = Categoria
+    not_found_message = "Categoria não encontrada."
+
+    def post(self, request, pk):
+        _, erro = _acesso(request, ("configurar",))
+        if erro is not None:
+            return erro
+        categoria, bloqueio = self.object_or_404(pk)
+        if bloqueio is not None:
+            return bloqueio
+        categoria = situacao_categoria(categoria, bool(request.data.get("ativa")), request.user.id)
+        return Response(apresentar_categoria(categoria))
+
+
+class CategoriasSugestoesView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        loja, erro = _acesso(request, ("ver_painel", "ver_lancamentos", "configurar"))
+        if erro is not None:
+            return erro
+        return Response(sugestoes_categoria(_perfil(loja)))
+
+
+class CategoriasImportarView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        loja, erro = _acesso(request, ("configurar",))
+        if erro is not None:
+            return erro
+        try:
+            resumo = importar_categorias(
+                _perfil(loja),
+                request.data.get("selecao"),
+                request.user.id,
+                bool(request.data.get("confirmar")),
+            )
+        except CategoriaInvalida as exc:
+            return Response(exc.erros, status=400)
+        return Response(resumo)

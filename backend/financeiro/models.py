@@ -69,18 +69,58 @@ class AuditoriaConta(LojaIsolationMixin, models.Model):
 
 
 class Categoria(LojaIsolationMixin, models.Model):
+    """Categoria principal ou subcategoria. Não existe um terceiro nível."""
+
     RECEITA = "receita"
     DESPESA = "despesa"
     TIPOS = ((RECEITA, "Receita"), (DESPESA, "Despesa"))
 
     nome = models.CharField(max_length=80)
+    chave = models.CharField(max_length=80, default="", db_index=True)
     tipo = models.CharField(max_length=20, choices=TIPOS)
-    cor = models.CharField(max_length=7, blank=True)
+    cor = models.CharField(max_length=7, blank=True, default="")
+    icone = models.CharField(max_length=20, default="doc")
+    descricao = models.TextField(blank=True, default="")
+    ativa = models.BooleanField(default=True)
+    pai = models.ForeignKey(
+        "self", null=True, blank=True, on_delete=models.PROTECT, related_name="subcategorias",
+    )
     objects = LojaIsolationManager()
 
     class Meta:
         db_table = "financeiro_categoria"
-        ordering = ["nome"]
+        ordering = ["nome", "id"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["loja_id", "tipo", "chave"],
+                condition=models.Q(pai__isnull=True),
+                name="financeiro_categoria_principal_unica",
+            ),
+            models.UniqueConstraint(
+                fields=["loja_id", "pai", "chave"],
+                condition=models.Q(pai__isnull=False),
+                name="financeiro_subcategoria_unica",
+            ),
+        ]
+
+
+class AuditoriaCategoria(LojaIsolationMixin, models.Model):
+    """Inclusão, alteração, exclusão, importação, inativação e reativação."""
+
+    categoria = models.ForeignKey(
+        Categoria, null=True, blank=True, on_delete=models.SET_NULL, related_name="auditorias",
+    )
+    categoria_nome = models.CharField(max_length=80)
+    acao = models.CharField(max_length=40)
+    antes = models.JSONField(default=dict, blank=True)
+    depois = models.JSONField(default=dict, blank=True)
+    usuario_id = models.IntegerField(null=True, blank=True)
+    criado_em = models.DateTimeField(auto_now_add=True)
+    objects = LojaIsolationManager()
+
+    class Meta:
+        db_table = "financeiro_auditoria_categoria"
+        ordering = ["-criado_em", "-id"]
 
 
 class Lancamento(LojaIsolationMixin, models.Model):
@@ -110,6 +150,12 @@ class Lancamento(LojaIsolationMixin, models.Model):
     data_vencimento = models.DateField()
     data_pagamento = models.DateField(null=True, blank=True)
     categoria_nome = models.CharField(max_length=80, blank=True)
+    categoria = models.ForeignKey(
+        Categoria, null=True, blank=True, on_delete=models.PROTECT, related_name="lancamentos",
+    )
+    subcategoria = models.ForeignKey(
+        Categoria, null=True, blank=True, on_delete=models.PROTECT, related_name="lancamentos_detalhe",
+    )
     conta = models.ForeignKey(Conta, null=True, blank=True, on_delete=models.PROTECT, related_name="lancamentos")
     conta_destino = models.ForeignKey(
         Conta, null=True, blank=True, on_delete=models.PROTECT, related_name="entradas_transferencia",

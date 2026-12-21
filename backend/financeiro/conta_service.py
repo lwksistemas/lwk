@@ -301,36 +301,180 @@ def excluir(conta: Conta, usuario_id: int | None):
     _registrar(None, nome, "excluida", antes, {}, usuario_id)
 
 
+def _dia(valor) -> date | None:
+    if valor is None or valor == "":
+        return None
+    if isinstance(valor, datetime):
+        return valor.date()
+    if isinstance(valor, date):
+        return valor
+    try:
+        return date.fromisoformat(str(valor)[:10])
+    except ValueError:
+        return None
+
+
+def _dia_local(quando: datetime | None) -> date | None:
+    if quando is None:
+        return None
+    from django.utils import timezone
+
+    if timezone.is_aware(quando):
+        return timezone.localtime(quando).date()
+    return quando.date()
+
+
+def _conta_no_lancamento(item: Lancamento, conta_id: int) -> bool:
+    return item.conta_id == conta_id or item.conta_destino_id == conta_id
+
+
+def _sentido_liquidacao(item: Lancamento, conta_id: int) -> str:
+    if item.tipo == "transferencia" and item.conta_destino_id == conta_id and item.conta_id != conta_id:
+        return "entrada"
+    if item.tipo == "receita":
+        return "entrada"
+    return "saida"
+
+
+def _natureza_liquidacao(item: Lancamento) -> str:
+    if item.tipo == "transferencia":
+        return "transferencia"
+    if item.tipo == "receita":
+        return "recebimento"
+    return "pagamento"
+
+
+def _oposto(sentido: str) -> str:
+    return "saida" if sentido == "entrada" else "entrada"
+
+
+def _linha_extrato(chave: str, item: Lancamento, dia: date, natureza: str, sentido: str, valor, entra: bool, ordem: int) -> dict:
+    descricao = item.descricao if natureza != "estorno" else f"Estorno · {item.descricao}"
+    return {
+        "id": item.id,
+        "chave": chave,
+        "data": dia.isoformat(),
+        "descricao": descricao,
+        "tipo": item.tipo,
+        "natureza": natureza,
+        "status": "estornado" if natureza == "estorno" else "realizado",
+        "sentido": sentido,
+        "valor": f"{dinheiro(valor):f}",
+        "entra_no_saldo": entra,
+        "ordem": ordem,
+        "_valor": dinheiro(valor),
+    }
+
+
+def _liquidacoes_sem_baixa(item: Lancamento) -> list[tuple[int, date, Decimal]]:
+    """Pagamentos antigos, gravados no lançamento antes de existir a baixa."""
+    achadas = []
+    for aud in item.auditorias.all().order_by("id"):
+        antes = aud.antes or {}
+        depois = aud.depois or {}
+        if antes.get("status") == "realizado" or depois.get("status") != "realizado":
+            continue
+        dia = _dia(depois.get("data_pagamento"))
+        if dia is None:
+            continue
+        achadas.append((aud.id, dia, dinheiro(depois.get("valor_pago") or depois.get("valor") or item.valor)))
+    if achadas:
+        return achadas
+    if item.status == "realizado" and item.data_pagamento:
+        return [(0, item.data_pagamento, dinheiro(item.valor_pago or item.valor))]
+    return []
+
+
+def _data_reversao(item: Lancamento, baixa) -> date:
+    """A data escolhida no estorno integral prevalece. A baixa avulsa usa o dia em que foi estornada."""
+    escolhidas = [
+        estorno.data_efetiva
+        for estorno in item.estornos.all()
+        if estorno.motivo == baixa.motivo_estorno and estorno.data_efetiva != baixa.data_efetiva
+    ]
+    if len(escolhidas) == 1:
+        return escolhidas[0]
+    return _dia_local(baixa.estornado_em) or baixa.data_efetiva
+
+
+def _linhas_da_conta(item: Lancamento, conta: Conta) -> list[dict]:
+    from financeiro.painel_service import _afeta_saldo
+
+    referencia = conta.data_saldo
+    if item.tipo != "transferencia":
+        baixas = [baixa for baixa in item.baixas.all() if baixa.conta_id == conta.id]
+        if baixas:
+            linhas = []
+            sentido = _sentido_liquidacao(item, conta.id)
+            natureza = _natureza_liquidacao(item)
+            for baixa in baixas:
+                entra = _afeta_saldo(baixa.data_efetiva, referencia)
+                linhas.append(_linha_extrato(
+                    f"baixa-{baixa.id}", item, baixa.data_efetiva, natureza, sentido, baixa.valor, entra, 0,
+                ))
+                if baixa.estornada:
+                    linhas.append(_linha_extrato(
+                        f"estorno-baixa-{baixa.id}", item, _data_reversao(item, baixa), "estorno",
+                        _oposto(sentido), baixa.valor, entra, 1,
+                    ))
+            return linhas
+    if not _conta_no_lancamento(item, conta.id):
+        return []
+    linhas = []
+    sentido = _sentido_liquidacao(item, conta.id)
+    for chave, dia, valor in _liquidacoes_sem_baixa(item):
+        linhas.append(_linha_extrato(
+            f"liquidacao-{item.id}-{chave}", item, dia, _natureza_liquidacao(item), sentido, valor,
+            _afeta_saldo(dia, referencia), 0,
+        ))
+    for estorno in item.estornos.all():
+        if conta.id == item.conta_id:
+            efeito = dinheiro(estorno.efeito_origem)
+        elif conta.id == item.conta_destino_id:
+            efeito = dinheiro(estorno.efeito_destino)
+        else:
+            continue
+        if efeito == 0 and not linhas:
+            continue
+        valor = abs(efeito) if efeito != 0 else dinheiro(item.valor)
+        if efeito > 0:
+            sentido_estorno = "entrada"
+        elif efeito < 0:
+            sentido_estorno = "saida"
+        else:
+            sentido_estorno = _oposto(sentido)
+        linhas.append(_linha_extrato(
+            f"estorno-{estorno.id}", item, estorno.data_efetiva, "estorno", sentido_estorno, valor, efeito != 0, 1,
+        ))
+    return linhas
+
+
 def extrato(conta: Conta) -> dict:
     entradas, saidas = _saldos()
     saldo = saldo_calculado(_dict_conta(conta), entradas, saidas)
-    itens = []
-    consulta = Lancamento.objects.filter(Q(conta=conta) | Q(conta_destino=conta)).order_by("data_vencimento", "id")
+    bruto = []
+    consulta = (
+        Lancamento.objects.filter(Q(conta=conta) | Q(conta_destino=conta))
+        .prefetch_related("baixas", "estornos", "auditorias")
+    )
     for item in consulta:
-        if item.tipo == "transferencia" and item.conta_destino_id == conta.id and item.conta_id != conta.id:
-            sentido = "entrada"
-        elif item.tipo == "receita":
-            sentido = "entrada"
-        else:
-            sentido = "saida"
-        itens.append({
-            "id": item.id,
-            "data": (item.data_pagamento or item.data_vencimento).isoformat(),
-            "descricao": item.descricao,
-            "tipo": item.tipo,
-            "status": item.status,
-            "sentido": sentido,
-            "valor": f"{dinheiro(item.valor_pago or item.valor):f}",
-            "entra_no_saldo": item.status == "realizado" and item.data_pagamento is not None and (
-                conta.data_saldo is None or item.data_pagamento >= conta.data_saldo
-            ),
-        })
+        bruto.extend(_linhas_da_conta(item, conta))
+    bruto.sort(key=lambda linha: (linha["data"], linha["ordem"], linha["chave"]))
+    corrido = dinheiro(conta.saldo_inicial)
+    itens = []
+    for linha in bruto:
+        if linha["entra_no_saldo"]:
+            corrido += linha["_valor"] if linha["sentido"] == "entrada" else -linha["_valor"]
+        linha["saldo"] = f"{corrido:f}"
+        linha.pop("_valor")
+        linha.pop("ordem")
+        itens.append(linha)
     return {
         "conta_id": conta.id,
         "saldo_inicial": f"{dinheiro(conta.saldo_inicial):f}",
         "data_saldo": conta.data_saldo.isoformat() if conta.data_saldo else "",
         "saldo_atual": f"{dinheiro(saldo):f}",
-        "mensagem": "O extrato reúne as movimentações desta conta. Novos lançamentos passam a aparecer quando o módulo de lançamentos estiver em uso.",
+        "mensagem": "Cada pagamento, recebimento, transferência ou estorno realizado aparece como uma movimentação. O saldo inicial não é receita.",
         "itens": itens,
     }
 

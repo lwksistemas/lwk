@@ -4,8 +4,6 @@ import { useEffect, useState } from "react";
 import { BarChart3, Building2, Landmark, Layers, LayoutGrid, LayoutList, Plus, Search, Wallet } from "lucide-react";
 import { JanelaFinanceira } from "./JanelaFinanceira";
 import { ItemMenu, MenuFlutuante } from "./MenuFlutuante";
-import { classeSituacao, classeValor, rotuloSituacao } from "@/lib/lancamento-financeiro";
-import { hojeNoFuso } from "@/lib/financeiro-hora";
 import apiClient from "@/lib/api-client";
 import { dinheiro } from "@/lib/financeiro-tipos";
 import {
@@ -29,6 +27,13 @@ function dataBr(iso: string): string {
   const [ano, mes, dia] = (iso || "").slice(0, 10).split("-");
   if (!dia) return "—";
   return `${dia}/${mes}/${ano}`;
+}
+
+function rotuloMovimento(natureza: string): string {
+  if (natureza === "recebimento") return "Recebimento";
+  if (natureza === "pagamento") return "Pagamento";
+  if (natureza === "estorno") return "Estorno";
+  return "Transferência";
 }
 
 export function ContasFinanceiras({ perfil, demonstracao }: { perfil: string; demonstracao: boolean }) {
@@ -378,12 +383,12 @@ export function ContasFinanceiras({ perfil, demonstracao }: { perfil: string; de
           ) : (
             <ul className="mt-3 divide-y divide-slate-100 text-sm">
               {extrato.dados.itens.map((item) => (
-                <li key={item.id} className="flex items-center gap-2 py-2">
+                <li key={item.chave || item.id} className="flex items-center gap-2 py-2">
                   <div className="min-w-0 flex-1">
                     <p className="truncate font-medium">{item.descricao}</p>
-                    <p className="text-xs text-slate-500">{dataBr(item.data)} · <span className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${classeSituacao(rotuloSituacao(item, hojeNoFuso()))}`}>{rotuloSituacao(item, hojeNoFuso())}</span></p>
+                    <p className="text-xs text-slate-500">{dataBr(item.data)} · {rotuloMovimento(item.natureza)} · Saldo {dinheiro(item.saldo)}</p>
                   </div>
-                  <span className={item.status === "cancelado" ? classeValor(item.status, item.tipo) : item.sentido === "entrada" ? "font-semibold text-emerald-700" : "font-semibold text-rose-700"}>
+                  <span className={item.sentido === "entrada" ? "font-semibold text-emerald-700" : "font-semibold text-rose-700"}>
                     {item.sentido === "entrada" ? "+" : "−"} {dinheiro(item.valor)}
                   </span>
                 </li>

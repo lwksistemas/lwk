@@ -4,7 +4,7 @@ from decimal import Decimal
 from django.contrib.auth.models import User
 from django.test import TestCase
 
-from financeiro.conta_service import criar as criar_conta
+from financeiro.conta_service import criar as criar_conta, extrato
 from financeiro.lancamento_service import (
     LancamentoInvalido,
     LancamentoProtegido,
@@ -15,6 +15,7 @@ from financeiro.lancamento_service import (
     detalhar,
     duplicar,
     estornar,
+    estornar_baixa,
     indicadores,
     listar,
     _saldo_da,
@@ -430,6 +431,63 @@ class LancamentoRegrasTests(TestCase):
         self.assertEqual(historia, ["criada", "confirmada", "estornada"])
         pagina = listar(HOJE, {"periodo": "mes_atual", "busca": f"nº {despesa.id}"})
         self.assertEqual(pagina["lancamentos"][0]["id"], despesa.id)
+
+    def test_extrato_separa_baixas_e_mantem_uma_obrigacao(self):
+        previsto, _ = criar({
+            "tipo": "despesa", "descricao": "Financiamento", "valor": "1800,00", "situacao": "previsto",
+            "data_competencia": "2027-01-01", "data_vencimento": "2027-01-05", "conta_id": self.origem.id,
+        }, HOJE, self.user.id)
+        self.assertEqual(extrato(self.origem)["itens"], [])
+        self.assertEqual(extrato(self.origem)["saldo_atual"], "1000.00")
+        for valor, dia in (("800,00", "2026-12-10"), ("500,00", "2026-12-12"), ("500,00", "2026-12-15")):
+            confirmar(previsto, {"data_efetiva": dia, "valor_efetivo": valor}, HOJE, self.user.id)
+        self.assertEqual(Lancamento.objects.filter(descricao="Financiamento").count(), 1)
+        dados = extrato(self.origem)
+        self.assertEqual([item["valor"] for item in dados["itens"]], ["800.00", "500.00", "500.00"])
+        self.assertEqual([item["natureza"] for item in dados["itens"]], ["pagamento", "pagamento", "pagamento"])
+        self.assertEqual([item["data"] for item in dados["itens"]], ["2026-12-10", "2026-12-12", "2026-12-15"])
+        self.assertEqual(dados["itens"][0]["saldo"], "200.00")
+        self.assertEqual(dados["itens"][-1]["saldo"], "-800.00")
+        self.assertEqual(dados["saldo_atual"], "-800.00")
+        primeira = previsto.baixas.order_by("id").first()
+        estornar_baixa(previsto, primeira.id, {"motivo": "Valor lançado a maior"}, HOJE, self.user.id)
+        dados = extrato(self.origem)
+        self.assertEqual(len(dados["itens"]), 4)
+        estorno = dados["itens"][-1]
+        self.assertEqual(estorno["natureza"], "estorno")
+        self.assertEqual(estorno["sentido"], "entrada")
+        self.assertEqual(estorno["valor"], "800.00")
+        self.assertEqual(estorno["saldo"], "0.00")
+        self.assertEqual(dados["saldo_atual"], "0.00")
+        self.assertEqual(Lancamento.objects.filter(descricao="Financiamento").count(), 1)
+
+    def test_extrato_de_transferencia_estorno_e_data_anterior(self):
+        programada, _ = criar({
+            "tipo": "transferencia", "descricao": "Reserva", "valor": "100,00", "situacao": "programada",
+            "data": "2026-12-18", "conta_id": self.origem.id, "conta_destino_id": self.destino.id,
+        }, HOJE, self.user.id)
+        self.assertEqual(extrato(self.origem)["itens"], [])
+        confirmar(programada, {"data_efetiva": "2026-12-18"}, HOJE, self.user.id)
+        self.assertEqual(extrato(self.origem)["itens"][0]["sentido"], "saida")
+        self.assertEqual(extrato(self.destino)["itens"][0]["sentido"], "entrada")
+        self.assertEqual(extrato(self.origem)["itens"][0]["saldo"], "900.00")
+        estornar(programada, {"motivo": "Conta errada", "data_efetiva": "2026-12-20"}, HOJE, self.user.id)
+        origem = extrato(self.origem)
+        self.assertEqual([item["natureza"] for item in origem["itens"]], ["transferencia", "estorno"])
+        self.assertEqual(origem["itens"][1]["data"], "2026-12-20")
+        self.assertEqual(origem["itens"][1]["saldo"], "1000.00")
+        self.assertEqual(origem["saldo_atual"], "1000.00")
+        self.assertEqual(extrato(self.destino)["saldo_atual"], "1000.00")
+        antigo, _ = criar({
+            "tipo": "despesa", "descricao": "Antes da referência", "valor": "50,00", "situacao": "previsto",
+            "data_competencia": "2026-11-01", "data_vencimento": "2026-11-20", "conta_id": self.origem.id,
+        }, HOJE, self.user.id)
+        confirmar(antigo, {"data_efetiva": "2026-11-20", "valor_efetivo": "50,00"}, HOJE, self.user.id)
+        dados = extrato(self.origem)
+        anterior = next(item for item in dados["itens"] if "Antes" in item["descricao"])
+        self.assertFalse(anterior["entra_no_saldo"])
+        self.assertEqual(dados["saldo_atual"], "1000.00")
+        self.assertEqual(dados["itens"][-1]["saldo"], "1000.00")
 
 
 def totais_partes(contas, lancamentos):

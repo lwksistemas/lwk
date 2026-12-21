@@ -83,12 +83,15 @@ export interface ExtratoConta {
   mensagem: string;
   itens: {
     id: number;
+    chave: string;
     data: string;
     descricao: string;
     tipo: string;
+    natureza: "pagamento" | "recebimento" | "transferencia" | "estorno" | string;
     status: string;
     sentido: "entrada" | "saida";
     valor: string;
+    saldo: string;
     entra_no_saldo: boolean;
   }[];
 }

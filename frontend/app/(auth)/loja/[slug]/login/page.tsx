@@ -312,8 +312,9 @@ export default function LojaLoginDinamicoPage() {
           </div>
           {financeiro ? (
             <>
-              <h2 className="mt-3 text-center text-xl sm:text-2xl font-bold text-gray-900 dark:text-white">Bem-vindo!</h2>
-              <p className="mt-1 text-center text-sm text-gray-600 dark:text-gray-300">Controle financeiro inteligente</p>
+              <p className="mt-3 text-center text-lg font-bold text-[#0B1F3A]">LWK Financeiro</p>
+              <p className="text-center text-sm text-emerald-700">Controle financeiro inteligente</p>
+              <h2 className="mt-2 text-center text-xl font-bold text-gray-900 dark:text-white">Bem-vindo!</h2>
               <p className="text-center text-xs text-gray-500 dark:text-gray-400">Acesse sua conta para continuar</p>
             </>
           ) : (

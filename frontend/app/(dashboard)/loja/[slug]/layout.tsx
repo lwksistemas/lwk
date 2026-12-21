@@ -54,9 +54,11 @@ export default function LojaLayout({
   // Atualizar título da página com nome da loja (para PWA mostrar nome correto na barra)
   useEffect(() => {
     if (!slug?.trim()) return;
+    const financeiro = slug === "lwk" || slug === "lwkfinanceiro";
+    if (financeiro) document.title = "LWK Financeiro";
     const cached = sessionStorage.getItem(`loja_nome_${slug}`);
     if (cached) {
-      document.title = cached;
+      if (!financeiro) document.title = cached;
       return;
     }
     // Buscar nome da loja
@@ -65,7 +67,7 @@ export default function LojaLayout({
         .then((res) => {
           const data = res.data as { nome?: string; id?: number; slug?: string };
           if (data?.nome) {
-            document.title = data.nome;
+            if (!financeiro) document.title = data.nome;
             sessionStorage.setItem(`loja_nome_${slug}`, data.nome);
           }
           if (data?.id) {
@@ -78,6 +80,7 @@ export default function LojaLayout({
         .catch(() => {});
     });
     return () => {
+      if (financeiro) return;
       document.title = 'LWK Sistemas - Gestão de Lojas';
     };
   }, [slug]);
@@ -97,7 +100,7 @@ export default function LojaLayout({
       link.setAttribute('href', manifestUrl);
     }
     return () => {
-      // Ao sair da loja, restaurar manifest padrão
+      if (slug === "lwk" || slug === "lwkfinanceiro") return;
       link = document.querySelector<HTMLLinkElement>('link[rel="manifest"]');
       if (link) link.setAttribute('href', '/manifest.json');
     };

@@ -1,7 +1,17 @@
 from django.contrib.auth.models import User
 from django.test import TestCase
 
-from financeiro.sessao_service import LIMITE_APARELHOS, criar_sessao, revogar_sessao, rota_aceita_sessao_financeira, validar_sessao
+from financeiro.aparelho import identificar_aparelho
+from financeiro.sessao_service import (
+    LIMITE_APARELHOS,
+    criar_sessao,
+    encerrar_outras,
+    encerrar_sessao,
+    listar_sessoes,
+    revogar_sessao,
+    rota_aceita_sessao_financeira,
+    validar_sessao,
+)
 from superadmin.models import Loja, PlanoAssinatura, SessaoFinanceiro, TipoLoja, UserSession
 from superadmin.session_manager import SessionManager
 
@@ -79,3 +89,35 @@ class SessaoFinanceiroTests(TestCase):
         self.assertTrue(rota_aceita_sessao_financeira("/api/superadmin/lojas/21/alterar_senha_primeiro_acesso/"))
         self.assertFalse(rota_aceita_sessao_financeira("/api/clinica-beleza/me/"))
         self.assertFalse(rota_aceita_sessao_financeira("/api/superadmin/lojas/"))
+
+    def test_lista_marca_a_sessao_atual_e_encerra_so_as_outras(self):
+        atual = criar_sessao(
+            self.user.id,
+            "token-atual",
+            self.loja.id,
+            {"dispositivo": "Computador", "sistema": "Linux", "navegador": "Firefox"},
+        )
+        outra = criar_sessao(self.user.id, "token-outra", self.loja.id)
+        lista = listar_sessoes(self.user.id, self.loja.id, atual)
+        self.assertEqual(lista["usadas"], 2)
+        self.assertEqual(lista["limite"], 3)
+        por_id = {item["id"]: item for item in lista["sessoes"]}
+        self.assertTrue(por_id[atual]["atual"])
+        self.assertEqual(por_id[atual]["navegador"], "Firefox")
+        self.assertEqual(por_id[outra]["dispositivo"], "")
+        self.assertFalse(por_id[outra]["atual"])
+        self.assertEqual(encerrar_outras(self.user.id, self.loja.id, atual), 1)
+        self.assertTrue(SessaoFinanceiro.objects.filter(session_id=atual).exists())
+        self.assertFalse(SessaoFinanceiro.objects.filter(session_id=outra).exists())
+        self.assertTrue(encerrar_sessao(self.user.id, self.loja.id, atual))
+        self.assertEqual(SessaoFinanceiro.objects.filter(user=self.user).count(), 0)
+
+    def test_user_agent_ausente_nao_inventa_aparelho(self):
+        vazio = identificar_aparelho("")
+        self.assertEqual(vazio, {"dispositivo": "", "sistema": "", "navegador": ""})
+        conhecido = identificar_aparelho(
+            "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+        )
+        self.assertEqual(conhecido["dispositivo"], "Computador")
+        self.assertEqual(conhecido["sistema"], "Linux")
+        self.assertEqual(conhecido["navegador"], "Chrome")

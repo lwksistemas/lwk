@@ -48,6 +48,9 @@ class SessaoFinanceiro(models.Model):
     session_id = models.CharField(max_length=64, unique=True, db_index=True)
     token_hash = models.CharField(max_length=64)
     senha_hash = models.CharField(max_length=256)
+    dispositivo = models.CharField(max_length=32, blank=True, default="")
+    sistema = models.CharField(max_length=64, blank=True, default="")
+    navegador = models.CharField(max_length=64, blank=True, default="")
     created_at = models.DateTimeField(auto_now_add=True)
     last_activity = models.DateTimeField(default=timezone.now)
 

@@ -209,7 +209,7 @@ class LoginService:
 
         clear_login_failures(username)
 
-        access, refresh_str, session_id = self._generate_tokens(user, real_user_type, loja_login)
+        access, refresh_str, session_id = self._generate_tokens(user, real_user_type, loja_login, request)
         response_data = self._build_response(
             user, real_user_type, loja_login, loja_slug,
             access, refresh_str, session_id,
@@ -433,7 +433,7 @@ class LoginService:
             "loja": "/api/auth/loja/login/",
         }.get(user_type, "/api/auth/token/")
 
-    def _generate_tokens(self, user, real_user_type: str, loja_login):
+    def _generate_tokens(self, user, real_user_type: str, loja_login, request=None):
         refresh = RefreshToken.for_user(user)
         refresh["user_type"] = real_user_type
         refresh["username"] = user.username
@@ -451,18 +451,22 @@ class LoginService:
             access_token["loja_slug"] = loja_login.slug
 
         access = str(access_token)
-        session_id = self._abrir_sessao(user, access, loja_login)
+        session_id = self._abrir_sessao(user, access, loja_login, request)
         return access, str(refresh), session_id
 
     @staticmethod
-    def _abrir_sessao(user, access: str, loja_login) -> str:
+    def _abrir_sessao(user, access: str, loja_login, request=None) -> str:
         """Financeiro guarda até três aparelhos. Os outros apps seguem com uma sessão."""
         from financeiro.permissao import loja_e_financeira
 
         if loja_login is not None and loja_e_financeira(loja_login):
+            from financeiro.aparelho import identificar_aparelho
             from financeiro.sessao_service import criar_sessao
 
-            return criar_sessao(user.id, access, loja_login.id)
+            agente = ""
+            if request is not None:
+                agente = request.META.get("HTTP_USER_AGENT") or ""
+            return criar_sessao(user.id, access, loja_login.id, identificar_aparelho(agente))
         return SessionManager.create_session(user.id, access)
 
     def _build_response(self, user, real_user_type, loja_login, loja_slug, access, refresh_str, session_id) -> dict:

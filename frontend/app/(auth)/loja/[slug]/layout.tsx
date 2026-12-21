@@ -29,8 +29,13 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { slug } = await params;
   const slugSafe = (slug || '').trim();
   const info = slugSafe ? await fetchNomeLoja(slugSafe) : { nome: '' };
-  const curto = nomeCurtoLoja(info.nome);
-  const icon = slugSafe ? `/api/pwa-icon?slug=${encodeURIComponent(slugSafe)}&size=192` : '/icons/icon.svg';
+  const financeiro = slugSafe === "lwk" || slugSafe === "lwkfinanceiro";
+  const curto = financeiro ? "LWK Financeiro" : nomeCurtoLoja(info.nome);
+  const icon = financeiro
+    ? "/icons/financeiro-192.png"
+    : slugSafe
+      ? `/api/pwa-icon?slug=${encodeURIComponent(slugSafe)}&size=192`
+      : "/icons/icon.svg";
   return {
     title: curto,
     applicationName: curto,

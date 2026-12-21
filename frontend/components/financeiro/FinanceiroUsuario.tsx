@@ -1,15 +1,17 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { LogOut, UserRound } from "lucide-react";
+import { LogOut, MonitorSmartphone, UserRound } from "lucide-react";
 import apiClient from "@/lib/api-client";
 import { authService } from "@/lib/auth";
+import { DispositivosFinanceiro } from "@/components/financeiro/DispositivosFinanceiro";
 
 type Eu = { nome: string; perfil: string; iniciais: string; foto: string | null };
 
 export function FinanceiroUsuario({ slug }: { slug: string }) {
   const [eu, setEu] = useState<Eu | null>(null);
   const [aberto, setAberto] = useState(false);
+  const [dispositivos, setDispositivos] = useState(false);
 
   useEffect(() => {
     let ativo = true;
@@ -101,6 +103,17 @@ export function FinanceiroUsuario({ slug }: { slug: string }) {
               className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm hover:bg-slate-50"
               onClick={() => {
                 setAberto(false);
+                setDispositivos(true);
+              }}
+            >
+              <MonitorSmartphone className="h-4 w-4" />
+              Dispositivos conectados
+            </button>
+            <button
+              type="button"
+              className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm hover:bg-slate-50"
+              onClick={() => {
+                setAberto(false);
                 authService.logout();
                 window.location.href = `/loja/${slug}/login`;
               }}
@@ -111,6 +124,7 @@ export function FinanceiroUsuario({ slug }: { slug: string }) {
           </div>
         </>
       )}
+      <DispositivosFinanceiro slug={slug} aberto={dispositivos} onFechar={() => setDispositivos(false)} />
     </div>
   );
 }

@@ -56,8 +56,13 @@ export async function GET(request: NextRequest) {
       .split(":")[0];
     const noHostProprio = Boolean(host) && !isHostLwk(host);
 
-    const startUrl = noHostProprio ? "/login" : `/loja/${slugTrim}/login`;
+    const startUrl = noHostProprio
+      ? "/login"
+      : financeiro
+        ? `/loja/${slugTrim}/financeiro`
+        : `/loja/${slugTrim}/login`;
     const scope = noHostProprio ? "/" : `/loja/${slugTrim}/`;
+    const id = noHostProprio ? "/login" : financeiro ? `/loja/${slugTrim}/financeiro` : `/loja/${slugTrim}/`;
     const iconBase = `/api/pwa-icon?slug=${encodeURIComponent(slugTrim)}`;
 
     const icones = financeiro
@@ -73,6 +78,7 @@ export async function GET(request: NextRequest) {
           { src: `${iconBase}&size=512`, sizes: "512x512", type: "image/png", purpose: "maskable" },
         ];
     const manifest = {
+      id,
       name: nomeApp,
       short_name: shortName,
       description: financeiro

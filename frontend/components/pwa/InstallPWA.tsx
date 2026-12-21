@@ -107,11 +107,21 @@ export function InstallPWA() {
 
     // PWA desabilitado: remove SW antigo que pode servir JS em cache (ex.: PDF HTML legado).
     if ('serviceWorker' in navigator) {
-      if (process.env.NEXT_PUBLIC_PWA_ENABLED === 'true') {
+      const partes = (pathname || "").split("/").filter(Boolean);
+      const slugLoja = partes[0] === "loja" ? partes[1] : "";
+      const financeiro = slugLoja === "lwk" || slugLoja === "lwkfinanceiro";
+      if (financeiro) {
+        navigator.serviceWorker.register("/sw-financeiro.js", { scope: `/loja/${slugLoja}/` }).catch(() => {});
+      } else if (process.env.NEXT_PUBLIC_PWA_ENABLED === 'true') {
         navigator.serviceWorker.register('/sw.js').catch(() => {});
-      } else {
+      }
+      if (process.env.NEXT_PUBLIC_PWA_ENABLED !== 'true' || financeiro) {
         navigator.serviceWorker.getRegistrations().then((regs) => {
-          for (const reg of regs) void reg.unregister();
+          for (const reg of regs) {
+            const url = reg.active?.scriptURL || reg.installing?.scriptURL || reg.waiting?.scriptURL || "";
+            if (!url.endsWith("/sw.js")) continue;
+            void reg.unregister();
+          }
         }).catch(() => {});
         if (typeof caches !== 'undefined') {
           caches.keys().then((keys) => {

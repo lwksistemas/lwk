@@ -34,7 +34,7 @@ def _expiradas(user_id: int):
 
 
 @transaction.atomic
-def criar_sessao(user_id: int, token: str, loja_id: int) -> str:
+def criar_sessao(user_id: int, token: str, loja_id: int, aparelho: dict | None = None) -> str:
     from superadmin.models import SessaoFinanceiro
 
     user = User.objects.select_for_update().get(id=user_id)
@@ -42,12 +42,16 @@ def criar_sessao(user_id: int, token: str, loja_id: int) -> str:
     ativas = list(SessaoFinanceiro.objects.filter(user_id=user_id).order_by("last_activity", "id"))
     while len(ativas) >= LIMITE_APARELHOS:
         ativas.pop(0).delete()
+    dados = aparelho or {}
     sessao = SessaoFinanceiro.objects.create(
         user=user,
         loja_id=loja_id,
         session_id=_novo_id(user_id),
         token_hash=_hash_token(token),
         senha_hash=user.password,
+        dispositivo=(dados.get("dispositivo") or "")[:32],
+        sistema=(dados.get("sistema") or "")[:64],
+        navegador=(dados.get("navegador") or "")[:64],
         last_activity=timezone.now(),
     )
     return sessao.session_id
@@ -89,6 +93,49 @@ def revogar_sessao(user_id: int, session_id: str | None = None) -> None:
     if session_id:
         qs = qs.filter(session_id=session_id)
     qs.delete()
+
+
+def listar_sessoes(user_id: int, loja_id: int, session_atual: str) -> dict:
+    from superadmin.models import SessaoFinanceiro
+
+    _expiradas(user_id)
+    linhas = SessaoFinanceiro.objects.filter(user_id=user_id, loja_id=loja_id).order_by("-last_activity", "id")
+    return {
+        "limite": LIMITE_APARELHOS,
+        "usadas": linhas.count(),
+        "sessoes": [
+            {
+                "id": linha.session_id,
+                "atual": linha.session_id == session_atual,
+                "dispositivo": linha.dispositivo,
+                "sistema": linha.sistema,
+                "navegador": linha.navegador,
+                "entrada": linha.created_at.isoformat(),
+                "ultima_atividade": linha.last_activity.isoformat(),
+            }
+            for linha in linhas
+        ],
+    }
+
+
+def encerrar_sessao(user_id: int, loja_id: int, session_id: str) -> bool:
+    from superadmin.models import SessaoFinanceiro
+
+    apagadas, _ = SessaoFinanceiro.objects.filter(
+        user_id=user_id, loja_id=loja_id, session_id=session_id
+    ).delete()
+    return apagadas > 0
+
+
+def encerrar_outras(user_id: int, loja_id: int, session_atual: str) -> int:
+    from superadmin.models import SessaoFinanceiro
+
+    apagadas, _ = (
+        SessaoFinanceiro.objects.filter(user_id=user_id, loja_id=loja_id)
+        .exclude(session_id=session_atual)
+        .delete()
+    )
+    return apagadas
 
 
 def rota_aceita_sessao_financeira(path: str) -> bool:

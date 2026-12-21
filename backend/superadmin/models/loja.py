@@ -148,6 +148,12 @@ class Loja(models.Model):
         max_length=50,
         help_text="Atalho curto para acesso fácil (ex: felix). Gerado automaticamente a partir do nome.",
     )
+    perfil_financeiro = models.CharField(
+        max_length=20,
+        blank=True,
+        default="",
+        help_text="Uso da conta financeira: pessoal, familiar ou empresarial.",
+    )
     subdomain = models.SlugField(
         unique=True,
         blank=True,

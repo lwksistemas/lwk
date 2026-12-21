@@ -109,7 +109,7 @@ export function InstallPWA() {
     if ('serviceWorker' in navigator) {
       const partes = (pathname || "").split("/").filter(Boolean);
       const slugLoja = partes[0] === "loja" ? partes[1] : "";
-      const financeiro = slugLoja === "lwk" || slugLoja === "lwkfinanceiro";
+      const financeiro = (pathname || "").includes("/financeiro") || document.cookie.includes("loja_usa_financeiro=1") || slugLoja === "lwk" || slugLoja === "lwkfinanceiro";
       if (financeiro) {
         navigator.serviceWorker.register("/sw-financeiro.js", { scope: `/loja/${slugLoja}/` }).catch(() => {});
       } else if (process.env.NEXT_PUBLIC_PWA_ENABLED === 'true') {

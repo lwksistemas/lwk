@@ -203,7 +203,7 @@ export default function LojaDashboardDinamicoPage() {
   if (isTipoFinanceiro(lojaInfo.tipo_loja_nome)) {
     if (typeof window !== 'undefined') {
       aplicarCookieAppLoja(lojaInfo.tipo_loja_nome);
-      window.location.replace(`/loja/${lojaInfo.slug}/financeiro`);
+      window.location.replace(`/loja/${slug}/financeiro`);
     }
     return (
       <div className="min-h-screen flex items-center justify-center bg-gray-50 dark:bg-gray-900">

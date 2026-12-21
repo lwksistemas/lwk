@@ -7,6 +7,7 @@ import { useSessionMonitor } from '@/hooks/useSessionMonitor';
 import { useInactivityLogout } from '@/hooks/useInactivityLogout';
 import CapturaErrosNavegador from '@/components/suporte/CapturaErrosNavegador';
 import { authService, syncLojaTenantSlug } from '@/lib/auth';
+import { isTipoFinanceiro, tituloFinanceiro } from '@/lib/loja-tipo';
 import { useLojaInadimplenciaGuard } from '@/hooks/useLojaInadimplenciaGuard';
 import {
   LojaAssinaturaAvisoBanner,
@@ -54,20 +55,24 @@ export default function LojaLayout({
   // Atualizar título da página com nome da loja (para PWA mostrar nome correto na barra)
   useEffect(() => {
     if (!slug?.trim()) return;
-    const financeiro = slug === "lwk" || slug === "lwkfinanceiro";
-    if (financeiro) document.title = "LWK Financeiro";
+    const tipoGuardado = sessionStorage.getItem(`loja_tipo_${slug}`) || "";
+    const financeiro = isTipoFinanceiro(tipoGuardado) || slug === "lwk" || slug === "lwkfinanceiro";
+    if (financeiro) document.title = tituloFinanceiro(sessionStorage.getItem(`loja_nome_${slug}`) || "");
     const cached = sessionStorage.getItem(`loja_nome_${slug}`);
-    if (cached) {
-      if (!financeiro) document.title = cached;
+    if (cached && !financeiro) {
+      document.title = cached;
       return;
     }
+    if (cached && financeiro && tipoGuardado) return;
     // Buscar nome da loja
     import('@/lib/api-client').then(({ default: apiClient }) => {
       apiClient.get(`/superadmin/lojas/info_publica/?slug=${encodeURIComponent(slug)}`)
         .then((res) => {
-          const data = res.data as { nome?: string; id?: number; slug?: string };
+          const data = res.data as { nome?: string; id?: number; slug?: string; tipo_loja_nome?: string };
+          const daConta = isTipoFinanceiro(data?.tipo_loja_nome || "");
+          if (data?.tipo_loja_nome) sessionStorage.setItem(`loja_tipo_${slug}`, data.tipo_loja_nome);
           if (data?.nome) {
-            if (!financeiro) document.title = data.nome;
+            document.title = daConta || financeiro ? tituloFinanceiro(data.nome) : data.nome;
             sessionStorage.setItem(`loja_nome_${slug}`, data.nome);
           }
           if (data?.id) {
@@ -100,7 +105,7 @@ export default function LojaLayout({
       link.setAttribute('href', manifestUrl);
     }
     return () => {
-      if (slug === "lwk" || slug === "lwkfinanceiro") return;
+      if (slug === "lwk" || slug === "lwkfinanceiro" || sessionStorage.getItem(`loja_tipo_${slug}`)?.toLowerCase().includes("financeiro")) return;
       link = document.querySelector<HTMLLinkElement>('link[rel="manifest"]');
       if (link) link.setAttribute('href', '/manifest.json');
     };

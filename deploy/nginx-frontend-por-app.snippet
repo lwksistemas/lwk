@@ -129,7 +129,71 @@
         proxy_cache_bypass $http_upgrade;
     }
 
-    location ~ ^/loja/[^/]+/(clinica-beleza|agenda|relatorios|dashboard|agendamento-online)(/|$) {
+    location = /_interno/frontend-loja {
+        internal;
+        proxy_method GET;
+        proxy_pass_request_body off;
+        proxy_set_header Content-Length "";
+        proxy_pass http://127.0.0.1:8080/api/superadmin/lojas/frontend-destino/?slug=$loja_slug;
+        proxy_set_header Host $host;
+    }
+
+    location = /_interno/financeiro-ou-ok {
+        internal;
+        proxy_method GET;
+        proxy_pass_request_body off;
+        proxy_set_header Content-Length "";
+        proxy_pass http://127.0.0.1:8080/api/superadmin/lojas/frontend-destino/?slug=$loja_slug&modo=negar;
+        proxy_set_header Host $host;
+    }
+
+    location @painel_financeiro {
+        return 302 /loja/$loja_slug/financeiro;
+    }
+
+    location @pagina_financeira {
+        proxy_pass http://127.0.0.1:3006$request_uri;
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_cache_bypass $http_upgrade;
+    }
+
+    location ~ ^/loja/([^/]+)/login(/|$) {
+        set $loja_slug $1;
+        auth_request /_interno/frontend-loja;
+        auth_request_set $fe_port $upstream_http_x_frontend_port;
+        proxy_pass http://127.0.0.1:$fe_port;
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_cache_bypass $http_upgrade;
+    }
+
+    location ~ ^/loja/([^/]+)/trocar-senha(/|$) {
+        set $loja_slug $1;
+        auth_request /_interno/frontend-loja;
+        auth_request_set $fe_port $upstream_http_x_frontend_port;
+        proxy_pass http://127.0.0.1:$fe_port;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+
+    location ~ ^/loja/([^/]+)/dashboard(/|$) {
+        set $loja_slug $1;
+        auth_request /_interno/financeiro-ou-ok;
+        error_page 403 = @painel_financeiro;
         proxy_pass http://127.0.0.1:3003;
         proxy_http_version 1.1;
         proxy_set_header Upgrade $http_upgrade;
@@ -141,23 +205,8 @@
         proxy_cache_bypass $http_upgrade;
     }
 
-    # A loja interna usa o atalho lwk. O slug interno e o schema continuam lwkfinanceiro.
-    # Assinatura, suporte e configurações desta loja saem do container financeiro
-    # pelo identificador, sem depender de cookie.
-    location ~ ^/loja/(lwk|lwkfinanceiro)/login(/|$) {
-        proxy_pass http://127.0.0.1:3006;
-        proxy_http_version 1.1;
-        proxy_set_header Upgrade $http_upgrade;
-        proxy_set_header Connection "upgrade";
-        proxy_set_header Host $host;
-        proxy_set_header X-Real-IP $remote_addr;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto $scheme;
-        proxy_cache_bypass $http_upgrade;
-    }
-
-    location ~ ^/loja/(lwk|lwkfinanceiro)/(assinatura|suporte|configuracoes)(/|$) {
-        proxy_pass http://127.0.0.1:3006;
+    location ~ ^/loja/[^/]+/(clinica-beleza|agenda|relatorios|agendamento-online)(/|$) {
+        proxy_pass http://127.0.0.1:3003;
         proxy_http_version 1.1;
         proxy_set_header Upgrade $http_upgrade;
         proxy_set_header Connection "upgrade";
@@ -169,10 +218,10 @@
     }
 
     location = /api/manifest/loja {
-        set $manifest_up 127.0.0.1:3000;
-        if ($arg_slug = "lwk") { set $manifest_up 127.0.0.1:3006; }
-        if ($arg_slug = "lwkfinanceiro") { set $manifest_up 127.0.0.1:3006; }
-        proxy_pass http://$manifest_up;
+        set $loja_slug $arg_slug;
+        auth_request /_interno/frontend-loja;
+        auth_request_set $fe_port $upstream_http_x_frontend_port;
+        proxy_pass http://127.0.0.1:$fe_port;
         proxy_http_version 1.1;
         proxy_set_header Host $host;
         proxy_set_header X-Real-IP $remote_addr;
@@ -203,7 +252,10 @@
     # Telas fora da pasta do app. O clique vem do app da clínica ou do CRM:
     # o HTML tem de sair do mesmo processo, senão o navegador busca o script
     # em /fe-clinica ou /fe-crm e a página quebra.
-    location ~ ^/loja/[^/]+/(assinatura|suporte|configuracoes)(/|$) {
+    location ~ ^/loja/([^/]+)/(assinatura|suporte|configuracoes)(/|$) {
+        set $loja_slug $1;
+        auth_request /_interno/financeiro-ou-ok;
+        error_page 403 = @pagina_financeira;
         set $loja_app_upstream 127.0.0.1:3003;
         if ($cookie_loja_usa_crm = "1") {
             set $loja_app_upstream 127.0.0.1:3002;
@@ -213,6 +265,9 @@
         }
         if ($cookie_loja_usa_saude = "1") {
             set $loja_app_upstream 127.0.0.1:3005;
+        }
+        if ($cookie_loja_usa_financeiro = "1") {
+            set $loja_app_upstream 127.0.0.1:3006;
         }
         proxy_pass http://$loja_app_upstream;
         proxy_http_version 1.1;

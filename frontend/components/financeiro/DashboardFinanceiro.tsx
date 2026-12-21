@@ -5,6 +5,7 @@ import { useState } from "react";
 import { Area, AreaChart, Bar, CartesianGrid, Cell, ComposedChart, Legend, Line, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { ArrowDownRight, ArrowUpRight, CalendarDays, CreditCard, Landmark, Sparkles, Wallet } from "lucide-react";
 import { dataCurta, dinheiro, mesCurto, PERIODOS, type PainelFinanceiro, type PeriodoFinanceiro, saudacao, variacaoTexto } from "@/lib/financeiro-tipos";
+import { frasePerfilFinanceiro } from "@/lib/loja-tipo";
 
 const CORES = ["#F59E0B", "#3B82F6", "#22C55E", "#A855F7", "#94A3B8"];
 
@@ -39,7 +40,7 @@ function eixoReais(valor: number): string {
   }).format(valor);
 }
 
-export function DashboardFinanceiro({ slug, painel, periodo, onPeriodo, vazio }: { slug: string; painel: PainelFinanceiro; periodo: PeriodoFinanceiro; onPeriodo: (p: PeriodoFinanceiro) => void; vazio: boolean }) {
+export function DashboardFinanceiro({ slug, painel, periodo, onPeriodo, vazio, perfil = "" }: { slug: string; painel: PainelFinanceiro; periodo: PeriodoFinanceiro; onPeriodo: (p: PeriodoFinanceiro) => void; vazio: boolean; perfil?: string }) {
   const router = useRouter();
   const [inicio, setInicio] = useState(painel.inicio);
   const [fim, setFim] = useState(painel.fim);
@@ -72,7 +73,7 @@ export function DashboardFinanceiro({ slug, painel, periodo, onPeriodo, vazio }:
         <div className="relative z-10 p-4 sm:w-[58%] sm:p-6">
         <div>
           <p className="text-xl font-bold sm:text-3xl">{saudacao()}</p>
-          <p className="mt-1 text-sm text-cyan-50">Acompanhe a saúde financeira da sua empresa.</p>
+          <p className="mt-1 text-sm text-cyan-50">{frasePerfilFinanceiro(perfil)}</p>
         </div>
         <label className="mt-3 inline-flex items-center gap-2 rounded-full bg-white px-3 py-1.5 text-sm text-slate-800 shadow sm:mt-4">
           <CalendarDays className="h-4 w-4 text-emerald-600" />

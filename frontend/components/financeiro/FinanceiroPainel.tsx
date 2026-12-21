@@ -21,11 +21,13 @@ export default function FinanceiroPainel({
   secao,
   ambiente,
   demonstracao,
+  perfil = "",
 }: {
   slug: string;
   secao: string;
   ambiente: string;
   demonstracao: boolean;
+  perfil?: string;
 }) {
   const router = useRouter();
   const params = useSearchParams();
@@ -70,7 +72,7 @@ export default function FinanceiroPainel({
     <FinanceiroShell slug={slug} secao={secao} ambiente={ambiente} demonstracao={demonstracao}>
       {aviso && <p className="mb-3 rounded-xl bg-amber-50 px-3 py-2 text-sm text-amber-900">{aviso}</p>}
       {secao === "dashboard" ? (
-        <DashboardFinanceiro slug={slug} painel={painel} periodo={periodo} onPeriodo={setPeriodo} vazio={semMovimento && !demonstracao} />
+        <DashboardFinanceiro slug={slug} painel={painel} periodo={periodo} onPeriodo={setPeriodo} vazio={semMovimento && !demonstracao} perfil={perfil} />
       ) : (
         <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
           <h1 className="text-xl font-bold">{tituloSecao(secao)}</h1>

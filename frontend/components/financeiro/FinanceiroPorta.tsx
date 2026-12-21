@@ -25,6 +25,7 @@ export default function FinanceiroPorta({ slug, secao }: { slug: string; secao: 
   const params = useSearchParams();
   const demonstracao = demonstracaoLiberada(params.get("demonstracao"));
   const [nome, setNome] = useState(demonstracao ? "Demonstração" : "");
+  const [perfil, setPerfil] = useState(demonstracao ? "empresarial" : "");
   const [pronto, setPronto] = useState(demonstracao);
 
   useEffect(() => {
@@ -47,6 +48,7 @@ export default function FinanceiroPorta({ slug, secao }: { slug: string; secao: 
         }
         aplicarCookieAppLoja(tipo);
         setNome(String(resposta.data?.nome || "Ambiente financeiro"));
+        setPerfil(String(resposta.data?.perfil_financeiro || ""));
         setPronto(true);
       })
       .catch(() => {
@@ -65,5 +67,5 @@ export default function FinanceiroPorta({ slug, secao }: { slug: string; secao: 
     );
   }
 
-  return <FinanceiroPainel slug={slug} secao={secao} ambiente={nome || "Ambiente financeiro"} demonstracao={demonstracao} />;
+  return <FinanceiroPainel slug={slug} secao={secao} ambiente={nome || "Ambiente financeiro"} demonstracao={demonstracao} perfil={perfil} />;
 }

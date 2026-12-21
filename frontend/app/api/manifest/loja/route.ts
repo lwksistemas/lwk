@@ -38,7 +38,12 @@ export async function GET(request: NextRequest) {
     const nomeCurto = nomeCurtoLoja(loja.nome);
     const tipo = (loja.tipo_loja_nome || "").toLowerCase();
     const financeiro = tipo.includes("financeiro") && !tipo.includes("clínica") && !tipo.includes("clinica");
-    const nomeApp = financeiro ? "LWK Financeiro" : nomeCurto;
+    const nomeConta = (loja.nome || "").trim();
+    const nomeApp = financeiro
+      ? !nomeConta || nomeConta.toLocaleLowerCase("pt-BR") === "lwk financeiro"
+        ? "LWK Financeiro"
+        : `LWK Financeiro — ${nomeConta}`
+      : nomeCurto;
     const shortName = financeiro
       ? "Financeiro"
       : nomeCurto.length > 12

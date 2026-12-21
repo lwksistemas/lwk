@@ -77,6 +77,13 @@ export default function LojaLoginDinamicoPage() {
 
       setLojaInfo(data);
       cacheLojaLoginContext(slug, data.tipo_loja_nome || '', data.login_background);
+      if (isTipoFinanceiro(data.tipo_loja_nome || '')) {
+        aplicarCookieAppLoja(data.tipo_loja_nome || '');
+        const escopo = (data.atalho || slug || '').trim();
+        if (escopo && 'serviceWorker' in navigator) {
+          navigator.serviceWorker.register('/sw-financeiro.js', { scope: `/loja/${escopo}/` }).catch(() => {});
+        }
+      }
       const finalBackground = resolveLoginBackground(data.tipo_loja_nome, data.login_background);
       await preloadImageUrl(finalBackground);
       setBackgroundUrl(finalBackground);

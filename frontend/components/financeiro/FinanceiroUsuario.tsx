@@ -5,10 +5,11 @@ import { LogOut, MonitorSmartphone, UserRound } from "lucide-react";
 import apiClient from "@/lib/api-client";
 import { authService } from "@/lib/auth";
 import { DispositivosFinanceiro } from "@/components/financeiro/DispositivosFinanceiro";
+import { CreditCard, LifeBuoy } from "lucide-react";
 
 type Eu = { nome: string; perfil: string; iniciais: string; foto: string | null };
 
-export function FinanceiroUsuario({ slug }: { slug: string }) {
+export function FinanceiroUsuario({ slug, titulo = "LWK Financeiro" }: { slug: string; titulo?: string }) {
   const [eu, setEu] = useState<Eu | null>(null);
   const [aberto, setAberto] = useState(false);
   const [dispositivos, setDispositivos] = useState(false);
@@ -29,7 +30,6 @@ export function FinanceiroUsuario({ slug }: { slug: string }) {
   }, [slug]);
 
   useEffect(() => {
-    const titulo = "LWK Financeiro";
     document.title = titulo;
     const metas: Array<[string, string, string]> = [
       ["meta", "apple-mobile-web-app-title", titulo],
@@ -62,7 +62,7 @@ export function FinanceiroUsuario({ slug }: { slug: string }) {
       criados.forEach((el) => el.remove());
       if (criouIcone) icone?.remove();
     };
-  }, []);
+  }, [titulo]);
 
   const nome = eu?.nome || "Usuário";
   const perfil = eu?.perfil || "";
@@ -94,6 +94,14 @@ export function FinanceiroUsuario({ slug }: { slug: string }) {
               <p className="truncate text-sm font-semibold">{nome}</p>
               {perfil && <p className="text-xs text-slate-500">{perfil}</p>}
             </div>
+            <a href={`/loja/${slug}/assinatura`} className="flex items-center gap-2 px-3 py-2 text-sm hover:bg-slate-50" onClick={() => setAberto(false)}>
+              <CreditCard className="h-4 w-4" />
+              Minha assinatura
+            </a>
+            <a href={`/loja/${slug}/suporte`} className="flex items-center gap-2 px-3 py-2 text-sm hover:bg-slate-50" onClick={() => setAberto(false)}>
+              <LifeBuoy className="h-4 w-4" />
+              Suporte
+            </a>
             <a href={`/loja/${slug}/trocar-senha`} className="flex items-center gap-2 px-3 py-2 text-sm hover:bg-slate-50" onClick={() => setAberto(false)}>
               <UserRound className="h-4 w-4" />
               Trocar senha

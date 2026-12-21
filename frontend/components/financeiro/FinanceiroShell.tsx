@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { Bell, ChevronDown, HelpCircle, Menu, PanelLeftClose, PanelLeftOpen, X } from "lucide-react";
 import { menuFinanceiro, MENU_INFERIOR } from "@/lib/financeiro-menu";
+import { tituloFinanceiro } from "@/lib/loja-tipo";
 import { FinanceiroUsuario } from "./FinanceiroUsuario";
 import { LogoFinanceiro } from "./LogoFinanceiro";
 
@@ -99,8 +100,8 @@ export function FinanceiroShell({
               <p className="truncate rounded-full border border-slate-200 bg-slate-50 px-3 py-1.5 text-sm font-semibold">{ambiente}</p>
             </div>
             <button type="button" className="rounded-full p-2 text-slate-500 hover:bg-slate-100" aria-label="Notificações"><Bell className="h-5 w-5" /></button>
-            <button type="button" className="rounded-full p-2 text-slate-500 hover:bg-slate-100" aria-label="Ajuda"><HelpCircle className="h-5 w-5" /></button>
-            <FinanceiroUsuario slug={slug} />
+            <a href={`/loja/${slug}/suporte`} className="rounded-full p-2 text-slate-500 hover:bg-slate-100" aria-label="Ajuda"><HelpCircle className="h-5 w-5" /></a>
+            <FinanceiroUsuario slug={slug} titulo={tituloFinanceiro(ambiente)} />
           </header>
           {demonstracao && (
             <p className="bg-amber-100 px-4 py-2 text-center text-xs font-medium text-amber-900">

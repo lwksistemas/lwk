@@ -185,6 +185,7 @@ class LojaViewSet(LojaBackupMixin, viewsets.ModelViewSet):
             "slug": getattr(loja, "slug", "") or slug,
             "atalho": getattr(loja, "atalho", "") or "",
             "tipo_loja_nome": tipo.nome if tipo else "Loja",
+            "perfil_financeiro": (getattr(loja, "perfil_financeiro", "") or "").strip(),
             "cor_primaria": cor_primaria,
             "cor_secundaria": cor_secundaria,
             "cor_fundo_pagina": (getattr(loja, "cor_fundo_pagina", None) or "").strip(),
@@ -200,6 +201,28 @@ class LojaViewSet(LojaBackupMixin, viewsets.ModelViewSet):
             "cpf_cnpj": cpf_cnpj_digits,
             "is_blocked": bool(getattr(loja, "is_blocked", False)),
         }
+
+    @action(detail=False, methods=["get"], permission_classes=[permissions.AllowAny], authentication_classes=[], url_path="frontend-destino")
+    def frontend_destino(self, request):
+        """Diz qual tela serve esta loja. O Nginx usa isso para qualquer identificador."""
+        from financeiro.permissao import loja_e_financeira
+
+        slug = (request.query_params.get("slug") or "").strip()
+        pagina = (request.query_params.get("pagina") or "").strip()
+        modo = (request.query_params.get("modo") or "").strip()
+        financeira = False
+        if slug:
+            loja, err = self._fetch_loja_with_retry(slug)
+            if not err and loja is not None and loja_e_financeira(loja):
+                financeira = True
+        if modo == "negar":
+            return Response(status=403 if financeira else 200)
+        porta = "3006" if financeira else ("3003" if pagina == "dashboard" else "3000")
+        app = "financeiro" if financeira else "geral"
+        resposta = Response({"app": app, "porta": porta})
+        resposta["X-Loja-App"] = app
+        resposta["X-Frontend-Port"] = porta
+        return resposta
 
     @action(detail=False, methods=["get"], permission_classes=[permissions.AllowAny], authentication_classes=[])
     def info_publica(self, request):

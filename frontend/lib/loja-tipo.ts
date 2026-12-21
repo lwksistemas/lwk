@@ -48,6 +48,18 @@ export function isTipoFinanceiro(tipoLojaNome: string): boolean {
   return s.includes('financeiro');
 }
 
+export function frasePerfilFinanceiro(perfil: string): string {
+  if (perfil === 'pessoal') return 'Acompanhe sua saúde financeira.';
+  if (perfil === 'familiar') return 'Acompanhe a saúde financeira da sua família.';
+  return 'Acompanhe a saúde financeira da sua empresa.';
+}
+
+export function tituloFinanceiro(nomeConta: string): string {
+  const nome = (nomeConta || '').trim();
+  if (!nome || nome.toLocaleLowerCase('pt-BR') === 'lwk financeiro') return 'LWK Financeiro';
+  return `LWK Financeiro — ${nome}`;
+}
+
 export function aplicarCookieAppLoja(tipoLojaNome: string): void {
   if (typeof document === 'undefined') return;
   document.cookie = 'loja_usa_crm=; path=/; max-age=0';

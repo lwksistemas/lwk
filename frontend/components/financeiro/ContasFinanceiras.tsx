@@ -1,0 +1,406 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { BarChart3, Building2, Landmark, LayoutGrid, LayoutList, MoreVertical, Plus, Search, Wallet, X } from "lucide-react";
+import apiClient from "@/lib/api-client";
+import { dinheiro } from "@/lib/financeiro-tipos";
+import {
+  type ContaFinanceira,
+  type ExtratoConta,
+  type FormularioConta,
+  type ResumoContas,
+  contaParaFormulario,
+  filtrarContas,
+  formularioVazio,
+  resumoVazio,
+  rotuloAuditoria,
+} from "@/lib/conta-financeira";
+import { ContaFormulario, IconeContaVisual, MarcaInstituicao } from "./ContaFormulario";
+
+function dataBr(iso: string): string {
+  const [ano, mes, dia] = (iso || "").slice(0, 10).split("-");
+  if (!dia) return "—";
+  return `${dia}/${mes}/${ano}`;
+}
+
+export function ContasFinanceiras({ perfil, demonstracao }: { perfil: string; demonstracao: boolean }) {
+  const [resumo, setResumo] = useState<ResumoContas>(resumoVazio);
+  const [busca, setBusca] = useState("");
+  const [modo, setModo] = useState<"cartoes" | "lista">("cartoes");
+  const [aviso, setAviso] = useState("");
+  const [erro, setErro] = useState("");
+  const [menu, setMenu] = useState<number | null>(null);
+  const [formulario, setFormulario] = useState<FormularioConta | null>(null);
+  const [editando, setEditando] = useState<ContaFinanceira | null>(null);
+  const [erros, setErros] = useState<Record<string, string>>({});
+  const [salvando, setSalvando] = useState(false);
+  const [confirmarAjuste, setConfirmarAjuste] = useState(false);
+  const [detalhe, setDetalhe] = useState<ContaFinanceira | null>(null);
+  const [extrato, setExtrato] = useState<{ conta: ContaFinanceira; dados: ExtratoConta } | null>(null);
+  const [confirmar, setConfirmar] = useState<{ conta: ContaFinanceira; acao: "excluir" | "situacao" } | null>(null);
+
+  async function carregar() {
+    if (demonstracao) return;
+    const resposta = await apiClient.get<ResumoContas>("/financeiro/contas/");
+    setResumo(resposta.data);
+  }
+
+  useEffect(() => {
+    let ativo = true;
+    if (demonstracao) return;
+    apiClient.get<ResumoContas>("/financeiro/contas/").then((resposta) => {
+      if (ativo) setResumo(resposta.data);
+    }).catch((falha: { response?: { status?: number } }) => {
+      if (!ativo) return;
+      setErro(falha.response?.status === 403 ? "Seu usuário não tem permissão para ver as contas." : "Não foi possível carregar as contas.");
+    });
+    return () => {
+      ativo = false;
+    };
+  }, [demonstracao]);
+
+  const visiveis = filtrarContas(resumo.contas, busca);
+  const fora = Number(resumo.patrimonio) - Number(resumo.saldo_disponivel) - Number(resumo.saldo_investimentos);
+
+  function abrirNova() {
+    setEditando(null);
+    setErros({});
+    setConfirmarAjuste(false);
+    setFormulario(formularioVazio());
+  }
+
+  function abrirEdicao(conta: ContaFinanceira) {
+    setMenu(null);
+    setEditando(conta);
+    setErros({});
+    setConfirmarAjuste(false);
+    setFormulario(contaParaFormulario(conta));
+  }
+
+  async function salvar(confirmarAjusteSaldo: boolean) {
+    if (!formulario) return;
+    setSalvando(true);
+    setErros({});
+    try {
+      const corpo = { ...formulario, confirmar_ajuste: confirmarAjusteSaldo };
+      if (editando) await apiClient.patch(`/financeiro/contas/${editando.id}/`, corpo);
+      else await apiClient.post("/financeiro/contas/", corpo);
+      setFormulario(null);
+      setAviso(editando ? "Conta atualizada." : "Conta cadastrada. O saldo disponível do dashboard acompanha este cadastro.");
+      await carregar();
+    } catch (falha: unknown) {
+      const resposta = (falha as { response?: { status?: number; data?: Record<string, string | boolean> } }).response;
+      if (resposta?.status === 409 && resposta.data?.exige_confirmacao) {
+        setConfirmarAjuste(true);
+      } else if (resposta?.data && typeof resposta.data === "object") {
+        const mensagens: Record<string, string> = {};
+        for (const [chave, valor] of Object.entries(resposta.data)) {
+          if (typeof valor === "string") mensagens[chave] = valor;
+        }
+        setErros(mensagens);
+      } else setErros({ detail: "Não foi possível salvar a conta." });
+    } finally {
+      setSalvando(false);
+    }
+  }
+
+  async function abrirDetalhe(conta: ContaFinanceira) {
+    setMenu(null);
+    if (demonstracao) {
+      setDetalhe(conta);
+      return;
+    }
+    const resposta = await apiClient.get<ContaFinanceira>(`/financeiro/contas/${conta.id}/`);
+    setDetalhe(resposta.data);
+  }
+
+  async function abrirExtrato(conta: ContaFinanceira) {
+    setMenu(null);
+    const resposta = await apiClient.get<ExtratoConta>(`/financeiro/contas/${conta.id}/extrato/`);
+    setExtrato({ conta, dados: resposta.data });
+  }
+
+  async function executarConfirmacao() {
+    if (!confirmar) return;
+    const { conta, acao } = confirmar;
+    if (acao === "excluir") await apiClient.delete(`/financeiro/contas/${conta.id}/`);
+    else await apiClient.post(`/financeiro/contas/${conta.id}/situacao/`, { ativa: !conta.ativa });
+    setConfirmar(null);
+    setAviso(acao === "excluir" ? "Conta excluída." : conta.ativa ? "Conta inativada. O saldo permanece no patrimônio." : "Conta reativada.");
+    await carregar();
+  }
+
+  return (
+    <div className="min-w-0 space-y-4" onClick={() => setMenu(null)}>
+      <section className="sm:relative sm:overflow-hidden sm:rounded-3xl sm:bg-[#0B3A4A] sm:text-white sm:shadow-sm">
+        <div className="absolute inset-y-0 right-0 hidden w-[46%] sm:block" aria-hidden>
+          <img src="/financeiro/banner.jpg" alt="" className="h-full w-full object-cover object-right" />
+          <div className="absolute inset-0 bg-gradient-to-r from-[#0B3A4A] via-[#0B3A4A]/50 to-transparent" />
+        </div>
+        <div className="relative z-10 sm:w-[60%] sm:p-6">
+          <h1 className="text-2xl font-bold text-slate-900 sm:text-3xl sm:text-white">Contas bancárias e carteiras</h1>
+          <p className="mt-1 text-sm text-slate-500 sm:text-cyan-50">Gerencie suas contas e acompanhe seus saldos.</p>
+        </div>
+      </section>
+
+      <div className="flex sm:justify-end">
+        <button type="button" onClick={abrirNova} className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-3 text-sm font-semibold text-white shadow-sm sm:w-auto">
+          <Plus className="h-4 w-4" /> Nova conta
+        </button>
+      </div>
+
+      {(aviso || erro) && (
+        <p className={`rounded-xl px-3 py-2 text-sm ${erro ? "bg-rose-50 text-rose-800" : "bg-emerald-50 text-emerald-900"}`}>{erro || aviso}</p>
+      )}
+
+      <section className="grid gap-3 sm:grid-cols-3">
+        <article className="rounded-2xl border border-emerald-100 bg-emerald-50 p-4">
+          <div className="flex items-center gap-3">
+            <span className="rounded-xl bg-white p-2 text-emerald-600"><Wallet className="h-5 w-5" /></span>
+            <div>
+              <p className="text-sm text-emerald-900">Saldo disponível</p>
+              <p className="text-2xl font-bold text-emerald-950">{dinheiro(resumo.saldo_disponivel)}</p>
+            </div>
+          </div>
+        </article>
+        <article className="rounded-2xl border border-sky-100 bg-sky-50 p-4">
+          <div className="flex items-center gap-3">
+            <span className="rounded-xl bg-white p-2 text-sky-600"><Building2 className="h-5 w-5" /></span>
+            <div>
+              <p className="text-sm text-sky-900">Contas ativas</p>
+              <p className="text-2xl font-bold text-sky-950">{resumo.contas_ativas}</p>
+            </div>
+          </div>
+        </article>
+        <article className="rounded-2xl border border-violet-100 bg-violet-50 p-4">
+          <div className="flex items-center gap-3">
+            <span className="rounded-xl bg-white p-2 text-violet-600"><BarChart3 className="h-5 w-5" /></span>
+            <div>
+              <p className="text-sm text-violet-900">Saldo em investimentos</p>
+              <p className="text-2xl font-bold text-violet-950">{dinheiro(resumo.saldo_investimentos)}</p>
+            </div>
+          </div>
+        </article>
+      </section>
+      {Math.abs(fora) >= 0.01 && (
+        <p className="rounded-xl bg-slate-100 px-3 py-2 text-sm text-slate-700">
+          Patrimônio financeiro: {dinheiro(resumo.patrimonio)}. O saldo de contas inativas ou fora do disponível permanece neste total e não entra de novo nos indicadores.
+        </p>
+      )}
+
+      <section className="rounded-3xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+          <h2 className="text-lg font-semibold">Minhas contas</h2>
+          <div className="flex flex-1 items-center gap-2 sm:justify-end">
+            <label className="relative block min-w-0 flex-1 sm:max-w-xs">
+              <span className="sr-only">Buscar conta</span>
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+              <input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar conta..." className="w-full rounded-xl border border-slate-200 py-2 pl-9 pr-3 text-sm" />
+            </label>
+            <div className="flex rounded-xl border border-slate-200 p-1">
+              <button type="button" aria-label="Visualizar em lista" aria-pressed={modo === "lista"} onClick={() => setModo("lista")} className={`rounded-lg p-2 ${modo === "lista" ? "bg-emerald-600 text-white" : "text-slate-500"}`}><LayoutList className="h-4 w-4" /></button>
+              <button type="button" aria-label="Visualizar em cartões" aria-pressed={modo === "cartoes"} onClick={() => setModo("cartoes")} className={`rounded-lg p-2 ${modo === "cartoes" ? "bg-emerald-600 text-white" : "text-slate-500"}`}><LayoutGrid className="h-4 w-4" /></button>
+            </div>
+          </div>
+        </div>
+
+        {visiveis.length === 0 ? (
+          <div className="px-4 py-12 text-center">
+            <span className="mx-auto mb-3 flex h-16 w-16 items-center justify-center rounded-full bg-emerald-50 text-slate-400"><Landmark className="h-8 w-8" /></span>
+            <p className="text-lg font-bold">{busca ? "Nenhuma conta encontrada" : "Nenhuma conta cadastrada"}</p>
+            <p className="mx-auto mt-1 max-w-sm text-sm text-slate-500">
+              {busca ? "A pesquisa não encontrou contas com esse termo." : "Cadastre sua primeira conta para iniciar seu controle financeiro."}
+            </p>
+            {!busca && (
+              <button type="button" onClick={abrirNova} className="mt-4 inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white">
+                <Plus className="h-4 w-4" /> Nova conta
+              </button>
+            )}
+          </div>
+        ) : modo === "cartoes" ? (
+          <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+            {visiveis.map((conta) => (
+              <article key={conta.id} className="rounded-2xl border border-slate-200 p-4" style={{ borderTopColor: conta.cor, borderTopWidth: 4 }}>
+                <div className="flex items-start gap-3">
+                  <span className="rounded-xl p-2 text-white" style={{ background: conta.cor }}><IconeContaVisual id={conta.icone} /></span>
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate font-semibold">{conta.nome}</p>
+                    <p className="truncate text-xs text-slate-500">{conta.tipo_rotulo}{conta.instituicao ? ` · ${conta.instituicao}` : ""}</p>
+                  </div>
+                  <MenuConta conta={conta} aberto={menu === conta.id} onAbrir={() => setMenu(menu === conta.id ? null : conta.id)} onDetalhe={() => abrirDetalhe(conta)} onEditar={() => abrirEdicao(conta)} onExtrato={() => abrirExtrato(conta)} onSituacao={() => { setMenu(null); setConfirmar({ conta, acao: "situacao" }); }} onExcluir={() => { setMenu(null); setConfirmar({ conta, acao: "excluir" }); }} />
+                </div>
+                <p className="mt-3 text-2xl font-bold">{dinheiro(conta.saldo_atual)}</p>
+                <p className="text-xs text-slate-500">{conta.ativa ? "Ativa" : "Inativa — saldo preservado no patrimônio"}{conta.titular ? ` · ${conta.titular}` : ""}</p>
+              </article>
+            ))}
+          </div>
+        ) : (
+          <ul className="mt-4 divide-y divide-slate-100">
+            {visiveis.map((conta) => (
+              <li key={conta.id} className="flex items-center gap-3 py-3">
+                <MarcaInstituicao codigo={conta.instituicao_codigo} nome={conta.instituicao || conta.nome} />
+                <div className="min-w-0 flex-1">
+                  <p className="truncate font-medium">{conta.nome}</p>
+                  <p className="truncate text-xs text-slate-500">{conta.tipo_rotulo}{conta.titular ? ` · ${conta.titular}` : ""} · {conta.ativa ? "Ativa" : "Inativa"}</p>
+                </div>
+                <p className="font-semibold">{dinheiro(conta.saldo_atual)}</p>
+                <MenuConta conta={conta} aberto={menu === conta.id} onAbrir={() => setMenu(menu === conta.id ? null : conta.id)} onDetalhe={() => abrirDetalhe(conta)} onEditar={() => abrirEdicao(conta)} onExtrato={() => abrirExtrato(conta)} onSituacao={() => { setMenu(null); setConfirmar({ conta, acao: "situacao" }); }} onExcluir={() => { setMenu(null); setConfirmar({ conta, acao: "excluir" }); }} />
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      {formulario && (
+        <ContaFormulario
+          titulo={editando ? "Editar conta" : "Nova conta"}
+          formulario={formulario}
+          erros={erros}
+          perfil={perfil}
+          salvando={salvando}
+          confirmarAjuste={confirmarAjuste}
+          onChange={setFormulario}
+          onFechar={() => setFormulario(null)}
+          onSalvar={salvar}
+        />
+      )}
+
+      {detalhe && (
+        <Janela titulo="Detalhes da conta" onFechar={() => setDetalhe(null)}>
+          <dl className="grid gap-3 text-sm sm:grid-cols-2">
+            {[
+              ["Nome", detalhe.nome],
+              ["Tipo", detalhe.tipo_rotulo],
+              ["Instituição", detalhe.instituicao || "—"],
+              ["Titular", detalhe.titular || "—"],
+              ["Agência", detalhe.agencia || "—"],
+              ["Número", detalhe.numero || "—"],
+              ["Saldo inicial", dinheiro(detalhe.saldo_inicial)],
+              ["Data de referência", dataBr(detalhe.data_saldo)],
+              ["Saldo atual", dinheiro(detalhe.saldo_atual)],
+              ["Situação", detalhe.ativa ? "Ativa" : "Inativa"],
+              ["No saldo disponível", detalhe.no_disponivel ? "Sim" : "Não"],
+            ].map(([rotulo, valor]) => (
+              <div key={rotulo}>
+                <dt className="text-slate-500">{rotulo}</dt>
+                <dd className="font-medium">{valor}</dd>
+              </div>
+            ))}
+          </dl>
+          {detalhe.observacoes && <p className="mt-3 text-sm text-slate-600">{detalhe.observacoes}</p>}
+          <div className="mt-4">
+            <h3 className="text-sm font-semibold">Auditoria</h3>
+            {(detalhe.auditoria || []).length === 0 ? <p className="text-sm text-slate-500">Nenhuma alteração registrada.</p> : (
+              <ul className="mt-2 space-y-2 text-sm">
+                {detalhe.auditoria?.map((item, indice) => (
+                  <li key={`${item.acao}-${item.quando}-${indice}`} className="rounded-xl bg-slate-50 px-3 py-2">
+                    <p className="font-medium">{rotuloAuditoria(item.acao)}</p>
+                    <p className="text-xs text-slate-500">{dataBr(item.quando)}{item.usuario ? ` · ${item.usuario}` : ""}</p>
+                    {item.acao === "saldo_inicial" && <p className="text-xs">De {dinheiro(String(item.antes.saldo_inicial || 0))} para {dinheiro(String(item.depois.saldo_inicial || 0))}</p>}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        </Janela>
+      )}
+
+      {extrato && (
+        <Janela titulo={`Extrato · ${extrato.conta.nome}`} onFechar={() => setExtrato(null)}>
+          <p className="text-sm text-slate-600">Saldo inicial em {dataBr(extrato.dados.data_saldo)}: {dinheiro(extrato.dados.saldo_inicial)}. Este valor não é receita.</p>
+          {extrato.dados.itens.length === 0 ? (
+            <p className="mt-4 text-sm text-slate-500">Nenhuma movimentação vinculada a esta conta.</p>
+          ) : (
+            <ul className="mt-3 divide-y divide-slate-100 text-sm">
+              {extrato.dados.itens.map((item) => (
+                <li key={item.id} className="flex items-center gap-2 py-2">
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate font-medium">{item.descricao}</p>
+                    <p className="text-xs text-slate-500">{dataBr(item.data)} · {item.status === "realizado" ? "Realizado" : item.status === "previsto" ? "Previsto" : "Cancelado"}</p>
+                  </div>
+                  <span className={item.sentido === "entrada" ? "font-semibold text-emerald-700" : "font-semibold text-rose-700"}>
+                    {item.sentido === "entrada" ? "+" : "−"} {dinheiro(item.valor)}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+          <p className="mt-3 text-sm font-semibold">Saldo atual {dinheiro(extrato.dados.saldo_atual)}</p>
+          <p className="mt-2 text-xs text-slate-500">{extrato.dados.mensagem}</p>
+        </Janela>
+      )}
+
+      {confirmar && (
+        <Janela titulo={confirmar.acao === "excluir" ? "Excluir conta" : confirmar.conta.ativa ? "Inativar conta" : "Reativar conta"} onFechar={() => setConfirmar(null)}>
+          <p className="text-sm text-slate-700">
+            {confirmar.acao === "excluir"
+              ? `Excluir ${confirmar.conta.nome}? Só é possível porque não há movimentações nem outros vínculos.`
+              : confirmar.conta.ativa
+                ? confirmar.conta.no_disponivel
+                ? `Inativar ${confirmar.conta.nome}? O saldo de ${dinheiro(confirmar.conta.saldo_atual)} continua no patrimônio e sai do saldo disponível.`
+                : `Inativar ${confirmar.conta.nome}? O saldo de ${dinheiro(confirmar.conta.saldo_atual)} permanece no patrimônio e não entra no saldo disponível.`
+                : `Reativar ${confirmar.conta.nome}?`}
+          </p>
+          {confirmar.acao === "excluir" && !confirmar.conta.pode_excluir && (
+            <p className="mt-2 text-sm text-rose-700">Esta conta tem movimentações. Use a inativação para preservar o histórico.</p>
+          )}
+          <div className="mt-4 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+            <button type="button" className="rounded-xl border border-slate-300 px-4 py-2 text-sm" onClick={() => setConfirmar(null)}>Cancelar</button>
+            <button
+              type="button"
+              disabled={confirmar.acao === "excluir" && !confirmar.conta.pode_excluir}
+              className="rounded-xl bg-emerald-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
+              onClick={() => executarConfirmacao().catch(() => setErro("Não foi possível concluir a operação."))}
+            >
+              Confirmar
+            </button>
+          </div>
+        </Janela>
+      )}
+    </div>
+  );
+}
+
+function MenuConta({
+  conta, aberto, onAbrir, onDetalhe, onEditar, onExtrato, onSituacao, onExcluir,
+}: {
+  conta: ContaFinanceira;
+  aberto: boolean;
+  onAbrir: () => void;
+  onDetalhe: () => void;
+  onEditar: () => void;
+  onExtrato: () => void;
+  onSituacao: () => void;
+  onExcluir: () => void;
+}) {
+  return (
+    <div className="relative" onClick={(evento) => evento.stopPropagation()}>
+      <button type="button" aria-label={`Ações de ${conta.nome}`} aria-expanded={aberto} className="rounded-lg p-1 hover:bg-slate-100" onClick={onAbrir}>
+        <MoreVertical className="h-4 w-4" />
+      </button>
+      {aberto && (
+        <div className="absolute right-0 z-20 w-48 rounded-xl border border-slate-200 bg-white py-1 text-sm shadow-xl">
+          <button type="button" className="block w-full px-3 py-2 text-left hover:bg-slate-50" onClick={onDetalhe}>Visualizar detalhes</button>
+          <button type="button" className="block w-full px-3 py-2 text-left hover:bg-slate-50" onClick={onEditar}>Editar</button>
+          <button type="button" className="block w-full px-3 py-2 text-left hover:bg-slate-50" onClick={onExtrato}>Consultar extrato</button>
+          <button type="button" className="block w-full px-3 py-2 text-left hover:bg-slate-50" onClick={onSituacao}>{conta.ativa ? "Inativar" : "Reativar"}</button>
+          <button type="button" className="block w-full px-3 py-2 text-left text-rose-700 hover:bg-rose-50 disabled:text-slate-400" disabled={!conta.pode_excluir} title={conta.pode_excluir ? "" : "Conta com movimentações. Inative para preservar o histórico."} onClick={onExcluir}>Excluir</button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function Janela({ titulo, onFechar, children }: { titulo: string; onFechar: () => void; children: React.ReactNode }) {
+  return (
+    <div className="fixed inset-0 z-[70] flex items-end justify-center bg-slate-900/50 sm:items-center sm:p-4">
+      <div role="dialog" aria-modal="true" aria-label={titulo} className="max-h-[90vh] w-full overflow-y-auto rounded-t-3xl bg-white p-4 shadow-2xl sm:max-w-lg sm:rounded-3xl sm:p-5">
+        <div className="mb-3 flex items-center justify-between">
+          <h2 className="text-lg font-bold">{titulo}</h2>
+          <button type="button" aria-label="Fechar" className="rounded-full p-2 hover:bg-slate-100" onClick={onFechar}><X className="h-5 w-5" /></button>
+        </div>
+        {children}
+      </div>
+    </div>
+  );
+}

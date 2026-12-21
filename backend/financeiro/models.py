@@ -9,29 +9,63 @@ from core.mixins import LojaIsolationManager, LojaIsolationMixin
 
 
 class Conta(LojaIsolationMixin, models.Model):
-    BANCO = "banco"
+    CORRENTE = "corrente"
+    POUPANCA = "poupanca"
     DIGITAL = "digital"
-    CAIXA = "caixa"
     CARTEIRA = "carteira"
+    INVESTIMENTO = "investimento"
+    OUTROS = "outros"
+    BANCO = "banco"
+    CAIXA = "caixa"
     CARTAO = "cartao"
     TIPOS = (
-        (BANCO, "Conta bancária"),
+        (CORRENTE, "Conta corrente"),
+        (POUPANCA, "Conta poupança"),
         (DIGITAL, "Conta digital"),
+        (CARTEIRA, "Carteira em dinheiro"),
+        (INVESTIMENTO, "Conta de investimentos"),
+        (OUTROS, "Outros"),
+        (BANCO, "Conta bancária"),
         (CAIXA, "Caixa em dinheiro"),
-        (CARTEIRA, "Carteira"),
         (CARTAO, "Cartão de crédito"),
     )
 
     nome = models.CharField(max_length=120)
-    instituicao = models.CharField(max_length=80, blank=True)
-    tipo = models.CharField(max_length=20, choices=TIPOS, default=BANCO)
+    instituicao = models.CharField(max_length=120, blank=True, default="")
+    instituicao_codigo = models.CharField(max_length=40, blank=True, default="")
+    tipo = models.CharField(max_length=20, choices=TIPOS, default=CORRENTE)
+    titular = models.CharField(max_length=120, blank=True, default="")
+    agencia = models.CharField(max_length=15, blank=True, default="")
+    numero = models.CharField(max_length=20, blank=True, default="")
     saldo_inicial = models.DecimalField(max_digits=14, decimal_places=2, default=0)
+    data_saldo = models.DateField(null=True, blank=True)
+    cor = models.CharField(max_length=7, default="#0B1F3A")
+    icone = models.CharField(max_length=20, default="banco")
+    considerar_disponivel = models.BooleanField(default=True)
+    observacoes = models.TextField(blank=True, default="")
     ativa = models.BooleanField(default=True)
     objects = LojaIsolationManager()
 
     class Meta:
         db_table = "financeiro_conta"
         ordering = ["nome"]
+
+
+class AuditoriaConta(LojaIsolationMixin, models.Model):
+    """Histórico das contas. O saldo inicial não entra como receita; a mudança fica aqui."""
+
+    conta = models.ForeignKey(Conta, null=True, blank=True, on_delete=models.SET_NULL, related_name="auditorias")
+    conta_nome = models.CharField(max_length=120)
+    acao = models.CharField(max_length=40)
+    antes = models.JSONField(default=dict, blank=True)
+    depois = models.JSONField(default=dict, blank=True)
+    usuario_id = models.IntegerField(null=True, blank=True)
+    criado_em = models.DateTimeField(auto_now_add=True)
+    objects = LojaIsolationManager()
+
+    class Meta:
+        db_table = "financeiro_auditoria_conta"
+        ordering = ["-criado_em", "-id"]
 
 
 class Categoria(LojaIsolationMixin, models.Model):

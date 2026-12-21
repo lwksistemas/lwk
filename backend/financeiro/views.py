@@ -1,14 +1,31 @@
-from datetime import datetime
+from datetime import date, datetime
 
+from rest_framework import status
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from core.api_support import GetObjectMixin
 from core.tenant_access import user_can_access_loja
 
+from .conta_service import (
+    AjustePendente,
+    ContaInvalida,
+    ContaProtegida,
+    apresentar,
+    atualizar,
+    criar,
+    excluir,
+    extrato,
+    historico,
+    listar,
+    situacao,
+    vinculos,
+)
 from .eu_service import montar_eu
+from .instituicoes import INSTITUICOES
 from .models import Conta, Lancamento
-from .painel_service import montar_painel
+from .painel_service import _partes, montar_painel, saldo_calculado
 from .permissao import loja_e_financeira, pode
 from .sessao_service import encerrar_outras, encerrar_sessao, listar_sessoes
 
@@ -145,6 +162,7 @@ class PainelView(APIView):
                 "tipo": conta.tipo,
                 "saldo_inicial": conta.saldo_inicial,
                 "ativa": conta.ativa,
+                "considerar_disponivel": conta.considerar_disponivel,
             }
             for conta in Conta.objects.all()
         ]
@@ -156,3 +174,160 @@ class PainelView(APIView):
             _data(request.query_params.get("inicio")),
             _data(request.query_params.get("fim")),
         ))
+
+
+def _acesso(request, codigos: tuple[str, ...]):
+    loja = _loja_atual()
+    if loja is None or not loja_e_financeira(loja):
+        return None, Response({"detail": "Esta loja não usa o LWK Financeiro."}, status=404)
+    negada = _exigir_sessao_da_loja(request, loja)
+    if negada is not None:
+        return None, negada
+    if not any(pode(request.user, loja, codigo) for codigo in codigos):
+        return None, Response({"detail": "Sem permissão para gerenciar as contas desta loja."}, status=403)
+    return loja, None
+
+
+def _resposta_conta(conta: Conta):
+    entradas, saidas = _partes([
+        {
+            "tipo": item.tipo,
+            "status": item.status,
+            "valor": item.valor,
+            "valor_pago": item.valor_pago,
+            "pagamento": item.data_pagamento,
+            "conta_id": item.conta_id,
+            "conta_destino_id": item.conta_destino_id,
+        }
+        for item in Lancamento.objects.all()
+    ])
+    saldo = saldo_calculado(
+        {
+            "id": conta.id,
+            "saldo_inicial": conta.saldo_inicial,
+            "tipo": conta.tipo,
+            "ativa": conta.ativa,
+            "considerar_disponivel": conta.considerar_disponivel,
+        },
+        entradas,
+        saidas,
+    )
+    return apresentar(conta, saldo, vinculos(conta), historico(conta))
+
+
+class InstituicoesView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        _, erro = _acesso(request, ("ver_painel", "ver_lancamentos", "configurar"))
+        if erro is not None:
+            return erro
+        return Response({"instituicoes": list(INSTITUICOES)})
+
+
+class ContasView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        _, erro = _acesso(request, ("ver_painel", "ver_lancamentos", "configurar"))
+        if erro is not None:
+            return erro
+        return Response(listar())
+
+    def post(self, request):
+        _, erro = _acesso(request, ("configurar",))
+        if erro is not None:
+            return erro
+        try:
+            conta = criar(request.data, date.today(), request.user.id)
+        except ContaInvalida as exc:
+            return Response(exc.erros, status=400)
+        return Response(_resposta_conta(conta), status=status.HTTP_201_CREATED)
+
+
+class ContaView(GetObjectMixin, APIView):
+    permission_classes = [IsAuthenticated]
+    model_class = Conta
+    not_found_message = "Conta não encontrada."
+
+    def recusar_objeto(self, obj):
+        if obj.tipo == Conta.CARTAO:
+            return Response({"detail": "Conta não encontrada."}, status=404)
+        return None
+
+    def get(self, request, pk):
+        _, erro = _acesso(request, ("ver_painel", "ver_lancamentos", "configurar"))
+        if erro is not None:
+            return erro
+        conta, bloqueio = self.object_or_404(pk)
+        if bloqueio is not None:
+            return bloqueio
+        return Response(_resposta_conta(conta))
+
+    def patch(self, request, pk):
+        _, erro = _acesso(request, ("configurar",))
+        if erro is not None:
+            return erro
+        conta, bloqueio = self.object_or_404(pk)
+        if bloqueio is not None:
+            return bloqueio
+        try:
+            conta = atualizar(conta, request.data, date.today(), request.user.id)
+        except ContaInvalida as exc:
+            return Response(exc.erros, status=400)
+        except AjustePendente:
+            return Response(
+                {
+                    "detail": "Esta conta já tem movimentações. Confirme o ajuste para alterar o saldo inicial, a data, o tipo ou a participação no saldo disponível.",
+                    "exige_confirmacao": True,
+                },
+                status=409,
+            )
+        return Response(_resposta_conta(conta))
+
+    def delete(self, request, pk):
+        _, erro = _acesso(request, ("configurar",))
+        if erro is not None:
+            return erro
+        conta, bloqueio = self.object_or_404(pk)
+        if bloqueio is not None:
+            return bloqueio
+        try:
+            excluir(conta, request.user.id)
+        except ContaProtegida:
+            return Response(
+                {"detail": "Esta conta tem movimentações ou vínculos. Inative para preservar o histórico."},
+                status=409,
+            )
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class ContaSituacaoView(GetObjectMixin, APIView):
+    permission_classes = [IsAuthenticated]
+    model_class = Conta
+    not_found_message = "Conta não encontrada."
+
+    def post(self, request, pk):
+        _, erro = _acesso(request, ("configurar",))
+        if erro is not None:
+            return erro
+        conta, bloqueio = self.object_or_404(pk)
+        if bloqueio is not None:
+            return bloqueio
+        conta = situacao(conta, bool(request.data.get("ativa")), request.user.id)
+        return Response(_resposta_conta(conta))
+
+
+class ContaExtratoView(GetObjectMixin, APIView):
+    permission_classes = [IsAuthenticated]
+    model_class = Conta
+    not_found_message = "Conta não encontrada."
+
+    def get(self, request, pk):
+        _, erro = _acesso(request, ("ver_painel", "ver_lancamentos", "configurar"))
+        if erro is not None:
+            return erro
+        conta, bloqueio = self.object_or_404(pk)
+        if bloqueio is not None:
+            return bloqueio
+        return Response(extrato(conta))

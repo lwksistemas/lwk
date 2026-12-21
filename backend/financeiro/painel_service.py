@@ -98,7 +98,7 @@ def _soma(itens, tipo: str, inicio: date, fim: date) -> Decimal:
     return total
 
 
-def saldo_contas(contas: list[dict], lancamentos: list[dict]) -> list[dict]:
+def _partes(lancamentos: list[dict]) -> tuple[dict[int, Decimal], dict[int, Decimal]]:
     saidas: dict[int, Decimal] = {}
     entradas: dict[int, Decimal] = {}
     for item in lancamentos:
@@ -117,19 +117,64 @@ def saldo_contas(contas: list[dict], lancamentos: list[dict]) -> list[dict]:
             entradas[origem] = entradas.get(origem, Decimal("0")) + valor
         elif item.get("tipo") == "despesa" and origem:
             saidas[origem] = saidas.get(origem, Decimal("0")) + valor
+    return entradas, saidas
+
+
+def saldo_calculado(conta: dict, entradas: dict[int, Decimal], saidas: dict[int, Decimal]) -> Decimal:
+    """Saldo atual = saldo inicial + movimentações realizadas. O inicial não é receita."""
+    return dinheiro(conta.get("saldo_inicial")) + entradas.get(conta["id"], Decimal("0")) - saidas.get(conta["id"], Decimal("0"))
+
+
+def entra_no_disponivel(conta: dict) -> bool:
+    tipo = conta.get("tipo") or "banco"
+    if tipo in {"cartao", "investimento"}:
+        return False
+    if not conta.get("ativa", True):
+        return False
+    return conta.get("considerar_disponivel", True) is not False
+
+
+def saldo_contas(contas: list[dict], lancamentos: list[dict]) -> list[dict]:
+    entradas, saidas = _partes(lancamentos)
     linhas = []
     for conta in contas:
-        if not conta.get("ativa", True) or conta.get("tipo") == "cartao":
+        if not entra_no_disponivel(conta):
             continue
-        saldo = dinheiro(conta.get("saldo_inicial")) + entradas.get(conta["id"], Decimal("0")) - saidas.get(conta["id"], Decimal("0"))
         linhas.append({
             "id": conta["id"],
             "nome": conta.get("nome") or "",
             "instituicao": conta.get("instituicao") or "",
             "tipo": conta.get("tipo") or "banco",
-            "saldo": saldo,
+            "saldo": saldo_calculado(conta, entradas, saidas),
         })
     return linhas
+
+
+def totais_contas(contas: list[dict], lancamentos: list[dict]) -> dict[str, Decimal | int]:
+    """Disponível e investimentos não se somam duas vezes. Inativa com saldo continua no patrimônio."""
+    entradas, saidas = _partes(lancamentos)
+    disponivel = Decimal("0")
+    investimentos = Decimal("0")
+    patrimonio = Decimal("0")
+    ativas = 0
+    for conta in contas:
+        tipo = conta.get("tipo") or "banco"
+        if tipo == "cartao":
+            continue
+        saldo = saldo_calculado(conta, entradas, saidas)
+        patrimonio += saldo
+        if tipo == "investimento":
+            investimentos += saldo
+        elif entra_no_disponivel(conta):
+            disponivel += saldo
+        if conta.get("ativa", True):
+            ativas += 1
+    return {
+        "disponivel": disponivel,
+        "investimentos": investimentos,
+        "patrimonio": patrimonio,
+        "ativas": ativas,
+    }
 
 
 def _restante(item: dict) -> Decimal:
@@ -155,7 +200,8 @@ def montar_painel(
     resultado = receitas - despesas
     margem = None if receitas == 0 else (resultado / receitas * Decimal("100")).quantize(Decimal("0.1"), rounding=ROUND_HALF_UP)
     saldos = saldo_contas(contas, lancamentos)
-    saldo = sum((linha["saldo"] for linha in saldos), Decimal("0"))
+    totais = totais_contas(contas, lancamentos)
+    saldo = totais["disponivel"]
 
     pagar = Decimal("0")
     receber = Decimal("0")
@@ -256,7 +302,10 @@ def montar_painel(
         "despesas": num(despesas),
         "despesas_variacao": None if variacao(despesas, despesas_ant) is None else f"{variacao(despesas, despesas_ant):f}",
         "saldo": num(saldo),
+        "saldo_investimentos": num(totais["investimentos"]),
+        "patrimonio": num(totais["patrimonio"]),
         "contas": len(saldos),
+        "contas_ativas": totais["ativas"],
         "resultado": num(resultado),
         "margem": None if margem is None else f"{margem:f}",
         "saldos": [{**linha, "saldo": num(linha["saldo"])} for linha in saldos],

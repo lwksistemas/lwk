@@ -31,7 +31,7 @@ function Marca({ codigo, nome, grande = false }: { codigo: string; nome?: string
     return (
       <span className={`inline-flex shrink-0 items-center justify-center overflow-hidden rounded-lg bg-white px-1.5 ring-1 ring-slate-200 ${grande ? "h-12 min-w-12 max-w-[9rem]" : "h-9 min-w-9 max-w-[7.5rem]"}`} aria-hidden>
         <img
-          src={`/financeiro/instituicoes/${codigo}.svg`}
+          src={`/fe-financeiro/instituicoes/${codigo}.svg`}
           alt=""
           className={`w-auto object-contain ${grande ? "h-8 max-w-[8rem]" : "h-6 max-w-[6.5rem]"}`}
           onError={() => setFalhou(true)}

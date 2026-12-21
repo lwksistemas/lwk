@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import apiClient from "@/lib/api-client";
 import { authService } from "@/lib/auth";
 
@@ -77,12 +78,10 @@ export function DispositivosFinanceiro({
     }
   }
 
-  if (!aberto) return null;
+  if (!aberto || typeof document === "undefined") return null;
 
-  return (
-    <>
-      {aberto && (
-        <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/40 p-4 sm:items-center">
+  return createPortal(
+        <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-slate-900/40 p-4">
           <div className="max-h-[80vh] w-full max-w-lg overflow-auto rounded-2xl bg-white p-4 shadow-xl" role="dialog" aria-label="Dispositivos conectados">
             <div className="flex items-start justify-between gap-3">
               <div>
@@ -141,8 +140,7 @@ export function DispositivosFinanceiro({
               </div>
             )}
           </div>
-        </div>
-      )}
-    </>
+        </div>,
+    document.body,
   );
 }

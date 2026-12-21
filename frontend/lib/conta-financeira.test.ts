@@ -14,9 +14,11 @@ describe("contas financeiras", () => {
     const investimento = aoMudarTipo({ ...base, considerar_disponivel: true, agencia: "1234" }, "investimento");
     expect(investimento.considerar_disponivel).toBe(false);
     expect(investimento.icone).toBe("investimento");
-    const carteira = aoMudarTipo({ ...base, agencia: "1234", numero: "9" }, "carteira");
+    const carteira = aoMudarTipo({ ...base, instituicao_codigo: "itau", instituicao: "Itaú", agencia: "1234", numero: "9" }, "carteira");
     expect(carteira.agencia).toBe("");
     expect(carteira.numero).toBe("");
+    expect(carteira.instituicao).toBe("");
+    expect(carteira.instituicao_codigo).toBe("");
   });
 
   it("formata saldo negativo e filtra a lista pelo titular", () => {
@@ -31,5 +33,9 @@ describe("contas financeiras", () => {
     } as ContaFinanceira;
     expect(filtrarContas([conta], "ana")).toHaveLength(1);
     expect(filtrarContas([conta], "itau")).toHaveLength(0);
+    const nubank = { ...conta, instituicao_codigo: "nubank", tipo: "corrente", ativa: true } as ContaFinanceira;
+    const filtro = { instituicao: "nubank", tipo: "corrente", titular: "Ana", situacao: "ativas" as const };
+    expect(filtrarContas([nubank], "", filtro)).toHaveLength(1);
+    expect(filtrarContas([nubank], "", { ...filtro, situacao: "inativas" })).toHaveLength(0);
   });
 });

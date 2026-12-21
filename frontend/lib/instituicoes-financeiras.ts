@@ -24,6 +24,8 @@ export const INSTITUICOES: InstituicaoFinanceira[] = [
   { codigo: "outros", nome: "Outros", cor: "#64748B", texto: "#FFFFFF", sigla: "••" },
 ];
 
+export const CODIGOS_COM_LOGO = new Set(["bb", "itau", "bradesco", "santander", "nubank", "mercadopago", "picpay"]);
+
 export function buscarInstituicao(codigo: string): InstituicaoFinanceira | undefined {
   return INSTITUICOES.find((item) => item.codigo === codigo);
 }

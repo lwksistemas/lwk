@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
-import { Landmark, PiggyBank, TrendingUp, Wallet, X } from "lucide-react";
+import { Check, Landmark, PiggyBank, TrendingUp, Wallet, X } from "lucide-react";
 import {
   CORES_CONTA,
   ICONES_CONTA,
@@ -12,10 +12,33 @@ import {
   aoMudarTipo,
   hojeLocal,
 } from "@/lib/conta-financeira";
-import { buscarInstituicao, filtrarInstituicoes } from "@/lib/instituicoes-financeiras";
+import { CODIGOS_COM_LOGO, buscarInstituicao, filtrarInstituicoes } from "@/lib/instituicoes-financeiras";
 
-function Marca({ codigo, nome }: { codigo: string; nome?: string }) {
+const NOMES_COR: Record<string, string> = {
+  "#0B1F3A": "Marinho",
+  "#16A34A": "Verde",
+  "#0E7490": "Azul",
+  "#7C3AED": "Roxo",
+};
+
+function Marca({ codigo, nome, grande = false }: { codigo: string; nome?: string; grande?: boolean }) {
   const marca = buscarInstituicao(codigo);
+  const [falhou, setFalhou] = useState(false);
+  useEffect(() => {
+    setFalhou(false);
+  }, [codigo]);
+  if (codigo && CODIGOS_COM_LOGO.has(codigo) && !falhou) {
+    return (
+      <span className={`inline-flex shrink-0 items-center justify-center overflow-hidden rounded-lg bg-white px-1.5 ring-1 ring-slate-200 ${grande ? "h-12 min-w-12 max-w-[9rem]" : "h-9 min-w-9 max-w-[7.5rem]"}`} aria-hidden>
+        <img
+          src={`/financeiro/instituicoes/${codigo}.svg`}
+          alt=""
+          className={`w-auto object-contain ${grande ? "h-8 max-w-[8rem]" : "h-6 max-w-[6.5rem]"}`}
+          onError={() => setFalhou(true)}
+        />
+      </span>
+    );
+  }
   return (
     <span
       className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-[10px] font-bold"
@@ -115,7 +138,7 @@ export function ContaFormulario({
                   </select>
                 </label>
               </div>
-              <div className="relative mt-3" ref={caixa}>
+              {!carteira && <div className="relative mt-3" ref={caixa}>
                 <label className="block text-sm" htmlFor={buscaId}>Instituição financeira</label>
                 <button
                   type="button"
@@ -171,7 +194,7 @@ export function ContaFormulario({
                   />
                 )}
                 {erros.instituicao && <p className="text-xs text-rose-600">{erros.instituicao}</p>}
-              </div>
+              </div>}
               <label className="mt-3 block text-sm">
                 Titular da conta <span className="text-slate-400">(opcional)</span>
                 <input value={formulario.titular} onChange={(e) => campo("titular", e.target.value)} className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2" maxLength={120} />
@@ -179,20 +202,21 @@ export function ContaFormulario({
               </label>
             </section>
 
-            <section>
-              <h3 className="mb-2 text-sm font-semibold text-slate-700">Dados da conta</h3>
-              <div className="grid gap-3 sm:grid-cols-2">
-                <label className="block text-sm">
-                  Agência <span className="text-slate-400">(opcional)</span>
-                  <input value={formulario.agencia} disabled={carteira} onChange={(e) => campo("agencia", e.target.value)} className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 disabled:bg-slate-100" maxLength={15} />
-                </label>
-                <label className="block text-sm">
-                  Número da conta <span className="text-slate-400">(opcional)</span>
-                  <input value={formulario.numero} disabled={carteira} onChange={(e) => campo("numero", e.target.value)} className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 disabled:bg-slate-100" maxLength={20} />
-                </label>
-              </div>
-              {carteira && <p className="mt-1 text-xs text-slate-500">Carteira em dinheiro não usa agência nem número.</p>}
-            </section>
+            {!carteira && (
+              <section>
+                <h3 className="mb-2 text-sm font-semibold text-slate-700">Dados da conta</h3>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <label className="block text-sm">
+                    Agência <span className="text-slate-400">(opcional)</span>
+                    <input value={formulario.agencia} onChange={(e) => campo("agencia", e.target.value)} className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2" maxLength={15} />
+                  </label>
+                  <label className="block text-sm">
+                    Número da conta <span className="text-slate-400">(opcional)</span>
+                    <input value={formulario.numero} onChange={(e) => campo("numero", e.target.value)} className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2" maxLength={20} />
+                  </label>
+                </div>
+              </section>
+            )}
 
             <section>
               <h3 className="mb-2 text-sm font-semibold text-slate-700">Saldo inicial</h3>
@@ -213,11 +237,29 @@ export function ContaFormulario({
 
             <section>
               <h3 className="mb-2 text-sm font-semibold text-slate-700">Aparência</h3>
-              <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Cor de identificação">
-                {CORES_CONTA.map((cor) => (
-                  <button key={cor} type="button" aria-label={cor} aria-pressed={formulario.cor === cor} onClick={() => campo("cor", cor)} className={`h-8 w-8 rounded-full border-2 ${formulario.cor === cor ? "border-slate-900" : "border-white"}`} style={{ background: cor }} />
-                ))}
+              <div className="flex flex-wrap gap-3" role="radiogroup" aria-label="Cor de identificação">
+                {CORES_CONTA.map((cor) => {
+                  const selecionada = formulario.cor === cor;
+                  const nome = NOMES_COR[cor] || cor;
+                  return (
+                    <button
+                      key={cor}
+                      type="button"
+                      role="radio"
+                      aria-checked={selecionada}
+                      aria-label={nome}
+                      onClick={() => campo("cor", cor)}
+                      className={`flex items-center gap-2 rounded-full border px-1 py-1 pr-3 text-xs font-semibold ${selecionada ? "border-slate-900 bg-slate-900 text-white" : "border-slate-200 text-slate-600"}`}
+                    >
+                      <span className="relative inline-flex h-7 w-7 items-center justify-center rounded-full ring-2 ring-white" style={{ background: cor }}>
+                        {selecionada && <Check className="h-4 w-4 text-white drop-shadow" />}
+                      </span>
+                      {nome}
+                    </button>
+                  );
+                })}
               </div>
+              <p className="mt-2 text-xs text-slate-500">Cor selecionada: {NOMES_COR[formulario.cor] || formulario.cor}</p>
               <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
                 {ICONES_CONTA.map((icone) => (
                   <button key={icone.id} type="button" aria-pressed={formulario.icone === icone.id} onClick={() => campo("icone", icone.id as IconeConta)} className={`flex items-center justify-center gap-1 rounded-xl border px-2 py-2 text-xs ${formulario.icone === icone.id ? "border-emerald-600 bg-emerald-50 font-semibold" : "border-slate-200"}`}>
@@ -272,6 +314,6 @@ export function IconeContaVisual({ id, className }: { id: string; className?: st
   return <Icone id={id} className={className} />;
 }
 
-export function MarcaInstituicao({ codigo, nome }: { codigo: string; nome?: string }) {
-  return <Marca codigo={codigo} nome={nome} />;
+export function MarcaInstituicao({ codigo, nome, grande = false }: { codigo: string; nome?: string; grande?: boolean }) {
+  return <Marca codigo={codigo} nome={nome} grande={grande} />;
 }

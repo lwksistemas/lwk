@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { BarChart3, Building2, Landmark, LayoutGrid, LayoutList, MoreVertical, Plus, Search, Wallet, X } from "lucide-react";
+import { BarChart3, Building2, Landmark, Layers, LayoutGrid, LayoutList, MoreVertical, Plus, Search, Wallet, X } from "lucide-react";
 import apiClient from "@/lib/api-client";
 import { dinheiro } from "@/lib/financeiro-tipos";
 import {
@@ -11,10 +11,14 @@ import {
   type ResumoContas,
   contaParaFormulario,
   filtrarContas,
+  filtroContasVazio,
   formularioVazio,
   resumoVazio,
   rotuloAuditoria,
+  TIPOS_CONTA,
+  type FiltroContas,
 } from "@/lib/conta-financeira";
+import { INSTITUICOES } from "@/lib/instituicoes-financeiras";
 import { ContaFormulario, IconeContaVisual, MarcaInstituicao } from "./ContaFormulario";
 
 function dataBr(iso: string): string {
@@ -26,6 +30,7 @@ function dataBr(iso: string): string {
 export function ContasFinanceiras({ perfil, demonstracao }: { perfil: string; demonstracao: boolean }) {
   const [resumo, setResumo] = useState<ResumoContas>(resumoVazio);
   const [busca, setBusca] = useState("");
+  const [filtro, setFiltro] = useState<FiltroContas>(filtroContasVazio());
   const [modo, setModo] = useState<"cartoes" | "lista">("cartoes");
   const [aviso, setAviso] = useState("");
   const [erro, setErro] = useState("");
@@ -59,8 +64,9 @@ export function ContasFinanceiras({ perfil, demonstracao }: { perfil: string; de
     };
   }, [demonstracao]);
 
-  const visiveis = filtrarContas(resumo.contas, busca);
-  const fora = Number(resumo.patrimonio) - Number(resumo.saldo_disponivel) - Number(resumo.saldo_investimentos);
+  const visiveis = filtrarContas(resumo.contas, busca, filtro);
+  const titulares = [...new Set(resumo.contas.map((conta) => conta.titular).filter(Boolean))].sort((a, b) => a.localeCompare(b, "pt-BR"));
+  const filtrando = Boolean(busca || filtro.instituicao || filtro.tipo || filtro.titular || filtro.situacao !== "todas");
 
   function abrirNova() {
     setEditando(null);
@@ -153,7 +159,7 @@ export function ContasFinanceiras({ perfil, demonstracao }: { perfil: string; de
         <p className={`rounded-xl px-3 py-2 text-sm ${erro ? "bg-rose-50 text-rose-800" : "bg-emerald-50 text-emerald-900"}`}>{erro || aviso}</p>
       )}
 
-      <section className="grid gap-3 sm:grid-cols-3">
+      <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <article className="rounded-2xl border border-emerald-100 bg-emerald-50 p-4">
           <div className="flex items-center gap-3">
             <span className="rounded-xl bg-white p-2 text-emerald-600"><Wallet className="h-5 w-5" /></span>
@@ -181,12 +187,17 @@ export function ContasFinanceiras({ perfil, demonstracao }: { perfil: string; de
             </div>
           </div>
         </article>
+        <article className="rounded-2xl border border-slate-200 bg-slate-50 p-4">
+          <div className="flex items-center gap-3">
+            <span className="rounded-xl bg-white p-2 text-slate-700"><Layers className="h-5 w-5" /></span>
+            <div>
+              <p className="text-sm text-slate-700">Patrimônio financeiro</p>
+              <p className="text-2xl font-bold text-slate-950">{dinheiro(resumo.patrimonio)}</p>
+              <p className="text-xs text-slate-500">Soma das contas, inclusive investimentos e inativas, sem repetir valores.</p>
+            </div>
+          </div>
+        </article>
       </section>
-      {Math.abs(fora) >= 0.01 && (
-        <p className="rounded-xl bg-slate-100 px-3 py-2 text-sm text-slate-700">
-          Patrimônio financeiro: {dinheiro(resumo.patrimonio)}. O saldo de contas inativas ou fora do disponível permanece neste total e não entra de novo nos indicadores.
-        </p>
-      )}
 
       <section className="rounded-3xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
@@ -197,21 +208,56 @@ export function ContasFinanceiras({ perfil, demonstracao }: { perfil: string; de
               <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
               <input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar conta..." className="w-full rounded-xl border border-slate-200 py-2 pl-9 pr-3 text-sm" />
             </label>
-            <div className="flex rounded-xl border border-slate-200 p-1">
+            <div className="flex rounded-xl border border-slate-200 p-1" role="group" aria-label="Modo de visualização">
               <button type="button" aria-label="Visualizar em lista" aria-pressed={modo === "lista"} onClick={() => setModo("lista")} className={`rounded-lg p-2 ${modo === "lista" ? "bg-emerald-600 text-white" : "text-slate-500"}`}><LayoutList className="h-4 w-4" /></button>
               <button type="button" aria-label="Visualizar em cartões" aria-pressed={modo === "cartoes"} onClick={() => setModo("cartoes")} className={`rounded-lg p-2 ${modo === "cartoes" ? "bg-emerald-600 text-white" : "text-slate-500"}`}><LayoutGrid className="h-4 w-4" /></button>
             </div>
           </div>
         </div>
+        <div className="mt-3 grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
+          <label className="block text-xs font-medium text-slate-600">
+            Instituição financeira
+            <select aria-label="Filtrar por instituição financeira" value={filtro.instituicao} onChange={(e) => setFiltro({ ...filtro, instituicao: e.target.value })} className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm font-normal text-slate-900">
+              <option value="">Todas</option>
+              {INSTITUICOES.filter((item) => item.codigo !== "outros").map((item) => <option key={item.codigo} value={item.codigo}>{item.nome}</option>)}
+              <option value="outros">Outros</option>
+            </select>
+          </label>
+          <label className="block text-xs font-medium text-slate-600">
+            Tipo de conta
+            <select aria-label="Filtrar por tipo de conta" value={filtro.tipo} onChange={(e) => setFiltro({ ...filtro, tipo: e.target.value })} className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm font-normal text-slate-900">
+              <option value="">Todos</option>
+              {TIPOS_CONTA.map((tipo) => <option key={tipo.id} value={tipo.id}>{tipo.rotulo}</option>)}
+            </select>
+          </label>
+          <label className="block text-xs font-medium text-slate-600">
+            Titular
+            <select aria-label="Filtrar por titular" value={filtro.titular} onChange={(e) => setFiltro({ ...filtro, titular: e.target.value })} className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm font-normal text-slate-900">
+              <option value="">Todos</option>
+              {titulares.map((titular) => <option key={titular} value={titular}>{titular}</option>)}
+            </select>
+          </label>
+          <label className="block text-xs font-medium text-slate-600">
+            Situação
+            <select aria-label="Filtrar por situação" value={filtro.situacao} onChange={(e) => setFiltro({ ...filtro, situacao: e.target.value as FiltroContas["situacao"] })} className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm font-normal text-slate-900">
+              <option value="todas">Todas</option>
+              <option value="ativas">Ativas</option>
+              <option value="inativas">Inativas</option>
+            </select>
+          </label>
+        </div>
+        {filtrando && (
+          <button type="button" className="mt-2 text-sm font-semibold text-emerald-700" onClick={() => { setBusca(""); setFiltro(filtroContasVazio()); }}>Limpar filtros</button>
+        )}
 
         {visiveis.length === 0 ? (
           <div className="px-4 py-12 text-center">
             <span className="mx-auto mb-3 flex h-16 w-16 items-center justify-center rounded-full bg-emerald-50 text-slate-400"><Landmark className="h-8 w-8" /></span>
-            <p className="text-lg font-bold">{busca ? "Nenhuma conta encontrada" : "Nenhuma conta cadastrada"}</p>
+            <p className="text-lg font-bold">{filtrando ? "Nenhuma conta encontrada" : "Nenhuma conta cadastrada"}</p>
             <p className="mx-auto mt-1 max-w-sm text-sm text-slate-500">
-              {busca ? "A pesquisa não encontrou contas com esse termo." : "Cadastre sua primeira conta para iniciar seu controle financeiro."}
+              {filtrando ? "A pesquisa ou os filtros não encontraram contas." : "Cadastre sua primeira conta para iniciar seu controle financeiro."}
             </p>
-            {!busca && (
+            {!filtrando && (
               <button type="button" onClick={abrirNova} className="mt-4 inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white">
                 <Plus className="h-4 w-4" /> Nova conta
               </button>
@@ -222,7 +268,11 @@ export function ContasFinanceiras({ perfil, demonstracao }: { perfil: string; de
             {visiveis.map((conta) => (
               <article key={conta.id} className="rounded-2xl border border-slate-200 p-4" style={{ borderTopColor: conta.cor, borderTopWidth: 4 }}>
                 <div className="flex items-start gap-3">
-                  <span className="rounded-xl p-2 text-white" style={{ background: conta.cor }}><IconeContaVisual id={conta.icone} /></span>
+                  {conta.instituicao_codigo ? (
+                    <MarcaInstituicao codigo={conta.instituicao_codigo} nome={conta.instituicao || conta.nome} grande />
+                  ) : (
+                    <span className="rounded-xl p-2 text-white" style={{ background: conta.cor }}><IconeContaVisual id={conta.icone} /></span>
+                  )}
                   <div className="min-w-0 flex-1">
                     <p className="truncate font-semibold">{conta.nome}</p>
                     <p className="truncate text-xs text-slate-500">{conta.tipo_rotulo}{conta.instituicao ? ` · ${conta.instituicao}` : ""}</p>

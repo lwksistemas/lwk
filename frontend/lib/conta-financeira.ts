@@ -146,15 +146,29 @@ export function contaParaFormulario(conta: ContaFinanceira): FormularioConta {
   };
 }
 
+export interface FiltroContas {
+  instituicao: string;
+  tipo: string;
+  titular: string;
+  situacao: "todas" | "ativas" | "inativas";
+}
+
+export function filtroContasVazio(): FiltroContas {
+  return { instituicao: "", tipo: "", titular: "", situacao: "todas" };
+}
+
 export function aoMudarTipo(formulario: FormularioConta, tipo: TipoConta): FormularioConta {
   const icone: IconeConta = tipo === "investimento" ? "investimento" : tipo === "carteira" ? "carteira" : tipo === "poupanca" ? "poupanca" : "banco";
+  const carteira = tipo === "carteira";
   return {
     ...formulario,
     tipo,
     icone,
     considerar_disponivel: tipo === "investimento" ? false : formulario.tipo === "investimento" ? true : formulario.considerar_disponivel,
-    agencia: tipo === "carteira" ? "" : formulario.agencia,
-    numero: tipo === "carteira" ? "" : formulario.numero,
+    instituicao_codigo: carteira ? "" : formulario.instituicao_codigo,
+    instituicao: carteira ? "" : formulario.instituicao,
+    agencia: carteira ? "" : formulario.agencia,
+    numero: carteira ? "" : formulario.numero,
   };
 }
 
@@ -168,15 +182,20 @@ export function resumoVazio(): ResumoContas {
   };
 }
 
-export function filtrarContas(contas: ContaFinanceira[], termo: string): ContaFinanceira[] {
-  const consulta = termo.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
-  if (!consulta) return contas;
+function semAcento(valor: string): string {
+  return valor.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
+}
+
+export function filtrarContas(contas: ContaFinanceira[], termo: string, filtro: FiltroContas = filtroContasVazio()): ContaFinanceira[] {
+  const consulta = semAcento(termo);
   return contas.filter((conta) => {
-    const texto = [conta.nome, conta.instituicao, conta.titular, conta.tipo_rotulo, conta.agencia, conta.numero]
-      .join(" ")
-      .normalize("NFD")
-      .replace(/[\u0300-\u036f]/g, "")
-      .toLowerCase();
+    if (filtro.instituicao && (conta.instituicao_codigo || conta.instituicao) !== filtro.instituicao) return false;
+    if (filtro.tipo && conta.tipo !== filtro.tipo) return false;
+    if (filtro.titular && conta.titular !== filtro.titular) return false;
+    if (filtro.situacao === "ativas" && !conta.ativa) return false;
+    if (filtro.situacao === "inativas" && conta.ativa) return false;
+    if (!consulta) return true;
+    const texto = semAcento([conta.nome, conta.instituicao, conta.titular, conta.tipo_rotulo, conta.agencia, conta.numero].join(" "));
     return texto.includes(consulta);
   });
 }

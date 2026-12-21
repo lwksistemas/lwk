@@ -59,9 +59,14 @@ class LeituraContaTests(SimpleTestCase):
     def test_investimento_fica_fora_do_disponivel_e_carteira_dispensa_agencia(self):
         investimento = ler_conta(base(tipo="investimento", considerar_disponivel=True, icone="investimento"), HOJE)
         self.assertFalse(investimento["considerar_disponivel"])
-        carteira = ler_conta(base(tipo="carteira", instituicao_codigo="", instituicao="", agencia="1234", numero="99"), HOJE)
+        carteira = ler_conta(base(tipo="carteira", instituicao_codigo="itau", instituicao="Itaú", agencia="1234", numero="99"), HOJE)
         self.assertEqual(carteira["agencia"], "")
         self.assertEqual(carteira["numero"], "")
+        self.assertEqual(carteira["instituicao"], "")
+        self.assertEqual(carteira["instituicao_codigo"], "")
+        sem_banco = ler_conta(base(tipo="carteira", instituicao_codigo="naoexiste", instituicao="Ignorada"), HOJE)
+        self.assertEqual(sem_banco["instituicao_codigo"], "")
+        self.assertEqual(sem_banco["instituicao"], "")
 
     def test_outros_guarda_o_nome_informado(self):
         outra = ler_conta(base(instituicao_codigo="outros", instituicao="Cooperativa Local"), HOJE)

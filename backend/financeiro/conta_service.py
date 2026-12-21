@@ -74,17 +74,19 @@ def ler_conta(dados: dict, hoje: date) -> dict:
         erros["tipo"] = "Escolha um tipo de conta."
     codigo = _texto(dados.get("instituicao_codigo"), 40)
     instituicao = _texto(dados.get("instituicao"), 120)
-    if codigo and codigo not in POR_CODIGO:
-        erros["instituicao_codigo"] = "Escolha uma instituição da lista ou Outros."
-    if codigo and codigo != "outros":
-        instituicao = POR_CODIGO[codigo]["nome"]
-    elif tipo != "carteira" and not instituicao:
-        erros["instituicao"] = "Informe a instituição ou escolha Outros."
     agencia = _texto(dados.get("agencia"), 15)
     numero = _texto(dados.get("numero"), 20)
     if tipo == "carteira":
         agencia = ""
         numero = ""
+        instituicao = ""
+        codigo = ""
+    elif codigo and codigo not in POR_CODIGO:
+        erros["instituicao_codigo"] = "Escolha uma instituição da lista ou Outros."
+    elif codigo and codigo != "outros":
+        instituicao = POR_CODIGO[codigo]["nome"]
+    elif not instituicao:
+        erros["instituicao"] = "Informe a instituição ou escolha Outros."
     cor = _texto(dados.get("cor"), 7).upper() or "#0B1F3A"
     if cor not in CORES:
         erros["cor"] = "Escolha uma das cores de identificação."

@@ -98,7 +98,21 @@ def _soma(itens, tipo: str, inicio: date, fim: date) -> Decimal:
     return total
 
 
-def _partes(lancamentos: list[dict]) -> tuple[dict[int, Decimal], dict[int, Decimal]]:
+def _afeta_saldo(pagamento: date | None, referencia: date | None) -> bool:
+    """O saldo inicial é a abertura da data de referência. O mesmo dia entra; o dia anterior não."""
+    if pagamento is None:
+        return False
+    if referencia is None:
+        return True
+    return pagamento >= referencia
+
+
+def _referencias(contas: list[dict]) -> dict[int, date | None]:
+    return {conta["id"]: conta.get("data_saldo") for conta in contas}
+
+
+def _partes(lancamentos: list[dict], referencias: dict[int, date | None] | None = None) -> tuple[dict[int, Decimal], dict[int, Decimal]]:
+    referencias = referencias or {}
     saidas: dict[int, Decimal] = {}
     entradas: dict[int, Decimal] = {}
     for item in lancamentos:
@@ -107,15 +121,18 @@ def _partes(lancamentos: list[dict]) -> tuple[dict[int, Decimal], dict[int, Deci
         valor = dinheiro(item.get("valor_pago") or item.get("valor"))
         origem = item.get("conta_id")
         destino = item.get("conta_destino_id")
+        pagamento = item.get("pagamento")
         if item.get("tipo") == "transferencia":
-            if origem:
+            if origem and _afeta_saldo(pagamento, referencias.get(origem)):
                 saidas[origem] = saidas.get(origem, Decimal("0")) + valor
-            if destino:
+            if destino and _afeta_saldo(pagamento, referencias.get(destino)):
                 entradas[destino] = entradas.get(destino, Decimal("0")) + valor
             continue
-        if item.get("tipo") == "receita" and origem:
+        if not origem or not _afeta_saldo(pagamento, referencias.get(origem)):
+            continue
+        if item.get("tipo") == "receita":
             entradas[origem] = entradas.get(origem, Decimal("0")) + valor
-        elif item.get("tipo") == "despesa" and origem:
+        elif item.get("tipo") == "despesa":
             saidas[origem] = saidas.get(origem, Decimal("0")) + valor
     return entradas, saidas
 
@@ -135,7 +152,7 @@ def entra_no_disponivel(conta: dict) -> bool:
 
 
 def saldo_contas(contas: list[dict], lancamentos: list[dict]) -> list[dict]:
-    entradas, saidas = _partes(lancamentos)
+    entradas, saidas = _partes(lancamentos, _referencias(contas))
     linhas = []
     for conta in contas:
         if not entra_no_disponivel(conta):
@@ -152,7 +169,7 @@ def saldo_contas(contas: list[dict], lancamentos: list[dict]) -> list[dict]:
 
 def totais_contas(contas: list[dict], lancamentos: list[dict]) -> dict[str, Decimal | int]:
     """Disponível e investimentos não se somam duas vezes. Inativa com saldo continua no patrimônio."""
-    entradas, saidas = _partes(lancamentos)
+    entradas, saidas = _partes(lancamentos, _referencias(contas))
     disponivel = Decimal("0")
     investimentos = Decimal("0")
     patrimonio = Decimal("0")

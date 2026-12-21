@@ -1,0 +1,617 @@
+"use client";
+
+import { useEffect, useState, type ReactNode } from "react";
+import {
+  ArrowLeftRight, ChevronDown, MoreVertical, Search, ShoppingCart, Wallet, X,
+} from "lucide-react";
+import apiClient from "@/lib/api-client";
+import {
+  alteraSaldo, filtrosAdicionaisAtivos, fraseLancamentos, mascaraReais, mensagemSaldo, reaisParaApi,
+  saldoDepois, subcategoriasDa, PERIODOS_LANCAMENTO,
+} from "@/lib/lancamento-financeiro";
+import { MarcaInstituicao } from "./ContaFormulario";
+import { IconeCategoria } from "./CategoriasFinanceiras";
+
+type ContaOpcao = {
+  id: number; nome: string; instituicao: string; instituicao_codigo: string; tipo: string;
+  saldo_atual: string; data_saldo: string;
+};
+type SubOpcao = { id: number; nome: string; icone: string };
+type CategoriaOpcao = { id: number; nome: string; tipo: string; cor: string; icone: string; subcategorias: SubOpcao[] };
+type Indicador = { valor: string; quantidade?: number; base: string };
+type Resumo = {
+  periodo: { codigo: string; inicio: string; fim: string };
+  indicadores: Record<string, Indicador>;
+  lancamentos: LancamentoLinha[];
+  contas: ContaOpcao[];
+  categorias: CategoriaOpcao[];
+};
+type LancamentoLinha = {
+  id: number; numero: number; tipo: string; tipo_rotulo: string; status: string; situacao: string;
+  descricao: string; valor: string; data_competencia: string; data_vencimento: string; data_pagamento: string;
+  categoria: string; categoria_icone: string; categoria_cor: string; subcategoria: string;
+  conta: string; instituicao: string; instituicao_codigo: string; conta_id: number | null;
+  conta_destino_id: number | null; categoria_id: number | null; subcategoria_id: number | null;
+  conta_destino: string; instituicao_destino: string; instituicao_destino_codigo: string; forma: string;
+  forma_rotulo: string; observacoes: string; altera_saldo: boolean; criado_em: string; usuario?: string;
+  comprovantes?: { id: number; nome: string; tipo: string; tamanho: number }[];
+  historico?: { acao: string; quando: string; usuario: string }[];
+  estornos?: { motivo: string; data_efetiva: string; quando: string; usuario: string; efeito_origem: string; efeito_destino: string }[];
+  saldo_origem?: string; saldo_destino?: string; mensagem_saldo?: string;
+};
+type Formulario = {
+  tipo: "receita" | "despesa" | "transferencia";
+  id: number | null;
+  chave: string;
+  descricao: string;
+  valor: string;
+  competencia: string;
+  vencimento: string;
+  efetiva: string;
+  situacao: string;
+  contaId: string;
+  destinoId: string;
+  categoriaId: string;
+  subcategoriaId: string;
+  forma: string;
+  observacoes: string;
+  confirmarNegativo: boolean;
+  travado: boolean;
+  comprovantes: { nome: string; tipo: string; conteudo: string }[];
+};
+type Anexo = { nome: string; tipo: string; conteudo: string };
+type Baixa = {
+  item: LancamentoLinha;
+  data: string;
+  contaId: string;
+  forma: string;
+  observacoes: string;
+  comprovantes: Anexo[];
+  confirmarNegativo: boolean;
+};
+
+const VAZIO: Resumo = {
+  periodo: { codigo: "mes_atual", inicio: "", fim: "" },
+  indicadores: {},
+  lancamentos: [],
+  contas: [],
+  categorias: [],
+};
+
+function hoje(): string {
+  const data = new Date();
+  return `${data.getFullYear()}-${String(data.getMonth() + 1).padStart(2, "0")}-${String(data.getDate()).padStart(2, "0")}`;
+}
+
+function novo(tipo: Formulario["tipo"]): Formulario {
+  const dia = hoje();
+  return {
+    tipo, id: null, chave: crypto.randomUUID(), descricao: "", valor: "", competencia: dia, vencimento: dia,
+    efetiva: "", situacao: tipo === "transferencia" ? "programada" : "previsto", contaId: "", destinoId: "",
+    categoriaId: "", subcategoriaId: "",     forma: "pix", observacoes: "", confirmarNegativo: false, travado: false, comprovantes: [],
+  };
+}
+
+function realizado(formulario: Formulario): boolean {
+  return ["recebido", "pago", "realizada"].includes(formulario.situacao);
+}
+
+export function LancamentosFinanceiros({ perfil, demonstracao }: { perfil: string; demonstracao: boolean }) {
+  const [resumo, setResumo] = useState<Resumo>(VAZIO);
+  const [periodo, setPeriodo] = useState("mes_atual");
+  const [inicio, setInicio] = useState("");
+  const [fim, setFim] = useState("");
+  const [busca, setBusca] = useState("");
+  const [filtrosAbertos, setFiltrosAbertos] = useState(false);
+  const [tipoData, setTipoData] = useState("vencimento");
+  const [tipo, setTipo] = useState("");
+  const [contaId, setContaId] = useState("");
+  const [categoriaId, setCategoriaId] = useState("");
+  const [subcategoriaId, setSubcategoriaId] = useState("");
+  const [situacao, setSituacao] = useState("");
+  const [menu, setMenu] = useState<number | null>(null);
+  const [formulario, setFormulario] = useState<Formulario | null>(null);
+  const [detalhe, setDetalhe] = useState<LancamentoLinha | null>(null);
+  const [confirmando, setConfirmando] = useState<Baixa | null>(null);
+  const [estornando, setEstornando] = useState<LancamentoLinha | null>(null);
+  const [motivo, setMotivo] = useState("");
+  const [dataEstorno, setDataEstorno] = useState(hoje());
+  const [erro, setErro] = useState("");
+  const [aviso, setAviso] = useState("");
+  const [salvando, setSalvando] = useState(false);
+  const adicionais = filtrosAdicionaisAtivos({ tipoData, tipo, contaId, categoriaId, subcategoriaId, situacao });
+
+  function carregar() {
+    if (demonstracao) return;
+    apiClient.get<Resumo>("/financeiro/lancamentos/", {
+      params: { periodo, inicio, fim, busca, tipo_data: tipoData, tipo, conta_id: contaId, categoria_id: categoriaId, subcategoria_id: subcategoriaId, situacao },
+    }).then((resposta) => setResumo(resposta.data)).catch((falha: { response?: { status?: number } }) => {
+      setErro(falha.response?.status === 403 ? "Seu usuário não tem permissão para ver os lançamentos." : "Não foi possível carregar os lançamentos.");
+    });
+  }
+
+  useEffect(() => { carregar(); }, [periodo, inicio, fim, busca, tipoData, tipo, contaId, categoriaId, subcategoriaId, situacao, demonstracao]);
+
+  const subsFiltro = subcategoriasDa(resumo.categorias, categoriaId);
+  const categoriasDoTipo = formulario ? resumo.categorias.filter((item) => item.tipo === formulario.tipo) : [];
+  const subsFormulario = formulario ? subcategoriasDa(categoriasDoTipo, formulario.categoriaId) : [];
+  const contaEscolhida = resumo.contas.find((item) => String(item.id) === formulario?.contaId);
+  const destinoEscolhido = resumo.contas.find((item) => String(item.id) === formulario?.destinoId);
+  const valorNumero = Number(reaisParaApi(formulario?.valor || "")) || 0;
+  const mudaSaldo = formulario ? alteraSaldo(realizado(formulario), formulario.efetiva, contaEscolhida?.data_saldo || "") : false;
+  const saldoAtual = Number(contaEscolhida?.saldo_atual || 0);
+  const saldoPosterior = formulario ? saldoDepois(saldoAtual, formulario.tipo, valorNumero, mudaSaldo) : saldoAtual;
+  const destinoAtual = Number(destinoEscolhido?.saldo_atual || 0);
+  const destinoMuda = formulario ? alteraSaldo(realizado(formulario), formulario.efetiva, destinoEscolhido?.data_saldo || "") : false;
+  const destinoPosterior = formulario ? saldoDepois(destinoAtual, formulario.tipo, valorNumero, destinoMuda, true) : destinoAtual;
+  const negativo = Boolean(formulario && formulario.tipo !== "receita" && mudaSaldo && saldoPosterior < 0);
+  const textoSaldo = formulario ? mensagemSaldo(formulario.tipo, realizado(formulario), mudaSaldo, negativo) : "";
+
+  async function lerArquivos(lista: FileList | null, atuais: Anexo[], aplicar: (anexos: Anexo[]) => void) {
+    if (!lista) return;
+    const anexos = [...atuais];
+    for (const arquivo of Array.from(lista).slice(0, 3 - anexos.length)) {
+      const tipoArquivo = arquivo.type === "image/jpg" ? "image/jpeg" : arquivo.type;
+      if (!["application/pdf", "image/jpeg", "image/png"].includes(tipoArquivo) || arquivo.size > 5_000_000) {
+        setErro("O comprovante precisa ser PDF, JPG ou PNG de até 5 MB.");
+        continue;
+      }
+      const conteudo = await new Promise<string>((resolver, rejeitar) => {
+        const leitor = new FileReader();
+        leitor.onload = () => resolver(String(leitor.result).split(",")[1] || "");
+        leitor.onerror = () => rejeitar(leitor.error);
+        leitor.readAsDataURL(arquivo);
+      });
+      anexos.push({ nome: arquivo.name, tipo: tipoArquivo, conteudo });
+    }
+    aplicar(anexos);
+  }
+
+  function payload(extra: Partial<Formulario> = {}) {
+    if (!formulario) return {};
+    const atual = { ...formulario, ...extra };
+    return {
+      tipo: atual.tipo, descricao: atual.descricao, valor: reaisParaApi(atual.valor), situacao: atual.situacao,
+      data_competencia: atual.competencia, data_vencimento: atual.tipo === "transferencia" ? atual.efetiva || atual.vencimento : atual.vencimento,
+      data: atual.tipo === "transferencia" ? (atual.efetiva || atual.vencimento) : undefined,
+      data_pagamento: realizado(atual) ? atual.efetiva : "",
+      conta_id: atual.contaId, conta_destino_id: atual.destinoId || null,
+      categoria_id: atual.categoriaId || null, subcategoria_id: atual.subcategoriaId || null,
+      forma: atual.tipo === "transferencia" ? "" : atual.forma, observacoes: atual.observacoes,
+      comprovantes: atual.comprovantes, confirmar_negativo: atual.confirmarNegativo, chave_idempotencia: atual.chave,
+    };
+  }
+
+  async function salvar(confirmarNegativo = false) {
+    if (!formulario) return;
+    setSalvando(true);
+    setErro("");
+    try {
+      const corpo = payload({ confirmarNegativo });
+      if (formulario.id) await apiClient.patch(`/financeiro/lancamentos/${formulario.id}/`, corpo);
+      else await apiClient.post("/financeiro/lancamentos/", corpo);
+      setFormulario(null);
+      setAviso("Lançamento gravado.");
+      carregar();
+    } catch (falha: unknown) {
+      const resposta = (falha as { response?: { status?: number; data?: { detail?: string; exige_confirmacao?: boolean; valor?: string } } }).response;
+      if (resposta?.status === 409 && resposta.data?.exige_confirmacao) setFormulario({ ...formulario, confirmarNegativo: true });
+      else setErro(resposta?.data?.detail || resposta?.data?.valor || "Não foi possível gravar o lançamento.");
+    } finally {
+      setSalvando(false);
+    }
+  }
+
+  async function abrirDetalhe(id: number) {
+    setMenu(null);
+    const resposta = await apiClient.get<LancamentoLinha>(`/financeiro/lancamentos/${id}/`);
+    setDetalhe(resposta.data);
+  }
+
+  async function acao(caminho: string, corpo: object, fechar: () => void) {
+    setSalvando(true);
+    setErro("");
+    try {
+      await apiClient.post(caminho, corpo);
+      fechar();
+      setAviso("Operação registrada no histórico.");
+      carregar();
+    } catch (falha: unknown) {
+      const resposta = (falha as { response?: { status?: number; data?: { detail?: string; motivo?: string; valor_efetivo?: string; exige_confirmacao?: boolean } } }).response;
+      if (resposta?.status === 409 && resposta.data?.exige_confirmacao) {
+        setConfirmando((atual) => atual ? { ...atual, confirmarNegativo: true } : atual);
+        setErro("A conta de origem ficará negativa. Confirme novamente para concluir.");
+        return;
+      }
+      const dados = resposta?.data;
+      setErro(dados?.detail || dados?.motivo || dados?.valor_efetivo || "Não foi possível concluir a operação.");
+    } finally {
+      setSalvando(false);
+    }
+  }
+
+  async function baixar(id: number, nome: string, visualizar: boolean) {
+    const resposta = await apiClient.get(`/financeiro/comprovantes/${id}/${visualizar ? "" : "?baixar=1"}`, { responseType: "blob" });
+    const url = URL.createObjectURL(resposta.data);
+    if (visualizar) window.open(url, "_blank", "noopener");
+    else {
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = nome;
+      link.click();
+    }
+  }
+
+  const indicadores = resumo.indicadores;
+  const cartoes = [
+    ["Receitas realizadas", "Recebimento efetivo", indicadores.receitas_realizadas, "border-emerald-100 bg-emerald-50 text-emerald-800", <Wallet className="h-4 w-4" />],
+    ["Despesas realizadas", "Pagamento efetivo", indicadores.despesas_realizadas, "border-rose-100 bg-rose-50 text-rose-800", <ShoppingCart className="h-4 w-4" />],
+    ["Resultado do período", "Receitas menos despesas", indicadores.resultado, "border-slate-200 bg-slate-50 text-slate-700", <span className="text-sm font-bold">=</span>],
+    ["Transferências realizadas", "Fora do resultado", indicadores.transferencias_realizadas, "border-blue-100 bg-blue-50 text-blue-800", <ArrowLeftRight className="h-4 w-4" />],
+    ["Receitas previstas em aberto", "Vencimento em aberto", indicadores.receitas_previstas, "border-emerald-100 bg-emerald-50/60 text-emerald-800", <Wallet className="h-4 w-4" />],
+    ["Despesas previstas em aberto", "Vencimento em aberto", indicadores.despesas_previstas, "border-rose-100 bg-rose-50/60 text-rose-800", <ShoppingCart className="h-4 w-4" />],
+  ] as const;
+
+  return (
+    <div className="min-w-0 space-y-4" onClick={() => setMenu(null)}>
+      <section className="sm:relative sm:overflow-hidden sm:rounded-3xl sm:bg-[#0B3A4A] sm:text-white sm:shadow-sm">
+        <div className="absolute inset-y-0 right-0 hidden w-[46%] sm:block" aria-hidden>
+          <img src="/financeiro/banner.jpg" alt="" className="h-full w-full object-cover object-right" />
+          <div className="absolute inset-0 bg-gradient-to-r from-[#0B3A4A] via-[#0B3A4A]/50 to-transparent" />
+        </div>
+        <div className="relative z-10 sm:w-[60%] sm:p-6">
+          <h1 className="text-2xl font-bold text-slate-900 sm:text-3xl sm:text-white">Lançamentos</h1>
+          <p className="mt-1 text-sm text-slate-500 sm:text-cyan-50">{fraseLancamentos(perfil)}</p>
+        </div>
+      </section>
+      <div className="grid grid-cols-1 gap-2 sm:flex sm:justify-end">
+        <button type="button" className="rounded-xl bg-emerald-600 px-4 py-3 text-sm font-semibold text-white" onClick={() => { setErro(""); setFormulario(novo("receita")); }}>Nova receita</button>
+        <button type="button" className="rounded-xl bg-rose-600 px-4 py-3 text-sm font-semibold text-white" onClick={() => { setErro(""); setFormulario(novo("despesa")); }}>Nova despesa</button>
+        <button type="button" className="rounded-xl bg-blue-700 px-4 py-3 text-sm font-semibold text-white" onClick={() => { setErro(""); setFormulario(novo("transferencia")); }}>Nova transferência</button>
+      </div>
+      {(aviso || erro) && !formulario && <p className={`rounded-xl px-3 py-2 text-sm ${erro ? "bg-rose-50 text-rose-800" : "bg-emerald-50 text-emerald-900"}`}>{erro || aviso}</p>}
+      <section className="grid grid-cols-2 gap-2 lg:grid-cols-3">
+        {cartoes.map(([titulo, curto, dados, classe, icone]) => (
+          <article key={titulo} className={`rounded-2xl border p-2 sm:p-3 ${classe}`}>
+            <div className="flex items-center gap-1.5">{icone}<p className="text-[11px] font-semibold leading-tight sm:text-sm">{titulo}</p></div>
+            <p className="mt-1 whitespace-nowrap text-base font-bold tabular-nums text-slate-950 sm:text-2xl">{dinheiro(dados?.valor)}</p>
+            <p className="truncate text-[10px] text-slate-500 sm:hidden">{curto}</p>
+            <p className="hidden text-[11px] leading-snug text-slate-500 sm:block">{dados?.quantidade != null ? `${dados.quantidade} lançamento${dados.quantidade === 1 ? "" : "s"} · ` : ""}{dados?.base}</p>
+          </article>
+        ))}
+      </section>
+      <section className="rounded-3xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
+          <Campo rotulo="Período">
+            <select aria-label="Período" value={periodo} onChange={(evento) => setPeriodo(evento.target.value)} className={seletor}>
+              {PERIODOS_LANCAMENTO.map(([valor, rotulo]) => <option key={valor} value={valor}>{rotulo}</option>)}
+            </select>
+          </Campo>
+          {periodo === "personalizado" && (
+            <>
+              <Campo rotulo="Data inicial"><input type="date" aria-label="Data inicial" value={inicio} onChange={(evento) => setInicio(evento.target.value)} className={seletor} /></Campo>
+              <Campo rotulo="Data final"><input type="date" aria-label="Data final" value={fim} onChange={(evento) => setFim(evento.target.value)} className={seletor} /></Campo>
+            </>
+          )}
+          <label className="relative block sm:ml-auto sm:w-72">
+            <span className="sr-only">Buscar descrição</span>
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+            <input value={busca} onChange={(evento) => setBusca(evento.target.value)} placeholder="Buscar descrição..." className="w-full rounded-xl border border-slate-200 py-2 pl-9 pr-3 text-sm" />
+          </label>
+          <button type="button" className="rounded-xl border border-slate-300 px-4 py-2 text-sm font-semibold" onClick={() => setFiltrosAbertos((valor) => !valor)}>
+            Filtros {adicionais > 0 && <span className="ml-1 rounded-full bg-emerald-100 px-2 py-0.5 text-xs text-emerald-800">{adicionais}</span>}
+          </button>
+        </div>
+        {filtrosAbertos && (
+          <div className="mt-3 grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
+            <Campo rotulo="Tipo de data">
+              <select aria-label="Tipo de data" value={tipoData} onChange={(evento) => setTipoData(evento.target.value)} className={seletor}>
+                <option value="realizacao">Realização</option><option value="competencia">Competência</option><option value="vencimento">Vencimento</option>
+              </select>
+            </Campo>
+            <Campo rotulo="Tipo de lançamento">
+              <select aria-label="Tipo de lançamento" value={tipo} onChange={(evento) => setTipo(evento.target.value)} className={seletor}>
+                <option value="">Todos</option><option value="receita">Receita</option><option value="despesa">Despesa</option><option value="transferencia">Transferência</option>
+              </select>
+            </Campo>
+            <Campo rotulo="Conta bancária">
+              <select aria-label="Conta bancária" value={contaId} onChange={(evento) => setContaId(evento.target.value)} className={seletor}>
+                <option value="">Todas</option>
+                {resumo.contas.map((conta) => <option key={conta.id} value={conta.id}>{conta.nome}</option>)}
+              </select>
+            </Campo>
+            <Campo rotulo="Categoria">
+              <select aria-label="Categoria" value={categoriaId} onChange={(evento) => { setCategoriaId(evento.target.value); setSubcategoriaId(""); }} className={seletor}>
+                <option value="">Todas</option>
+                {resumo.categorias.map((categoria) => <option key={categoria.id} value={categoria.id}>{categoria.nome}</option>)}
+              </select>
+            </Campo>
+            <Campo rotulo="Subcategoria">
+              <select aria-label="Subcategoria" value={subcategoriaId} onChange={(evento) => setSubcategoriaId(evento.target.value)} className={seletor}>
+                <option value="">Todas</option>
+                {subsFiltro.map((sub) => <option key={sub.id} value={sub.id}>{sub.nome}</option>)}
+              </select>
+            </Campo>
+            <Campo rotulo="Situação">
+              <select aria-label="Situação" value={situacao} onChange={(evento) => setSituacao(evento.target.value)} className={seletor}>
+                <option value="">Todas</option><option value="Previsto">Previsto</option><option value="Recebido">Recebido</option><option value="Pago">Pago</option><option value="Programada">Programada</option><option value="Realizada">Realizada</option><option value="Cancelado">Cancelado</option>
+              </select>
+            </Campo>
+          </div>
+        )}
+        {(adicionais > 0 || busca || periodo !== "mes_atual") && (
+          <button type="button" className="mt-2 text-sm font-semibold text-emerald-700" onClick={() => { setBusca(""); setPeriodo("mes_atual"); setInicio(""); setFim(""); setTipoData("vencimento"); setTipo(""); setContaId(""); setCategoriaId(""); setSubcategoriaId(""); setSituacao(""); }}>Limpar filtros</button>
+        )}
+        <div className="mt-4 hidden md:block">
+          <table className="w-full text-sm">
+            <thead className="text-left text-xs text-slate-500"><tr><th className="py-2">Descrição</th><th>Datas</th><th>Classificação</th><th>Conta</th><th>Situação</th><th>Valor</th><th /></tr></thead>
+            <tbody>
+              {resumo.lancamentos.map((item) => (
+                <tr key={item.id} className="border-t border-slate-100">
+                  <td className="py-3"><b>{item.descricao}</b><br /><Selo item={item} /></td>
+                  <td>{datas(item)}</td>
+                  <td>{item.categoria || "Sem categoria"}{item.subcategoria ? <><br />{item.subcategoria}</> : null}</td>
+                  <td><ContaResumo item={item} /></td>
+                  <td><Selo item={item} situacao /></td>
+                  <td className={corValor(item.tipo)}>{dinheiro(item.valor)}</td>
+                  <td><MenuAcoes item={item} aberto={menu === item.id} onAbrir={() => setMenu(menu === item.id ? null : item.id)} onDetalhe={() => void abrirDetalhe(item.id)} onEditar={() => prepararEdicao(item, setFormulario, setMenu)} onConfirmar={() => abrirConfirmacao(item, setConfirmando, setMenu)} onDuplicar={() => void acao(`/financeiro/lancamentos/${item.id}/duplicar/`, {}, () => undefined)} onCancelar={() => void acao(`/financeiro/lancamentos/${item.id}/cancelar/`, {}, () => undefined)} onEstornar={() => { setMenu(null); setEstornando(item); setMotivo(""); }} /></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <div className="mt-3 space-y-2 md:hidden">
+          {resumo.lancamentos.map((item) => (
+            <article key={item.id} className="flex items-start gap-3 border-t border-slate-100 py-3">
+              <span className={`mt-0.5 inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-white ${fundoTipo(item.tipo)}`} style={item.categoria_cor ? { background: item.categoria_cor } : undefined}><IconeCategoria id={item.categoria_icone || ""} /></span>
+              <div className="min-w-0 flex-1">
+                <p className="truncate font-semibold">{item.descricao}</p>
+                <p className="truncate text-xs text-slate-500">{item.categoria || item.tipo_rotulo} · {item.conta}{item.conta_destino ? ` → ${item.conta_destino}` : ""}</p>
+                <p className="text-xs text-slate-500">{item.situacao} · {dataPrincipal(item)}</p>
+              </div>
+              <div className="text-right">
+                <p className={`whitespace-nowrap font-bold ${corValor(item.tipo)}`}>{dinheiro(item.valor)}</p>
+                <MenuAcoes item={item} aberto={menu === item.id} onAbrir={() => setMenu(menu === item.id ? null : item.id)} onDetalhe={() => void abrirDetalhe(item.id)} onEditar={() => prepararEdicao(item, setFormulario, setMenu)} onConfirmar={() => abrirConfirmacao(item, setConfirmando, setMenu)} onDuplicar={() => void acao(`/financeiro/lancamentos/${item.id}/duplicar/`, {}, () => undefined)} onCancelar={() => void acao(`/financeiro/lancamentos/${item.id}/cancelar/`, {}, () => undefined)} onEstornar={() => { setMenu(null); setEstornando(item); setMotivo(""); }} />
+              </div>
+            </article>
+          ))}
+        </div>
+        {resumo.lancamentos.length === 0 && <p className="py-10 text-center text-sm text-slate-500">Nenhum lançamento neste período.</p>}
+      </section>
+
+      {formulario && (
+        <Janela titulo={formulario.id ? "Editar lançamento" : formulario.tipo === "receita" ? "Nova receita" : formulario.tipo === "despesa" ? "Nova despesa" : "Nova transferência"} onFechar={() => setFormulario(null)}>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Campo rotulo="Descrição"><input value={formulario.descricao} onChange={(evento) => setFormulario({ ...formulario, descricao: evento.target.value })} className={seletor} /></Campo>
+            <Campo rotulo="Valor"><input inputMode="numeric" aria-label="Valor" value={formulario.valor} disabled={formulario.travado} onChange={(evento) => setFormulario({ ...formulario, valor: mascaraReais(evento.target.value) })} className={seletor} /></Campo>
+            {formulario.tipo !== "transferencia" ? (
+              <>
+                <Campo rotulo="Competência"><input type="date" value={formulario.competencia} disabled={formulario.travado} onChange={(evento) => setFormulario({ ...formulario, competencia: evento.target.value })} className={seletor} /></Campo>
+                <Campo rotulo="Vencimento"><input type="date" value={formulario.vencimento} disabled={formulario.travado} onChange={(evento) => setFormulario({ ...formulario, vencimento: evento.target.value })} className={seletor} /></Campo>
+                <Campo rotulo="Situação">
+                  <select aria-label="Situação do lançamento" value={formulario.situacao} disabled={formulario.travado} onChange={(evento) => setFormulario({ ...formulario, situacao: evento.target.value, efetiva: evento.target.value === "previsto" ? formulario.efetiva : (formulario.efetiva || hoje()) })} className={seletor}>
+                    <option value="previsto">Previsto</option>
+                    <option value={formulario.tipo === "receita" ? "recebido" : "pago"}>{formulario.tipo === "receita" ? "Recebido" : "Pago"}</option>
+                  </select>
+                </Campo>
+                {realizado(formulario) && <Campo rotulo={formulario.tipo === "receita" ? "Recebido em" : "Pago em"}><input type="date" aria-label="Data efetiva" value={formulario.efetiva} disabled={formulario.travado} onChange={(evento) => setFormulario({ ...formulario, efetiva: evento.target.value })} className={seletor} /></Campo>}
+                <SeletorConta rotulo="Conta bancária" contas={resumo.contas} valor={formulario.contaId} desabilitado={formulario.travado} onChange={(valor) => setFormulario({ ...formulario, contaId: valor })} />
+                <Campo rotulo="Categoria">
+                  <select aria-label="Categoria do lançamento" value={formulario.categoriaId} onChange={(evento) => setFormulario({ ...formulario, categoriaId: evento.target.value, subcategoriaId: "" })} className={seletor}>
+                    <option value="">Sem classificação</option>
+                    {categoriasDoTipo.map((categoria) => <option key={categoria.id} value={categoria.id}>{categoria.nome}</option>)}
+                  </select>
+                </Campo>
+                <Campo rotulo="Subcategoria">
+                  <select aria-label="Subcategoria do lançamento" value={formulario.subcategoriaId} onChange={(evento) => setFormulario({ ...formulario, subcategoriaId: evento.target.value })} className={seletor}>
+                    <option value="">Opcional</option>
+                    {subsFormulario.map((sub) => <option key={sub.id} value={sub.id}>{sub.nome}</option>)}
+                  </select>
+                </Campo>
+                <Campo rotulo={formulario.tipo === "receita" ? "Forma de recebimento" : "Forma de pagamento"}>
+                  <select aria-label="Forma" value={formulario.forma} onChange={(evento) => setFormulario({ ...formulario, forma: evento.target.value })} className={seletor}>
+                    <option value="pix">Pix</option><option value="dinheiro">Dinheiro</option><option value="debito">Débito</option><option value="boleto">Boleto</option><option value="outro">Outro</option>
+                  </select>
+                </Campo>
+              </>
+            ) : (
+              <>
+                <Campo rotulo="Situação">
+                  <select aria-label="Situação da transferência" value={formulario.situacao} disabled={formulario.travado} onChange={(evento) => setFormulario({ ...formulario, situacao: evento.target.value, efetiva: evento.target.value === "realizada" ? (formulario.efetiva || formulario.vencimento || hoje()) : formulario.efetiva })} className={seletor}>
+                    <option value="programada">Programada</option><option value="realizada">Realizada</option>
+                  </select>
+                </Campo>
+                <Campo rotulo={realizado(formulario) ? "Data efetiva" : "Data prevista"}><input type="date" disabled={formulario.travado} value={realizado(formulario) ? formulario.efetiva : formulario.vencimento} onChange={(evento) => setFormulario(realizado(formulario) ? { ...formulario, efetiva: evento.target.value } : { ...formulario, vencimento: evento.target.value })} className={seletor} /></Campo>
+                <SeletorConta rotulo="Conta de origem" contas={resumo.contas} valor={formulario.contaId} desabilitado={formulario.travado} onChange={(valor) => setFormulario({ ...formulario, contaId: valor, destinoId: formulario.destinoId === valor ? "" : formulario.destinoId })} />
+                <SeletorConta rotulo="Conta de destino" contas={resumo.contas.filter((conta) => String(conta.id) !== formulario.contaId)} valor={formulario.destinoId} desabilitado={formulario.travado} onChange={(valor) => setFormulario({ ...formulario, destinoId: valor })} />
+                {contaEscolhida && <p className="rounded-xl bg-slate-50 p-3 text-sm">Origem agora {dinheiro(contaEscolhida.saldo_atual)}<br />Depois: {dinheiro(saldoPosterior.toFixed(2))}</p>}
+                {destinoEscolhido && <p className="rounded-xl bg-slate-50 p-3 text-sm">Destino agora {dinheiro(destinoEscolhido.saldo_atual)}<br />Depois: {dinheiro(destinoPosterior.toFixed(2))}</p>}
+              </>
+            )}
+            <label className="block text-sm sm:col-span-2">Observações<textarea value={formulario.observacoes} onChange={(evento) => setFormulario({ ...formulario, observacoes: evento.target.value })} rows={2} className={`${seletor} mt-1`} /></label>
+            {formulario.tipo !== "transferencia" && (
+              <label className="block rounded-xl border border-dashed border-slate-300 p-3 text-sm text-slate-600 sm:col-span-2">Anexar comprovante · PDF, JPG ou PNG
+                <input type="file" accept="application/pdf,image/jpeg,image/png" multiple className="mt-2 block w-full text-sm" onChange={(evento) => void lerArquivos(evento.target.files, formulario.comprovantes, (anexos) => setFormulario({ ...formulario, comprovantes: anexos }))} />
+              </label>
+            )}
+          </div>
+          {formulario.travado && <p className="mt-3 rounded-xl bg-slate-50 px-3 py-2 text-sm text-slate-600">Valor, conta e datas de um lançamento realizado permanecem. A correção do dinheiro é feita pelo estorno.</p>}
+          <p className={`mt-3 rounded-xl px-3 py-2 text-sm ${negativo ? "bg-amber-50 text-amber-900" : "text-slate-600"}`}>{textoSaldo}</p>
+          {erro && <p className="mt-2 text-sm text-rose-700">{erro}</p>}
+          <footer className="sticky bottom-0 mt-3 flex justify-end gap-2 border-t border-slate-200 bg-white py-3">
+            <button type="button" className="rounded-xl border border-slate-300 px-4 py-2.5 text-sm font-semibold" onClick={() => setFormulario(null)}>Cancelar</button>
+            <button type="button" disabled={salvando} className={`rounded-xl px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-60 ${formulario.tipo === "receita" ? "bg-emerald-600" : formulario.tipo === "despesa" ? "bg-rose-600" : "bg-blue-700"}`} onClick={() => void salvar(formulario.confirmarNegativo || negativo)}>{negativo ? "Confirmar saldo negativo" : "Salvar"}</button>
+          </footer>
+        </Janela>
+      )}
+
+      {detalhe && (
+        <Janela titulo={detalhe.descricao} onFechar={() => setDetalhe(null)} estreita>
+          <p className="text-sm text-slate-500">Lançamento nº {detalhe.numero}</p>
+          <p className="mt-2 text-2xl font-bold">{dinheiro(detalhe.valor)} · {detalhe.situacao}</p>
+          <p className="mt-2 text-sm">{detalhe.tipo_rotulo} · {detalhe.conta}{detalhe.instituicao ? ` · ${detalhe.instituicao}` : ""}{detalhe.conta_destino ? ` → ${detalhe.conta_destino}${detalhe.instituicao_destino ? ` · ${detalhe.instituicao_destino}` : ""}` : ""}</p>
+          <p className="text-sm">{detalhe.categoria || "Sem categoria"}{detalhe.subcategoria ? ` · ${detalhe.subcategoria}` : ""}</p>
+          <p className="text-sm">Competência {formatar(detalhe.data_competencia)} · Vencimento {formatar(detalhe.data_vencimento)} · Efetiva {formatar(detalhe.data_pagamento)}</p>
+          {detalhe.forma_rotulo && <p className="text-sm">{detalhe.forma_rotulo}</p>}
+          {detalhe.observacoes && <p className="text-sm">{detalhe.observacoes}</p>}
+          {detalhe.tipo === "transferencia" && <p className="mt-2 text-sm">Efeito: sai de {detalhe.conta} e entra em {detalhe.conta_destino}. Fora do resultado.</p>}
+          <p className="mt-2 text-xs text-slate-500">Incluído por {detalhe.usuario || "usuário"} em {formatarHora(detalhe.criado_em)}</p>
+          <ul className="mt-3 space-y-1 text-sm">{detalhe.comprovantes?.map((anexo) => <li key={anexo.id}><button type="button" className="font-semibold text-emerald-700" onClick={() => void baixar(anexo.id, anexo.nome, true)}>Ver {anexo.nome}</button> · <button type="button" className="font-semibold text-emerald-700" onClick={() => void baixar(anexo.id, anexo.nome, false)}>Baixar</button></li>)}</ul>
+          <h3 className="mt-4 text-sm font-semibold">Histórico</h3>
+          <ul className="mt-1 space-y-1 text-sm text-slate-600">{detalhe.historico?.map((evento, indice) => <li key={indice}>{rotuloAcao(evento.acao)} · {formatarHora(evento.quando)} · {evento.usuario}</li>)}{detalhe.estornos?.map((evento, indice) => <li key={`e${indice}`}>Estorno em {formatar(evento.data_efetiva)} · {evento.motivo} · efeito {dinheiro(evento.efeito_origem)}{evento.efeito_destino !== "0.00" ? ` e ${dinheiro(evento.efeito_destino)}` : ""}</li>)}</ul>
+          <footer className="sticky bottom-0 mt-3 flex justify-end bg-white py-3"><button type="button" className="rounded-xl border border-slate-300 px-4 py-2.5 text-sm font-semibold" onClick={() => setDetalhe(null)}>Fechar</button></footer>
+        </Janela>
+      )}
+
+      {confirmando && (
+        <Janela titulo={confirmando.item.tipo === "receita" ? "Confirmar recebimento" : confirmando.item.tipo === "despesa" ? "Confirmar pagamento" : "Confirmar realização"} onFechar={() => setConfirmando(null)} estreita>
+          <p className="font-semibold">{confirmando.item.descricao}</p>
+          <p className="mt-2 text-sm">Valor previsto {dinheiro(confirmando.item.valor)}. Nesta etapa a baixa é integral: o valor realizado permanece igual ao previsto e o histórico do valor original é preservado.</p>
+          <div className="mt-3 grid gap-3 sm:grid-cols-2">
+            <Campo rotulo="Data efetiva"><input type="date" aria-label="Data da confirmação" value={confirmando.data} onChange={(evento) => setConfirmando({ ...confirmando, data: evento.target.value })} className={seletor} /></Campo>
+            <Campo rotulo="Valor efetivo"><input aria-label="Valor efetivo" value={dinheiro(confirmando.item.valor)} readOnly className={seletor} /></Campo>
+            {confirmando.item.tipo === "transferencia" ? (
+              <p className="text-sm sm:col-span-2">{confirmando.item.conta} → {confirmando.item.conta_destino}. A transferência só altera os saldos nesta confirmação.</p>
+            ) : (
+              <>
+                <SeletorConta rotulo="Conta bancária" contas={resumo.contas} valor={confirmando.contaId} onChange={(valor) => setConfirmando({ ...confirmando, contaId: valor })} />
+                <Campo rotulo={confirmando.item.tipo === "receita" ? "Forma de recebimento" : "Forma de pagamento"}>
+                  <select aria-label="Forma da confirmação" value={confirmando.forma} onChange={(evento) => setConfirmando({ ...confirmando, forma: evento.target.value })} className={seletor}>
+                    <option value="pix">Pix</option><option value="dinheiro">Dinheiro</option><option value="debito">Débito</option><option value="boleto">Boleto</option><option value="outro">Outro</option>
+                  </select>
+                </Campo>
+              </>
+            )}
+            <label className="block text-sm sm:col-span-2">Observações<textarea aria-label="Observações da confirmação" value={confirmando.observacoes} onChange={(evento) => setConfirmando({ ...confirmando, observacoes: evento.target.value })} rows={2} className={`${seletor} mt-1`} /></label>
+            {confirmando.item.tipo !== "transferencia" && (
+              <label className="block rounded-xl border border-dashed border-slate-300 p-3 text-sm text-slate-600 sm:col-span-2">Comprovante opcional · PDF, JPG ou PNG
+                <input type="file" aria-label="Comprovante da confirmação" accept="application/pdf,image/jpeg,image/png" className="mt-2 block w-full text-sm" onChange={(evento) => void lerArquivos(evento.target.files, confirmando.comprovantes, (anexos) => setConfirmando({ ...confirmando, comprovantes: anexos }))} />
+              </label>
+            )}
+          </div>
+          {erro && <p className="mt-2 text-sm text-rose-700">{erro}</p>}
+          <footer className="sticky bottom-0 mt-3 flex justify-end gap-2 border-t border-slate-200 bg-white py-3">
+            <button type="button" className="rounded-xl border border-slate-300 px-4 py-2.5 text-sm font-semibold" onClick={() => setConfirmando(null)}>Cancelar</button>
+            <button type="button" disabled={salvando} className="rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-60" onClick={() => void acao(`/financeiro/lancamentos/${confirmando.item.id}/confirmar/`, { data_efetiva: confirmando.data, valor_efetivo: confirmando.item.valor, conta_id: confirmando.contaId || undefined, forma: confirmando.item.tipo === "transferencia" ? undefined : confirmando.forma, observacoes: confirmando.observacoes, comprovantes: confirmando.comprovantes, confirmar_negativo: confirmando.confirmarNegativo }, () => setConfirmando(null))}>{confirmando.confirmarNegativo ? "Confirmar mesmo assim" : "Confirmar"}</button>
+          </footer>
+        </Janela>
+      )}
+
+      {estornando && (
+        <Janela titulo={estornando.tipo === "transferencia" ? "Estornar transferência" : "Estornar lançamento"} onFechar={() => setEstornando(null)} estreita>
+          <p className="text-sm">{estornando.descricao} · {dinheiro(estornando.valor)}. O lançamento original permanece e a obrigação volta a ficar em aberto. Não é criado outro lançamento.</p>
+          {estornando.tipo === "transferencia" && <p className="mt-2 text-sm">As duas contas são revertidas juntas.</p>}
+          <Campo rotulo="Data efetiva do estorno"><input type="date" value={dataEstorno} onChange={(evento) => setDataEstorno(evento.target.value)} className={seletor} /></Campo>
+          <Campo rotulo="Motivo"><textarea aria-label="Motivo do estorno" value={motivo} onChange={(evento) => setMotivo(evento.target.value)} rows={2} className={`${seletor} mt-1`} /></Campo>
+          <p className="mt-2 text-sm text-slate-600">O valor sai dos indicadores realizados e volta para os previstos em aberto, se o vencimento estiver no período.</p>
+          {erro && <p className="mt-2 text-sm text-rose-700">{erro}</p>}
+          <footer className="sticky bottom-0 mt-3 flex justify-end gap-2 bg-white py-3">
+            <button type="button" className="rounded-xl border border-slate-300 px-4 py-2.5 text-sm font-semibold" onClick={() => setEstornando(null)}>Cancelar</button>
+            <button type="button" disabled={salvando || !motivo.trim()} className="rounded-xl bg-red-600 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-60" onClick={() => void acao(`/financeiro/lancamentos/${estornando.id}/estornar/`, { motivo, data_efetiva: dataEstorno }, () => setEstornando(null))}>Confirmar estorno</button>
+          </footer>
+        </Janela>
+      )}
+    </div>
+  );
+}
+
+const seletor = "mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm font-normal text-slate-900 disabled:bg-slate-100";
+
+function Campo({ rotulo, children }: { rotulo: string; children: ReactNode }) {
+  return <label className="block text-xs font-medium text-slate-600">{rotulo}{children}</label>;
+}
+
+function SeletorConta({ rotulo, contas, valor, onChange, desabilitado = false }: { rotulo: string; contas: ContaOpcao[]; valor: string; onChange: (valor: string) => void; desabilitado?: boolean }) {
+  const [aberto, setAberto] = useState(false);
+  const escolhida = contas.find((conta) => String(conta.id) === valor);
+  return (
+    <div className="text-xs font-medium text-slate-600">
+      {rotulo}
+      <button type="button" aria-label={rotulo} disabled={desabilitado} className="mt-1 flex w-full items-center gap-2 rounded-xl border border-slate-300 px-3 py-2 text-left text-sm font-normal text-slate-900 disabled:bg-slate-100" onClick={() => setAberto((item) => !item)}>
+        {escolhida ? <MarcaInstituicao codigo={escolhida.instituicao_codigo} nome={escolhida.instituicao || escolhida.nome} /> : null}
+        <span className="min-w-0 flex-1 truncate">{escolhida ? `${escolhida.nome}${escolhida.instituicao ? ` · ${escolhida.instituicao}` : ""}` : "Escolha a conta"}</span>
+        <ChevronDown className="h-4 w-4" />
+      </button>
+      {aberto && !desabilitado && (
+        <div className="mt-1 max-h-52 overflow-y-auto rounded-xl border border-slate-200 bg-white shadow-xl">
+          {contas.map((conta) => (
+            <button key={conta.id} type="button" className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm hover:bg-slate-50" onClick={() => { onChange(String(conta.id)); setAberto(false); }}>
+              <MarcaInstituicao codigo={conta.instituicao_codigo} nome={conta.instituicao || conta.nome} />
+              <span><b>{conta.nome}</b><br /><span className="text-xs text-slate-500">{conta.instituicao || "Sem instituição"}</span></span>
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function MenuAcoes({ item, aberto, onAbrir, onDetalhe, onEditar, onConfirmar, onDuplicar, onCancelar, onEstornar }: {
+  item: LancamentoLinha; aberto: boolean; onAbrir: () => void; onDetalhe: () => void; onEditar: () => void;
+  onConfirmar: () => void; onDuplicar: () => void; onCancelar: () => void; onEstornar: () => void;
+}) {
+  return (
+    <div className="relative" onClick={(evento) => evento.stopPropagation()}>
+      <button type="button" aria-label={`Ações de ${item.descricao}`} className="rounded-lg p-1 hover:bg-slate-100" onClick={onAbrir}><MoreVertical className="h-4 w-4" /></button>
+      {aberto && (
+        <div className="absolute right-0 z-20 w-60 rounded-xl border border-slate-200 bg-white py-1 text-sm shadow-xl">
+          <button type="button" className="block w-full px-3 py-2 text-left hover:bg-slate-50" onClick={onDetalhe}>Visualizar detalhes</button>
+          {item.status !== "cancelado" && <button type="button" className="block w-full px-3 py-2 text-left hover:bg-slate-50" onClick={onEditar}>Editar</button>}
+          {item.status === "previsto" && <button type="button" className="block w-full px-3 py-2 text-left hover:bg-slate-50" onClick={onConfirmar}>{item.tipo === "receita" ? "Confirmar recebimento" : item.tipo === "despesa" ? "Confirmar pagamento" : "Confirmar realização"}</button>}
+          <button type="button" className="block w-full px-3 py-2 text-left hover:bg-slate-50" onClick={onDuplicar}>Duplicar como novo lançamento</button>
+          {item.status === "previsto" && <button type="button" className="block w-full px-3 py-2 text-left hover:bg-slate-50" onClick={onCancelar}>Cancelar</button>}
+          {item.status === "realizado" && <button type="button" className="block w-full px-3 py-2 text-left text-rose-700 hover:bg-rose-50" onClick={onEstornar}>Estornar lançamento</button>}
+          <button type="button" className="block w-full px-3 py-2 text-left hover:bg-slate-50" onClick={onDetalhe}>Consultar histórico</button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function Janela({ titulo, onFechar, children, estreita = false }: { titulo: string; onFechar: () => void; children: ReactNode; estreita?: boolean }) {
+  return (
+    <div className="fixed inset-0 z-[70] flex items-end justify-center bg-slate-900/50 sm:items-center sm:p-4">
+      <div role="dialog" aria-modal="true" aria-label={titulo} className={`flex max-h-[92vh] w-full flex-col overflow-hidden rounded-t-3xl bg-white shadow-2xl sm:rounded-3xl ${estreita ? "sm:max-w-xl" : "sm:max-w-3xl"}`}>
+        <div className="flex shrink-0 items-center justify-between px-4 pt-4 sm:px-5 sm:pt-5"><h2 className="text-lg font-bold">{titulo}</h2><button type="button" aria-label="Fechar" className="rounded-full p-2 hover:bg-slate-100" onClick={onFechar}><X className="h-5 w-5" /></button></div>
+        <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3 sm:px-5">{children}</div>
+      </div>
+    </div>
+  );
+}
+
+function prepararEdicao(item: LancamentoLinha, definir: (valor: Formulario) => void, fecharMenu: (valor: number | null) => void) {
+  fecharMenu(null);
+  definir({
+    tipo: item.tipo as Formulario["tipo"], id: item.id, chave: "", descricao: item.descricao, valor: dinheiro(item.valor),
+    competencia: item.data_competencia, vencimento: item.data_vencimento, efetiva: item.data_pagamento,
+    situacao: item.tipo === "transferencia" ? (item.status === "realizado" ? "realizada" : "programada") : item.status === "realizado" ? (item.tipo === "receita" ? "recebido" : "pago") : "previsto",
+    contaId: item.conta_id ? String(item.conta_id) : "", destinoId: item.conta_destino_id ? String(item.conta_destino_id) : "",
+    categoriaId: item.categoria_id ? String(item.categoria_id) : "", subcategoriaId: item.subcategoria_id ? String(item.subcategoria_id) : "",
+    forma: item.forma || "pix", observacoes: item.observacoes || "", confirmarNegativo: false,
+    travado: item.status === "realizado", comprovantes: [],
+  });
+}
+
+function abrirConfirmacao(item: LancamentoLinha, definir: (valor: Baixa) => void, fecharMenu: (valor: number | null) => void) {
+  fecharMenu(null);
+  definir({
+    item, data: hoje(), contaId: item.conta_id ? String(item.conta_id) : "", forma: item.forma || "pix",
+    observacoes: item.observacoes || "", comprovantes: [], confirmarNegativo: false,
+  });
+}
+
+function Selo({ item, situacao = false }: { item: LancamentoLinha; situacao?: boolean }) {
+  const classe = item.tipo === "receita" ? "bg-emerald-100 text-emerald-800" : item.tipo === "despesa" ? "bg-rose-100 text-rose-800" : "bg-blue-100 text-blue-800";
+  return <span className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${classe}`}>{situacao ? item.situacao : item.tipo_rotulo}</span>;
+}
+function corValor(tipo: string) { return tipo === "receita" ? "text-emerald-700" : tipo === "despesa" ? "text-rose-700" : "text-blue-700"; }
+function fundoTipo(tipo: string) { return tipo === "receita" ? "bg-emerald-600" : tipo === "despesa" ? "bg-rose-600" : "bg-blue-700"; }
+function datas(item: LancamentoLinha) { return <span>Comp. {formatar(item.data_competencia)}<br />Venc. {formatar(item.data_vencimento)}<br />{item.data_pagamento ? formatar(item.data_pagamento) : "Sem realização"}</span>; }
+function dataPrincipal(item: LancamentoLinha) { return formatar(item.data_pagamento || item.data_vencimento); }
+function formatar(valor?: string) { if (!valor) return "—"; const [ano, mes, dia] = valor.slice(0, 10).split("-"); return dia && mes && ano ? `${dia}/${mes}/${ano}` : "—"; }
+function formatarHora(valor?: string) { if (!valor) return "—"; return `${formatar(valor)} ${valor.slice(11, 16)}`; }
+function dinheiro(valor?: string) { const numero = Number(String(valor || "0").replace(",", ".")); return numero.toLocaleString("pt-BR", { style: "currency", currency: "BRL" }); }
+function rotuloAcao(acao: string) { return ({ criada: "Inclusão", alterada: "Alteração", confirmada: "Confirmação", cancelada: "Cancelamento", estornada: "Estorno", duplicada: "Duplicação" } as Record<string, string>)[acao] || acao; }
+function ContaResumo({ item }: { item: LancamentoLinha }) {
+  return <span className="inline-flex items-center gap-2"><MarcaInstituicao codigo={item.instituicao_codigo} nome={item.instituicao || item.conta} />{item.conta}{item.conta_destino ? ` → ${item.conta_destino}` : ""}</span>;
+}

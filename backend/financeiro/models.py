@@ -160,12 +160,77 @@ class Lancamento(LojaIsolationMixin, models.Model):
     conta_destino = models.ForeignKey(
         Conta, null=True, blank=True, on_delete=models.PROTECT, related_name="entradas_transferencia",
     )
+    forma = models.CharField(max_length=20, blank=True, default="")
+    observacoes = models.TextField(blank=True, default="")
+    chave_idempotencia = models.CharField(max_length=64, blank=True, default="")
+    valor_desconto = models.DecimalField(max_digits=14, decimal_places=2, default=0)
+    valor_juros = models.DecimalField(max_digits=14, decimal_places=2, default=0)
+    valor_multa = models.DecimalField(max_digits=14, decimal_places=2, default=0)
     usuario_id = models.IntegerField(null=True, blank=True)
+    criado_em = models.DateTimeField(auto_now_add=True)
+    atualizado_em = models.DateTimeField(auto_now=True)
     objects = LojaIsolationManager()
 
     class Meta:
         db_table = "financeiro_lancamento"
-        ordering = ["data_vencimento", "id"]
+        ordering = ["-data_vencimento", "-id"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["loja_id", "chave_idempotencia"],
+                condition=~models.Q(chave_idempotencia=""),
+                name="financeiro_lancamento_idempotente",
+            ),
+        ]
+
+
+class Estorno(LojaIsolationMixin, models.Model):
+    """Reabre a obrigação original. Não cria outra receita, despesa ou transferência."""
+
+    lancamento = models.ForeignKey(Lancamento, on_delete=models.PROTECT, related_name="estornos")
+    motivo = models.TextField()
+    data_efetiva = models.DateField()
+    efeito_origem = models.DecimalField(max_digits=14, decimal_places=2, default=0)
+    efeito_destino = models.DecimalField(max_digits=14, decimal_places=2, default=0)
+    usuario_id = models.IntegerField(null=True, blank=True)
+    criado_em = models.DateTimeField(auto_now_add=True)
+    objects = LojaIsolationManager()
+
+    class Meta:
+        db_table = "financeiro_estorno"
+        ordering = ["-criado_em", "-id"]
+
+
+class AuditoriaLancamento(LojaIsolationMixin, models.Model):
+    lancamento = models.ForeignKey(
+        Lancamento, null=True, blank=True, on_delete=models.SET_NULL, related_name="auditorias",
+    )
+    lancamento_numero = models.IntegerField(null=True, blank=True)
+    descricao = models.CharField(max_length=200, blank=True, default="")
+    acao = models.CharField(max_length=40)
+    antes = models.JSONField(default=dict, blank=True)
+    depois = models.JSONField(default=dict, blank=True)
+    usuario_id = models.IntegerField(null=True, blank=True)
+    criado_em = models.DateTimeField(auto_now_add=True)
+    objects = LojaIsolationManager()
+
+    class Meta:
+        db_table = "financeiro_auditoria_lancamento"
+        ordering = ["-criado_em", "-id"]
+
+
+class Comprovante(LojaIsolationMixin, models.Model):
+    lancamento = models.ForeignKey(Lancamento, on_delete=models.CASCADE, related_name="comprovantes")
+    nome = models.CharField(max_length=180)
+    tipo = models.CharField(max_length=40)
+    conteudo = models.BinaryField()
+    tamanho = models.PositiveIntegerField()
+    usuario_id = models.IntegerField(null=True, blank=True)
+    criado_em = models.DateTimeField(auto_now_add=True)
+    objects = LojaIsolationManager()
+
+    class Meta:
+        db_table = "financeiro_comprovante"
+        ordering = ["id"]
 
 
 class PermissaoUsuario(LojaIsolationMixin, models.Model):

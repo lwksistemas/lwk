@@ -167,12 +167,14 @@ def _dict_conta(conta: Conta) -> dict:
         "instituicao": conta.instituicao,
         "tipo": conta.tipo,
         "saldo_inicial": conta.saldo_inicial,
+        "data_saldo": conta.data_saldo,
         "ativa": conta.ativa,
         "considerar_disponivel": conta.considerar_disponivel,
     }
 
 
 def _saldos() -> tuple[dict[int, Decimal], dict[int, Decimal]]:
+    contas = list(Conta.objects.all())
     lancamentos = [
         {
             "tipo": item.tipo,
@@ -185,7 +187,7 @@ def _saldos() -> tuple[dict[int, Decimal], dict[int, Decimal]]:
         }
         for item in Lancamento.objects.all()
     ]
-    return _partes(lancamentos)
+    return _partes(lancamentos, {conta.id: conta.data_saldo for conta in contas})
 
 
 def apresentar(conta: Conta, saldo: Decimal, movimentos: int, auditoria: list | None = None) -> dict:
@@ -329,7 +331,9 @@ def extrato(conta: Conta) -> dict:
             "status": item.status,
             "sentido": sentido,
             "valor": f"{dinheiro(item.valor_pago or item.valor):f}",
-            "entra_no_saldo": item.status == "realizado" and item.data_pagamento is not None,
+            "entra_no_saldo": item.status == "realizado" and item.data_pagamento is not None and (
+                conta.data_saldo is None or item.data_pagamento >= conta.data_saldo
+            ),
         })
     return {
         "conta_id": conta.id,

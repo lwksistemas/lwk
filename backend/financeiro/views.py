@@ -1,5 +1,7 @@
 from datetime import date, datetime
+from io import BytesIO
 
+from django.http import FileResponse
 from rest_framework import status
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
@@ -36,7 +38,20 @@ from .conta_service import (
 )
 from .eu_service import montar_eu
 from .instituicoes import INSTITUICOES
-from .models import Categoria, Conta, Lancamento
+from .lancamento_service import (
+    LancamentoInvalido,
+    LancamentoProtegido,
+    atualizar as atualizar_lancamento,
+    cancelar,
+    confirmar,
+    criar as criar_lancamento,
+    detalhar,
+    duplicar,
+    estornar,
+    listar as listar_lancamentos,
+    previsao,
+)
+from .models import Categoria, Comprovante, Conta, Lancamento
 from .painel_service import _partes, montar_painel, saldo_calculado
 from .permissao import loja_e_financeira, pode
 from .sessao_service import encerrar_outras, encerrar_sessao, listar_sessoes
@@ -173,6 +188,7 @@ class PainelView(APIView):
                 "instituicao": conta.instituicao,
                 "tipo": conta.tipo,
                 "saldo_inicial": conta.saldo_inicial,
+                "data_saldo": conta.data_saldo,
                 "ativa": conta.ativa,
                 "considerar_disponivel": conta.considerar_disponivel,
             }
@@ -455,3 +471,147 @@ class CategoriasImportarView(APIView):
         except CategoriaInvalida as exc:
             return Response(exc.erros, status=400)
         return Response(resumo)
+
+
+def _tratar_lancamento(funcao):
+    try:
+        return funcao()
+    except LancamentoInvalido as exc:
+        return Response(exc.erros, status=400)
+    except LancamentoProtegido as exc:
+        return Response(exc.detalhe, status=exc.codigo)
+
+
+class LancamentosView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        _, erro = _acesso(request, ("ver_painel", "ver_lancamentos", "configurar", "lancar"))
+        if erro is not None:
+            return erro
+        return Response(listar_lancamentos(date.today(), request.query_params))
+
+    def post(self, request):
+        _, erro = _acesso(request, ("lancar",))
+        if erro is not None:
+            return erro
+
+        def gravar():
+            item, repetido = criar_lancamento(request.data, date.today(), request.user.id)
+            corpo = detalhar(item)
+            corpo["repetida"] = repetido
+            return Response(corpo, status=200 if repetido else 201)
+
+        return _tratar_lancamento(gravar)
+
+
+class LancamentoPrevisaoView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        _, erro = _acesso(request, ("lancar",))
+        if erro is not None:
+            return erro
+        return _tratar_lancamento(lambda: Response(previsao(request.data, date.today())))
+
+
+class LancamentoView(GetObjectMixin, APIView):
+    permission_classes = [IsAuthenticated]
+    model_class = Lancamento
+    not_found_message = "Lançamento não encontrado."
+
+    def get(self, request, pk):
+        _, erro = _acesso(request, ("ver_painel", "ver_lancamentos", "configurar", "lancar"))
+        if erro is not None:
+            return erro
+        item, bloqueio = self.object_or_404(pk)
+        if bloqueio is not None:
+            return bloqueio
+        return Response(detalhar(item))
+
+    def patch(self, request, pk):
+        _, erro = _acesso(request, ("lancar",))
+        if erro is not None:
+            return erro
+        item, bloqueio = self.object_or_404(pk)
+        if bloqueio is not None:
+            return bloqueio
+        return _tratar_lancamento(lambda: Response(detalhar(atualizar_lancamento(item, request.data, date.today(), request.user.id))))
+
+
+class LancamentoConfirmarView(GetObjectMixin, APIView):
+    permission_classes = [IsAuthenticated]
+    model_class = Lancamento
+    not_found_message = "Lançamento não encontrado."
+
+    def post(self, request, pk):
+        _, erro = _acesso(request, ("lancar",))
+        if erro is not None:
+            return erro
+        item, bloqueio = self.object_or_404(pk)
+        if bloqueio is not None:
+            return bloqueio
+        return _tratar_lancamento(lambda: Response(detalhar(confirmar(item, request.data, date.today(), request.user.id))))
+
+
+class LancamentoCancelarView(GetObjectMixin, APIView):
+    permission_classes = [IsAuthenticated]
+    model_class = Lancamento
+    not_found_message = "Lançamento não encontrado."
+
+    def post(self, request, pk):
+        _, erro = _acesso(request, ("lancar",))
+        if erro is not None:
+            return erro
+        item, bloqueio = self.object_or_404(pk)
+        if bloqueio is not None:
+            return bloqueio
+        return _tratar_lancamento(lambda: Response(detalhar(cancelar(item, request.user.id))))
+
+
+class LancamentoEstornarView(GetObjectMixin, APIView):
+    permission_classes = [IsAuthenticated]
+    model_class = Lancamento
+    not_found_message = "Lançamento não encontrado."
+
+    def post(self, request, pk):
+        _, erro = _acesso(request, ("lancar",))
+        if erro is not None:
+            return erro
+        item, bloqueio = self.object_or_404(pk)
+        if bloqueio is not None:
+            return bloqueio
+        return _tratar_lancamento(lambda: Response(detalhar(estornar(item, request.data, date.today(), request.user.id))))
+
+
+class LancamentoDuplicarView(GetObjectMixin, APIView):
+    permission_classes = [IsAuthenticated]
+    model_class = Lancamento
+    not_found_message = "Lançamento não encontrado."
+
+    def post(self, request, pk):
+        _, erro = _acesso(request, ("lancar",))
+        if erro is not None:
+            return erro
+        item, bloqueio = self.object_or_404(pk)
+        if bloqueio is not None:
+            return bloqueio
+        return _tratar_lancamento(lambda: Response(detalhar(duplicar(item, date.today(), request.user.id)), status=201))
+
+
+class ComprovanteView(GetObjectMixin, APIView):
+    permission_classes = [IsAuthenticated]
+    model_class = Comprovante
+    not_found_message = "Comprovante não encontrado."
+
+    def get(self, request, pk):
+        _, erro = _acesso(request, ("ver_painel", "ver_lancamentos", "configurar", "lancar"))
+        if erro is not None:
+            return erro
+        anexo, bloqueio = self.object_or_404(pk)
+        if bloqueio is not None:
+            return bloqueio
+        baixar = request.query_params.get("baixar") == "1"
+        resposta = FileResponse(BytesIO(bytes(anexo.conteudo)), content_type=anexo.tipo, as_attachment=baixar, filename=anexo.nome)
+        resposta["Cache-Control"] = "private, no-store"
+        return resposta

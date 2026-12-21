@@ -35,7 +35,7 @@ const ICONE_VISUAL: Record<string, LucideIcon> = {
   folha: Users, fornecedor: Truck,
 };
 
-function IconeCategoria({ id, className = "h-4 w-4" }: { id: string; className?: string }) {
+export function IconeCategoria({ id, className = "h-4 w-4" }: { id: string; className?: string }) {
   const Icone = ICONE_VISUAL[id] || FileText;
   return <Icone className={className} />;
 }

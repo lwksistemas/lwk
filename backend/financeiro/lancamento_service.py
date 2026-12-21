@@ -1,0 +1,688 @@
+"""Lançamentos e transferências. Só o realizado muda saldo. Transferência não é receita nem despesa.
+
+O saldo inicial é a abertura da data de referência. Movimento anterior fica no histórico.
+O estorno reabre a obrigação original e não cria outro lançamento.
+"""
+from __future__ import annotations
+
+import base64
+import binascii
+from datetime import date, datetime
+
+from django.db import IntegrityError, transaction
+from django.utils import timezone
+
+from .conta_service import _saldos
+from .models import AuditoriaLancamento, Categoria, Comprovante, Conta, Estorno, Lancamento
+from .painel_service import _afeta_saldo, dinheiro, intervalo_periodo, saldo_calculado
+
+FORMAS = {
+    "pix": "Pix",
+    "dinheiro": "Dinheiro",
+    "debito": "Débito",
+    "boleto": "Boleto",
+    "transferencia": "Transferência",
+    "outro": "Outro",
+}
+TIPOS_ANEXO = {"application/pdf", "image/jpeg", "image/png"}
+LIMITE_ANEXO = 5_000_000
+
+
+class LancamentoInvalido(Exception):
+    def __init__(self, erros: dict):
+        self.erros = erros
+
+
+class LancamentoProtegido(Exception):
+    def __init__(self, detalhe: dict, codigo: int = 409):
+        self.detalhe = detalhe
+        self.codigo = codigo
+
+
+def _data(valor, campo: str) -> date:
+    try:
+        return date.fromisoformat(str(valor or "")[:10])
+    except ValueError as exc:
+        raise LancamentoInvalido({campo: "Informe uma data válida."}) from exc
+
+
+def _valor(valor) -> "object":
+    texto = str(valor or "").strip().replace("R$", "").replace(" ", "")
+    if "," in texto:
+        texto = texto.replace(".", "").replace(",", ".")
+    try:
+        numero = dinheiro(texto)
+    except Exception as exc:
+        raise LancamentoInvalido({"valor": "Informe um valor maior que zero."}) from exc
+    if numero <= 0:
+        raise LancamentoInvalido({"valor": "Informe um valor maior que zero."})
+    return numero
+
+
+def _conta_elegivel(conta_id, campo: str) -> Conta:
+    conta = Conta.objects.filter(pk=conta_id).exclude(tipo=Conta.CARTAO).first()
+    if conta is None:
+        raise LancamentoInvalido({campo: "Escolha uma conta da loja."})
+    if not conta.ativa:
+        raise LancamentoInvalido({campo: "Esta conta está inativa e não recebe lançamento novo."})
+    return conta
+
+
+def _classificacao(tipo: str, categoria_id, subcategoria_id):
+    if tipo == Lancamento.TRANSFERENCIA:
+        if categoria_id or subcategoria_id:
+            raise LancamentoInvalido({"categoria": "Transferência não usa categoria."})
+        return None, None, ""
+    categoria = None
+    sub = None
+    if subcategoria_id and not categoria_id:
+        sub = Categoria.objects.filter(pk=subcategoria_id, pai__isnull=False).select_related("pai").first()
+        if sub is None:
+            raise LancamentoInvalido({"subcategoria": "Escolha uma subcategoria da loja."})
+        categoria = sub.pai
+    elif categoria_id:
+        categoria = Categoria.objects.filter(pk=categoria_id, pai__isnull=True).first()
+        if categoria is None:
+            raise LancamentoInvalido({"categoria": "Escolha uma categoria principal."})
+        if subcategoria_id:
+            sub = Categoria.objects.filter(pk=subcategoria_id, pai=categoria).first()
+            if sub is None:
+                raise LancamentoInvalido({"subcategoria": "A subcategoria precisa pertencer à categoria escolhida."})
+    for item, campo in ((categoria, "categoria"), (sub, "subcategoria")):
+        if item is None:
+            continue
+        if not item.ativa or (item.pai_id and not item.pai.ativa):
+            raise LancamentoInvalido({campo: "Categoria inativa não recebe lançamento novo."})
+        if item.tipo != tipo:
+            raise LancamentoInvalido({campo: "A categoria precisa ser do mesmo tipo do lançamento."})
+    nome = ""
+    if categoria is not None:
+        nome = categoria.nome
+        if sub is not None:
+            nome = f"{categoria.nome} · {sub.nome}"
+    return categoria, sub, nome
+
+
+def _situacao(tipo: str, valor) -> str:
+    texto = str(valor or "").strip().lower()
+    if tipo == Lancamento.TRANSFERENCIA:
+        if texto in {"programada", "previsto"}:
+            return Lancamento.PREVISTO
+        if texto in {"realizada", "realizado"}:
+            return Lancamento.REALIZADO
+        raise LancamentoInvalido({"situacao": "A transferência é programada ou realizada."})
+    if texto in {"previsto", "prevista"}:
+        return Lancamento.PREVISTO
+    if texto in {"realizado", "recebido", "pago"}:
+        return Lancamento.REALIZADO
+    raise LancamentoInvalido({"situacao": "A situação é previsto, recebido ou pago."})
+
+
+def _foto(item: Lancamento) -> dict:
+    return {
+        "numero": item.id,
+        "tipo": item.tipo,
+        "status": item.status,
+        "descricao": item.descricao,
+        "valor": f"{dinheiro(item.valor):f}",
+        "valor_pago": f"{dinheiro(item.valor_pago):f}",
+        "data_competencia": item.data_competencia.isoformat(),
+        "data_vencimento": item.data_vencimento.isoformat(),
+        "data_pagamento": item.data_pagamento.isoformat() if item.data_pagamento else "",
+        "conta_id": item.conta_id,
+        "conta_destino_id": item.conta_destino_id,
+        "categoria_id": item.categoria_id,
+        "subcategoria_id": item.subcategoria_id,
+        "forma": item.forma,
+        "observacoes": item.observacoes,
+    }
+
+
+def _auditar(item: Lancamento, acao: str, antes: dict, depois: dict, usuario_id: int | None):
+    AuditoriaLancamento.objects.create(
+        lancamento=item,
+        lancamento_numero=item.id,
+        descricao=item.descricao,
+        acao=acao,
+        antes=antes,
+        depois=depois,
+        usuario_id=usuario_id,
+    )
+
+
+def _anexar(item: Lancamento, anexos, usuario_id: int | None):
+    if not anexos:
+        return
+    if not isinstance(anexos, list):
+        raise LancamentoInvalido({"comprovante": "Envie a lista de comprovantes."})
+    if item.comprovantes.count() + len(anexos) > 3:
+        raise LancamentoInvalido({"comprovante": "Um lançamento aceita até 3 comprovantes."})
+    for anexo in anexos:
+        if not isinstance(anexo, dict):
+            raise LancamentoInvalido({"comprovante": "Não foi possível ler o comprovante."})
+        tipo = str(anexo.get("tipo") or "")
+        if tipo not in TIPOS_ANEXO:
+            raise LancamentoInvalido({"comprovante": "O comprovante precisa ser PDF, JPG ou PNG."})
+        try:
+            conteudo = base64.b64decode(str(anexo.get("conteudo") or ""), validate=True)
+        except (binascii.Error, ValueError) as exc:
+            raise LancamentoInvalido({"comprovante": "Não foi possível ler o comprovante."}) from exc
+        if not conteudo or len(conteudo) > LIMITE_ANEXO:
+            raise LancamentoInvalido({"comprovante": "O comprovante precisa ter até 5 MB."})
+        nome = " ".join(str(anexo.get("nome") or "comprovante").split())[:180]
+        Comprovante.objects.create(
+            lancamento=item, nome=nome, tipo=tipo, conteudo=conteudo, tamanho=len(conteudo), usuario_id=usuario_id,
+        )
+
+
+def _saldo_da(conta: Conta):
+    entradas, saidas = _saldos()
+    return saldo_calculado(
+        {
+            "id": conta.id,
+            "saldo_inicial": conta.saldo_inicial,
+            "data_saldo": conta.data_saldo,
+            "tipo": conta.tipo,
+            "ativa": conta.ativa,
+            "considerar_disponivel": conta.considerar_disponivel,
+        },
+        entradas,
+        saidas,
+    )
+
+
+def _altera(conta: Conta | None, status: str, efetiva: date | None) -> bool:
+    if conta is None or status != Lancamento.REALIZADO or efetiva is None:
+        return False
+    return _afeta_saldo(efetiva, conta.data_saldo)
+
+
+def _mensagem_saldo(tipo: str, status: str, altera: bool, negativa: bool) -> str:
+    if status != Lancamento.REALIZADO:
+        if tipo == Lancamento.TRANSFERENCIA:
+            return "A transferência programada não altera os saldos até a confirmação da realização."
+        return "Este lançamento não altera o saldo enquanto estiver previsto."
+    if not altera:
+        return "A data é anterior à referência do saldo inicial. O histórico guarda o lançamento e o saldo da conta não muda."
+    if negativa:
+        return "A conta de origem ficaria negativa. A gravação precisa da confirmação explícita."
+    if tipo == Lancamento.RECEITA:
+        return "Este recebimento altera o saldo da conta."
+    if tipo == Lancamento.DESPESA:
+        return "Este pagamento altera o saldo da conta."
+    return "Esta transferência altera o saldo das duas contas."
+
+
+def _exigir_negativo(origem: Conta, valor, status: str, efetiva: date | None, confirmar: bool):
+    if not _altera(origem, status, efetiva):
+        return False
+    previsto = _saldo_da(origem) - valor
+    if previsto < 0 and not confirmar:
+        raise LancamentoProtegido({
+            "exige_confirmacao": True,
+            "saldo_atual": f"{_saldo_da(origem):f}",
+            "saldo_previsto": f"{previsto:f}",
+            "detail": "A conta de origem ficaria negativa. Confirme para continuar.",
+        })
+    return previsto < 0
+
+
+def _montar(dados, hoje: date):
+    tipo = str(dados.get("tipo") or "").strip().lower()
+    if tipo not in {Lancamento.RECEITA, Lancamento.DESPESA, Lancamento.TRANSFERENCIA}:
+        raise LancamentoInvalido({"tipo": "O lançamento é receita, despesa ou transferência."})
+    descricao = " ".join(str(dados.get("descricao") or "").split())
+    if not descricao:
+        raise LancamentoInvalido({"descricao": "Informe a descrição."})
+    valor = _valor(dados.get("valor"))
+    status = _situacao(tipo, dados.get("situacao") or dados.get("status"))
+    competencia = _data(dados.get("data_competencia") or dados.get("data") or hoje.isoformat(), "data_competencia")
+    vencimento = _data(dados.get("data_vencimento") or dados.get("data") or competencia.isoformat(), "data_vencimento")
+    efetiva = None
+    if status == Lancamento.REALIZADO:
+        efetiva = _data(dados.get("data_pagamento") or dados.get("data_efetiva") or dados.get("data"), "data_pagamento")
+        if efetiva > hoje:
+            raise LancamentoInvalido({"data_pagamento": "A data efetiva não pode ser futura."})
+    origem = _conta_elegivel(dados.get("conta_id") or dados.get("conta"), "conta_id")
+    destino = None
+    if tipo == Lancamento.TRANSFERENCIA:
+        destino = _conta_elegivel(dados.get("conta_destino_id") or dados.get("conta_destino"), "conta_destino_id")
+        if destino.id == origem.id:
+            raise LancamentoInvalido({"conta_destino_id": "A origem e o destino precisam ser contas diferentes."})
+    categoria, sub, nome = _classificacao(tipo, dados.get("categoria_id"), dados.get("subcategoria_id"))
+    forma = str(dados.get("forma") or "").strip().lower()
+    if forma and forma not in FORMAS:
+        raise LancamentoInvalido({"forma": "Escolha uma forma de pagamento conhecida."})
+    if tipo == Lancamento.TRANSFERENCIA:
+        forma = ""
+    return {
+        "tipo": tipo,
+        "descricao": descricao[:200],
+        "valor": valor,
+        "status": status,
+        "data_competencia": competencia,
+        "data_vencimento": vencimento,
+        "data_pagamento": efetiva,
+        "valor_pago": valor if status == Lancamento.REALIZADO else dinheiro(0),
+        "conta": origem,
+        "conta_destino": destino,
+        "categoria": categoria,
+        "subcategoria": sub,
+        "categoria_nome": nome,
+        "forma": forma,
+        "observacoes": str(dados.get("observacoes") or "")[:2000],
+        "anexos": dados.get("comprovantes") or [],
+        "confirmar_negativo": bool(dados.get("confirmar_negativo")),
+    }
+
+
+def _repetido(chave: str):
+    if not chave:
+        return None
+    return Lancamento.objects.filter(chave_idempotencia=chave).first()
+
+
+def criar(dados, hoje: date, usuario_id: int | None) -> tuple[Lancamento, bool]:
+    chave = str(dados.get("chave_idempotencia") or "").strip()[:64]
+    existente = _repetido(chave)
+    if existente is not None:
+        return existente, True
+    limpo = _montar(dados, hoje)
+    negativa = False
+    if limpo["tipo"] in {Lancamento.DESPESA, Lancamento.TRANSFERENCIA}:
+        negativa = _exigir_negativo(
+            limpo["conta"], limpo["valor"], limpo["status"], limpo["data_pagamento"], limpo["confirmar_negativo"],
+        )
+    try:
+        with transaction.atomic():
+            item = Lancamento.objects.create(
+                tipo=limpo["tipo"], status=limpo["status"], descricao=limpo["descricao"], valor=limpo["valor"],
+                valor_pago=limpo["valor_pago"], data_competencia=limpo["data_competencia"],
+                data_vencimento=limpo["data_vencimento"], data_pagamento=limpo["data_pagamento"],
+                categoria=limpo["categoria"], subcategoria=limpo["subcategoria"], categoria_nome=limpo["categoria_nome"],
+                conta=limpo["conta"], conta_destino=limpo["conta_destino"], forma=limpo["forma"],
+                observacoes=limpo["observacoes"], chave_idempotencia=chave, usuario_id=usuario_id,
+            )
+            _anexar(item, limpo["anexos"], usuario_id)
+            _auditar(item, "criada", {}, {**_foto(item), "saldo_negativo_confirmado": negativa}, usuario_id)
+    except IntegrityError:
+        existente = _repetido(chave)
+        if existente is not None:
+            return existente, True
+        raise
+    return item, False
+
+
+def atualizar(item: Lancamento, dados, hoje: date, usuario_id: int | None) -> Lancamento:
+    with transaction.atomic():
+        item = Lancamento.objects.select_for_update().get(pk=item.pk)
+        if item.status == Lancamento.CANCELADO:
+            raise LancamentoProtegido({"detail": "Lançamento cancelado não é editado. Duplique para fazer outro."})
+        antes = _foto(item)
+        if item.status == Lancamento.REALIZADO:
+            item.descricao = " ".join(str(dados.get("descricao") or item.descricao).split())[:200]
+            item.observacoes = str(dados.get("observacoes") if "observacoes" in dados else item.observacoes)[:2000]
+            if item.tipo != Lancamento.TRANSFERENCIA and dados.get("forma"):
+                forma = str(dados.get("forma")).strip().lower()
+                if forma not in FORMAS:
+                    raise LancamentoInvalido({"forma": "Escolha uma forma de pagamento conhecida."})
+                item.forma = forma
+            categoria, sub, nome = _classificacao(
+                item.tipo,
+                dados.get("categoria_id", item.categoria_id),
+                dados.get("subcategoria_id", item.subcategoria_id),
+            )
+            item.categoria, item.subcategoria, item.categoria_nome = categoria, sub, nome
+            _anexar(item, dados.get("comprovantes") or [], usuario_id)
+            item.save()
+            _auditar(item, "alterada", antes, _foto(item), usuario_id)
+            return item
+        limpo = _montar({**_foto(item), **dados, "tipo": item.tipo, "valor": dados.get("valor", item.valor)}, hoje)
+        if limpo["tipo"] in {Lancamento.DESPESA, Lancamento.TRANSFERENCIA}:
+            _exigir_negativo(limpo["conta"], limpo["valor"], limpo["status"], limpo["data_pagamento"], limpo["confirmar_negativo"])
+        for campo in (
+            "descricao", "valor", "status", "valor_pago", "data_competencia", "data_vencimento", "data_pagamento",
+            "categoria", "subcategoria", "categoria_nome", "conta", "conta_destino", "forma", "observacoes",
+        ):
+            setattr(item, campo, limpo[campo])
+        item.save()
+        _anexar(item, limpo["anexos"], usuario_id)
+        _auditar(item, "alterada", antes, _foto(item), usuario_id)
+        return item
+
+
+def confirmar(item: Lancamento, dados, hoje: date, usuario_id: int | None) -> Lancamento:
+    with transaction.atomic():
+        item = Lancamento.objects.select_for_update().get(pk=item.pk)
+        if item.status != Lancamento.PREVISTO:
+            raise LancamentoProtegido({"detail": "Só um lançamento previsto ou programado pode ser confirmado."})
+        antes = _foto(item)
+        efetiva = _data(dados.get("data_pagamento") or dados.get("data_efetiva") or hoje.isoformat(), "data_pagamento")
+        if efetiva > hoje:
+            raise LancamentoInvalido({"data_pagamento": "A data efetiva não pode ser futura."})
+        if item.tipo != Lancamento.TRANSFERENCIA:
+            efetivo = _valor(dados.get("valor_efetivo") if dados.get("valor_efetivo") not in (None, "") else item.valor)
+            if efetivo != dinheiro(item.valor):
+                raise LancamentoInvalido({
+                    "valor_efetivo": "Nesta etapa a baixa é integral. O valor realizado precisa ser igual ao previsto.",
+                })
+            if dados.get("conta_id"):
+                item.conta = _conta_elegivel(dados.get("conta_id"), "conta_id")
+            if dados.get("forma"):
+                forma = str(dados.get("forma")).strip().lower()
+                if forma not in FORMAS:
+                    raise LancamentoInvalido({"forma": "Escolha uma forma de pagamento conhecida."})
+                item.forma = forma
+        else:
+            _exigir_negativo(item.conta, dinheiro(item.valor), Lancamento.REALIZADO, efetiva, bool(dados.get("confirmar_negativo")))
+        if "observacoes" in dados:
+            item.observacoes = str(dados.get("observacoes") or "")[:2000]
+        item.status = Lancamento.REALIZADO
+        item.data_pagamento = efetiva
+        item.valor_pago = dinheiro(item.valor)
+        item.save()
+        _anexar(item, dados.get("comprovantes") or [], usuario_id)
+        _auditar(item, "confirmada", antes, _foto(item), usuario_id)
+        return item
+
+
+def cancelar(item: Lancamento, usuario_id: int | None) -> Lancamento:
+    with transaction.atomic():
+        item = Lancamento.objects.select_for_update().get(pk=item.pk)
+        if item.status != Lancamento.PREVISTO:
+            raise LancamentoProtegido({"detail": "Lançamento realizado não é cancelado. Use o estorno para preservar o histórico."})
+        antes = _foto(item)
+        item.status = Lancamento.CANCELADO
+        item.save(update_fields=["status", "atualizado_em"])
+        _auditar(item, "cancelada", antes, _foto(item), usuario_id)
+        return item
+
+
+def estornar(item: Lancamento, dados, hoje: date, usuario_id: int | None) -> Lancamento:
+    motivo = " ".join(str(dados.get("motivo") or "").split())
+    if not motivo:
+        raise LancamentoInvalido({"motivo": "Informe o motivo do estorno."})
+    efetiva = _data(dados.get("data_efetiva") or hoje.isoformat(), "data_efetiva")
+    if efetiva > hoje:
+        raise LancamentoInvalido({"data_efetiva": "A data do estorno não pode ser futura."})
+    with transaction.atomic():
+        item = Lancamento.objects.select_for_update().get(pk=item.pk)
+        if item.status != Lancamento.REALIZADO:
+            raise LancamentoProtegido({"detail": "Este lançamento não está realizado e não pode ser estornado de novo."})
+        antes = _foto(item)
+        valor = dinheiro(item.valor)
+        afeta_origem = bool(item.conta_id and item.data_pagamento and _afeta_saldo(item.data_pagamento, item.conta.data_saldo))
+        afeta_destino = bool(
+            item.tipo == Lancamento.TRANSFERENCIA and item.conta_destino_id and item.data_pagamento
+            and _afeta_saldo(item.data_pagamento, item.conta_destino.data_saldo)
+        )
+        if not afeta_origem:
+            efeito_origem = dinheiro(0)
+        elif item.tipo == Lancamento.RECEITA:
+            efeito_origem = -valor
+        else:
+            efeito_origem = valor
+        efeito_destino = -valor if afeta_destino else dinheiro(0)
+        Estorno.objects.create(
+            lancamento=item, motivo=motivo[:2000], data_efetiva=efetiva,
+            efeito_origem=efeito_origem, efeito_destino=efeito_destino, usuario_id=usuario_id,
+        )
+        item.status = Lancamento.PREVISTO
+        item.data_pagamento = None
+        item.valor_pago = dinheiro(0)
+        item.save(update_fields=["status", "data_pagamento", "valor_pago", "atualizado_em"])
+        _auditar(item, "estornada", antes, {**_foto(item), "motivo": motivo, "data_estorno": efetiva.isoformat(), "reabre_obrigacao": True}, usuario_id)
+        return item
+
+
+def duplicar(item: Lancamento, hoje: date, usuario_id: int | None) -> Lancamento:
+    with transaction.atomic():
+        novo = Lancamento.objects.create(
+            tipo=item.tipo, status=Lancamento.PREVISTO, descricao=item.descricao, valor=item.valor,
+            valor_pago=dinheiro(0), data_competencia=item.data_competencia, data_vencimento=item.data_vencimento,
+            categoria=item.categoria, subcategoria=item.subcategoria, categoria_nome=item.categoria_nome,
+            conta=item.conta, conta_destino=item.conta_destino, forma=item.forma, observacoes=item.observacoes,
+            usuario_id=usuario_id,
+        )
+        _auditar(novo, "duplicada", {"origem": item.id}, _foto(novo), usuario_id)
+        return novo
+
+
+def _intervalo(hoje: date, codigo: str, inicio: date | None, fim: date | None):
+    mapa = {"mes_passado": "mes_anterior", "anual": "ano_atual"}
+    if codigo == "hoje":
+        return hoje, hoje
+    return intervalo_periodo(hoje, mapa.get(codigo, codigo), inicio, fim)
+
+
+def _no_periodo(dia: date | None, inicio: date, fim: date) -> bool:
+    return bool(dia and inicio <= dia <= fim)
+
+
+def indicadores(hoje: date, codigo: str, inicio: date | None, fim: date | None) -> dict:
+    ini, fim_p = _intervalo(hoje, codigo, inicio, fim)
+    receitas = despesas = transferencias = dinheiro(0)
+    q_receitas = q_despesas = q_transferencias = 0
+    prev_receitas = prev_despesas = dinheiro(0)
+    q_prev_receitas = q_prev_despesas = 0
+    for item in Lancamento.objects.all():
+        valor = dinheiro(item.valor)
+        if item.status == Lancamento.REALIZADO and _no_periodo(item.data_pagamento, ini, fim_p):
+            if item.tipo == Lancamento.RECEITA:
+                receitas += valor
+                q_receitas += 1
+            elif item.tipo == Lancamento.DESPESA:
+                despesas += valor
+                q_despesas += 1
+            elif item.tipo == Lancamento.TRANSFERENCIA:
+                transferencias += valor
+                q_transferencias += 1
+        if item.status == Lancamento.PREVISTO and item.tipo != Lancamento.TRANSFERENCIA and _no_periodo(item.data_vencimento, ini, fim_p):
+            if item.tipo == Lancamento.RECEITA:
+                prev_receitas += valor
+                q_prev_receitas += 1
+            else:
+                prev_despesas += valor
+                q_prev_despesas += 1
+    return {
+        "inicio": ini.isoformat(),
+        "fim": fim_p.isoformat(),
+        "receitas_realizadas": {"valor": f"{receitas:f}", "quantidade": q_receitas, "base": "Data efetiva de recebimento, no período."},
+        "despesas_realizadas": {"valor": f"{despesas:f}", "quantidade": q_despesas, "base": "Data efetiva de pagamento, no período."},
+        "resultado": {"valor": f"{(receitas - despesas):f}", "base": "Receitas realizadas menos despesas realizadas."},
+        "transferencias_realizadas": {"valor": f"{transferencias:f}", "quantidade": q_transferencias, "base": "Data efetiva da transferência. Fica fora do resultado."},
+        "receitas_previstas": {"valor": f"{prev_receitas:f}", "quantidade": q_prev_receitas, "base": "Vencimento no período, ainda em aberto. Não altera o saldo."},
+        "despesas_previstas": {"valor": f"{prev_despesas:f}", "quantidade": q_prev_despesas, "base": "Vencimento no período, ainda em aberto. Não altera o saldo."},
+    }
+
+
+def _rotulo_situacao(item: Lancamento) -> str:
+    if item.tipo == Lancamento.TRANSFERENCIA:
+        return "Programada" if item.status == Lancamento.PREVISTO else "Realizada" if item.status == Lancamento.REALIZADO else "Cancelada"
+    if item.status == Lancamento.REALIZADO:
+        return "Recebido" if item.tipo == Lancamento.RECEITA else "Pago"
+    if item.status == Lancamento.CANCELADO:
+        return "Cancelado"
+    return "Previsto"
+
+
+def _linha(item: Lancamento) -> dict:
+    return {
+        "id": item.id,
+        "numero": item.id,
+        "tipo": item.tipo,
+        "tipo_rotulo": dict(Lancamento.TIPOS).get(item.tipo, item.tipo),
+        "status": item.status,
+        "situacao": _rotulo_situacao(item),
+        "descricao": item.descricao,
+        "valor": f"{dinheiro(item.valor):f}",
+        "data_competencia": item.data_competencia.isoformat(),
+        "data_vencimento": item.data_vencimento.isoformat(),
+        "data_pagamento": item.data_pagamento.isoformat() if item.data_pagamento else "",
+        "categoria_id": item.categoria_id,
+        "categoria": item.categoria.nome if item.categoria_id else "",
+        "categoria_icone": item.categoria.icone if item.categoria_id else "",
+        "categoria_cor": item.categoria.cor if item.categoria_id else "",
+        "subcategoria_id": item.subcategoria_id,
+        "subcategoria": item.subcategoria.nome if item.subcategoria_id else "",
+        "conta_id": item.conta_id,
+        "conta": item.conta.nome if item.conta_id else "",
+        "instituicao": item.conta.instituicao if item.conta_id else "",
+        "instituicao_codigo": item.conta.instituicao_codigo if item.conta_id else "",
+        "conta_destino_id": item.conta_destino_id,
+        "conta_destino": item.conta_destino.nome if item.conta_destino_id else "",
+        "instituicao_destino": item.conta_destino.instituicao if item.conta_destino_id else "",
+        "instituicao_destino_codigo": item.conta_destino.instituicao_codigo if item.conta_destino_id else "",
+        "forma": item.forma,
+        "forma_rotulo": FORMAS.get(item.forma, ""),
+        "observacoes": item.observacoes,
+        "altera_saldo": _altera(item.conta, item.status, item.data_pagamento),
+        "criado_em": item.criado_em.isoformat() if item.criado_em else "",
+    }
+
+
+def _nomes(ids: set[int]) -> dict[int, str]:
+    from django.contrib.auth.models import User
+
+    if not ids:
+        return {}
+    return {usuario.id: usuario.get_full_name() or usuario.username for usuario in User.objects.filter(id__in=ids)}
+
+
+def detalhar(item: Lancamento) -> dict:
+    linha = _linha(item)
+    auditorias = list(item.auditorias.all())
+    estornos = list(item.estornos.all())
+    nomes = _nomes({item.usuario_id, *(reg.usuario_id for reg in auditorias), *(reg.usuario_id for reg in estornos)} - {None})
+    origem = _saldo_da(item.conta) if item.conta_id else dinheiro(0)
+    destino = _saldo_da(item.conta_destino) if item.conta_destino_id else dinheiro(0)
+    linha.update({
+        "usuario": nomes.get(item.usuario_id, ""),
+        "comprovantes": [
+            {"id": anexo.id, "nome": anexo.nome, "tipo": anexo.tipo, "tamanho": anexo.tamanho}
+            for anexo in item.comprovantes.all()
+        ],
+        "historico": [
+            {
+                "acao": reg.acao,
+                "quando": reg.criado_em.isoformat(),
+                "usuario": nomes.get(reg.usuario_id, ""),
+                "antes": reg.antes,
+                "depois": reg.depois,
+            }
+            for reg in auditorias
+        ],
+        "estornos": [
+            {
+                "motivo": reg.motivo,
+                "data_efetiva": reg.data_efetiva.isoformat(),
+                "quando": reg.criado_em.isoformat(),
+                "usuario": nomes.get(reg.usuario_id, ""),
+                "efeito_origem": f"{dinheiro(reg.efeito_origem):f}",
+                "efeito_destino": f"{dinheiro(reg.efeito_destino):f}",
+                "reabre_obrigacao": True,
+            }
+            for reg in estornos
+        ],
+        "saldo_origem": f"{origem:f}",
+        "saldo_destino": f"{destino:f}",
+        "mensagem_saldo": _mensagem_saldo(item.tipo, item.status, linha["altera_saldo"], False),
+    })
+    return linha
+
+
+def listar(hoje: date, params) -> dict:
+    codigo = str(params.get("periodo") or "mes_atual")
+    inicio = None
+    fim = None
+    if params.get("inicio"):
+        inicio = _data(params.get("inicio"), "inicio")
+    if params.get("fim"):
+        fim = _data(params.get("fim"), "fim")
+    ini, fim_p = _intervalo(hoje, codigo, inicio, fim)
+    tipo_data = str(params.get("tipo_data") or "realizacao")
+    busca = " ".join(str(params.get("busca") or "").split()).casefold()
+    tipo = str(params.get("tipo") or "")
+    conta_id = str(params.get("conta_id") or "")
+    categoria_id = str(params.get("categoria_id") or "")
+    sub_id = str(params.get("subcategoria_id") or "")
+    situacao = str(params.get("situacao") or "")
+    consulta = Lancamento.objects.select_related("categoria", "subcategoria", "conta", "conta_destino")
+    linhas = []
+    for item in consulta:
+        dia = item.data_competencia if tipo_data == "competencia" else item.data_vencimento if tipo_data == "vencimento" else item.data_pagamento
+        if tipo_data == "realizacao" and item.status != Lancamento.REALIZADO:
+            dia = None
+        if not _no_periodo(dia, ini, fim_p):
+            continue
+        if busca and busca not in item.descricao.casefold():
+            continue
+        if tipo and item.tipo != tipo:
+            continue
+        if conta_id and str(item.conta_id) != conta_id and str(item.conta_destino_id) != conta_id:
+            continue
+        if categoria_id and str(item.categoria_id) != categoria_id:
+            continue
+        if sub_id and str(item.subcategoria_id) != sub_id:
+            continue
+        if situacao and _rotulo_situacao(item).casefold() != situacao.casefold() and item.status != situacao:
+            continue
+        linhas.append(_linha(item))
+    contas = [
+        {
+            "id": conta.id,
+            "nome": conta.nome,
+            "instituicao": conta.instituicao,
+            "instituicao_codigo": conta.instituicao_codigo,
+            "tipo": conta.tipo,
+            "saldo_atual": f"{_saldo_da(conta):f}",
+            "data_saldo": conta.data_saldo.isoformat() if conta.data_saldo else "",
+        }
+        for conta in Conta.objects.exclude(tipo=Conta.CARTAO).filter(ativa=True)
+    ]
+    categorias = []
+    for categoria in Categoria.objects.filter(pai__isnull=True, ativa=True).prefetch_related("subcategorias"):
+        categorias.append({
+            "id": categoria.id,
+            "nome": categoria.nome,
+            "tipo": categoria.tipo,
+            "cor": categoria.cor,
+            "icone": categoria.icone,
+            "subcategorias": [
+                {"id": sub.id, "nome": sub.nome, "icone": sub.icone}
+                for sub in categoria.subcategorias.all() if sub.ativa
+            ],
+        })
+    return {
+        "periodo": {"codigo": codigo, "inicio": ini.isoformat(), "fim": fim_p.isoformat()},
+        "indicadores": indicadores(hoje, codigo, inicio, fim),
+        "lancamentos": linhas,
+        "contas": contas,
+        "categorias": categorias,
+    }
+
+
+def previsao(dados, hoje: date) -> dict:
+    limpo = _montar(dados, hoje)
+    altera = _altera(limpo["conta"], limpo["status"], limpo["data_pagamento"])
+    saldo = _saldo_da(limpo["conta"])
+    depois = saldo
+    if altera and limpo["tipo"] == Lancamento.RECEITA:
+        depois = saldo + limpo["valor"]
+    elif altera and limpo["tipo"] in {Lancamento.DESPESA, Lancamento.TRANSFERENCIA}:
+        depois = saldo - limpo["valor"]
+    destino = None
+    destino_depois = None
+    if limpo["conta_destino"] is not None:
+        destino = _saldo_da(limpo["conta_destino"])
+        destino_depois = destino + limpo["valor"] if _altera(limpo["conta_destino"], limpo["status"], limpo["data_pagamento"]) else destino
+    negativa = bool(depois < 0 and limpo["tipo"] in {Lancamento.DESPESA, Lancamento.TRANSFERENCIA} and altera)
+    return {
+        "altera_saldo": altera,
+        "saldo_atual": f"{saldo:f}",
+        "saldo_previsto": f"{depois:f}",
+        "saldo_destino_atual": f"{destino:f}" if destino is not None else "",
+        "saldo_destino_previsto": f"{destino_depois:f}" if destino_depois is not None else "",
+        "fica_negativo": negativa,
+        "mensagem_saldo": _mensagem_saldo(limpo["tipo"], limpo["status"], altera, negativa),
+    }

@@ -3,10 +3,11 @@
 import { useEffect, useState, type ReactNode } from "react";
 import {
   Baby, Briefcase, Building2, Car, Check, ChevronDown, Coins, Droplets, FileText, Gift,
-  GraduationCap, HandHeart, Heart, Home, Landmark, Layers, MoreVertical, Palmtree, PawPrint,
+  GraduationCap, HandHeart, Heart, Home, Landmark, Layers, Palmtree, PawPrint,
   Pill, Plane, Plus, Receipt, Repeat, Search, Shield, ShoppingBasket, ShoppingCart, TrendingUp,
   Truck, User, Users, Utensils, Wallet, Wifi, X, Zap, type LucideIcon,
 } from "lucide-react";
+import { ItemMenu, MenuFlutuante } from "./MenuFlutuante";
 import apiClient from "@/lib/api-client";
 import {
   CORES_CATEGORIA,
@@ -313,6 +314,7 @@ export function CategoriasFinanceiras({ perfil, demonstracao }: { perfil: string
                             ativa={categoria.ativa}
                             podeExcluir={categoria.pode_excluir}
                             motivo={categoria.motivo_bloqueio}
+                            onFechar={() => setMenu(null)}
                             onAbrir={() => setMenu(menu === `c-${categoria.id}` ? null : `c-${categoria.id}`)}
                             onEditar={() => abrirEdicao(categoria)}
                             onSub={() => abrirSub(categoria)}
@@ -334,6 +336,7 @@ export function CategoriasFinanceiras({ perfil, demonstracao }: { perfil: string
                               podeExcluir={sub.pode_excluir}
                               motivo={sub.motivo_bloqueio}
                               sub
+                              onFechar={() => setMenu(null)}
                               onAbrir={() => setMenu(menu === `s-${sub.id}` ? null : `s-${sub.id}`)}
                               onEditar={() => abrirSub(categoria, sub.id)}
                               onSituacao={() => { setMenu(null); setConfirmar({ id: sub.id, nome: sub.nome, acao: "situacao", ativa: sub.ativa }); }}
@@ -539,7 +542,7 @@ function Indicador({ titulo, valor, nota, icone, classe }: { titulo: string; val
 }
 
 function MenuAcoes({
-  nome, aberto, ativa, podeExcluir, motivo, sub, onAbrir, onEditar, onSub, onSituacao, onExcluir,
+  nome, aberto, ativa, podeExcluir, motivo, sub, onAbrir, onFechar, onEditar, onSub, onSituacao, onExcluir,
 }: {
   nome: string;
   aberto: boolean;
@@ -548,26 +551,20 @@ function MenuAcoes({
   motivo: string;
   sub?: boolean;
   onAbrir: () => void;
+  onFechar: () => void;
   onEditar: () => void;
   onSub?: () => void;
   onSituacao: () => void;
   onExcluir: () => void;
 }) {
   return (
-    <div className="relative" onClick={(evento) => evento.stopPropagation()}>
-      <button type="button" aria-label={`Ações de ${nome}`} aria-expanded={aberto} className="rounded-lg p-1 hover:bg-slate-100" onClick={onAbrir}>
-        <MoreVertical className="h-4 w-4" />
-      </button>
-      {aberto && (
-        <div className="absolute right-0 z-20 w-56 rounded-xl border border-slate-200 bg-white py-1 text-sm shadow-xl">
-          <button type="button" className="block w-full px-3 py-2 text-left hover:bg-slate-50" onClick={onEditar}>Editar</button>
-          {!sub && <button type="button" className="block w-full px-3 py-2 text-left hover:bg-slate-50" onClick={onSub}>Nova subcategoria</button>}
-          <button type="button" className="block w-full px-3 py-2 text-left hover:bg-slate-50" onClick={onSituacao}>{ativa ? "Inativar" : "Reativar"}</button>
-          <button type="button" className="block w-full px-3 py-2 text-left text-rose-700 hover:bg-rose-50 disabled:text-slate-400" disabled={!podeExcluir} title={motivo} onClick={onExcluir}>Excluir</button>
-          {!podeExcluir && motivo && <p className="px-3 pb-2 text-[11px] text-slate-500">{motivo}</p>}
-        </div>
-      )}
-    </div>
+    <MenuFlutuante aberto={aberto} onAbrir={onAbrir} onFechar={onFechar} rotulo={`Ações de ${nome}`}>
+      <ItemMenu onClick={onEditar}>Editar</ItemMenu>
+      {!sub && <ItemMenu onClick={() => onSub?.()}>Nova subcategoria</ItemMenu>}
+      <ItemMenu onClick={onSituacao}>{ativa ? "Inativar" : "Reativar"}</ItemMenu>
+      <ItemMenu perigo disabled={!podeExcluir} title={motivo} onClick={onExcluir}>Excluir</ItemMenu>
+      {!podeExcluir && motivo && <p className="px-3 pb-2 text-[11px] text-slate-500">{motivo}</p>}
+    </MenuFlutuante>
   );
 }
 

@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { BarChart3, Building2, Landmark, Layers, LayoutGrid, LayoutList, MoreVertical, Plus, Search, Wallet, X } from "lucide-react";
+import { BarChart3, Building2, Landmark, Layers, LayoutGrid, LayoutList, Plus, Search, Wallet, X } from "lucide-react";
+import { ItemMenu, MenuFlutuante } from "./MenuFlutuante";
 import apiClient from "@/lib/api-client";
 import { dinheiro } from "@/lib/financeiro-tipos";
 import {
@@ -277,7 +278,7 @@ export function ContasFinanceiras({ perfil, demonstracao }: { perfil: string; de
                     <p className="truncate font-semibold">{conta.nome}</p>
                     <p className="truncate text-xs text-slate-500">{conta.tipo_rotulo}{conta.instituicao ? ` · ${conta.instituicao}` : ""}</p>
                   </div>
-                  <MenuConta conta={conta} aberto={menu === conta.id} onAbrir={() => setMenu(menu === conta.id ? null : conta.id)} onDetalhe={() => abrirDetalhe(conta)} onEditar={() => abrirEdicao(conta)} onExtrato={() => abrirExtrato(conta)} onSituacao={() => { setMenu(null); setConfirmar({ conta, acao: "situacao" }); }} onExcluir={() => { setMenu(null); setConfirmar({ conta, acao: "excluir" }); }} />
+                  <MenuConta conta={conta} aberto={menu === conta.id} onAbrir={() => setMenu(menu === conta.id ? null : conta.id)} onFechar={() => setMenu(null)} onDetalhe={() => abrirDetalhe(conta)} onEditar={() => abrirEdicao(conta)} onExtrato={() => abrirExtrato(conta)} onSituacao={() => { setMenu(null); setConfirmar({ conta, acao: "situacao" }); }} onExcluir={() => { setMenu(null); setConfirmar({ conta, acao: "excluir" }); }} />
                 </div>
                 <p className="mt-3 text-2xl font-bold">{dinheiro(conta.saldo_atual)}</p>
                 <p className="text-xs text-slate-500">{conta.ativa ? "Ativa" : "Inativa — saldo preservado no patrimônio"}{conta.titular ? ` · ${conta.titular}` : ""}</p>
@@ -294,7 +295,7 @@ export function ContasFinanceiras({ perfil, demonstracao }: { perfil: string; de
                   <p className="truncate text-xs text-slate-500">{conta.tipo_rotulo}{conta.titular ? ` · ${conta.titular}` : ""} · {conta.ativa ? "Ativa" : "Inativa"}</p>
                 </div>
                 <p className="font-semibold">{dinheiro(conta.saldo_atual)}</p>
-                <MenuConta conta={conta} aberto={menu === conta.id} onAbrir={() => setMenu(menu === conta.id ? null : conta.id)} onDetalhe={() => abrirDetalhe(conta)} onEditar={() => abrirEdicao(conta)} onExtrato={() => abrirExtrato(conta)} onSituacao={() => { setMenu(null); setConfirmar({ conta, acao: "situacao" }); }} onExcluir={() => { setMenu(null); setConfirmar({ conta, acao: "excluir" }); }} />
+                <MenuConta conta={conta} aberto={menu === conta.id} onAbrir={() => setMenu(menu === conta.id ? null : conta.id)} onFechar={() => setMenu(null)} onDetalhe={() => abrirDetalhe(conta)} onEditar={() => abrirEdicao(conta)} onExtrato={() => abrirExtrato(conta)} onSituacao={() => { setMenu(null); setConfirmar({ conta, acao: "situacao" }); }} onExcluir={() => { setMenu(null); setConfirmar({ conta, acao: "excluir" }); }} />
               </li>
             ))}
           </ul>
@@ -423,11 +424,12 @@ export function ContasFinanceiras({ perfil, demonstracao }: { perfil: string; de
 }
 
 function MenuConta({
-  conta, aberto, onAbrir, onDetalhe, onEditar, onExtrato, onSituacao, onExcluir,
+  conta, aberto, onAbrir, onFechar, onDetalhe, onEditar, onExtrato, onSituacao, onExcluir,
 }: {
   conta: ContaFinanceira;
   aberto: boolean;
   onAbrir: () => void;
+  onFechar: () => void;
   onDetalhe: () => void;
   onEditar: () => void;
   onExtrato: () => void;
@@ -435,20 +437,13 @@ function MenuConta({
   onExcluir: () => void;
 }) {
   return (
-    <div className="relative" onClick={(evento) => evento.stopPropagation()}>
-      <button type="button" aria-label={`Ações de ${conta.nome}`} aria-expanded={aberto} className="rounded-lg p-1 hover:bg-slate-100" onClick={onAbrir}>
-        <MoreVertical className="h-4 w-4" />
-      </button>
-      {aberto && (
-        <div className="absolute right-0 z-20 w-48 rounded-xl border border-slate-200 bg-white py-1 text-sm shadow-xl">
-          <button type="button" className="block w-full px-3 py-2 text-left hover:bg-slate-50" onClick={onDetalhe}>Visualizar detalhes</button>
-          <button type="button" className="block w-full px-3 py-2 text-left hover:bg-slate-50" onClick={onEditar}>Editar</button>
-          <button type="button" className="block w-full px-3 py-2 text-left hover:bg-slate-50" onClick={onExtrato}>Consultar extrato</button>
-          <button type="button" className="block w-full px-3 py-2 text-left hover:bg-slate-50" onClick={onSituacao}>{conta.ativa ? "Inativar" : "Reativar"}</button>
-          <button type="button" className="block w-full px-3 py-2 text-left text-rose-700 hover:bg-rose-50 disabled:text-slate-400" disabled={!conta.pode_excluir} title={conta.pode_excluir ? "" : "Conta com movimentações. Inative para preservar o histórico."} onClick={onExcluir}>Excluir</button>
-        </div>
-      )}
-    </div>
+    <MenuFlutuante aberto={aberto} onAbrir={onAbrir} onFechar={onFechar} rotulo={`Ações de ${conta.nome}`}>
+      <ItemMenu onClick={onDetalhe}>Visualizar detalhes</ItemMenu>
+      <ItemMenu onClick={onEditar}>Editar</ItemMenu>
+      <ItemMenu onClick={onExtrato}>Consultar extrato</ItemMenu>
+      <ItemMenu onClick={onSituacao}>{conta.ativa ? "Inativar" : "Reativar"}</ItemMenu>
+      <ItemMenu perigo disabled={!conta.pode_excluir} title={conta.pode_excluir ? "" : "Conta com movimentações. Inative para preservar o histórico."} onClick={onExcluir}>Excluir</ItemMenu>
+    </MenuFlutuante>
   );
 }
 

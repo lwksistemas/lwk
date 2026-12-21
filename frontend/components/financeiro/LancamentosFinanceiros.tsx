@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import {
-  ArrowLeftRight, ChevronDown, MoreVertical, Paperclip, Search, ShoppingCart, Wallet, X,
+  ArrowLeftRight, ChevronDown, Paperclip, Search, ShoppingCart, Wallet, X,
 } from "lucide-react";
 import apiClient from "@/lib/api-client";
 import {
@@ -12,6 +12,7 @@ import {
 } from "@/lib/lancamento-financeiro";
 import { MarcaInstituicao } from "./ContaFormulario";
 import { IconeCategoria } from "./CategoriasFinanceiras";
+import { ItemMenu, MenuFlutuante } from "./MenuFlutuante";
 
 type ContaOpcao = {
   id: number; nome: string; instituicao: string; instituicao_codigo: string; tipo: string;
@@ -363,7 +364,7 @@ export function LancamentosFinanceiros({ perfil, demonstracao, onAtualizado }: {
                   <td><ContaResumo item={item} /></td>
                   <td><Selo item={item} situacao /></td>
                   <td className={corValor(item.tipo)}>{dinheiro(item.valor)}</td>
-                  <td><MenuAcoes item={item} aberto={menu === item.id} onAbrir={() => setMenu(menu === item.id ? null : item.id)} onDetalhe={() => void abrirDetalhe(item.id)} onEditar={() => prepararEdicao(item, setFormulario, setMenu)} onConfirmar={() => abrirConfirmacao(item, setConfirmando, setMenu)} onDuplicar={() => void acao(`/financeiro/lancamentos/${item.id}/duplicar/`, {}, () => undefined)} onCancelar={() => void acao(`/financeiro/lancamentos/${item.id}/cancelar/`, {}, () => undefined)} onEstornar={() => { setMenu(null); setEstornando(item); setMotivo(""); }} /></td>
+                  <td><MenuAcoes item={item} aberto={menu === item.id} onAbrir={() => setMenu(menu === item.id ? null : item.id)} onFechar={() => setMenu(null)} onDetalhe={() => void abrirDetalhe(item.id)} onEditar={() => prepararEdicao(item, setFormulario, setMenu)} onConfirmar={() => abrirConfirmacao(item, setConfirmando, setMenu)} onDuplicar={() => void acao(`/financeiro/lancamentos/${item.id}/duplicar/`, {}, () => undefined)} onCancelar={() => void acao(`/financeiro/lancamentos/${item.id}/cancelar/`, {}, () => undefined)} onEstornar={() => { setMenu(null); setEstornando(item); setMotivo(""); }} /></td>
                 </tr>
               ))}
             </tbody>
@@ -380,7 +381,7 @@ export function LancamentosFinanceiros({ perfil, demonstracao, onAtualizado }: {
               </div>
               <div className="text-right">
                 <p className={`whitespace-nowrap font-bold ${corValor(item.tipo)}`}>{dinheiro(item.valor)}</p>
-                <MenuAcoes item={item} aberto={menu === item.id} onAbrir={() => setMenu(menu === item.id ? null : item.id)} onDetalhe={() => void abrirDetalhe(item.id)} onEditar={() => prepararEdicao(item, setFormulario, setMenu)} onConfirmar={() => abrirConfirmacao(item, setConfirmando, setMenu)} onDuplicar={() => void acao(`/financeiro/lancamentos/${item.id}/duplicar/`, {}, () => undefined)} onCancelar={() => void acao(`/financeiro/lancamentos/${item.id}/cancelar/`, {}, () => undefined)} onEstornar={() => { setMenu(null); setEstornando(item); setMotivo(""); }} />
+                <MenuAcoes item={item} aberto={menu === item.id} onAbrir={() => setMenu(menu === item.id ? null : item.id)} onFechar={() => setMenu(null)} onDetalhe={() => void abrirDetalhe(item.id)} onEditar={() => prepararEdicao(item, setFormulario, setMenu)} onConfirmar={() => abrirConfirmacao(item, setConfirmando, setMenu)} onDuplicar={() => void acao(`/financeiro/lancamentos/${item.id}/duplicar/`, {}, () => undefined)} onCancelar={() => void acao(`/financeiro/lancamentos/${item.id}/cancelar/`, {}, () => undefined)} onEstornar={() => { setMenu(null); setEstornando(item); setMotivo(""); }} />
               </div>
             </article>
           ))}
@@ -606,25 +607,23 @@ function CampoAnexo({ rotulo, nomes, onArquivos }: { rotulo: string; nomes: stri
   );
 }
 
-function MenuAcoes({ item, aberto, onAbrir, onDetalhe, onEditar, onConfirmar, onDuplicar, onCancelar, onEstornar }: {
-  item: LancamentoLinha; aberto: boolean; onAbrir: () => void; onDetalhe: () => void; onEditar: () => void;
+function MenuAcoes({ item, aberto, onAbrir, onFechar, onDetalhe, onEditar, onConfirmar, onDuplicar, onCancelar, onEstornar }: {
+  item: LancamentoLinha; aberto: boolean; onAbrir: () => void; onFechar: () => void; onDetalhe: () => void; onEditar: () => void;
   onConfirmar: () => void; onDuplicar: () => void; onCancelar: () => void; onEstornar: () => void;
 }) {
+  const transferencia = item.tipo === "transferencia";
+  const duplicar = transferencia ? "Duplicar transferência" : "Duplicar lançamento";
+  const confirmar = item.tipo === "receita" ? "Confirmar recebimento" : item.tipo === "despesa" ? "Confirmar pagamento" : "Confirmar transferência";
+  const estornar = item.tipo === "receita" ? "Estornar recebimento" : item.tipo === "despesa" ? "Estornar pagamento" : "Estornar transferência";
   return (
-    <div className="relative" onClick={(evento) => evento.stopPropagation()}>
-      <button type="button" aria-label={`Ações de ${item.descricao}`} className="rounded-lg p-1 hover:bg-slate-100" onClick={onAbrir}><MoreVertical className="h-4 w-4" /></button>
-      {aberto && (
-        <div className="absolute right-0 z-20 w-60 rounded-xl border border-slate-200 bg-white py-1 text-sm shadow-xl">
-          <button type="button" className="block w-full px-3 py-2 text-left hover:bg-slate-50" onClick={onDetalhe}>Visualizar detalhes</button>
-          {item.status !== "cancelado" && <button type="button" className="block w-full px-3 py-2 text-left hover:bg-slate-50" onClick={onEditar}>Editar</button>}
-          {item.status === "previsto" && <button type="button" className="block w-full px-3 py-2 text-left hover:bg-slate-50" onClick={onConfirmar}>{item.tipo === "receita" ? "Confirmar recebimento" : item.tipo === "despesa" ? "Confirmar pagamento" : "Confirmar realização"}</button>}
-          <button type="button" className="block w-full px-3 py-2 text-left hover:bg-slate-50" onClick={onDuplicar}>Duplicar como novo lançamento</button>
-          {item.status === "previsto" && <button type="button" className="block w-full px-3 py-2 text-left hover:bg-slate-50" onClick={onCancelar}>Cancelar</button>}
-          {item.status === "realizado" && <button type="button" className="block w-full px-3 py-2 text-left text-rose-700 hover:bg-rose-50" onClick={onEstornar}>Estornar lançamento</button>}
-          <button type="button" className="block w-full px-3 py-2 text-left hover:bg-slate-50" onClick={onDetalhe}>Consultar histórico</button>
-        </div>
-      )}
-    </div>
+    <MenuFlutuante aberto={aberto} onAbrir={onAbrir} onFechar={onFechar} rotulo={`Ações de ${item.descricao}`}>
+      <ItemMenu onClick={() => { onFechar(); onDetalhe(); }}>Visualizar detalhes</ItemMenu>
+      {item.status === "previsto" && <ItemMenu onClick={() => { onFechar(); onEditar(); }}>{transferencia ? "Editar transferência" : "Editar lançamento"}</ItemMenu>}
+      {item.status === "previsto" && <ItemMenu onClick={() => { onFechar(); onConfirmar(); }}>{confirmar}</ItemMenu>}
+      <ItemMenu onClick={() => { onFechar(); onDuplicar(); }}>{duplicar}</ItemMenu>
+      {item.status === "previsto" && <ItemMenu onClick={() => { onFechar(); onCancelar(); }}>{transferencia ? "Cancelar transferência" : "Cancelar lançamento"}</ItemMenu>}
+      {item.status === "realizado" && <ItemMenu perigo onClick={() => { onFechar(); onEstornar(); }}>{estornar}</ItemMenu>}
+    </MenuFlutuante>
   );
 }
 

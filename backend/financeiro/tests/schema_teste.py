@@ -3,15 +3,16 @@
 
 def garantir_schema_financeiro():
     from django.db import connection
+    from django.db.utils import OperationalError
 
     from financeiro.models import (
-        AuditoriaCategoria, AuditoriaConta, AuditoriaLancamento, Aviso, AvisoPreferencia, Baixa, Categoria,
-        Comprovante, Conta, Estorno, Lancamento, PermissaoUsuario, Serie,
+        AuditoriaCategoria, AuditoriaConta, AuditoriaLancamento, AuditoriaSerie, Aviso, AvisoPreferencia, Baixa,
+        Categoria, Comprovante, Conta, Estorno, GeracaoRecorrencia, Lancamento, PermissaoUsuario, Serie,
     )
 
     modelos = (
         Conta, Categoria, Serie, Lancamento, AuditoriaConta, AuditoriaCategoria, Estorno, AuditoriaLancamento,
-        Comprovante, Baixa, AvisoPreferencia, Aviso, PermissaoUsuario,
+        Baixa, Comprovante, AvisoPreferencia, Aviso, PermissaoUsuario, AuditoriaSerie, GeracaoRecorrencia,
     )
     existentes = set(connection.introspection.table_names())
     with connection.constraint_checks_disabled():
@@ -27,3 +28,13 @@ def garantir_schema_financeiro():
                 for campo in modelo._meta.local_fields:
                     if campo.column not in colunas:
                         editor.add_field(modelo, campo)
+                with connection.cursor() as cursor:
+                    cursor.execute("SELECT name FROM sqlite_master WHERE type IN ('index', 'table')")
+                    presentes = {linha[0] for linha in cursor.fetchall()}
+                for restricao in modelo._meta.constraints:
+                    if restricao.name in presentes:
+                        continue
+                    try:
+                        editor.add_constraint(modelo, restricao)
+                    except OperationalError:
+                        pass

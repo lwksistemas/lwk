@@ -210,6 +210,9 @@ class PainelView(APIView):
         if not pode(request.user, loja, "ver_painel"):
             return Response({"detail": "Sem permissão para ver o painel financeiro."}, status=403)
         hoje = _data(request.query_params.get("hoje")) or datetime.now().date()
+        from .recorrencia_service import preparar_leitura
+
+        preparar_leitura(hoje)
         lancamentos = _lancamentos_painel()
         contas = [
             {

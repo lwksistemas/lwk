@@ -8,7 +8,7 @@ import {
 import apiClient from "@/lib/api-client";
 import { formatarDataHoraFinanceira, hojeNoFuso } from "@/lib/financeiro-hora";
 import {
-  alteraSaldo, classeSituacao, classeValor, filtrosAdicionaisAtivos, formasDoTipo, fraseLancamentos, mascaraReais, mensagemSaldo, reaisParaApi,
+  FORMAS_LANCAMENTO, alteraSaldo, classeSituacao, classeValor, filtrosAdicionaisAtivos, formasDoTipo, fraseLancamentos, mascaraReais, mensagemSaldo, reaisParaApi,
   saldoDepois, subcategoriasDa, PERIODOS_LANCAMENTO,
 } from "@/lib/lancamento-financeiro";
 import { JanelaFinanceira } from "./JanelaFinanceira";
@@ -42,7 +42,11 @@ type LancamentoLinha = {
   conta_destino: string; instituicao_destino: string; instituicao_destino_codigo: string; forma: string;
   forma_rotulo: string; observacoes: string; altera_saldo: boolean; criado_em: string; usuario?: string;
   competencia?: string; restante?: string; serie_id?: number | null; ocorrencia?: number | null; parcelas?: number | null;
-  baixas?: { id: number; valor: string; data_efetiva: string; conta: string; forma: string; estornada: boolean }[];
+  baixas?: {
+    id: number; valor: string; data_efetiva: string; conta: string; forma: string; usuario?: string; estornada: boolean; situacao?: string;
+    comprovantes?: { id: number; nome: string; tipo: string; tamanho: number }[];
+    estorno?: { motivo: string; quando: string; usuario: string } | null;
+  }[];
   comprovantes?: { id: number; nome: string; tipo: string; tamanho: number }[];
   historico?: { acao: string; quando: string; usuario: string; motivo?: string; origem?: number | null; efeito_origem?: string; efeito_destino?: string }[];
   estornos?: { motivo: string; data_efetiva: string; quando: string; usuario: string; efeito_origem: string; efeito_destino: string }[];
@@ -142,7 +146,11 @@ export function LancamentosFinanceiros({ perfil, demonstracao, onAtualizado, rec
   const [exibirCancelados, setExibirCancelados] = useState(false);
   const [origem, setOrigem] = useState("todos");
   const [visao, setVisao] = useState<"lista" | "calendario">("lista");
-  const [previa, setPrevia] = useState<{ ocorrencias: { indice: number; competencia: string; vencimento: string; valor: string; situacao: string }[]; quantidade_previa: number; valor_total: string; continua: boolean; mensagem: string } | null>(null);
+  const [previa, setPrevia] = useState<{
+    descricao?: string; tipo?: string; frequencia?: string; ocorrencias: { indice: number; competencia: string; vencimento: string; valor: string; situacao: string }[];
+    quantidade_previa: number; quantidade?: number | null; valor_total: string; continua: boolean; mensagem: string;
+  } | null>(null);
+  const [marcaPrevia, setMarcaPrevia] = useState("");
   const consulta = useSearchParams();
   const [menu, setMenu] = useState<number | null>(null);
   const [formulario, setFormulario] = useState<Formulario | null>(null);
@@ -194,6 +202,9 @@ export function LancamentosFinanceiros({ perfil, demonstracao, onAtualizado, rec
   const destinoProjetado = formulario ? saldoDepois(destinoAtual, formulario.tipo, valorNumero, alteraSaldo(true, dataSimulacao, destinoEscolhido?.data_saldo || ""), true) : destinoAtual;
   const negativo = Boolean(formulario && formulario.tipo !== "receita" && mudaSaldo && saldoPosterior < 0);
   const textoSaldo = formulario ? mensagemSaldo(formulario.tipo, realizado(formulario), mudaSaldo, negativo) : "";
+  const serieNova = Boolean(formulario && !formulario.id && formulario.modalidade !== "unico" && formulario.tipo !== "transferencia");
+  const previaValida = Boolean(serieNova && previa && formulario && marcaPrevia === assinaturaSerie(formulario));
+  const textoGravar = formulario ? (serieNova && !previaValida ? "Confira a prévia" : rotuloSalvar(formulario, negativo)) : "";
 
   function payload(extra: Partial<Formulario> = {}) {
     if (!formulario) return {};
@@ -224,6 +235,7 @@ export function LancamentosFinanceiros({ perfil, demonstracao, onAtualizado, rec
       quantidade: Number(formulario.quantidade || 0), data_fim: formulario.dataFim || null,
     });
     setPrevia(resposta.data);
+    setMarcaPrevia(assinaturaSerie(formulario));
   }
 
   async function salvar(confirmarNegativo = false) {
@@ -234,12 +246,16 @@ export function LancamentosFinanceiros({ perfil, demonstracao, onAtualizado, rec
     try {
       const corpo = payload({ confirmarNegativo });
       if (!formulario.id && formulario.modalidade !== "unico" && formulario.tipo !== "transferencia") {
+        if (marcaPrevia !== assinaturaSerie(formulario)) {
+          setErro("Confira a prévia antes de gravar. Se você alterou valor, frequência, vencimento, competência, quantidade ou término, abra a prévia de novo.");
+          return;
+        }
         await apiClient.post("/financeiro/series/", {
           ...corpo, modalidade: formulario.modalidade, valor_total: corpo.valor, valor_modo: formulario.valorModo,
           frequencia: formulario.frequencia, intervalo: Number(formulario.intervalo || 1), unidade: formulario.unidade,
           competencia_inicial: corpo.data_competencia, primeiro_vencimento: formulario.vencimento,
           ultimo_dia_mes: formulario.ultimoDia, termino: formulario.modalidade === "parcelado" ? "quantidade" : formulario.termino,
-          quantidade: Number(formulario.quantidade || 0), data_fim: formulario.dataFim || null,
+          quantidade: Number(formulario.quantidade || 0), data_fim: formulario.dataFim || null, previa_confirmada: true,
         });
       } else if (formulario.id) await apiClient.patch(`/financeiro/lancamentos/${formulario.id}/`, corpo);
       else await apiClient.post("/financeiro/lancamentos/", corpo);
@@ -251,7 +267,7 @@ export function LancamentosFinanceiros({ perfil, demonstracao, onAtualizado, rec
     } catch (falha: unknown) {
       const resposta = (falha as { response?: { status?: number; data?: { detail?: string; exige_confirmacao?: boolean; valor?: string } } }).response;
       if (resposta?.status === 409 && resposta.data?.exige_confirmacao) setFormulario({ ...formulario, confirmarNegativo: true });
-      else setErro(resposta?.data?.detail || resposta?.data?.valor || "Não foi possível gravar o lançamento.");
+      else setErro(textoErro(resposta?.data) || "Não foi possível gravar o lançamento.");
     } finally {
       gravacao.current = false;
       setSalvando(false);
@@ -325,8 +341,8 @@ export function LancamentosFinanceiros({ perfil, demonstracao, onAtualizado, rec
         </div>
       </section>
       <div className="grid grid-cols-1 gap-2 sm:flex sm:justify-end">
-        {recorte !== "pagar" && <button type="button" className="rounded-xl bg-emerald-600 px-4 py-3 text-sm font-semibold text-white" onClick={() => { setErro(""); setPrevia(null); setFormulario(novo("receita")); }}>Nova receita</button>}
-        {recorte !== "receber" && <button type="button" className="rounded-xl bg-rose-600 px-4 py-3 text-sm font-semibold text-white" onClick={() => { setErro(""); setPrevia(null); setFormulario(novo("despesa")); }}>Nova despesa</button>}
+        {recorte !== "pagar" && <button type="button" className="rounded-xl bg-emerald-600 px-4 py-3 text-sm font-semibold text-white" onClick={() => { setErro(""); setPrevia(null); setMarcaPrevia(""); setFormulario(novo("receita")); }}>Nova receita</button>}
+        {recorte !== "receber" && <button type="button" className="rounded-xl bg-rose-600 px-4 py-3 text-sm font-semibold text-white" onClick={() => { setErro(""); setPrevia(null); setMarcaPrevia(""); setFormulario(novo("despesa")); }}>Nova despesa</button>}
         {!recorte && <button type="button" className="rounded-xl bg-blue-700 px-4 py-3 text-sm font-semibold text-white" onClick={() => { setErro(""); setFormulario(novo("transferencia")); }}>Nova transferência</button>}
       </div>
       {(aviso || erro) && !formulario && <p className={`rounded-xl px-3 py-2 text-sm ${erro ? "bg-rose-50 text-rose-800" : "bg-emerald-50 text-emerald-900"}`}>{erro || aviso}</p>}
@@ -434,7 +450,7 @@ export function LancamentosFinanceiros({ perfil, demonstracao, onAtualizado, rec
       </section>
 
       {formulario && (
-        <Janela titulo={formulario.id ? (formulario.tipo === "transferencia" ? "Editar transferência" : "Editar lançamento") : formulario.tipo === "receita" ? "Nova receita" : formulario.tipo === "despesa" ? "Nova despesa" : "Nova transferência"} onFechar={() => setFormulario(null)} rodape={<div className="flex justify-end gap-2"><button type="button" className="rounded-xl border border-slate-300 px-4 py-2.5 text-sm font-semibold" onClick={() => setFormulario(null)}>Cancelar</button><button type="button" disabled={salvando} className={`rounded-xl px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-60 ${formulario.tipo === "receita" ? "bg-emerald-600" : formulario.tipo === "despesa" ? "bg-rose-600" : "bg-blue-700"}`} onClick={() => void salvar(formulario.confirmarNegativo || negativo)}>{rotuloSalvar(formulario, negativo)}</button></div>}>
+        <Janela titulo={formulario.id ? (formulario.tipo === "transferencia" ? "Editar transferência" : "Editar lançamento") : formulario.tipo === "receita" ? "Nova receita" : formulario.tipo === "despesa" ? "Nova despesa" : "Nova transferência"} onFechar={() => setFormulario(null)} rodape={<div className="flex justify-end gap-2"><button type="button" className="rounded-xl border border-slate-300 px-4 py-2.5 text-sm font-semibold" onClick={() => setFormulario(null)}>Cancelar</button><button type="button" disabled={salvando || (serieNova && !previaValida)} className={`rounded-xl px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-60 ${formulario.tipo === "receita" ? "bg-emerald-600" : formulario.tipo === "despesa" ? "bg-rose-600" : "bg-blue-700"}`} onClick={() => void salvar(formulario.confirmarNegativo || negativo)}>{textoGravar}</button></div>}>
           {formulario.origemId ? <p className="mb-3 rounded-xl bg-slate-50 px-3 py-2 text-sm text-slate-600">Cópia do lançamento nº {formulario.origemId}. Nada é gravado até salvar, e o novo registro nasce {formulario.tipo === "transferencia" ? "programado" : "previsto"}.</p> : null}
           <div className="grid gap-3 sm:grid-cols-2">
             <Campo rotulo="Descrição"><input value={formulario.descricao} onChange={(evento) => setFormulario({ ...formulario, descricao: evento.target.value })} className={seletor} /></Campo>
@@ -465,13 +481,24 @@ export function LancamentosFinanceiros({ perfil, demonstracao, onAtualizado, rec
                     )}
                     {formulario.modalidade === "recorrente" && formulario.termino === "quantidade" && <Campo rotulo="Quantidade"><input inputMode="numeric" aria-label="Quantidade de lançamentos" value={formulario.quantidade} onChange={(evento) => setFormulario({ ...formulario, quantidade: evento.target.value.replace(/\D/g, "") })} className={seletor} /></Campo>}
                     {formulario.termino === "data" && formulario.modalidade === "recorrente" && <Campo rotulo="Encerra em"><input type="date" aria-label="Data de término" value={formulario.dataFim} onChange={(evento) => setFormulario({ ...formulario, dataFim: evento.target.value })} className={seletor} /></Campo>}
-                    <button type="button" className="rounded-xl border border-slate-300 px-3 py-2 text-sm font-semibold sm:col-span-2" onClick={() => void mostrarPrevia()}>Ver prévia</button>
-                    {previa && (
-                      <div className="sm:col-span-2 overflow-x-auto text-xs">
-                        <p>{previa.continua ? previa.mensagem : `${previa.quantidade_previa} lançamentos${previa.valor_total ? ` · total ${dinheiro(previa.valor_total)}` : ""}`}</p>
-                        <table className="mt-2 w-full"><thead><tr><th>Nº</th><th>Competência</th><th>Vencimento</th><th>Valor</th><th>Situação</th></tr></thead><tbody>
-                          {previa.ocorrencias.map((linha) => <tr key={linha.indice}><td>{linha.indice}</td><td>{formatarMes(linha.competencia)}</td><td>{formatar(linha.vencimento)}</td><td>{dinheiro(linha.valor)}</td><td>{linha.situacao}</td></tr>)}
-                        </tbody></table>
+                    <button type="button" className="rounded-xl border border-slate-300 px-3 py-2 text-sm font-semibold sm:col-span-2" onClick={() => void mostrarPrevia()}>{previaValida ? "Prévia conferida" : "Ver prévia"}</button>
+                    {serieNova && previa && !previaValida ? <p className="text-sm text-amber-800 sm:col-span-2">A prévia ficou desatualizada. Confira de novo antes de gravar.</p> : null}
+                    {previa && previaValida && (
+                      <div className="sm:col-span-2 text-xs">
+                        <p className="font-semibold text-slate-800">{previa.descricao}</p>
+                        <p className="mt-1 text-slate-600">{rotuloTipo(previa.tipo)} · {rotuloFrequencia(previa.frequencia)} · {previa.continua ? "Sem término" : `${previa.quantidade_previa} lançamentos${previa.valor_total ? ` · total ${dinheiro(previa.valor_total)}` : ""}`}</p>
+                        <p className="mt-1 text-slate-600">{previa.mensagem}</p>
+                        <ul className="mt-2 space-y-2">
+                          {previa.ocorrencias.map((linha) => (
+                            <li key={linha.indice} className="grid grid-cols-2 gap-1 rounded-xl bg-slate-50 px-3 py-2 sm:grid-cols-5">
+                              <span>{previa.tipo === "parcelado" || formulario.modalidade === "parcelado" ? `Parcela ${linha.indice}` : `Ocorrência ${linha.indice}`}</span>
+                              <span>Comp. {formatarMes(linha.competencia)}</span>
+                              <span>Venc. {formatar(linha.vencimento)}</span>
+                              <span>{dinheiro(linha.valor)}</span>
+                              <span>{linha.situacao}</span>
+                            </li>
+                          ))}
+                        </ul>
                       </div>
                     )}
                   </>
@@ -537,8 +564,14 @@ export function LancamentosFinanceiros({ perfil, demonstracao, onAtualizado, rec
               <ul className="mt-2 space-y-2 text-sm">
                 {detalhe.baixas.map((baixa) => (
                   <li key={baixa.id} className="rounded-xl bg-slate-50 px-3 py-2">
-                    {dinheiro(baixa.valor)} · {formatar(baixa.data_efetiva)} · {baixa.conta} · {baixa.estornada ? "Estornada" : "Ativa"}
-                    {!baixa.estornada && <button type="button" className="ml-2 font-semibold text-amber-800" onClick={() => { const motivoBaixa = window.prompt("Motivo do estorno desta baixa"); if (motivoBaixa && motivoBaixa.trim()) void acao(`/financeiro/baixas/${baixa.id}/estornar/`, { motivo: motivoBaixa.trim() }, () => setDetalhe(null), "Baixa estornada."); }}>Estornar esta baixa</button>}
+                    <p className="font-semibold">Baixa nº {baixa.id} · {baixa.situacao || (baixa.estornada ? "Estornada" : "Ativa")}</p>
+                    <p>{dinheiro(baixa.valor)} · {formatar(baixa.data_efetiva)} · {baixa.conta}</p>
+                    <p className="text-slate-600">{rotuloForma(baixa.forma)} · {baixa.usuario || "usuário"}</p>
+                    {baixa.comprovantes && baixa.comprovantes.length > 0 ? (
+                      <ul className="mt-2 space-y-2">{baixa.comprovantes.map((anexo) => <ComprovanteSalvo key={anexo.id} nome={anexo.nome} tipo={anexo.tipo} tamanho={anexo.tamanho} onVer={() => void baixar(anexo.id, anexo.nome, true)} onBaixar={() => void baixar(anexo.id, anexo.nome, false)} />)}</ul>
+                    ) : <p className="mt-1 text-slate-500">Nenhum comprovante nesta baixa.</p>}
+                    {baixa.estorno ? <p className="mt-1 text-amber-800">Estorno{baixa.estorno.quando ? ` em ${formatarDataHoraFinanceira(baixa.estorno.quando)}` : ""}{baixa.estorno.usuario ? ` · ${baixa.estorno.usuario}` : ""}. Motivo: {baixa.estorno.motivo}</p> : null}
+                    {!baixa.estornada && <button type="button" className="mt-2 font-semibold text-amber-800" onClick={() => { const motivoBaixa = window.prompt("Motivo do estorno desta baixa"); if (motivoBaixa && motivoBaixa.trim()) void acao(`/financeiro/baixas/${baixa.id}/estornar/`, { motivo: motivoBaixa.trim() }, () => setDetalhe(null), "Baixa estornada."); }}>Estornar esta baixa</button>}
                   </li>
                 ))}
               </ul>
@@ -582,7 +615,7 @@ export function LancamentosFinanceiros({ perfil, demonstracao, onAtualizado, rec
             )}
             <label className="block text-sm sm:col-span-2">Observações<textarea aria-label="Observações da confirmação" value={confirmando.observacoes} onChange={(evento) => setConfirmando({ ...confirmando, observacoes: evento.target.value })} rows={2} className={`${seletor} mt-1`} /></label>
             {confirmando.item.tipo !== "transferencia" && (
-              <ComprovantesCampo anexos={confirmando.comprovantes} onChange={(anexos) => setConfirmando({ ...confirmando, comprovantes: anexos })} onInvalido={setErro} />
+              <ComprovantesCampo anexos={confirmando.comprovantes} onChange={(anexos) => setConfirmando({ ...confirmando, comprovantes: anexos })} onInvalido={setErro} legenda="PDF, JPG ou PNG, até 5 MB. Até 3 comprovantes nesta baixa." />
             )}
           </div>
           {erro && <p className="mt-2 text-sm text-rose-700">{erro}</p>}
@@ -699,7 +732,7 @@ function SeletorConta({ rotulo, contas, valor, onChange, desabilitado = false, v
   return <SeletorLista rotulo={rotulo} valor={valor} opcoes={opcoes} onChange={onChange} desabilitado={desabilitado} placeholder={vazio} pesquisar={pesquisar} rotuloBusca="Buscar conta ou instituição" vazio="Nenhuma conta encontrada." />;
 }
 
-function ComprovantesCampo({ anexos, onChange, onInvalido }: { anexos: Anexo[]; onChange: (anexos: Anexo[]) => void; onInvalido?: (mensagem: string) => void }) {
+function ComprovantesCampo({ anexos, onChange, onInvalido, legenda = "PDF, JPG ou PNG, até 5 MB. Até 3 comprovantes por lançamento." }: { anexos: Anexo[]; onChange: (anexos: Anexo[]) => void; onInvalido?: (mensagem: string) => void; legenda?: string }) {
   const entrada = useRef<HTMLInputElement>(null);
   const troca = useRef<number | null>(null);
   async function incluir(lista: FileList | null) {
@@ -730,7 +763,7 @@ function ComprovantesCampo({ anexos, onChange, onInvalido }: { anexos: Anexo[]; 
         <Paperclip className="h-4 w-4" /> Anexar comprovante
       </button>
       <input ref={entrada} type="file" accept="application/pdf,image/jpeg,image/png" multiple className="sr-only" onChange={(evento) => { void incluir(evento.target.files); evento.target.value = ""; }} />
-      <p className="text-xs text-slate-500">PDF, JPG ou PNG, até 5 MB. Até 3 comprovantes por lançamento.</p>
+      <p className="text-xs text-slate-500">{legenda}</p>
       {anexos.map((anexo, indice) => (
         <article key={`${anexo.nome}-${indice}`} className="flex flex-wrap items-center gap-2 rounded-xl border border-slate-200 px-3 py-2 text-sm">
           <Paperclip className="h-4 w-4 text-slate-500" />
@@ -892,6 +925,36 @@ function Leitura({ rotulo, children }: { rotulo: string; children: ReactNode }) 
   return <div><dt className="text-xs font-medium text-slate-500">{rotulo}</dt><dd className="mt-0.5 text-sm text-slate-900">{children}</dd></div>;
 }
 function formatar(valor?: string) { if (!valor) return "—"; const [ano, mes, dia] = valor.slice(0, 10).split("-"); return dia && mes && ano ? `${dia}/${mes}/${ano}` : "—"; }
+function assinaturaSerie(form: Formulario) {
+  return [
+    form.descricao, form.tipo, form.modalidade, form.valor, form.valorModo, form.frequencia, form.intervalo, form.unidade,
+    form.competencia, form.vencimento, form.quantidade, form.termino, form.dataFim, form.ultimoDia ? "1" : "0",
+  ].join("|");
+}
+
+function rotuloTipo(tipo?: string) {
+  if (tipo === "receita") return "Receita";
+  if (tipo === "despesa") return "Despesa";
+  return "Lançamento";
+}
+
+function rotuloFrequencia(frequencia?: string) {
+  const nomes: Record<string, string> = { diaria: "Diária", semanal: "Semanal", quinzenal: "Quinzenal", mensal: "Mensal", anual: "Anual", personalizada: "Personalizada" };
+  return nomes[frequencia || ""] || "Recorrente";
+}
+
+function rotuloForma(codigo?: string) {
+  return FORMAS_LANCAMENTO.find(([valor]) => valor === codigo)?.[1] || codigo || "—";
+}
+
+function textoErro(dados?: { detail?: string; valor?: string }) {
+  if (!dados) return "";
+  if (dados.detail) return dados.detail;
+  if (dados.valor) return dados.valor;
+  const texto = Object.values(dados).find((valor) => typeof valor === "string");
+  return typeof texto === "string" ? texto : "";
+}
+
 function formatarMes(valor?: string) {
   if (!valor) return "—";
   if (valor.includes("/")) {

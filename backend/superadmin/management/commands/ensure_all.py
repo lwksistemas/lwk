@@ -70,6 +70,7 @@ ENSURES = [
     ("ensure_salao_lembrete_schedule", {}),
     ("ensure_tipo_lwk_saude", {}),
     ("ensure_tipo_financeiro", {}),
+    ("ensure_financeiro_recorrencias_schedule", {}),
     ("ensure_lwk_saude_alertas_schedule", {}),
     ("ensure_suporte_schema", {}),
     ("verificar_storage_lojas", {}),

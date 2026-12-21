@@ -261,6 +261,7 @@ class Serie(LojaIsolationMixin, models.Model):
     )
     forma = models.CharField(max_length=20, blank=True, default="")
     observacoes = models.TextField(blank=True, default="")
+    chave_idempotencia = models.CharField(max_length=64, blank=True, default="")
     situacao = models.CharField(max_length=20, default=ATIVA)
     usuario_id = models.IntegerField(null=True, blank=True)
     criado_em = models.DateTimeField(auto_now_add=True)
@@ -270,6 +271,13 @@ class Serie(LojaIsolationMixin, models.Model):
     class Meta:
         db_table = "financeiro_serie"
         ordering = ["descricao", "id"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["loja_id", "chave_idempotencia"],
+                condition=~models.Q(chave_idempotencia=""),
+                name="financeiro_serie_idempotente",
+            ),
+        ]
 
 
 class Baixa(LojaIsolationMixin, models.Model):
@@ -282,6 +290,8 @@ class Baixa(LojaIsolationMixin, models.Model):
     forma = models.CharField(max_length=20, blank=True, default="")
     estornada = models.BooleanField(default=False)
     motivo_estorno = models.TextField(blank=True, default="")
+    estornado_em = models.DateTimeField(null=True, blank=True)
+    usuario_estorno_id = models.IntegerField(null=True, blank=True)
     usuario_id = models.IntegerField(null=True, blank=True)
     criado_em = models.DateTimeField(auto_now_add=True)
     objects = LojaIsolationManager()
@@ -320,8 +330,46 @@ class Aviso(LojaIsolationMixin, models.Model):
         ]
 
 
+class AuditoriaSerie(LojaIsolationMixin, models.Model):
+    """Operação sobre a série. O histórico de cada ocorrência continua no lançamento."""
+
+    serie = models.ForeignKey(Serie, null=True, blank=True, on_delete=models.SET_NULL, related_name="auditorias")
+    serie_numero = models.IntegerField(null=True, blank=True)
+    acao = models.CharField(max_length=40)
+    alcance = models.CharField(max_length=20, blank=True, default="")
+    antes = models.JSONField(default=dict, blank=True)
+    depois = models.JSONField(default=dict, blank=True)
+    afetadas = models.JSONField(default=list, blank=True)
+    preservadas = models.JSONField(default=list, blank=True)
+    usuario_id = models.IntegerField(null=True, blank=True)
+    criado_em = models.DateTimeField(auto_now_add=True)
+    objects = LojaIsolationManager()
+
+    class Meta:
+        db_table = "financeiro_auditoria_serie"
+        ordering = ["-criado_em", "-id"]
+
+
+class GeracaoRecorrencia(LojaIsolationMixin, models.Model):
+    """Resultado de uma execução da janela móvel. Não é um lançamento."""
+
+    iniciado_em = models.DateTimeField()
+    concluido_em = models.DateTimeField(auto_now_add=True)
+    situacao = models.CharField(max_length=20)
+    criadas = models.PositiveIntegerField(default=0)
+    detalhe = models.TextField(blank=True, default="")
+    objects = LojaIsolationManager()
+
+    class Meta:
+        db_table = "financeiro_geracao_recorrencia"
+        ordering = ["-iniciado_em", "-id"]
+
+
 class Comprovante(LojaIsolationMixin, models.Model):
     lancamento = models.ForeignKey(Lancamento, on_delete=models.CASCADE, related_name="comprovantes")
+    baixa = models.ForeignKey(
+        Baixa, null=True, blank=True, on_delete=models.PROTECT, related_name="comprovantes",
+    )
     nome = models.CharField(max_length=180)
     tipo = models.CharField(max_length=40)
     conteudo = models.BinaryField()

@@ -169,13 +169,15 @@ def _auditar(item: Lancamento, acao: str, antes: dict, depois: dict, usuario_id:
     )
 
 
-def _anexar(item: Lancamento, anexos, usuario_id: int | None):
+def _anexar(item: Lancamento, anexos, usuario_id: int | None, baixa=None):
     if not anexos:
         return
     if not isinstance(anexos, list):
         raise LancamentoInvalido({"comprovante": "Envie a lista de comprovantes."})
-    if item.comprovantes.count() + len(anexos) > 3:
-        raise LancamentoInvalido({"comprovante": "Um lançamento aceita até 3 comprovantes."})
+    existentes = item.comprovantes.filter(baixa=baixa) if baixa is not None else item.comprovantes.filter(baixa__isnull=True)
+    if existentes.count() + len(anexos) > 3:
+        mensagem = "Esta baixa aceita até 3 comprovantes." if baixa is not None else "Um lançamento aceita até 3 comprovantes."
+        raise LancamentoInvalido({"comprovante": mensagem})
     for anexo in anexos:
         if not isinstance(anexo, dict):
             raise LancamentoInvalido({"comprovante": "Não foi possível ler o comprovante."})
@@ -190,7 +192,7 @@ def _anexar(item: Lancamento, anexos, usuario_id: int | None):
             raise LancamentoInvalido({"comprovante": "O comprovante precisa ter até 5 MB."})
         nome = " ".join(str(anexo.get("nome") or "comprovante").split())[:180]
         Comprovante.objects.create(
-            lancamento=item, nome=nome, tipo=tipo, conteudo=conteudo, tamanho=len(conteudo), usuario_id=usuario_id,
+            lancamento=item, baixa=baixa, nome=nome, tipo=tipo, conteudo=conteudo, tamanho=len(conteudo), usuario_id=usuario_id,
         )
 
 
@@ -432,7 +434,7 @@ def confirmar(item: Lancamento, dados, hoje: date, usuario_id: int | None) -> La
         else:
             from financeiro.models import Baixa
 
-            Baixa.objects.create(
+            baixa = Baixa.objects.create(
                 lancamento=item, valor=efetivo, data_efetiva=efetiva,
                 conta=item.conta, forma=item.forma, usuario_id=usuario_id,
             )
@@ -441,7 +443,10 @@ def confirmar(item: Lancamento, dados, hoje: date, usuario_id: int | None) -> La
             item.data_pagamento = efetiva
             item.status = Lancamento.REALIZADO if pago >= dinheiro(item.valor) else Lancamento.PREVISTO
         item.save()
-        _anexar(item, dados.get("comprovantes") or [], usuario_id)
+        if item.tipo == Lancamento.TRANSFERENCIA:
+            _anexar(item, dados.get("comprovantes") or [], usuario_id)
+        else:
+            _anexar(item, dados.get("comprovantes") or [], usuario_id, baixa=baixa)
         _auditar(item, "confirmada", antes, _foto(item), usuario_id)
         return item
 
@@ -490,9 +495,17 @@ def estornar(item: Lancamento, dados, hoje: date, usuario_id: int | None) -> Lan
             lancamento=item, motivo=motivo[:2000], data_efetiva=efetiva,
             efeito_origem=efeito_origem, efeito_destino=efeito_destino, usuario_id=usuario_id,
         )
+        from django.utils import timezone
+
         from financeiro.models import Baixa
 
-        Baixa.objects.filter(lancamento=item, estornada=False).update(estornada=True, motivo_estorno=motivo[:2000])
+        agora = timezone.now()
+        for baixa in Baixa.objects.select_for_update().filter(lancamento=item, estornada=False):
+            baixa.estornada = True
+            baixa.motivo_estorno = motivo[:2000]
+            baixa.estornado_em = agora
+            baixa.usuario_estorno_id = usuario_id
+            baixa.save(update_fields=["estornada", "motivo_estorno", "estornado_em", "usuario_estorno_id"])
         item.status = Lancamento.PREVISTO
         item.data_pagamento = None
         item.valor_pago = dinheiro(0)
@@ -512,10 +525,14 @@ def estornar_baixa(item: Lancamento, baixa_id: int, dados, hoje: date, usuario_i
         baixa = Baixa.objects.select_for_update().get(pk=baixa_id, lancamento=item)
         if baixa.estornada:
             raise LancamentoProtegido({"detail": "Esta baixa já foi estornada."})
+        from django.utils import timezone
+
         antes = _foto(item)
         baixa.estornada = True
         baixa.motivo_estorno = motivo[:2000]
-        baixa.save(update_fields=["estornada", "motivo_estorno"])
+        baixa.estornado_em = timezone.now()
+        baixa.usuario_estorno_id = usuario_id
+        baixa.save(update_fields=["estornada", "motivo_estorno", "estornado_em", "usuario_estorno_id"])
         item.valor_pago = max(dinheiro(item.valor_pago) - dinheiro(baixa.valor), dinheiro(0))
         if item.valor_pago < dinheiro(item.valor):
             item.status = Lancamento.PREVISTO
@@ -760,18 +777,51 @@ def _eventos(auditorias, estornos, nomes) -> list[dict]:
     return eventos
 
 
+def _baixas(item: Lancamento, nomes: dict[int, str]) -> list[dict]:
+    linhas = []
+    for baixa in item.baixas.select_related("conta").prefetch_related("comprovantes"):
+        linhas.append({
+            "id": baixa.id,
+            "valor": f"{dinheiro(baixa.valor):f}",
+            "data_efetiva": baixa.data_efetiva.isoformat(),
+            "conta": baixa.conta.nome,
+            "conta_id": baixa.conta_id,
+            "forma": baixa.forma,
+            "usuario": nomes.get(baixa.usuario_id, ""),
+            "estornada": baixa.estornada,
+            "situacao": "Estornada" if baixa.estornada else "Ativa",
+            "comprovantes": [
+                {"id": anexo.id, "nome": anexo.nome, "tipo": anexo.tipo, "tamanho": anexo.tamanho}
+                for anexo in baixa.comprovantes.all()
+            ],
+            "estorno": {
+                "motivo": baixa.motivo_estorno,
+                "quando": baixa.estornado_em.isoformat() if baixa.estornado_em else "",
+                "usuario": nomes.get(baixa.usuario_estorno_id, ""),
+            } if baixa.estornada else None,
+        })
+    return linhas
+
+
 def detalhar(item: Lancamento) -> dict:
     linha = _linha(item)
     auditorias = list(item.auditorias.all())
     estornos = list(item.estornos.all())
-    nomes = _nomes({item.usuario_id, *(reg.usuario_id for reg in auditorias), *(reg.usuario_id for reg in estornos)} - {None})
+    baixas = list(item.baixas.all())
+    nomes = _nomes({
+        item.usuario_id,
+        *(reg.usuario_id for reg in auditorias),
+        *(reg.usuario_id for reg in estornos),
+        *(baixa.usuario_id for baixa in baixas),
+        *(baixa.usuario_estorno_id for baixa in baixas),
+    } - {None})
     origem = _saldo_da(item.conta) if item.conta_id else dinheiro(0)
     destino = _saldo_da(item.conta_destino) if item.conta_destino_id else dinheiro(0)
     linha.update({
         "usuario": nomes.get(item.usuario_id, ""),
         "comprovantes": [
             {"id": anexo.id, "nome": anexo.nome, "tipo": anexo.tipo, "tamanho": anexo.tamanho}
-            for anexo in item.comprovantes.all()
+            for anexo in item.comprovantes.filter(baixa__isnull=True)
         ],
         "historico": _eventos(auditorias, estornos, nomes),
         "estornos": [
@@ -786,17 +836,7 @@ def detalhar(item: Lancamento) -> dict:
             }
             for reg in estornos
         ],
-        "baixas": [
-            {
-                "id": baixa.id,
-                "valor": f"{dinheiro(baixa.valor):f}",
-                "data_efetiva": baixa.data_efetiva.isoformat(),
-                "conta": baixa.conta.nome,
-                "forma": baixa.forma,
-                "estornada": baixa.estornada,
-            }
-            for baixa in item.baixas.select_related("conta")
-        ],
+        "baixas": _baixas(item, nomes),
         "saldo_origem": f"{origem:f}",
         "saldo_destino": f"{destino:f}",
         "mensagem_saldo": _mensagem_saldo(item.tipo, item.status, linha["altera_saldo"], False),

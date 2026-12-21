@@ -18,6 +18,9 @@ def apresentar_preferencia(pref: AvisoPreferencia) -> dict:
 
 
 def listar_avisos(hoje) -> dict:
+    from financeiro.recorrencia_service import preparar_leitura
+
+    preparar_leitura(hoje)
     pref = _preferencia()
     if not pref.ativo:
         return {"preferencia": apresentar_preferencia(pref), "avisos": []}

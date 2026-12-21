@@ -398,12 +398,20 @@ class LancamentoRegrasTests(TestCase):
         self.assertEqual(despesa.comprovantes.count(), 3)
         nomes = [anexo["nome"] for anexo in detalhar(despesa)["comprovantes"]]
         self.assertEqual(nomes, ["nota.pdf", "foto.jpg", "cupom.png"])
+        confirmar(despesa, {
+            "data_efetiva": "2026-12-21", "valor_efetivo": "30,00", "forma": "debito",
+            "comprovantes": [{"nome": "extra.pdf", "tipo": "application/pdf", "conteudo": "ZA=="}],
+        }, HOJE, self.user.id)
+        baixa = despesa.baixas.get()
+        self.assertEqual([anexo.nome for anexo in baixa.comprovantes.all()], ["extra.pdf"])
+        self.assertEqual(despesa.comprovantes.filter(baixa__isnull=True).count(), 3)
         with self.assertRaises(LancamentoInvalido):
-            confirmar(despesa, {
-                "data_efetiva": "2026-12-21", "valor_efetivo": "30,00", "forma": "debito",
-                "comprovantes": [{"nome": "extra.pdf", "tipo": "application/pdf", "conteudo": "ZA=="}],
-            }, HOJE, self.user.id)
-        confirmar(despesa, {"data_efetiva": "2026-12-21", "valor_efetivo": "30,00", "forma": "debito"}, HOJE, self.user.id)
+            from financeiro.lancamento_service import _anexar
+            _anexar(despesa, [
+                {"nome": "a.pdf", "tipo": "application/pdf", "conteudo": "YQ=="},
+                {"nome": "b.pdf", "tipo": "application/pdf", "conteudo": "Yg=="},
+                {"nome": "c.pdf", "tipo": "application/pdf", "conteudo": "Yw=="},
+            ], self.user.id, baixa=baixa)
         self.assertEqual(_saldo_da(self.origem), saldo - Decimal("30"))
         painel = indicadores(HOJE, "mes_atual", None, None)
         self.assertEqual(painel["despesas_realizadas"]["valor"], "30.00")
@@ -414,7 +422,10 @@ class LancamentoRegrasTests(TestCase):
         self.assertEqual(despesa.status, "previsto")
         self.assertEqual(despesa.valor, Decimal("30.00"))
         self.assertEqual(_saldo_da(self.origem), saldo)
-        self.assertEqual(despesa.comprovantes.count(), 3)
+        self.assertEqual(despesa.comprovantes.count(), 4)
+        baixa.refresh_from_db()
+        self.assertEqual(baixa.comprovantes.count(), 1)
+        self.assertTrue(baixa.estornada)
         historia = [evento["acao"] for evento in detalhar(despesa)["historico"]]
         self.assertEqual(historia, ["criada", "confirmada", "estornada"])
         pagina = listar(HOJE, {"periodo": "mes_atual", "busca": f"nº {despesa.id}"})

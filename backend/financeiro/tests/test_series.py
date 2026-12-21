@@ -80,7 +80,7 @@ class SerieRegrasTests(TestCase):
 
     def test_recorrencia_mensal_sem_fim_nao_repete_nem_gera_infinito(self):
         criada = criar_serie({
-            "modalidade": "recorrente", "tipo": "despesa", "descricao": "FINANCIAMENTO CASA",
+            "previa_confirmada": True, "modalidade": "recorrente", "tipo": "despesa", "descricao": "FINANCIAMENTO CASA",
             "valor": "1800,00", "valor_modo": "fixo", "frequencia": "mensal",
             "competencia_inicial": "2027-01-01", "primeiro_vencimento": "2027-01-05",
             "termino": "sem_fim", "conta_id": self.conta.id, "chave_idempotencia": "casa-1",
@@ -93,7 +93,7 @@ class SerieRegrasTests(TestCase):
         self.assertEqual(linhas[3].data_vencimento, date(2027, 4, 5))
         self.assertEqual(linhas[0].id != linhas[1].id, True)
         de_novo = criar_serie({
-            "modalidade": "recorrente", "tipo": "despesa", "descricao": "FINANCIAMENTO CASA",
+            "previa_confirmada": True, "modalidade": "recorrente", "tipo": "despesa", "descricao": "FINANCIAMENTO CASA",
             "valor": "1800,00", "frequencia": "mensal", "competencia_inicial": "2027-01-01",
             "primeiro_vencimento": "2027-01-05", "termino": "sem_fim", "conta_id": self.conta.id,
             "chave_idempotencia": "casa-1",
@@ -112,7 +112,7 @@ class SerieRegrasTests(TestCase):
 
     def test_parcelas_fecham_os_centavos_sem_lancamento_pai(self):
         criada = criar_serie({
-            "modalidade": "parcelado", "tipo": "despesa", "descricao": "Equipamento",
+            "previa_confirmada": True, "modalidade": "parcelado", "tipo": "despesa", "descricao": "Equipamento",
             "valor_total": "100,00", "quantidade": 3, "frequencia": "mensal",
             "competencia_inicial": "2027-01-01", "primeiro_vencimento": "2027-01-10",
             "conta_id": self.conta.id,
@@ -126,7 +126,7 @@ class SerieRegrasTests(TestCase):
 
     def test_valor_variavel_altera_so_a_ocorrencia(self):
         criada = criar_serie({
-            "modalidade": "recorrente", "tipo": "despesa", "descricao": "Energia", "valor": "200,00",
+            "previa_confirmada": True, "modalidade": "recorrente", "tipo": "despesa", "descricao": "Energia", "valor": "200,00",
             "valor_modo": "variavel", "frequencia": "mensal", "termino": "quantidade", "quantidade": 3,
             "competencia_inicial": "2027-01-01", "primeiro_vencimento": "2027-01-10", "conta_id": self.conta.id,
         }, HOJE, self.user.id)
@@ -137,7 +137,7 @@ class SerieRegrasTests(TestCase):
 
     def test_pausa_reativacao_e_encerramento_nao_apagam(self):
         criada = criar_serie({
-            "modalidade": "recorrente", "tipo": "despesa", "descricao": "Internet", "valor": "100,00",
+            "previa_confirmada": True, "modalidade": "recorrente", "tipo": "despesa", "descricao": "Internet", "valor": "100,00",
             "frequencia": "mensal", "termino": "quantidade", "quantidade": 4,
             "competencia_inicial": "2026-12-01", "primeiro_vencimento": "2026-12-25", "conta_id": self.conta.id,
         }, HOJE, self.user.id)

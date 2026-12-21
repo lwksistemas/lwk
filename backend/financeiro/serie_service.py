@@ -1,11 +1,15 @@
 """Séries de recorrência e parcelamento. Cada data é um lançamento, sem pai somado de novo."""
 
 import calendar
+import logging
 from datetime import date, timedelta
 from decimal import Decimal, ROUND_DOWN
 
+from django.db import IntegrityError
+
 from financeiro.lancamento_service import (
     LancamentoInvalido,
+    LancamentoProtegido,
     _atomico,
     _classificacao,
     _conta_elegivel,
@@ -16,7 +20,9 @@ from financeiro.lancamento_service import (
     criar,
     dinheiro,
 )
-from financeiro.models import Lancamento, Serie
+from financeiro.models import AuditoriaSerie, Lancamento, Serie
+
+logger = logging.getLogger(__name__)
 
 HORIZONTE_MESES = 18
 PREVIA_SEM_FIM = 12
@@ -180,6 +186,7 @@ def _serie_de(dados, hoje: date) -> dict:
 
 
 def previa(dados, hoje: date) -> dict:
+    """Calcula as datas. Não grava lançamento e não movimenta conta."""
     limpo = _serie_de(dados, hoje)
     serie = Serie(**limpo)
     ate = serie.data_fim or _ate(hoje)
@@ -187,12 +194,24 @@ def previa(dados, hoje: date) -> dict:
         ate = date(2099, 12, 31)
     linhas = ocorrencias(serie, ate, 36 if serie.termino == Serie.SEM_FIM else 120)
     soma = sum((Decimal(linha["valor"]) for linha in linhas), Decimal("0"))
+    sem_fim = serie.termino == Serie.SEM_FIM
     return {
+        "descricao": serie.descricao,
+        "tipo": serie.tipo,
+        "frequencia": serie.frequencia,
+        "intervalo": serie.intervalo,
+        "unidade": serie.unidade,
         "ocorrencias": linhas,
         "quantidade_previa": len(linhas),
-        "valor_total": f"{soma:f}" if serie.termino != Serie.SEM_FIM else "",
-        "continua": serie.termino == Serie.SEM_FIM,
-        "mensagem": "A série continua ativa. A prévia mostra os próximos vencimentos." if serie.termino == Serie.SEM_FIM else "",
+        "quantidade": serie.quantidade or (None if sem_fim else len(linhas)),
+        "valor_total": f"{soma:f}" if not sem_fim else "",
+        "continua": sem_fim,
+        "mensagem": (
+            "Esta série não tem término. A geração continua automaticamente, na janela móvel de 18 meses. "
+            "A prévia não grava lançamentos nem movimenta contas."
+            if sem_fim else
+            "A prévia não grava lançamentos nem movimenta contas."
+        ),
     }
 
 
@@ -218,31 +237,142 @@ def _gravar_ocorrencia(serie: Serie, linha: dict, usuario_id: int | None):
     return item
 
 
-def criar_serie(dados, hoje: date, usuario_id: int | None) -> dict:
-    chave = str(dados.get("chave_idempotencia") or "").strip()[:64]
-    if chave:
-        existente = Serie.objects.filter(observacoes__startswith=f"chave:{chave}|").first()
-        if existente is not None:
-            return apresentar(existente, hoje)
-    limpo = _serie_de(dados, hoje)
-    with _atomico():
-        serie = Serie.objects.create(**limpo, situacao=Serie.ATIVA, usuario_id=usuario_id)
-        if chave:
-            serie.observacoes = f"chave:{chave}|{serie.observacoes}"[:2000]
-            serie.save(update_fields=["observacoes"])
-        ate = date(2099, 12, 31) if serie.modalidade == Serie.PARCELADO or serie.termino == Serie.QUANTIDADE else _ate(hoje)
-        for linha in ocorrencias(serie, ate, 560):
-            _gravar_ocorrencia(serie, linha, usuario_id)
+def _assinatura(limpo: dict) -> dict:
+    conta = limpo["conta"]
+    categoria = limpo["categoria"]
+    sub = limpo["subcategoria"]
+    return {
+        "modalidade": limpo["modalidade"],
+        "tipo": limpo["tipo"],
+        "descricao": limpo["descricao"],
+        "valor": f"{dinheiro(limpo['valor']):f}",
+        "valor_modo": limpo["valor_modo"],
+        "frequencia": limpo["frequencia"],
+        "intervalo": limpo["intervalo"],
+        "unidade": limpo["unidade"],
+        "competencia_inicial": limpo["competencia_inicial"].isoformat(),
+        "primeiro_vencimento": limpo["primeiro_vencimento"].isoformat(),
+        "dia_vencimento": limpo["dia_vencimento"],
+        "ultimo_dia_mes": bool(limpo["ultimo_dia_mes"]),
+        "termino": limpo["termino"],
+        "quantidade": limpo["quantidade"],
+        "data_fim": limpo["data_fim"].isoformat() if limpo["data_fim"] else "",
+        "conta_id": conta.id,
+        "categoria_id": categoria.id if categoria is not None else None,
+        "subcategoria_id": sub.id if sub is not None else None,
+        "forma": limpo["forma"],
+    }
+
+
+def _assinatura_salva(serie: Serie) -> dict:
+    return _assinatura({
+        "modalidade": serie.modalidade,
+        "tipo": serie.tipo,
+        "descricao": serie.descricao,
+        "valor": serie.valor,
+        "valor_modo": serie.valor_modo,
+        "frequencia": serie.frequencia,
+        "intervalo": serie.intervalo,
+        "unidade": serie.unidade,
+        "competencia_inicial": serie.competencia_inicial,
+        "primeiro_vencimento": serie.primeiro_vencimento,
+        "dia_vencimento": serie.dia_vencimento,
+        "ultimo_dia_mes": serie.ultimo_dia_mes,
+        "termino": serie.termino,
+        "quantidade": serie.quantidade,
+        "data_fim": serie.data_fim,
+        "conta": serie.conta,
+        "categoria": serie.categoria,
+        "subcategoria": serie.subcategoria,
+        "forma": serie.forma,
+    })
+
+
+def _por_chave(chave: str) -> Serie | None:
+    if not chave:
+        return None
+    achada = Serie.objects.filter(chave_idempotencia=chave).first()
+    if achada is not None:
+        return achada
+    antiga = Serie.objects.filter(chave_idempotencia="", observacoes__startswith=f"chave:{chave}|").first()
+    if antiga is None:
+        return None
+    antiga.chave_idempotencia = chave
+    antiga.save(update_fields=["chave_idempotencia", "atualizado_em"])
+    return antiga
+
+
+def _repetida(serie: Serie, limpo: dict, hoje: date) -> dict:
+    if _assinatura_salva(serie) != _assinatura(limpo):
+        raise LancamentoProtegido({
+            "detail": "Esta solicitação já criou uma série com dados diferentes.",
+            "conflito": True,
+        })
     return apresentar(serie, hoje)
 
 
-def garantir(hoje: date, fim: date | None = None):
-    ate = _ate(hoje, fim)
-    for serie in Serie.objects.filter(situacao=Serie.ATIVA, modalidade=Serie.RECORRENTE):
-        existentes = set(serie.ocorrencias.values_list("ocorrencia", flat=True))
-        for linha in ocorrencias(serie, ate, 560):
-            if linha["indice"] not in existentes:
-                _gravar_ocorrencia(serie, linha, serie.usuario_id)
+def criar_serie(dados, hoje: date, usuario_id: int | None) -> dict:
+    if not dados.get("previa_confirmada"):
+        raise LancamentoInvalido({"detail": "Confira a prévia antes de gravar a série."})
+    chave = str(dados.get("chave_idempotencia") or "").strip()[:64]
+    limpo = _serie_de(dados, hoje)
+    if chave:
+        existente = _por_chave(chave)
+        if existente is not None:
+            return _repetida(existente, limpo, hoje)
+    try:
+        with _atomico():
+            serie = Serie.objects.create(**limpo, situacao=Serie.ATIVA, usuario_id=usuario_id, chave_idempotencia=chave)
+            ate = date(2099, 12, 31) if serie.modalidade == Serie.PARCELADO or serie.termino == Serie.QUANTIDADE else _ate(hoje)
+            for linha in ocorrencias(serie, ate, 560):
+                _gravar_ocorrencia(serie, linha, usuario_id)
+    except IntegrityError:
+        existente = _por_chave(chave)
+        if existente is None:
+            raise
+        return _repetida(existente, limpo, hoje)
+    return apresentar(serie, hoje)
+
+
+def garantir(hoje: date, fim: date | None = None, *, propagar: bool = False) -> int | None:
+    """Completa só o que falta nas séries recorrentes ativas, até 18 meses.
+
+    Devolve None quando outra execução desta loja já está no meio do trabalho.
+    Pausa, encerramento e término definido ficam de fora. Ocorrência já gravada
+    — editada, cancelada, paga, recebida ou parcial — não é reescrita.
+    """
+    from django.core.cache import cache
+    from tenants.middleware import get_current_loja_id
+
+    loja_id = get_current_loja_id() or 0
+    trava = f"financeiro:recorrencias:{loja_id}"
+    if not cache.add(trava, "1", timeout=600):
+        return None
+    criadas = 0
+    falhou = False
+    try:
+        ate = _ate(hoje, fim)
+        for serie in Serie.objects.filter(situacao=Serie.ATIVA, modalidade=Serie.RECORRENTE):
+            existentes = set(serie.ocorrencias.values_list("ocorrencia", flat=True))
+            for linha in ocorrencias(serie, ate, 560):
+                if linha["indice"] in existentes:
+                    continue
+                try:
+                    _gravar_ocorrencia(serie, linha, serie.usuario_id)
+                    existentes.add(linha["indice"])
+                    criadas += 1
+                except Exception:
+                    falhou = True
+                    logger.exception("Falha ao completar ocorrência da série %s", serie.id)
+        if falhou and propagar:
+            raise RecorrenciaIncompleta("A geração ficou incompleta.")
+        return criadas
+    finally:
+        cache.delete(trava)
+
+
+class RecorrenciaIncompleta(Exception):
+    """A janela não foi completada. A próxima execução tenta de novo."""
 
 
 def _elegivel(item: Lancamento) -> bool:
@@ -328,54 +458,124 @@ def prever_situacao(serie: Serie, hoje: date) -> list[dict]:
     ]
 
 
+def _foto_serie(serie: Serie) -> dict:
+    return {
+        "descricao": serie.descricao,
+        "valor": f"{dinheiro(serie.valor):f}",
+        "valor_modo": serie.valor_modo,
+        "frequencia": serie.frequencia,
+        "intervalo": serie.intervalo,
+        "unidade": serie.unidade,
+        "termino": serie.termino,
+        "quantidade": serie.quantidade,
+        "data_fim": serie.data_fim.isoformat() if serie.data_fim else "",
+        "situacao": serie.situacao,
+    }
+
+
+def _motivo_preservado(item: Lancamento) -> str:
+    if item.status == Lancamento.CANCELADO:
+        return "cancelado"
+    if item.status == Lancamento.REALIZADO:
+        return "recebido" if item.tipo == Lancamento.RECEITA else "pago"
+    if dinheiro(item.valor_pago) > 0:
+        return "parcial"
+    if item.suspensa:
+        return "suspensa"
+    return "preservado"
+
+
+def _auditar_serie(serie: Serie, acao: str, alcance: str, antes: dict, depois: dict, afetadas: list, preservadas: list, usuario_id: int | None):
+    AuditoriaSerie.objects.create(
+        serie=serie,
+        serie_numero=serie.id,
+        acao=acao,
+        alcance=alcance,
+        antes=antes,
+        depois=depois,
+        afetadas=afetadas,
+        preservadas=preservadas,
+        usuario_id=usuario_id,
+    )
+
+
 def pausar(serie: Serie, hoje: date, usuario_id: int | None) -> Serie:
     with _atomico():
+        antes = _foto_serie(serie)
+        afetadas = []
         for item in _futuras_abertas(serie, hoje):
             item.suspensa = True
             item.save(update_fields=["suspensa", "atualizado_em"])
+            afetadas.append(item.id)
         serie.situacao = Serie.PAUSADA
         serie.save(update_fields=["situacao", "atualizado_em"])
+        _auditar_serie(serie, "pausada", "", antes, _foto_serie(serie), afetadas, [], usuario_id)
     return serie
 
 
 def reativar(serie: Serie, dados, hoje: date, usuario_id: int | None) -> Serie:
     retomada = _data(dados.get("data_retomada") or hoje.isoformat(), "data_retomada")
     with _atomico():
+        antes = _foto_serie(serie)
+        afetadas = []
         serie.situacao = Serie.ATIVA
         serie.save(update_fields=["situacao", "atualizado_em"])
         for item in serie.ocorrencias.filter(suspensa=True, data_vencimento__gte=retomada):
             item.suspensa = False
             item.save(update_fields=["suspensa", "atualizado_em"])
+            afetadas.append(item.id)
+        _auditar_serie(
+            serie, "reativada", "", antes, {**_foto_serie(serie), "data_retomada": retomada.isoformat()},
+            afetadas, [], usuario_id,
+        )
     garantir(hoje, _ate(retomada))
     return serie
 
 
 def encerrar(serie: Serie, hoje: date, usuario_id: int | None) -> Serie:
     with _atomico():
+        antes = _foto_serie(serie)
+        afetadas = []
         for item in _futuras_abertas(serie, hoje):
             cancelar(item, {"motivo": "Série encerrada"}, usuario_id)
+            afetadas.append(item.id)
         serie.situacao = Serie.ENCERRADA
         serie.save(update_fields=["situacao", "atualizado_em"])
+        _auditar_serie(serie, "encerrada", "", antes, _foto_serie(serie), afetadas, [], usuario_id)
     return serie
 
 
 def editar(item: Lancamento, dados, hoje: date, usuario_id: int | None) -> Lancamento:
     alcance = str(dados.get("alcance") or "somente")
+    if alcance not in {"somente", "proximas", "serie"}:
+        raise LancamentoInvalido({"alcance": "Escolha somente esta, esta e as próximas ou toda a série."})
     if item.serie_id is None or alcance == "somente":
-        return atualizar(item, dados, hoje, usuario_id)
+        atualizado = atualizar(item, dados, hoje, usuario_id)
+        if item.serie_id is not None:
+            serie = item.serie
+            _auditar_serie(
+                serie, "alterada", "somente", _foto_serie(serie), {**_foto_serie(serie), "valor": str(dados.get("valor") or ""), "descricao": dados.get("descricao") or serie.descricao},
+                [item.id], [], usuario_id,
+            )
+        return atualizado
     serie = item.serie
     consulta = serie.ocorrencias.all()
     if alcance == "proximas":
         consulta = consulta.filter(data_vencimento__gte=item.data_vencimento)
-    elif alcance != "serie":
-        raise LancamentoInvalido({"alcance": "Escolha somente esta, esta e as próximas ou toda a série."})
     with _atomico():
+        antes = _foto_serie(serie)
+        afetadas = []
+        preservadas = []
         for ocorrencia in consulta:
             if _elegivel(ocorrencia):
                 atualizar(ocorrencia, {**dados, "alcance": "somente"}, hoje, usuario_id)
+                afetadas.append(ocorrencia.id)
+            else:
+                preservadas.append({"id": ocorrencia.id, "motivo": _motivo_preservado(ocorrencia)})
         if "descricao" in dados:
             serie.descricao = " ".join(str(dados.get("descricao") or serie.descricao).split())[:200]
         if dados.get("valor") not in (None, "") and serie.valor_modo == Serie.FIXO:
-            serie.valor = dinheiro(dados.get("valor"))
+            serie.valor = _valor(dados.get("valor"))
         serie.save()
+        _auditar_serie(serie, "alterada", alcance, antes, _foto_serie(serie), afetadas, preservadas, usuario_id)
     return item

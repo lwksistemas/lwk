@@ -383,6 +383,44 @@ class LancamentoRegrasTests(TestCase):
         set_current_loja_id(self.loja.id)
 
 
+    def test_despesa_pagamento_estorno_e_tres_comprovantes(self):
+        saldo = _saldo_da(self.origem)
+        despesa, _ = criar({
+            "tipo": "despesa", "descricao": "Mercado", "valor": "30,00", "situacao": "previsto",
+            "data_vencimento": "2026-12-21", "conta_id": self.origem.id, "forma": "pix",
+            "comprovantes": [
+                {"nome": "nota.pdf", "tipo": "application/pdf", "conteudo": "YQ=="},
+                {"nome": "foto.jpg", "tipo": "image/jpeg", "conteudo": "Yg=="},
+                {"nome": "cupom.png", "tipo": "image/png", "conteudo": "Yw=="},
+            ],
+        }, HOJE, self.user.id)
+        self.assertEqual(_saldo_da(self.origem), saldo)
+        self.assertEqual(despesa.comprovantes.count(), 3)
+        nomes = [anexo["nome"] for anexo in detalhar(despesa)["comprovantes"]]
+        self.assertEqual(nomes, ["nota.pdf", "foto.jpg", "cupom.png"])
+        with self.assertRaises(LancamentoInvalido):
+            confirmar(despesa, {
+                "data_efetiva": "2026-12-21", "valor_efetivo": "30,00", "forma": "debito",
+                "comprovantes": [{"nome": "extra.pdf", "tipo": "application/pdf", "conteudo": "ZA=="}],
+            }, HOJE, self.user.id)
+        confirmar(despesa, {"data_efetiva": "2026-12-21", "valor_efetivo": "30,00", "forma": "debito"}, HOJE, self.user.id)
+        self.assertEqual(_saldo_da(self.origem), saldo - Decimal("30"))
+        painel = indicadores(HOJE, "mes_atual", None, None)
+        self.assertEqual(painel["despesas_realizadas"]["valor"], "30.00")
+        self.assertEqual(painel["despesas_previstas"]["valor"], "0.00")
+        self.assertEqual(painel["receitas_realizadas"]["valor"], "0.00")
+        estornar(despesa, {"motivo": "Compra cancelada", "data_efetiva": "2026-12-21"}, HOJE, self.user.id)
+        despesa.refresh_from_db()
+        self.assertEqual(despesa.status, "previsto")
+        self.assertEqual(despesa.valor, Decimal("30.00"))
+        self.assertEqual(_saldo_da(self.origem), saldo)
+        self.assertEqual(despesa.comprovantes.count(), 3)
+        historia = [evento["acao"] for evento in detalhar(despesa)["historico"]]
+        self.assertEqual(historia, ["criada", "confirmada", "estornada"])
+        pagina = listar(HOJE, {"periodo": "mes_atual", "busca": f"nº {despesa.id}"})
+        self.assertEqual(pagina["lancamentos"][0]["id"], despesa.id)
+
+
 def totais_partes(contas, lancamentos):
     from financeiro.painel_service import _partes, _referencias
 

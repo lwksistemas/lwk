@@ -1,9 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { createPortal } from "react-dom";
 import {
-  ArrowLeftRight, Ban, Check, ChevronDown, Copy, Eye, Paperclip, Pencil, Search, ShoppingCart, Undo2, Wallet,
+  ArrowLeftRight, Ban, Check, Copy, Eye, Paperclip, Pencil, Search, ShoppingCart, Undo2, Wallet,
 } from "lucide-react";
 import apiClient from "@/lib/api-client";
 import { formatarDataHoraFinanceira, hojeNoFuso } from "@/lib/financeiro-hora";
@@ -15,6 +14,7 @@ import { JanelaFinanceira } from "./JanelaFinanceira";
 import { MarcaInstituicao } from "./ContaFormulario";
 import { IconeCategoria } from "./CategoriasFinanceiras";
 import { ItemMenu, MenuFlutuante } from "./MenuFlutuante";
+import { SeletorLista, type OpcaoSeletor } from "./SeletorLista";
 
 type ContaOpcao = {
   id: number; nome: string; instituicao: string; instituicao_codigo: string; tipo: string;
@@ -285,11 +285,7 @@ export function LancamentosFinanceiros({ perfil, demonstracao, onAtualizado }: {
       </section>
       <section className="rounded-3xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
-          <Campo rotulo="Período">
-            <select aria-label="Período" value={periodo} onChange={(evento) => setPeriodo(evento.target.value)} className={seletor}>
-              {PERIODOS_LANCAMENTO.map(([valor, rotulo]) => <option key={valor} value={valor}>{rotulo}</option>)}
-            </select>
-          </Campo>
+            <SeletorLista rotulo="Período" valor={periodo} opcoes={PERIODOS_LANCAMENTO.map(([valor, nome]) => ({ valor, rotulo: nome }))} onChange={setPeriodo} />
           {periodo === "personalizado" && (
             <>
               <Campo rotulo="Data inicial"><input type="date" aria-label="Data inicial" value={inicio} onChange={(evento) => setInicio(evento.target.value)} className={seletor} /></Campo>
@@ -307,39 +303,12 @@ export function LancamentosFinanceiros({ perfil, demonstracao, onAtualizado }: {
         </div>
         {filtrosAbertos && (
           <div className="mt-3 grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
-            <Campo rotulo="Tipo de data">
-              <select aria-label="Tipo de data" value={tipoData} onChange={(evento) => setTipoData(evento.target.value)} className={seletor}>
-                <option value="movimento">Data do movimento</option><option value="competencia">Competência</option><option value="vencimento">Vencimento</option><option value="realizacao">Realização</option>
-              </select>
-            </Campo>
-            <Campo rotulo="Tipo de lançamento">
-              <select aria-label="Tipo de lançamento" value={tipo} onChange={(evento) => setTipo(evento.target.value)} className={seletor}>
-                <option value="">Todos</option><option value="receita">Receita</option><option value="despesa">Despesa</option><option value="transferencia">Transferência</option>
-              </select>
-            </Campo>
-            <Campo rotulo="Conta bancária">
-              <select aria-label="Conta bancária" value={contaId} onChange={(evento) => setContaId(evento.target.value)} className={seletor}>
-                <option value="">Todas</option>
-                {resumo.contas.map((conta) => <option key={conta.id} value={conta.id}>{conta.nome}</option>)}
-              </select>
-            </Campo>
-            <Campo rotulo="Categoria">
-              <select aria-label="Categoria" value={categoriaId} onChange={(evento) => { setCategoriaId(evento.target.value); setSubcategoriaId(""); }} className={seletor}>
-                <option value="">Todas</option>
-                {resumo.categorias.map((categoria) => <option key={categoria.id} value={categoria.id}>{categoria.nome}</option>)}
-              </select>
-            </Campo>
-            <Campo rotulo="Subcategoria">
-              <select aria-label="Subcategoria" value={subcategoriaId} onChange={(evento) => setSubcategoriaId(evento.target.value)} className={seletor}>
-                <option value="">Todas</option>
-                {subsFiltro.map((sub) => <option key={sub.id} value={sub.id}>{sub.nome}</option>)}
-              </select>
-            </Campo>
-            <Campo rotulo="Situação">
-              <select aria-label="Situação" value={situacao} onChange={(evento) => setSituacao(evento.target.value)} className={seletor}>
-                <option value="">Todas</option><option value="Previsto">Previsto</option><option value="Programada">Programada</option><option value="Recebido">Recebido</option><option value="Pago">Pago</option><option value="Transferido">Transferido</option><option value="Vencido">Vencido</option><option value="Cancelado">Cancelado</option>
-              </select>
-            </Campo>
+            <SeletorLista rotulo="Tipo de data" valor={tipoData} opcoes={[{ valor: "movimento", rotulo: "Data do movimento" }, { valor: "competencia", rotulo: "Competência" }, { valor: "vencimento", rotulo: "Vencimento" }, { valor: "realizacao", rotulo: "Realização" }]} onChange={setTipoData} />
+            <SeletorLista rotulo="Tipo de lançamento" valor={tipo} opcoes={[{ valor: "", rotulo: "Todos" }, { valor: "receita", rotulo: "Receita" }, { valor: "despesa", rotulo: "Despesa" }, { valor: "transferencia", rotulo: "Transferência" }]} onChange={setTipo} />
+            <SeletorConta rotulo="Conta bancária" contas={resumo.contas} valor={contaId} vazio="Todas" pesquisar onChange={setContaId} />
+            <SeletorLista rotulo="Categoria" valor={categoriaId} placeholder="Todas" pesquisar rotuloBusca="Buscar categoria" opcoes={opcoesCategoria(resumo.categorias, "Todas")} onChange={(valor) => { setCategoriaId(valor); setSubcategoriaId(""); }} />
+            <SeletorLista rotulo="Subcategoria" valor={subcategoriaId} placeholder="Todas" pesquisar={subsFiltro.length > 5} rotuloBusca="Buscar subcategoria" opcoes={opcoesSubcategoria(subsFiltro, "", "Todas")} onChange={setSubcategoriaId} />
+            <SeletorLista rotulo="Situação" valor={situacao} opcoes={opcoesSituacaoFiltro()} onChange={setSituacao} />
             <label className="flex items-center gap-2 self-end pb-2 text-sm text-slate-700">
               <input type="checkbox" checked={exibirCancelados} onChange={(evento) => setExibirCancelados(evento.target.checked)} />
               Exibir lançamentos cancelados
@@ -397,40 +366,19 @@ export function LancamentosFinanceiros({ perfil, demonstracao, onAtualizado }: {
               <>
                 <Campo rotulo="Competência"><input type="date" value={formulario.competencia} disabled={formulario.travado} onChange={(evento) => setFormulario({ ...formulario, competencia: evento.target.value })} className={seletor} /></Campo>
                 <Campo rotulo="Vencimento"><input type="date" value={formulario.vencimento} disabled={formulario.travado} onChange={(evento) => setFormulario({ ...formulario, vencimento: evento.target.value })} className={seletor} /></Campo>
-                <Campo rotulo="Situação">
-                  <select aria-label="Situação do lançamento" value={formulario.situacao} disabled={formulario.travado || Boolean(formulario.origemId)} onChange={(evento) => setFormulario({ ...formulario, situacao: evento.target.value, efetiva: evento.target.value === "previsto" ? formulario.efetiva : (formulario.efetiva || hoje()) })} className={seletor}>
-                    <option value="previsto">Previsto</option>
-                    <option value={formulario.tipo === "receita" ? "recebido" : "pago"}>{formulario.tipo === "receita" ? "Recebido" : "Pago"}</option>
-                  </select>
-                </Campo>
+                <SeletorLista rotulo="Situação" valor={formulario.situacao} desabilitado={formulario.travado || Boolean(formulario.origemId)} opcoes={opcoesSituacao(formulario.tipo)} onChange={(valor) => setFormulario({ ...formulario, situacao: valor, efetiva: valor === "previsto" ? formulario.efetiva : (formulario.efetiva || hoje()) })} />
                 {realizado(formulario) && <Campo rotulo={formulario.tipo === "receita" ? "Recebido em" : "Pago em"}><input type="date" aria-label="Data efetiva" value={formulario.efetiva} disabled={formulario.travado} onChange={(evento) => setFormulario({ ...formulario, efetiva: evento.target.value })} className={seletor} /></Campo>}
                 <SeletorConta rotulo="Conta bancária" contas={resumo.contas} valor={formulario.contaId} desabilitado={formulario.travado} onChange={(valor) => setFormulario({ ...formulario, contaId: valor })} />
-                <Campo rotulo="Categoria">
-                  <select aria-label="Categoria do lançamento" value={formulario.categoriaId} onChange={(evento) => setFormulario({ ...formulario, categoriaId: evento.target.value, subcategoriaId: "" })} className={seletor}>
-                    <option value="">Sem classificação</option>
-                    {categoriasDoTipo.map((categoria) => <option key={categoria.id} value={categoria.id}>{categoria.nome}</option>)}
-                  </select>
-                </Campo>
-                <Campo rotulo="Subcategoria">
-                  <select aria-label="Subcategoria do lançamento" value={formulario.subcategoriaId} disabled={!formulario.categoriaId} onChange={(evento) => setFormulario({ ...formulario, subcategoriaId: evento.target.value })} className={seletor}>
-                    <option value="">{formulario.categoriaId ? "Opcional" : "Selecione a categoria"}</option>
-                    {subsFormulario.map((sub) => <option key={sub.id} value={sub.id}>{sub.nome}</option>)}
-                  </select>
-                </Campo>
-                <Campo rotulo={formulario.tipo === "receita" ? "Forma de recebimento" : "Forma de pagamento"}>
-                  <select aria-label="Forma" value={formulario.forma} onChange={(evento) => setFormulario({ ...formulario, forma: evento.target.value })} className={seletor}>
-                    {formasDoTipo(formulario.tipo).map(([codigo, rotulo]) => <option key={codigo} value={codigo}>{rotulo}</option>)}
-                  </select>
+                <SeletorLista rotulo="Categoria" valor={formulario.categoriaId} placeholder="Sem classificação" pesquisar rotuloBusca="Buscar categoria" opcoes={opcoesCategoria(categoriasDoTipo, "Sem classificação")} onChange={(valor) => setFormulario({ ...formulario, categoriaId: valor, subcategoriaId: "" })} />
+                <SeletorLista rotulo="Subcategoria" valor={formulario.subcategoriaId} placeholder={formulario.categoriaId ? "Opcional" : "Selecione a categoria"} pesquisar rotuloBusca="Buscar subcategoria" desabilitado={!formulario.categoriaId} opcoes={opcoesSubcategoria(subsFormulario, categoriasDoTipo.find((item) => String(item.id) === formulario.categoriaId)?.cor || "", "Opcional")} onChange={(valor) => setFormulario({ ...formulario, subcategoriaId: valor })} />
+                <div>
+                  <SeletorLista rotulo={formulario.tipo === "receita" ? "Forma de recebimento" : "Forma de pagamento"} valor={formulario.forma} pesquisar rotuloBusca="Buscar forma" opcoes={opcoesForma(formulario.tipo)} onChange={(valor) => setFormulario({ ...formulario, forma: valor })} />
                   <span className="mt-1 block text-[11px] font-normal text-slate-500">Forma deste lançamento. Transferência entre contas próprias fica em Nova transferência.</span>
-                </Campo>
+                </div>
               </>
             ) : (
               <>
-                <Campo rotulo="Situação">
-                  <select aria-label="Situação da transferência" value={formulario.situacao} disabled={formulario.travado || Boolean(formulario.origemId)} onChange={(evento) => setFormulario({ ...formulario, situacao: evento.target.value, efetiva: evento.target.value === "realizada" ? (formulario.efetiva || formulario.vencimento || hoje()) : formulario.efetiva })} className={seletor}>
-                    <option value="programada">Programada</option><option value="realizada">Transferido</option>
-                  </select>
-                </Campo>
+                <SeletorLista rotulo="Situação" valor={formulario.situacao} desabilitado={formulario.travado || Boolean(formulario.origemId)} opcoes={opcoesSituacao("transferencia")} onChange={(valor) => setFormulario({ ...formulario, situacao: valor, efetiva: valor === "realizada" ? (formulario.efetiva || formulario.vencimento || hoje()) : formulario.efetiva })} />
                 <Campo rotulo={realizado(formulario) ? "Data efetiva" : "Data prevista"}><input type="date" disabled={formulario.travado} value={realizado(formulario) ? formulario.efetiva : formulario.vencimento} onChange={(evento) => setFormulario(realizado(formulario) ? { ...formulario, efetiva: evento.target.value } : { ...formulario, vencimento: evento.target.value })} className={seletor} /></Campo>
                 <SeletorConta rotulo="Conta de origem" contas={resumo.contas} valor={formulario.contaId} desabilitado={formulario.travado} onChange={(valor) => setFormulario({ ...formulario, contaId: valor, destinoId: formulario.destinoId === valor ? "" : formulario.destinoId })} />
                 <SeletorConta rotulo="Conta de destino" contas={resumo.contas.filter((conta) => String(conta.id) !== formulario.contaId)} valor={formulario.destinoId} desabilitado={formulario.travado} onChange={(valor) => setFormulario({ ...formulario, destinoId: valor })} />
@@ -503,11 +451,7 @@ export function LancamentosFinanceiros({ perfil, demonstracao, onAtualizado }: {
             ) : (
               <>
                 <SeletorConta rotulo="Conta bancária" contas={resumo.contas} valor={confirmando.contaId} onChange={(valor) => setConfirmando({ ...confirmando, contaId: valor })} />
-                <Campo rotulo={confirmando.item.tipo === "receita" ? "Forma de recebimento" : "Forma de pagamento"}>
-                  <select aria-label="Forma da confirmação" value={confirmando.forma} onChange={(evento) => setConfirmando({ ...confirmando, forma: evento.target.value })} className={seletor}>
-                    {formasDoTipo(confirmando.item.tipo).map(([codigo, rotulo]) => <option key={codigo} value={codigo}>{rotulo}</option>)}
-                  </select>
-                </Campo>
+                <SeletorLista rotulo={confirmando.item.tipo === "receita" ? "Forma de recebimento" : "Forma de pagamento"} valor={confirmando.forma} pesquisar rotuloBusca="Buscar forma" opcoes={opcoesForma(confirmando.item.tipo)} onChange={(valor) => setConfirmando({ ...confirmando, forma: valor })} />
               </>
             )}
             <label className="block text-sm sm:col-span-2">Observações<textarea aria-label="Observações da confirmação" value={confirmando.observacoes} onChange={(evento) => setConfirmando({ ...confirmando, observacoes: evento.target.value })} rows={2} className={`${seletor} mt-1`} /></label>
@@ -554,69 +498,79 @@ function Campo({ rotulo, children }: { rotulo: string; children: ReactNode }) {
   return <label className="block text-xs font-medium text-slate-600">{rotulo}{children}</label>;
 }
 
-function SeletorConta({ rotulo, contas, valor, onChange, desabilitado = false }: { rotulo: string; contas: ContaOpcao[]; valor: string; onChange: (valor: string) => void; desabilitado?: boolean }) {
-  const [aberto, setAberto] = useState(false);
-  const [busca, setBusca] = useState("");
-  const [caixa, setCaixa] = useState({ topo: 0, esquerda: 0, largura: 280 });
-  const botao = useRef<HTMLButtonElement>(null);
-  const escolhida = contas.find((conta) => String(conta.id) === valor);
-  const termo = busca.trim().toLocaleLowerCase("pt-BR");
-  const visiveis = contas.filter((conta) => `${conta.nome} ${conta.instituicao}`.toLocaleLowerCase("pt-BR").includes(termo));
+function ponto(cor: string) {
+  return <span className="inline-block h-2.5 w-2.5 rounded-full" style={{ background: cor }} />;
+}
 
-  useEffect(() => {
-    if (!aberto) return;
-    function fechar(evento: Event) {
-      const alvo = evento.target;
-      if (alvo instanceof Node && botao.current?.contains(alvo)) return;
-      if (alvo instanceof Element && alvo.closest("[data-seletor-conta]")) return;
-      setAberto(false);
-    }
-    function aoMover() { setAberto(false); }
-    document.addEventListener("mousedown", fechar);
-    window.addEventListener("resize", aoMover);
-    window.addEventListener("scroll", aoMover, true);
-    return () => {
-      document.removeEventListener("mousedown", fechar);
-      window.removeEventListener("resize", aoMover);
-      window.removeEventListener("scroll", aoMover, true);
-    };
-  }, [aberto]);
+function opcoesCategoria(categorias: { id: number; nome: string; cor: string; icone: string }[], vazio: string): OpcaoSeletor[] {
+  return [
+    { valor: "", rotulo: vazio },
+    ...categorias.map((categoria) => ({
+      valor: String(categoria.id),
+      rotulo: categoria.nome,
+      cor: categoria.cor || undefined,
+      icone: categoria.icone ? <IconeCategoria id={categoria.icone} className="h-4 w-4" /> : undefined,
+    })),
+  ];
+}
 
-  function abrir() {
-    const rect = botao.current?.getBoundingClientRect();
-    if (!rect) return;
-    setBusca("");
-    setCaixa({ topo: rect.bottom + 4, esquerda: rect.left, largura: Math.max(rect.width, 280) });
-    setAberto(true);
+function opcoesSubcategoria(subs: { id: number; nome: string; icone: string }[], cor: string, vazio: string): OpcaoSeletor[] {
+  return [
+    { valor: "", rotulo: vazio },
+    ...subs.map((sub) => ({
+      valor: String(sub.id),
+      rotulo: sub.nome,
+      cor: cor || undefined,
+      icone: sub.icone ? <IconeCategoria id={sub.icone} className="h-4 w-4" /> : undefined,
+    })),
+  ];
+}
+
+function opcoesSituacao(tipo: string): OpcaoSeletor[] {
+  if (tipo === "transferencia") {
+    return [
+      { valor: "programada", rotulo: "Programada", icone: ponto("#1D4ED8") },
+      { valor: "realizada", rotulo: "Transferido", icone: ponto("#059669") },
+    ];
   }
+  return [
+    { valor: "previsto", rotulo: "Previsto", icone: ponto("#1D4ED8") },
+    tipo === "receita"
+      ? { valor: "recebido", rotulo: "Recebido", icone: ponto("#059669") }
+      : { valor: "pago", rotulo: "Pago", icone: ponto("#059669") },
+  ];
+}
 
-  return (
-    <div className="text-xs font-medium text-slate-600">
-      {rotulo}
-      <button ref={botao} type="button" aria-label={rotulo} disabled={desabilitado} className="mt-1 flex w-full items-center gap-2 rounded-xl border border-slate-300 px-3 py-2 text-left text-sm font-normal text-slate-900 disabled:bg-slate-100" onClick={() => (aberto ? setAberto(false) : abrir())}>
-        {escolhida ? <MarcaInstituicao codigo={escolhida.instituicao_codigo} nome={escolhida.instituicao || escolhida.nome} /> : null}
-        <span className="min-w-0 flex-1 truncate">{escolhida ? `${escolhida.nome}${escolhida.instituicao ? ` · ${escolhida.instituicao}` : ""}` : "Escolha a conta"}</span>
-        <ChevronDown className="h-4 w-4" />
-      </button>
-      {aberto && !desabilitado && createPortal(
-        <div data-seletor-conta className="fixed z-[80] overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xl" style={{ top: caixa.topo, left: caixa.esquerda, width: caixa.largura }}>
-          <div className="border-b border-slate-100 p-2">
-            <input autoFocus aria-label="Buscar conta ou instituição" value={busca} onChange={(evento) => setBusca(evento.target.value)} placeholder="Buscar conta ou instituição" className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm" />
-          </div>
-          <div className="max-h-52 overflow-y-auto">
-            {visiveis.map((conta) => (
-              <button key={conta.id} type="button" className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm hover:bg-slate-50" onClick={() => { onChange(String(conta.id)); setAberto(false); }}>
-                <MarcaInstituicao codigo={conta.instituicao_codigo} nome={conta.instituicao || conta.nome} />
-                <span><b>{conta.nome}</b><br /><span className="text-xs text-slate-500">{conta.instituicao || "Sem instituição"}</span></span>
-              </button>
-            ))}
-            {visiveis.length === 0 && <p className="px-3 py-3 text-sm text-slate-500">Nenhuma conta encontrada.</p>}
-          </div>
-        </div>,
-        document.body,
-      )}
-    </div>
-  );
+function opcoesSituacaoFiltro(): OpcaoSeletor[] {
+  return [
+    { valor: "", rotulo: "Todas" },
+    { valor: "Previsto", rotulo: "Previsto", icone: ponto("#1D4ED8") },
+    { valor: "Programada", rotulo: "Programada", icone: ponto("#1D4ED8") },
+    { valor: "Recebido", rotulo: "Recebido", icone: ponto("#059669") },
+    { valor: "Pago", rotulo: "Pago", icone: ponto("#059669") },
+    { valor: "Transferido", rotulo: "Transferido", icone: ponto("#059669") },
+    { valor: "Vencido", rotulo: "Vencido", icone: ponto("#E11D48") },
+    { valor: "Cancelado", rotulo: "Cancelado", icone: ponto("#64748B") },
+  ];
+}
+
+function opcoesForma(tipo: string): OpcaoSeletor[] {
+  return formasDoTipo(tipo).map(([valor, rotulo]) => ({ valor, rotulo }));
+}
+
+function SeletorConta({ rotulo, contas, valor, onChange, desabilitado = false, vazio = "Escolha a conta", pesquisar = true }: { rotulo: string; contas: ContaOpcao[]; valor: string; onChange: (valor: string) => void; desabilitado?: boolean; vazio?: string; pesquisar?: boolean }) {
+  const opcoes: OpcaoSeletor[] = [
+    ...(vazio === "Escolha a conta" ? [] : [{ valor: "", rotulo: vazio }]),
+    ...contas.map((conta) => ({
+      valor: String(conta.id),
+      rotulo: conta.instituicao ? `${conta.nome} · ${conta.instituicao}` : conta.nome,
+      titulo: conta.nome,
+      detalhe: conta.instituicao || "Sem instituição",
+      busca: `${conta.nome} ${conta.instituicao}`,
+      icone: <MarcaInstituicao codigo={conta.instituicao_codigo} nome={conta.instituicao || conta.nome} />,
+    })),
+  ];
+  return <SeletorLista rotulo={rotulo} valor={valor} opcoes={opcoes} onChange={onChange} desabilitado={desabilitado} placeholder={vazio} pesquisar={pesquisar} rotuloBusca="Buscar conta ou instituição" vazio="Nenhuma conta encontrada." />;
 }
 
 function ComprovantesCampo({ anexos, onChange, onInvalido }: { anexos: Anexo[]; onChange: (anexos: Anexo[]) => void; onInvalido?: (mensagem: string) => void }) {

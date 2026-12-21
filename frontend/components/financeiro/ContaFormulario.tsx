@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { Check, Landmark, PiggyBank, TrendingUp, Wallet, X } from "lucide-react";
 import {
   CORES_CONTA,
@@ -21,7 +22,7 @@ const NOMES_COR: Record<string, string> = {
   "#7C3AED": "Roxo",
 };
 
-function Marca({ codigo, nome, grande = false }: { codigo: string; nome?: string; grande?: boolean }) {
+function Marca({ codigo, nome }: { codigo: string; nome?: string }) {
   const marca = buscarInstituicao(codigo);
   const [falhou, setFalhou] = useState(false);
   useEffect(() => {
@@ -29,11 +30,11 @@ function Marca({ codigo, nome, grande = false }: { codigo: string; nome?: string
   }, [codigo]);
   if (codigo && CODIGOS_COM_LOGO.has(codigo) && !falhou) {
     return (
-      <span className={`inline-flex shrink-0 items-center justify-center overflow-hidden rounded-lg bg-white px-1.5 ring-1 ring-slate-200 ${grande ? "h-12 min-w-12 max-w-[9rem]" : "h-9 min-w-9 max-w-[7.5rem]"}`} aria-hidden>
+      <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-white ring-1 ring-slate-200" aria-hidden>
         <img
-          src={`/fe-financeiro/instituicoes/${codigo}.svg`}
+          src={`/fe-financeiro/instituicoes/${codigo}.png`}
           alt=""
-          className={`w-auto object-contain ${grande ? "h-8 max-w-[8rem]" : "h-6 max-w-[6.5rem]"}`}
+          className="h-8 w-8 object-contain"
           onError={() => setFalhou(true)}
         />
       </span>
@@ -41,7 +42,7 @@ function Marca({ codigo, nome, grande = false }: { codigo: string; nome?: string
   }
   return (
     <span
-      className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-[10px] font-bold"
+      className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-[10px] font-bold"
       style={{ background: marca?.cor || "#E2E8F0", color: marca?.texto || "#0F172A" }}
       aria-hidden
     >
@@ -82,7 +83,9 @@ export function ContaFormulario({
   const buscaId = useId();
   const [aberto, setAberto] = useState(false);
   const [busca, setBusca] = useState("");
+  const [painel, setPainel] = useState<{ top: number; left: number; width: number; maxHeight: number } | null>(null);
   const caixa = useRef<HTMLDivElement>(null);
+  const lista = useRef<HTMLDivElement>(null);
   const carteira = formulario.tipo === "carteira";
   const investimento = formulario.tipo === "investimento";
   const marca = buscarInstituicao(formulario.instituicao_codigo);
@@ -94,11 +97,35 @@ export function ContaFormulario({
 
   useEffect(() => {
     function fechar(evento: MouseEvent) {
-      if (!caixa.current?.contains(evento.target as Node)) setAberto(false);
+      const alvo = evento.target as Node;
+      if (caixa.current?.contains(alvo) || lista.current?.contains(alvo)) return;
+      setAberto(false);
     }
     document.addEventListener("mousedown", fechar);
     return () => document.removeEventListener("mousedown", fechar);
   }, []);
+
+  useEffect(() => {
+    if (!aberto) return;
+    function posicionar() {
+      const rect = caixa.current?.getBoundingClientRect();
+      if (!rect) return;
+      const espaco = window.innerHeight - rect.bottom - 16;
+      setPainel({
+        top: rect.bottom + 4,
+        left: rect.left,
+        width: rect.width,
+        maxHeight: Math.max(220, Math.min(360, espaco)),
+      });
+    }
+    posicionar();
+    window.addEventListener("resize", posicionar);
+    window.addEventListener("scroll", posicionar, true);
+    return () => {
+      window.removeEventListener("resize", posicionar);
+      window.removeEventListener("scroll", posicionar, true);
+    };
+  }, [aberto]);
 
   function campo(nome: keyof FormularioConta, valor: string | boolean) {
     onChange({ ...formulario, [nome]: valor });
@@ -149,17 +176,21 @@ export function ContaFormulario({
                   <Marca codigo={formulario.instituicao_codigo} nome={formulario.instituicao} />
                   <span className="min-w-0 flex-1 truncate">{marca && marca.codigo !== "outros" ? marca.nome : formulario.instituicao || "Selecione ou informe a instituição"}</span>
                 </button>
-                {aberto && (
-                  <div className="absolute z-10 mt-1 w-full rounded-2xl border border-slate-200 bg-white p-2 shadow-xl">
+                {aberto && painel && createPortal(
+                  <div
+                    ref={lista}
+                    className="fixed z-[80] flex flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white p-2 shadow-xl"
+                    style={{ top: painel.top, left: painel.left, width: painel.width, maxHeight: painel.maxHeight }}
+                  >
                     <input
                       id={buscaId}
                       value={busca}
                       onChange={(e) => setBusca(e.target.value)}
                       placeholder="Buscar instituição..."
-                      className="mb-2 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
+                      className="mb-2 w-full shrink-0 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm"
                       autoFocus
                     />
-                    <ul className="max-h-52 overflow-y-auto" role="listbox">
+                    <ul className="min-h-0 flex-1 overflow-y-auto" role="listbox">
                       {filtrarInstituicoes(busca).map((item) => (
                         <li key={item.codigo}>
                           <button
@@ -182,7 +213,8 @@ export function ContaFormulario({
                       ))}
                       {filtrarInstituicoes(busca).length === 0 && <li className="px-2 py-2 text-sm text-slate-500">Nenhuma instituição encontrada. Use Outros.</li>}
                     </ul>
-                  </div>
+                  </div>,
+                  document.body,
                 )}
                 {formulario.instituicao_codigo === "outros" && (
                   <input
@@ -314,6 +346,6 @@ export function IconeContaVisual({ id, className }: { id: string; className?: st
   return <Icone id={id} className={className} />;
 }
 
-export function MarcaInstituicao({ codigo, nome, grande = false }: { codigo: string; nome?: string; grande?: boolean }) {
-  return <Marca codigo={codigo} nome={nome} grande={grande} />;
+export function MarcaInstituicao({ codigo, nome }: { codigo: string; nome?: string }) {
+  return <Marca codigo={codigo} nome={nome} />;
 }

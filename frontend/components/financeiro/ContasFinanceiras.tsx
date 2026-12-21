@@ -269,7 +269,7 @@ export function ContasFinanceiras({ perfil, demonstracao }: { perfil: string; de
               <article key={conta.id} className="rounded-2xl border border-slate-200 p-4" style={{ borderTopColor: conta.cor, borderTopWidth: 4 }}>
                 <div className="flex items-start gap-3">
                   {conta.instituicao_codigo ? (
-                    <MarcaInstituicao codigo={conta.instituicao_codigo} nome={conta.instituicao || conta.nome} grande />
+                    <MarcaInstituicao codigo={conta.instituicao_codigo} nome={conta.instituicao || conta.nome} />
                   ) : (
                     <span className="rounded-xl p-2 text-white" style={{ background: conta.cor }}><IconeContaVisual id={conta.icone} /></span>
                   )}
@@ -357,6 +357,17 @@ export function ContasFinanceiras({ perfil, demonstracao }: { perfil: string; de
 
       {extrato && (
         <Janela titulo={`Extrato · ${extrato.conta.nome}`} onFechar={() => setExtrato(null)}>
+          <div className="mb-3 flex items-center gap-3">
+            {extrato.conta.instituicao_codigo ? (
+              <MarcaInstituicao codigo={extrato.conta.instituicao_codigo} nome={extrato.conta.instituicao || extrato.conta.nome} />
+            ) : (
+              <span className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-white" style={{ background: extrato.conta.cor }}><IconeContaVisual id={extrato.conta.icone} /></span>
+            )}
+            <div className="min-w-0">
+              <p className="truncate font-semibold">{extrato.conta.nome}</p>
+              <p className="truncate text-xs text-slate-500">{extrato.conta.instituicao || extrato.conta.tipo_rotulo}</p>
+            </div>
+          </div>
           <p className="text-sm text-slate-600">Saldo inicial em {dataBr(extrato.dados.data_saldo)}: {dinheiro(extrato.dados.saldo_inicial)}. Este valor não é receita.</p>
           {extrato.dados.itens.length === 0 ? (
             <p className="mt-4 text-sm text-slate-500">Nenhuma movimentação vinculada a esta conta.</p>

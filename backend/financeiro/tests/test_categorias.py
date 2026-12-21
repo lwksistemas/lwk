@@ -15,6 +15,7 @@ from financeiro.categoria_service import (
     situacao,
 )
 from financeiro.models import AuditoriaCategoria, Categoria, Lancamento
+from financeiro.sugestoes import itens_catalogo
 from financeiro.tests.schema_teste import garantir_schema_financeiro
 from superadmin.models import Loja, PlanoAssinatura, TipoLoja
 from tenants.middleware import set_current_loja_id, set_current_tenant_db
@@ -40,6 +41,26 @@ def loja_de(usuario, sufixo, perfil):
         senha_foi_alterada=True,
         perfil_financeiro=perfil,
     )
+
+
+class CatalogoSugestoesTests(TestCase):
+    def test_familiar_tem_as_categorias_pedidas_e_nao_classifica_transferencia(self):
+        itens = itens_catalogo("familiar")
+        nomes = [item["nome"] for item in itens]
+        self.assertEqual(nomes[:4], ["Salários", "Rendimentos", "Rendas extras", "Outras receitas"])
+        self.assertEqual(nomes[4:], [
+            "Moradia", "Alimentação", "Transporte", "Saúde", "Educação", "Contas da casa",
+            "Filhos", "Despesas pessoais", "Lazer e viagens", "Assinaturas",
+            "Animais de estimação", "Despesas financeiras", "Presentes e doações", "Outras despesas",
+        ])
+        texto = " ".join(nome for item in itens for nome in [item["nome"], *[sub["nome"] for sub in item["subcategorias"]]]).casefold()
+        self.assertNotIn("transferência", texto)
+        self.assertNotIn("resgate", texto)
+        for item in itens:
+            self.assertGreaterEqual(len(item["subcategorias"]), 1)
+        pessoal = [item["nome"] for item in itens_catalogo("pessoal")]
+        self.assertNotIn("Filhos", pessoal)
+        self.assertIn("Salário", pessoal)
 
 
 class CategoriaRegrasTests(TestCase):

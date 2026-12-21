@@ -2,8 +2,10 @@
 
 import { useEffect, useState, type ReactNode } from "react";
 import {
-  Briefcase, Car, Check, ChevronDown, FileText, GraduationCap, Heart, Home,
-  Layers, MoreVertical, Plus, Search, ShoppingCart, TrendingUp, Wallet, X, Zap,
+  Baby, Briefcase, Building2, Car, Check, ChevronDown, Coins, Droplets, FileText, Gift,
+  GraduationCap, HandHeart, Heart, Home, Landmark, Layers, MoreVertical, Palmtree, PawPrint,
+  Pill, Plane, Plus, Receipt, Repeat, Search, Shield, ShoppingBasket, ShoppingCart, TrendingUp,
+  Truck, User, Users, Utensils, Wallet, Wifi, X, Zap, type LucideIcon,
 } from "lucide-react";
 import apiClient from "@/lib/api-client";
 import {
@@ -13,25 +15,29 @@ import {
   type ResumoCategorias,
   type SugestaoCategoria,
   type TipoCategoria,
+  contagemSelecao,
   filtrarCategorias,
   fraseCategorias,
+  idsExpandidosPelaBusca,
+  nomeCategoria,
   payloadImportacao,
   selecaoInicial,
 } from "@/lib/categoria-financeira";
 
 const VAZIO: ResumoCategorias = { total: 0, receitas: 0, despesas: 0, inativas: 0, categorias: [] };
 
+const ICONE_VISUAL: Record<string, LucideIcon> = {
+  casa: Home, compras: ShoppingCart, mercado: ShoppingBasket, restaurante: Utensils, carro: Car,
+  saude: Heart, farmacia: Pill, educacao: GraduationCap, contas: Zap, energia: Zap, agua: Droplets,
+  internet: Wifi, trabalho: Briefcase, grafico: TrendingUp, renda: Coins, doc: FileText, filhos: Baby,
+  pessoal: User, lazer: Palmtree, viagem: Plane, assinatura: Repeat, pet: PawPrint, presente: Gift,
+  doacao: HandHeart, financeiro: Landmark, banco: Building2, imposto: Receipt, seguro: Shield,
+  folha: Users, fornecedor: Truck,
+};
+
 function IconeCategoria({ id, className = "h-4 w-4" }: { id: string; className?: string }) {
-  const comum = { className };
-  if (id === "casa") return <Home {...comum} />;
-  if (id === "compras") return <ShoppingCart {...comum} />;
-  if (id === "carro") return <Car {...comum} />;
-  if (id === "saude") return <Heart {...comum} />;
-  if (id === "educacao") return <GraduationCap {...comum} />;
-  if (id === "contas") return <Zap {...comum} />;
-  if (id === "trabalho") return <Briefcase {...comum} />;
-  if (id === "grafico") return <TrendingUp {...comum} />;
-  return <FileText {...comum} />;
+  const Icone = ICONE_VISUAL[id] || FileText;
+  return <Icone className={className} />;
 }
 
 type Formulario = {
@@ -57,6 +63,8 @@ export function CategoriasFinanceiras({ perfil, demonstracao }: { perfil: string
   const [tipo, setTipo] = useState("");
   const [situacao, setSituacao] = useState("todas");
   const [abertas, setAbertas] = useState<number[]>([]);
+  const [fechadasNaBusca, setFechadasNaBusca] = useState<number[]>([]);
+  const [buscaIcone, setBuscaIcone] = useState("");
   const [menu, setMenu] = useState<string | null>(null);
   const [formulario, setFormulario] = useState<Formulario | null>(null);
   const [erros, setErros] = useState<Record<string, string>>({});
@@ -85,16 +93,34 @@ export function CategoriasFinanceiras({ perfil, demonstracao }: { perfil: string
   }, [demonstracao]);
 
   const visiveis = filtrarCategorias(resumo.categorias, busca, tipo, situacao);
+  const expandidasPelaBusca = idsExpandidosPelaBusca(visiveis, busca);
+  useEffect(() => { setFechadasNaBusca([]); }, [busca]);
   const filtrando = Boolean(busca || tipo || situacao !== "todas");
+  const termoBusca = nomeCategoria(busca).toLocaleLowerCase("pt-BR");
+
+  function categoriaAberta(id: number): boolean {
+    if (expandidasPelaBusca.includes(id)) return !fechadasNaBusca.includes(id);
+    return abertas.includes(id);
+  }
+
+  function alternarAberta(id: number) {
+    if (expandidasPelaBusca.includes(id)) {
+      setFechadasNaBusca(fechadasNaBusca.includes(id) ? fechadasNaBusca.filter((item) => item !== id) : [...fechadasNaBusca, id]);
+      return;
+    }
+    setAbertas(abertas.includes(id) ? abertas.filter((item) => item !== id) : [...abertas, id]);
+  }
 
   function abrirNova() {
     setErros({});
+    setBuscaIcone("");
     setFormulario(formularioNovo());
   }
 
   function abrirEdicao(categoria: CategoriaFinanceira) {
     setMenu(null);
     setErros({});
+    setBuscaIcone("");
     setFormulario({
       id: categoria.id, paiId: null, paiNome: "", nome: categoria.nome, tipo: categoria.tipo,
       cor: categoria.cor, icone: categoria.icone, descricao: categoria.descricao, ativa: categoria.ativa,
@@ -105,6 +131,7 @@ export function CategoriasFinanceiras({ perfil, demonstracao }: { perfil: string
   function abrirSub(categoria: CategoriaFinanceira, subId: number | null = null) {
     setMenu(null);
     setErros({});
+    setBuscaIcone("");
     const sub = categoria.subcategorias.find((item) => item.id === subId);
     setFormulario({
       id: sub?.id ?? null, paiId: categoria.id, paiNome: categoria.nome, nome: sub?.nome ?? "",
@@ -268,16 +295,16 @@ export function CategoriasFinanceiras({ perfil, demonstracao }: { perfil: string
                 <div key={grupo} className="mt-4">
                   <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-500">{grupo === "receita" ? "Receitas" : "Despesas"}</h3>
                   {itens.map((categoria) => {
-                    const aberta = abertas.includes(categoria.id);
+                    const aberta = categoriaAberta(categoria.id);
                     return (
                       <div key={categoria.id} className={categoria.ativa ? "" : "opacity-70"}>
                         <div className="flex items-center gap-3 border-t border-slate-100 py-3">
-                          <button type="button" aria-expanded={aberta} aria-label={`Subcategorias de ${categoria.nome}`} className="rounded-lg p-1 text-slate-500" onClick={() => setAbertas(aberta ? abertas.filter((id) => id !== categoria.id) : [...abertas, categoria.id])}>
+                          <button type="button" aria-expanded={aberta} aria-label={`Subcategorias de ${categoria.nome}`} className="rounded-lg p-1 text-slate-500" onClick={() => alternarAberta(categoria.id)}>
                             <ChevronDown className={`h-4 w-4 transition ${aberta ? "rotate-180" : ""}`} />
                           </button>
                           <span className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-white" style={{ background: categoria.cor }}><IconeCategoria id={categoria.icone} /></span>
                           <div className="min-w-0 flex-1">
-                            <p className="truncate font-semibold">{categoria.nome} {!categoria.ativa && <span className="ml-2 rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-bold text-slate-600">Inativa</span>}</p>
+                            <p className="truncate font-semibold">{categoria.nome} <span className="ml-1 rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-600">{categoria.subcategorias.length}</span> {!categoria.ativa && <span className="ml-1 rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-bold text-slate-600">Inativa</span>}</p>
                             <p className="truncate text-xs text-slate-500">{categoria.tipo_rotulo} · {categoria.subcategorias.length} subcategorias</p>
                           </div>
                           <MenuAcoes
@@ -294,7 +321,7 @@ export function CategoriasFinanceiras({ perfil, demonstracao }: { perfil: string
                           />
                         </div>
                         {aberta && categoria.subcategorias.map((sub) => (
-                          <div key={sub.id} className={`ml-8 flex items-center gap-3 border-t border-dashed border-slate-200 py-2 sm:ml-12 ${sub.ativa ? "" : "opacity-70"}`}>
+                          <div key={sub.id} className={`ml-8 flex items-center gap-3 border-t border-dashed border-slate-200 py-2 sm:ml-12 ${sub.ativa ? "" : "opacity-70"} ${termoBusca && sub.nome.toLocaleLowerCase("pt-BR").includes(termoBusca) ? "rounded-lg bg-emerald-50" : ""}`}>
                             <span className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-white" style={{ background: categoria.cor }}><IconeCategoria id={sub.icone} className="h-3.5 w-3.5" /></span>
                             <div className="min-w-0 flex-1">
                               <p className="truncate text-sm font-medium">{sub.nome}</p>
@@ -378,13 +405,18 @@ export function CategoriasFinanceiras({ perfil, demonstracao }: { perfil: string
               )}
               <section>
                 <h3 className="mb-2 text-sm font-semibold text-slate-700">Ícone</h3>
-                <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-                  {ICONES_CATEGORIA.map(([id, rotulo]) => (
-                    <button key={id} type="button" aria-pressed={formulario.icone === id} onClick={() => setFormulario({ ...formulario, icone: id })} className={`flex items-center justify-center gap-1 rounded-xl border px-2 py-2 text-xs ${formulario.icone === id ? "border-emerald-600 bg-emerald-50 font-semibold" : "border-slate-200"}`}>
-                      <IconeCategoria id={id} /> {rotulo}
-                    </button>
-                  ))}
+                <input value={buscaIcone} onChange={(evento) => setBuscaIcone(evento.target.value)} placeholder="Buscar ícone..." aria-label="Buscar ícone" className="mb-2 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm" />
+                <div className="max-h-36 overflow-y-auto rounded-xl border border-slate-200 p-2">
+                  <div className="grid grid-cols-4 gap-1 sm:grid-cols-6">
+                    {ICONES_CATEGORIA.filter(([, rotulo]) => rotulo.toLocaleLowerCase("pt-BR").includes(buscaIcone.trim().toLocaleLowerCase("pt-BR"))).map(([id, rotulo]) => (
+                      <button key={id} type="button" aria-label={rotulo} aria-pressed={formulario.icone === id} title={rotulo} onClick={() => setFormulario({ ...formulario, icone: id })} className={`flex flex-col items-center gap-1 rounded-lg border px-1 py-2 text-[10px] ${formulario.icone === id ? "border-emerald-600 bg-emerald-50 font-semibold" : "border-transparent hover:bg-slate-50"}`}>
+                        <IconeCategoria id={id} />
+                        <span className="max-w-full truncate">{rotulo}</span>
+                      </button>
+                    ))}
+                  </div>
                 </div>
+                <p className="mt-2 text-xs text-slate-500">Ícone selecionado: {ICONES_CATEGORIA.find(([id]) => id === formulario.icone)?.[1] || "Documento"}</p>
               </section>
               <label className="block text-sm">Descrição <span className="text-slate-400">(opcional)</span>
                 <textarea value={formulario.descricao} onChange={(evento) => setFormulario({ ...formulario, descricao: evento.target.value })} className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2" rows={2} maxLength={500} />
@@ -422,8 +454,13 @@ export function CategoriasFinanceiras({ perfil, demonstracao }: { perfil: string
             </div>
           ) : (
             <div className="space-y-3">
-              <p className="text-sm text-slate-600">{fraseCategorias(perfil)} Você escolhe o que entra. A personalização já feita permanece.</p>
-              <button type="button" className="text-sm font-semibold text-emerald-700" onClick={() => setImportacao({ ...importacao, selecao: selecaoInicial(importacao.itens) })}>Selecionar todas as sugestões novas</button>
+              <p className="text-sm text-slate-600">{fraseCategorias(perfil)} Você escolhe o que entra. A personalização já feita permanece. Transferências, aplicações e resgates do principal não fazem parte das sugestões.</p>
+              <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm font-semibold text-emerald-700">
+                <button type="button" onClick={() => setImportacao({ ...importacao, selecao: selecaoInicial(importacao.itens) })}>Selecionar todas as sugestões novas</button>
+                <button type="button" onClick={() => setImportacao({ ...importacao, selecao: {} })}>Desmarcar todas</button>
+                <button type="button" onClick={() => setImportacao({ ...importacao, abertas: importacao.itens.map((item) => item.chave) })}>Expandir todas</button>
+                <button type="button" onClick={() => setImportacao({ ...importacao, abertas: [] })}>Recolher todas</button>
+              </div>
               <div className="max-h-[50vh] overflow-y-auto">
                 {importacao.itens.map((item) => {
                   const aberta = importacao.abertas.includes(item.chave);
@@ -450,7 +487,8 @@ export function CategoriasFinanceiras({ perfil, demonstracao }: { perfil: string
                   );
                 })}
               </div>
-              <footer className="flex flex-col-reverse gap-2 border-t border-slate-200 pt-3 sm:flex-row sm:justify-end">
+              <footer className="flex flex-col gap-2 border-t border-slate-200 pt-3 sm:flex-row sm:items-center sm:justify-end">
+                <p className="text-sm text-slate-600 sm:mr-auto">{rotuloContagem(contagemSelecao(importacao.itens, importacao.selecao))}</p>
                 <button type="button" className="rounded-xl border border-slate-300 px-4 py-2.5 text-sm font-semibold" onClick={() => setImportacao(null)}>Cancelar</button>
                 <button type="button" disabled={payloadImportacao(importacao.selecao).length === 0} className="rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-60" onClick={() => void revisarImportacao()}>Ver resumo</button>
               </footer>
@@ -531,6 +569,12 @@ function MenuAcoes({
       )}
     </div>
   );
+}
+
+function rotuloContagem(contagem: { categorias: number; subcategorias: number }) {
+  const categorias = contagem.categorias === 1 ? "1 categoria" : `${contagem.categorias} categorias`;
+  const subcategorias = contagem.subcategorias === 1 ? "1 subcategoria" : `${contagem.subcategorias} subcategorias`;
+  return `${categorias} e ${subcategorias} selecionadas`;
 }
 
 function Janela({ titulo, onFechar, children, larga = false }: { titulo: string; onFechar: () => void; children: React.ReactNode; larga?: boolean }) {

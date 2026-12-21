@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
+  contagemSelecao,
   filtrarCategorias,
+  idsExpandidosPelaBusca,
   indicadoresDe,
   nomeCategoria,
   resumoImportacao,
@@ -39,6 +41,8 @@ describe("categorias financeiras", () => {
     expect(nomeCategoria("  IPTU   anual ")).toBe("IPTU anual");
     expect(filtrarCategorias([moradia], "ALUGUEL", "", "todas")).toHaveLength(1);
     expect(filtrarCategorias([moradia], "aluguel", "receita", "todas")).toHaveLength(0);
+    expect(idsExpandidosPelaBusca([moradia], "aluguel")).toEqual([1]);
+    expect(idsExpandidosPelaBusca([moradia], "moradia")).toEqual([]);
   });
 
   it("importa categoria nova e só a subcategoria que falta", () => {
@@ -63,5 +67,7 @@ describe("categorias financeiras", () => {
     expect(resumo.subcategoriasNovas.map((item) => item.nome)).toEqual(["IPTU", "Supermercado"]);
     expect(resumo.preservadas).toContain("Moradia");
     expect(resumo.total).toBe(3);
+    expect(contagemSelecao(sugestoes, selecao)).toEqual({ categorias: 1, subcategorias: 2 });
+    expect(contagemSelecao(sugestoes, {})).toEqual({ categorias: 0, subcategorias: 0 });
   });
 });

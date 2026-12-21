@@ -345,7 +345,7 @@ def importar(perfil: str, selecao, usuario_id: int | None, confirmar: bool) -> d
             if pai is None:
                 pai = Categoria.objects.create(
                     nome=item["nome"], chave=chave_nome, tipo=item["tipo"], cor=item["cor"],
-                    icone=item["icone"], descricao="", ativa=True,
+                    icone=item["icone"], descricao=item.get("descricao") or "", ativa=True,
                 )
                 _auditar(pai, pai.nome, "criada", {}, {**_foto(pai), "origem": "importacao"}, usuario_id)
             for sub in subs:

@@ -65,13 +65,34 @@ export const CORES_CATEGORIA = [
 export const ICONES_CATEGORIA = [
   ["casa", "Casa"],
   ["compras", "Compras"],
+  ["mercado", "Mercado"],
+  ["restaurante", "Refeição"],
   ["carro", "Transporte"],
   ["saude", "Saúde"],
+  ["farmacia", "Farmácia"],
   ["educacao", "Educação"],
   ["contas", "Contas"],
+  ["energia", "Energia"],
+  ["agua", "Água"],
+  ["internet", "Internet"],
   ["trabalho", "Trabalho"],
   ["grafico", "Rendimento"],
+  ["renda", "Renda extra"],
   ["doc", "Documento"],
+  ["filhos", "Filhos"],
+  ["pessoal", "Pessoa"],
+  ["lazer", "Lazer"],
+  ["viagem", "Viagem"],
+  ["assinatura", "Assinatura"],
+  ["pet", "Animal"],
+  ["presente", "Presente"],
+  ["doacao", "Doação"],
+  ["financeiro", "Financeiro"],
+  ["banco", "Banco"],
+  ["imposto", "Imposto"],
+  ["seguro", "Proteção"],
+  ["folha", "Equipe"],
+  ["fornecedor", "Fornecedor"],
 ] as const;
 
 export function fraseCategorias(perfil: string): string {
@@ -91,6 +112,19 @@ export function indicadoresDe(categorias: CategoriaFinanceira[]) {
     despesas: categorias.filter((item) => item.tipo === "despesa" && item.ativa).length,
     inativas: categorias.filter((item) => !item.ativa).length,
   };
+}
+
+export function idsExpandidosPelaBusca(categorias: CategoriaFinanceira[], termo: string): number[] {
+  const busca = nomeCategoria(termo).toLocaleLowerCase("pt-BR");
+  if (!busca) return [];
+  return categorias
+    .filter((item) => item.subcategorias.some((sub) => sub.nome.toLocaleLowerCase("pt-BR").includes(busca)))
+    .map((item) => item.id);
+}
+
+export function contagemSelecao(itens: SugestaoCategoria[], selecao: Record<string, string[]>) {
+  const resumo = resumoImportacao(itens, selecao);
+  return { categorias: resumo.categoriasNovas.length, subcategorias: resumo.subcategoriasNovas.length };
 }
 
 export function filtrarCategorias(

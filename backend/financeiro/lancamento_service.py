@@ -58,6 +58,12 @@ def _atomico():
     return transaction.atomic(using=_banco_da_loja())
 
 
+def _travar_contas(*contas):
+    ids = sorted({conta.id for conta in contas if conta is not None and getattr(conta, "id", None)})
+    if ids:
+        list(Conta.objects.select_for_update().filter(pk__in=ids).order_by("id"))
+
+
 def _data(valor, campo: str) -> date:
     try:
         return date.fromisoformat(str(valor or "")[:10])
@@ -331,13 +337,14 @@ def criar(dados, hoje: date, usuario_id: int | None) -> tuple[Lancamento, bool]:
         limpo["data_pagamento"] = None
         limpo["valor_pago"] = dinheiro(0)
         limpo["anexos"] = []
-    negativa = False
-    if limpo["tipo"] in {Lancamento.DESPESA, Lancamento.TRANSFERENCIA}:
-        negativa = _exigir_negativo(
-            limpo["conta"], limpo["valor"], limpo["status"], limpo["data_pagamento"], limpo["confirmar_negativo"],
-        )
     try:
         with _atomico():
+            _travar_contas(limpo["conta"], limpo["conta_destino"])
+            negativa = False
+            if limpo["tipo"] in {Lancamento.DESPESA, Lancamento.TRANSFERENCIA}:
+                negativa = _exigir_negativo(
+                    limpo["conta"], limpo["valor"], limpo["status"], limpo["data_pagamento"], limpo["confirmar_negativo"],
+                )
             item = Lancamento.objects.create(
                 tipo=limpo["tipo"], status=limpo["status"], descricao=limpo["descricao"], valor=limpo["valor"],
                 valor_pago=limpo["valor_pago"], data_competencia=limpo["data_competencia"],
@@ -367,6 +374,7 @@ def criar(dados, hoje: date, usuario_id: int | None) -> tuple[Lancamento, bool]:
 def atualizar(item: Lancamento, dados, hoje: date, usuario_id: int | None) -> Lancamento:
     with _atomico():
         item = Lancamento.objects.select_for_update().get(pk=item.pk)
+        _travar_contas(item.conta, item.conta_destino)
         versao = str((dados or {}).get("versao") or "")
         atual = item.atualizado_em.isoformat() if item.atualizado_em else ""
         if versao and versao != atual:
@@ -412,6 +420,7 @@ def atualizar(item: Lancamento, dados, hoje: date, usuario_id: int | None) -> La
 def confirmar(item: Lancamento, dados, hoje: date, usuario_id: int | None) -> Lancamento:
     with _atomico():
         item = Lancamento.objects.select_for_update().get(pk=item.pk)
+        _travar_contas(item.conta, item.conta_destino)
         if item.status != Lancamento.PREVISTO:
             raise LancamentoProtegido({"detail": "Só um lançamento previsto ou programado pode ser confirmado."})
         antes = _foto(item)
@@ -482,6 +491,7 @@ def estornar(item: Lancamento, dados, hoje: date, usuario_id: int | None) -> Lan
         raise LancamentoInvalido({"data_efetiva": "A data do estorno não pode ser futura."})
     with _atomico():
         item = Lancamento.objects.select_for_update().get(pk=item.pk)
+        _travar_contas(item.conta, item.conta_destino)
         if item.status != Lancamento.REALIZADO:
             raise LancamentoProtegido({"detail": "Este lançamento não está realizado e não pode ser estornado de novo."})
         antes = _foto(item)

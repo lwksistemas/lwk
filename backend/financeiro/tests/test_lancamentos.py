@@ -491,6 +491,12 @@ class LancamentoRegrasTests(TestCase):
         self.assertFalse(anterior["entra_no_saldo"])
         self.assertEqual(dados["saldo_atual"], "1000.00")
         self.assertEqual(dados["itens"][-1]["saldo"], "1000.00")
+        recorte = extrato(self.origem, date(2026, 12, 18), date(2026, 12, 18))
+        self.assertEqual([item["descricao"] for item in recorte["itens"]], ["Reserva"])
+        self.assertEqual(recorte["saldo_periodo_inicial"], "1000.00")
+        self.assertEqual(recorte["saldo_periodo_final"], "900.00")
+        self.assertEqual(recorte["saldo_atual"], "1000.00")
+        self.assertEqual(extrato(self.origem)["saldo_periodo_final"], extrato(self.origem)["saldo_atual"])
 
 
 def totais_partes(contas, lancamentos):

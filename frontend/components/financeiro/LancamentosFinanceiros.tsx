@@ -152,6 +152,7 @@ export function LancamentosFinanceiros({ perfil, demonstracao, onAtualizado, rec
   const [exibirCancelados, setExibirCancelados] = useState(false);
   const [origem, setOrigem] = useState("todos");
   const [visao, setVisao] = useState<"lista" | "calendario">("lista");
+  const [verCalendario, setVerCalendario] = useState(true);
   const [previa, setPrevia] = useState<{
     descricao?: string; tipo?: string; frequencia?: string; ocorrencias: { indice: number; competencia: string; vencimento: string; valor: string; situacao: string }[];
     quantidade_previa: number; quantidade?: number | null; valor_total: string; continua: boolean; mensagem: string;
@@ -187,6 +188,12 @@ export function LancamentosFinanceiros({ perfil, demonstracao, onAtualizado, rec
   }
 
   useEffect(() => { carregar(); }, [periodo, inicio, fim, busca, tipoData, tipo, origem, contaId, categoriaId, subcategoriaId, situacao, exibirCancelados, demonstracao, recorte]);
+  useEffect(() => {
+    if (demonstracao) return;
+    apiClient.get<{ permissoes?: Record<string, boolean> }>("/financeiro/eu/").then((resposta) => {
+      setVerCalendario(resposta.data.permissoes?.ver_calendario !== false);
+    }).catch(() => setVerCalendario(true));
+  }, [demonstracao]);
   useEffect(() => {
     const id = consulta.get("lancamento");
     if (id) void abrirDetalhe(Number(id));
@@ -403,7 +410,7 @@ export function LancamentosFinanceiros({ perfil, demonstracao, onAtualizado, rec
             <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
             <input value={busca} onChange={(evento) => setBusca(evento.target.value)} placeholder="Buscar descrição ou nº..." className="w-full rounded-xl border border-slate-200 py-2 pl-9 pr-3 text-sm" />
           </label>
-          <button type="button" className="rounded-xl border border-slate-300 px-4 py-2 text-sm font-semibold" onClick={() => setVisao((valor) => valor === "lista" ? "calendario" : "lista")}>{visao === "lista" ? "Calendário" : "Lista"}</button>
+          {verCalendario && <button type="button" className="rounded-xl border border-slate-300 px-4 py-2 text-sm font-semibold" onClick={() => setVisao((valor) => valor === "lista" ? "calendario" : "lista")}>{visao === "lista" ? "Calendário" : "Lista"}</button>}
           <button type="button" className="rounded-xl border border-slate-300 px-4 py-2 text-sm font-semibold" onClick={() => setFiltrosAbertos((valor) => !valor)}>
             Filtros {adicionais > 0 && <span className="ml-1 rounded-full bg-emerald-100 px-2 py-0.5 text-xs text-emerald-800">{adicionais}</span>}
           </button>

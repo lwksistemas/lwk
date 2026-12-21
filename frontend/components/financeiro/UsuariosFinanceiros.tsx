@@ -263,7 +263,7 @@ export function UsuariosFinanceiros() {
             <div className="mt-2 grid gap-2 sm:grid-cols-2">
               {dados?.permissoes.map((item) => (
                 <label key={item.id} className="flex items-start gap-2 text-sm">
-                  <input type="checkbox" className="mt-1" checked={formulario.perfil === "personalizado" ? Boolean(formulario.permissoes[item.id]) : false} onChange={(evento) => setFormulario({ ...formulario, permissoes: { ...formulario.permissoes, [item.id]: evento.target.checked } })} />
+                  <input type="checkbox" className="mt-1" checked={Boolean(formulario.permissoes[item.id])} onChange={(evento) => setFormulario({ ...formulario, permissoes: { ...formulario.permissoes, [item.id]: evento.target.checked } })} />
                   {item.rotulo}
                 </label>
               ))}

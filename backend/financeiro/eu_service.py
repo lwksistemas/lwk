@@ -36,7 +36,7 @@ def perfil_acesso(user, loja) -> str:
 
 
 def montar_eu(user, loja) -> dict:
-    from .permissao import pode
+    from .permissao import PERMISSOES, pode
 
     nome = nome_exibicao(user)
     return {
@@ -44,6 +44,7 @@ def montar_eu(user, loja) -> dict:
         "perfil": perfil_acesso(user, loja),
         "gerenciar_usuarios": pode(user, loja, "gerenciar_usuarios"),
         "assinatura": loja.owner_id == user.id or getattr(user, "is_superuser", False),
+        "permissoes": {codigo: pode(user, loja, codigo) for codigo, _rotulo in PERMISSOES},
         "iniciais": iniciais(nome),
         "foto": None,
     }

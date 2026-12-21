@@ -454,7 +454,7 @@ def _linhas_da_conta(item: Lancamento, conta: Conta) -> list[dict]:
     return linhas
 
 
-def extrato(conta: Conta) -> dict:
+def extrato(conta: Conta, inicio: date | None = None, fim: date | None = None) -> dict:
     entradas, saidas = _saldos()
     saldo = saldo_calculado(_dict_conta(conta), entradas, saidas)
     bruto = []
@@ -466,19 +466,33 @@ def extrato(conta: Conta) -> dict:
         bruto.extend(_linhas_da_conta(item, conta))
     bruto.sort(key=lambda linha: (linha["data"], linha["ordem"], linha["chave"]))
     corrido = dinheiro(conta.saldo_inicial)
+    abertura = corrido
     itens = []
     for linha in bruto:
+        dia = date.fromisoformat(linha["data"])
+        if inicio and dia < inicio:
+            if linha["entra_no_saldo"]:
+                corrido += linha["_valor"] if linha["sentido"] == "entrada" else -linha["_valor"]
+            abertura = corrido
+            continue
+        if fim and dia > fim:
+            continue
         if linha["entra_no_saldo"]:
             corrido += linha["_valor"] if linha["sentido"] == "entrada" else -linha["_valor"]
         linha["saldo"] = f"{corrido:f}"
         linha.pop("_valor")
         linha.pop("ordem")
         itens.append(linha)
+    fechamento = dinheiro(itens[-1]["saldo"]) if itens else abertura
     return {
         "conta_id": conta.id,
         "saldo_inicial": f"{dinheiro(conta.saldo_inicial):f}",
         "data_saldo": conta.data_saldo.isoformat() if conta.data_saldo else "",
         "saldo_atual": f"{dinheiro(saldo):f}",
+        "inicio": inicio.isoformat() if inicio else "",
+        "fim": fim.isoformat() if fim else "",
+        "saldo_periodo_inicial": f"{abertura:f}",
+        "saldo_periodo_final": f"{fechamento:f}",
         "mensagem": "Cada pagamento, recebimento, transferência ou estorno realizado aparece como uma movimentação. O saldo inicial não é receita.",
         "itens": itens,
     }

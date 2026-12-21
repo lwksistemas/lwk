@@ -7,7 +7,7 @@ import { authService } from "@/lib/auth";
 import { DispositivosFinanceiro } from "@/components/financeiro/DispositivosFinanceiro";
 import { CreditCard, LifeBuoy } from "lucide-react";
 
-type Eu = { nome: string; perfil: string; iniciais: string; foto: string | null; assinatura?: boolean; gerenciar_usuarios?: boolean };
+type Eu = { nome: string; perfil: string; iniciais: string; foto: string | null; assinatura?: boolean; gerenciar_usuarios?: boolean; permissoes?: Record<string, boolean> };
 
 export function FinanceiroUsuario({ slug, titulo = "LWK Financeiro", onEu }: { slug: string; titulo?: string; onEu?: (eu: Eu | null) => void }) {
   const [eu, setEu] = useState<Eu | null>(null);

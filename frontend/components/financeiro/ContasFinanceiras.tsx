@@ -51,6 +51,8 @@ export function ContasFinanceiras({ perfil, demonstracao }: { perfil: string; de
   const [confirmarAjuste, setConfirmarAjuste] = useState(false);
   const [detalhe, setDetalhe] = useState<ContaFinanceira | null>(null);
   const [extrato, setExtrato] = useState<{ conta: ContaFinanceira; dados: ExtratoConta } | null>(null);
+  const [extratoInicio, setExtratoInicio] = useState("");
+  const [extratoFim, setExtratoFim] = useState("");
   const [origem, setOrigem] = useState<Record<string, string> | null>(null);
   const [confirmar, setConfirmar] = useState<{ conta: ContaFinanceira; acao: "excluir" | "situacao" } | null>(null);
 
@@ -130,9 +132,13 @@ export function ContasFinanceiras({ perfil, demonstracao }: { perfil: string; de
     setDetalhe(resposta.data);
   }
 
-  async function abrirExtrato(conta: ContaFinanceira) {
+  async function abrirExtrato(conta: ContaFinanceira, inicio = extratoInicio, fim = extratoFim) {
     setMenu(null);
-    const resposta = await apiClient.get<ExtratoConta>(`/financeiro/contas/${conta.id}/extrato/`);
+    const parametros = new URLSearchParams();
+    if (inicio) parametros.set("inicio", inicio);
+    if (fim) parametros.set("fim", fim);
+    const consulta = parametros.toString();
+    const resposta = await apiClient.get<ExtratoConta>(`/financeiro/contas/${conta.id}/extrato/${consulta ? `?${consulta}` : ""}`);
     setExtrato({ conta, dados: resposta.data });
   }
 
@@ -287,7 +293,7 @@ export function ContasFinanceiras({ perfil, demonstracao }: { perfil: string; de
                     <p className="truncate font-semibold">{conta.nome}</p>
                     <p className="truncate text-xs text-slate-500">{conta.tipo_rotulo}{conta.instituicao ? ` · ${conta.instituicao}` : ""}</p>
                   </div>
-                  <MenuConta conta={conta} aberto={menu === conta.id} onAbrir={() => setMenu(menu === conta.id ? null : conta.id)} onFechar={() => setMenu(null)} onDetalhe={() => abrirDetalhe(conta)} onEditar={() => abrirEdicao(conta)} onExtrato={() => abrirExtrato(conta)} onSituacao={() => { setMenu(null); setConfirmar({ conta, acao: "situacao" }); }} onExcluir={() => { setMenu(null); setConfirmar({ conta, acao: "excluir" }); }} />
+                  <MenuConta conta={conta} aberto={menu === conta.id} onAbrir={() => setMenu(menu === conta.id ? null : conta.id)} onFechar={() => setMenu(null)} onDetalhe={() => abrirDetalhe(conta)} onEditar={() => abrirEdicao(conta)} onExtrato={() => { setExtratoInicio(""); setExtratoFim(""); void abrirExtrato(conta, "", ""); }} onSituacao={() => { setMenu(null); setConfirmar({ conta, acao: "situacao" }); }} onExcluir={() => { setMenu(null); setConfirmar({ conta, acao: "excluir" }); }} />
                 </div>
                 <p className="mt-3 text-2xl font-bold">{dinheiro(conta.saldo_atual)}</p>
                 <p className="text-xs text-slate-500">{conta.ativa ? "Ativa" : "Inativa — saldo preservado no patrimônio"}{conta.titular ? ` · ${conta.titular}` : ""}</p>
@@ -304,7 +310,7 @@ export function ContasFinanceiras({ perfil, demonstracao }: { perfil: string; de
                   <p className="truncate text-xs text-slate-500">{conta.tipo_rotulo}{conta.titular ? ` · ${conta.titular}` : ""} · {conta.ativa ? "Ativa" : "Inativa"}</p>
                 </div>
                 <p className="font-semibold">{dinheiro(conta.saldo_atual)}</p>
-                <MenuConta conta={conta} aberto={menu === conta.id} onAbrir={() => setMenu(menu === conta.id ? null : conta.id)} onFechar={() => setMenu(null)} onDetalhe={() => abrirDetalhe(conta)} onEditar={() => abrirEdicao(conta)} onExtrato={() => abrirExtrato(conta)} onSituacao={() => { setMenu(null); setConfirmar({ conta, acao: "situacao" }); }} onExcluir={() => { setMenu(null); setConfirmar({ conta, acao: "excluir" }); }} />
+                <MenuConta conta={conta} aberto={menu === conta.id} onAbrir={() => setMenu(menu === conta.id ? null : conta.id)} onFechar={() => setMenu(null)} onDetalhe={() => abrirDetalhe(conta)} onEditar={() => abrirEdicao(conta)} onExtrato={() => { setExtratoInicio(""); setExtratoFim(""); void abrirExtrato(conta, "", ""); }} onSituacao={() => { setMenu(null); setConfirmar({ conta, acao: "situacao" }); }} onExcluir={() => { setMenu(null); setConfirmar({ conta, acao: "excluir" }); }} />
               </li>
             ))}
           </ul>
@@ -379,6 +385,16 @@ export function ContasFinanceiras({ perfil, demonstracao }: { perfil: string; de
             </div>
           </div>
           <p className="text-sm text-slate-600">Saldo inicial em {dataBr(extrato.dados.data_saldo)}: {dinheiro(extrato.dados.saldo_inicial)}. Este valor não é receita.</p>
+          <div className="mt-3 grid gap-2 sm:grid-cols-[1fr_1fr_auto]">
+            <label className="text-xs text-slate-500">Data inicial
+              <input type="date" aria-label="Data inicial do extrato" value={extratoInicio} onChange={(evento) => setExtratoInicio(evento.target.value)} className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm text-slate-900" />
+            </label>
+            <label className="text-xs text-slate-500">Data final
+              <input type="date" aria-label="Data final do extrato" value={extratoFim} onChange={(evento) => setExtratoFim(evento.target.value)} className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm text-slate-900" />
+            </label>
+            <button type="button" className="self-end rounded-xl border border-slate-300 px-3 py-2 text-sm font-semibold" onClick={() => void abrirExtrato(extrato.conta, extratoInicio, extratoFim)}>Filtrar</button>
+          </div>
+          <p className="mt-3 text-sm text-slate-600">Saldo inicial do período: {dinheiro(extrato.dados.saldo_periodo_inicial || extrato.dados.saldo_inicial)}. Saldo final do período: {dinheiro(extrato.dados.saldo_periodo_final || extrato.dados.saldo_atual)}.</p>
           {extrato.dados.itens.length === 0 ? (
             <p className="mt-4 text-sm text-slate-500">Nenhuma movimentação vinculada a esta conta.</p>
           ) : (

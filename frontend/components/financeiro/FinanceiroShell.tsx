@@ -23,7 +23,16 @@ export function FinanceiroShell({
   children: React.ReactNode;
 }) {
   const [podeUsuarios, setPodeUsuarios] = useState<boolean | null>(null);
-  const itens = menuFinanceiro(slug).filter((item) => item.id !== "configuracoes" || podeUsuarios !== false);
+  const [permissoes, setPermissoes] = useState<Record<string, boolean> | null>(null);
+  const itens = menuFinanceiro(slug).filter((item) => {
+    if (item.id === "configuracoes") return podeUsuarios !== false;
+    if (!permissoes) return true;
+    if (item.id === "dashboard") return permissoes.ver_dashboard !== false;
+    if (item.id === "contas") return permissoes.ver_saldos !== false;
+    if (["lancamentos", "pagar", "receber"].includes(item.id)) return permissoes.ver_lancamentos !== false || permissoes.ver_calendario !== false;
+    if (item.id === "cadastros") return permissoes.gerenciar_categorias !== false || permissoes.ver_lancamentos !== false || permissoes.gerenciar_series !== false;
+    return true;
+  });
   const [aberto, setAberto] = useState(false);
   const [recolhido, setRecolhido] = useState(false);
   const [grupos, setGrupos] = useState<Record<string, boolean>>({
@@ -106,7 +115,7 @@ export function FinanceiroShell({
             </div>
             <AvisosSino slug={slug} />
             <a href={`/loja/${slug}/suporte`} className="rounded-full p-2 text-slate-500 hover:bg-slate-100" aria-label="Ajuda"><HelpCircle className="h-5 w-5" /></a>
-            <FinanceiroUsuario slug={slug} titulo={tituloFinanceiro(ambiente)} onEu={(eu) => setPodeUsuarios(eu ? Boolean(eu.gerenciar_usuarios) : null)} />
+            <FinanceiroUsuario slug={slug} titulo={tituloFinanceiro(ambiente)} onEu={(eu) => { setPodeUsuarios(eu ? Boolean(eu.gerenciar_usuarios) : null); setPermissoes(eu?.permissoes || null); }} />
           </header>
           {demonstracao && (
             <p className="bg-amber-100 px-4 py-2 text-center text-xs font-medium text-amber-900">

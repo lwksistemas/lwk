@@ -49,6 +49,7 @@ type LancamentoLinha = {
   }[];
   comprovantes?: { id: number; nome: string; tipo: string; tamanho: number }[];
   historico?: { acao: string; quando: string; usuario: string; motivo?: string; origem?: number | null; efeito_origem?: string; efeito_destino?: string }[];
+  versao?: string;
   estornos?: { motivo: string; data_efetiva: string; quando: string; usuario: string; efeito_origem: string; efeito_destino: string }[];
   saldo_origem?: string; saldo_destino?: string; mensagem_saldo?: string;
 };
@@ -84,6 +85,7 @@ type Formulario = {
   competenciaManual: boolean;
   alcance: string;
   serieId: number | null;
+  versao: string;
 };
 type Anexo = { nome: string; tipo: string; conteudo: string; tamanho: number };
 type Baixa = {
@@ -116,14 +118,18 @@ function serieInicial() {
   };
 }
 
+function comVersao(base: Omit<Formulario, "versao">, versao = ""): Formulario {
+  return { ...base, versao };
+}
+
 function novo(tipo: Formulario["tipo"]): Formulario {
   const dia = hoje();
-  return {
+  return comVersao({
     tipo, id: null, origemId: null, chave: crypto.randomUUID(), descricao: "", valor: "", competencia: dia.slice(0, 7), vencimento: dia,
     efetiva: "", situacao: tipo === "transferencia" ? "programada" : "previsto", contaId: "", destinoId: "",
     categoriaId: "", subcategoriaId: "", forma: "a_definir", observacoes: "", confirmarNegativo: false, travado: false, comprovantes: [],
     ...serieInicial(),
-  };
+  });
 }
 
 function realizado(formulario: Formulario): boolean {
@@ -220,7 +226,7 @@ export function LancamentosFinanceiros({ perfil, demonstracao, onAtualizado, rec
       categoria_id: atual.categoriaId || null, subcategoria_id: atual.subcategoriaId || null,
       forma: atual.tipo === "transferencia" ? "" : atual.forma, observacoes: atual.observacoes,
       comprovantes: atual.comprovantes, confirmar_negativo: atual.confirmarNegativo, chave_idempotencia: atual.chave,
-      origem_id: atual.origemId || undefined,
+      origem_id: atual.origemId || undefined, versao: atual.id ? atual.versao : undefined,
     };
   }
 
@@ -271,6 +277,16 @@ export function LancamentosFinanceiros({ perfil, demonstracao, onAtualizado, rec
     } finally {
       gravacao.current = false;
       setSalvando(false);
+    }
+  }
+
+  async function editar(item: LancamentoLinha) {
+    setMenu(null);
+    try {
+      const resposta = await apiClient.get<LancamentoLinha>(`/financeiro/lancamentos/${item.id}/`);
+      prepararEdicao(resposta.data, setFormulario, setMenu);
+    } catch {
+      prepararEdicao(item, setFormulario, setMenu);
     }
   }
 
@@ -423,7 +439,7 @@ export function LancamentosFinanceiros({ perfil, demonstracao, onAtualizado, rec
                   <td><ContaResumo item={item} /></td>
                   <td><Selo item={item} situacao /></td>
                   <td className={classeValor(item.status, item.tipo)}>{dinheiro(item.valor)}</td>
-                  <td><MenuAcoes item={item} aberto={menu === item.id} onAbrir={() => setMenu(menu === item.id ? null : item.id)} onFechar={() => setMenu(null)} onDetalhe={() => void abrirDetalhe(item.id)} onEditar={() => prepararEdicao(item, setFormulario, setMenu)} onConfirmar={() => abrirConfirmacao(item, setConfirmando, setMenu)} onDuplicar={() => prepararDuplicacao(item, setFormulario, setMenu)} onCancelar={() => abrirCancelamento(item, setCancelando, setMotivoCancelamento, setMenu, setErro)} onEstornar={() => { setMenu(null); setEstornando(item); setMotivo(""); }} /></td>
+                  <td><MenuAcoes item={item} aberto={menu === item.id} onAbrir={() => setMenu(menu === item.id ? null : item.id)} onFechar={() => setMenu(null)} onDetalhe={() => void abrirDetalhe(item.id)} onEditar={() => void editar(item)} onConfirmar={() => abrirConfirmacao(item, setConfirmando, setMenu)} onDuplicar={() => prepararDuplicacao(item, setFormulario, setMenu)} onCancelar={() => abrirCancelamento(item, setCancelando, setMotivoCancelamento, setMenu, setErro)} onEstornar={() => { setMenu(null); setEstornando(item); setMotivo(""); }} /></td>
                 </tr>
               ))}
             </tbody>
@@ -441,7 +457,7 @@ export function LancamentosFinanceiros({ perfil, demonstracao, onAtualizado, rec
               </div>
               <div className="text-right">
                 <p className={`whitespace-nowrap font-bold ${classeValor(item.status, item.tipo)}`}>{dinheiro(item.valor)}</p>
-                <MenuAcoes item={item} aberto={menu === item.id} onAbrir={() => setMenu(menu === item.id ? null : item.id)} onFechar={() => setMenu(null)} onDetalhe={() => void abrirDetalhe(item.id)} onEditar={() => prepararEdicao(item, setFormulario, setMenu)} onConfirmar={() => abrirConfirmacao(item, setConfirmando, setMenu)} onDuplicar={() => prepararDuplicacao(item, setFormulario, setMenu)} onCancelar={() => abrirCancelamento(item, setCancelando, setMotivoCancelamento, setMenu, setErro)} onEstornar={() => { setMenu(null); setEstornando(item); setMotivo(""); }} />
+                <MenuAcoes item={item} aberto={menu === item.id} onAbrir={() => setMenu(menu === item.id ? null : item.id)} onFechar={() => setMenu(null)} onDetalhe={() => void abrirDetalhe(item.id)} onEditar={() => void editar(item)} onConfirmar={() => abrirConfirmacao(item, setConfirmando, setMenu)} onDuplicar={() => prepararDuplicacao(item, setFormulario, setMenu)} onCancelar={() => abrirCancelamento(item, setCancelando, setMotivoCancelamento, setMenu, setErro)} onEstornar={() => { setMenu(null); setEstornando(item); setMotivo(""); }} />
               </div>
             </article>
           ))}
@@ -865,7 +881,7 @@ function Janela({ titulo, onFechar, children, estreita = false, rodape }: { titu
 
 function prepararEdicao(item: LancamentoLinha, definir: (valor: Formulario) => void, fecharMenu: (valor: number | null) => void) {
   fecharMenu(null);
-  definir({
+  definir(comVersao({
     tipo: item.tipo as Formulario["tipo"], id: item.id, origemId: null, chave: "", descricao: item.descricao, valor: dinheiro(item.valor),
     competencia: item.data_competencia.slice(0, 7), vencimento: item.data_vencimento, efetiva: item.data_pagamento,
     situacao: item.tipo === "transferencia" ? (item.status === "realizado" ? "realizada" : "programada") : item.status === "realizado" ? (item.tipo === "receita" ? "recebido" : "pago") : "previsto",
@@ -874,12 +890,12 @@ function prepararEdicao(item: LancamentoLinha, definir: (valor: Formulario) => v
     forma: item.forma || "a_definir", observacoes: item.observacoes || "", confirmarNegativo: false,
     travado: item.status === "realizado" || Number(item.valor_pago || 0) > 0, comprovantes: [],
     ...serieInicial(), competenciaManual: true, serieId: item.serie_id || null,
-  });
+  }, item.versao || ""));
 }
 
 function prepararDuplicacao(item: LancamentoLinha, definir: (valor: Formulario) => void, fecharMenu: (valor: number | null) => void) {
   fecharMenu(null);
-  definir({
+  definir(comVersao({
     tipo: item.tipo as Formulario["tipo"], id: null, origemId: item.id, chave: crypto.randomUUID(),
     descricao: item.descricao, valor: dinheiro(item.valor), competencia: item.data_competencia.slice(0, 7), vencimento: item.data_vencimento,
     efetiva: "", situacao: item.tipo === "transferencia" ? "programada" : "previsto",
@@ -887,7 +903,7 @@ function prepararDuplicacao(item: LancamentoLinha, definir: (valor: Formulario) 
     categoriaId: item.categoria_id ? String(item.categoria_id) : "", subcategoriaId: item.subcategoria_id ? String(item.subcategoria_id) : "",
     forma: item.forma || "a_definir", observacoes: item.observacoes || "", confirmarNegativo: false, travado: false, comprovantes: [],
     ...serieInicial(), competenciaManual: true,
-  });
+  }));
 }
 
 function abrirCancelamento(

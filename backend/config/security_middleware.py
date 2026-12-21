@@ -28,6 +28,8 @@ _CRM_VENDAS_PUBLIC_PREFIXES = (
 _SUPERADMIN_PUBLIC_ENDPOINTS = (
     "/api/superadmin/lojas/info_publica/",
     "/api/superadmin/lojas/info_publica",
+    "/api/superadmin/lojas/frontend-destino/",
+    "/api/superadmin/lojas/frontend-destino",
     "/api/superadmin/lojas/verificar_senha_provisoria/",
     "/api/superadmin/lojas/verificar_senha_provisoria",
     "/api/superadmin/lojas/por-atalho/",

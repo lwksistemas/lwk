@@ -87,7 +87,7 @@ class LojaViewSet(LojaBackupMixin, viewsets.ModelViewSet):
         return LojaSerializer
 
     def get_permissions(self):
-        if self.action in ["info_publica", "create", "buscar_por_documento", "por_atalho"]:
+        if self.action in ["info_publica", "frontend_destino", "create", "buscar_por_documento", "por_atalho"]:
             return []
         if self.action == "heartbeat":
             return [permissions.IsAuthenticated()]
@@ -104,6 +104,8 @@ class LojaViewSet(LojaBackupMixin, viewsets.ModelViewSet):
             return [PublicLojaCreateThrottle()]
         if self.action == "info_publica":
             return [PublicLojaInfoThrottle()]
+        if self.action == "frontend_destino":
+            return []
         if self.action in ("buscar_por_documento", "por_atalho"):
             return [PublicLojaLookupThrottle()]
         return super().get_throttles()

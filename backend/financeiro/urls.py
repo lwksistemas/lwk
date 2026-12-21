@@ -32,6 +32,11 @@ from .views import (
     SerieView,
     SeriesView,
     SessoesView,
+    UsuarioSenhaView,
+    UsuarioSessoesView,
+    UsuarioSituacaoView,
+    UsuarioView,
+    UsuariosView,
 )
 
 urlpatterns = [
@@ -63,6 +68,11 @@ urlpatterns = [
     path("contas/<int:pk>/", ContaView.as_view(), name="financeiro-conta"),
     path("contas/<int:pk>/situacao/", ContaSituacaoView.as_view(), name="financeiro-conta-situacao"),
     path("contas/<int:pk>/extrato/", ContaExtratoView.as_view(), name="financeiro-conta-extrato"),
+    path("usuarios/", UsuariosView.as_view(), name="financeiro-usuarios"),
+    path("usuarios/<int:pk>/", UsuarioView.as_view(), name="financeiro-usuario"),
+    path("usuarios/<int:pk>/situacao/", UsuarioSituacaoView.as_view(), name="financeiro-usuario-situacao"),
+    path("usuarios/<int:pk>/senha/", UsuarioSenhaView.as_view(), name="financeiro-usuario-senha"),
+    path("usuarios/<int:pk>/sessoes/encerrar/", UsuarioSessoesView.as_view(), name="financeiro-usuario-sessoes"),
     path("sessoes/", SessoesView.as_view(), name="financeiro-sessoes"),
     path("sessoes/encerrar-outras/", EncerrarOutrasSessoesView.as_view(), name="financeiro-sessoes-outras"),
     path("sessoes/<str:session_id>/encerrar/", EncerrarSessaoView.as_view(), name="financeiro-sessoes-encerrar"),

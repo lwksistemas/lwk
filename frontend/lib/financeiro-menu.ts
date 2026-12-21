@@ -49,7 +49,15 @@ export function menuFinanceiro(slug: string): ItemMenuFinanceiro[] {
         { id: "recorrencias", rotulo: "Lançamentos recorrentes", href: `${base}/cadastros/recorrencias` },
       ],
     },
-    { id: "configuracoes", rotulo: "Configurações", href: `${base}/configuracoes`, icone: Settings },
+    {
+      id: "configuracoes",
+      rotulo: "Configurações",
+      href: `${base}/configuracoes`,
+      icone: Settings,
+      filhos: [
+        { id: "usuarios", rotulo: "Usuários e permissões", href: `${base}/configuracoes` },
+      ],
+    },
   ];
 }
 

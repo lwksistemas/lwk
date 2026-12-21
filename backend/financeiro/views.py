@@ -238,6 +238,23 @@ class PainelView(APIView):
         ))
 
 
+def _codigo_confirmacao(item, dados) -> str:
+    if item.tipo == "transferencia":
+        return "transferir"
+    from financeiro.painel_service import dinheiro
+
+    restante = dinheiro(item.valor) - dinheiro(item.valor_pago)
+    bruto = (dados or {}).get("valor_efetivo")
+    if bruto not in (None, ""):
+        texto = str(bruto).strip()
+        if "," in texto:
+            texto = texto.replace(".", "").replace(",", ".")
+        efetivo = dinheiro(texto)
+        if efetivo < restante:
+            return "baixas_parciais"
+    return "confirmar_recebimentos" if item.tipo == "receita" else "confirmar_pagamentos"
+
+
 def _acesso(request, codigos: tuple[str, ...]):
     loja = _loja_atual()
     if loja is None or not loja_e_financeira(loja):
@@ -286,7 +303,7 @@ class ContasView(APIView):
         return Response(listar())
 
     def post(self, request):
-        _, erro = _acesso(request, ("configurar",))
+        _, erro = _acesso(request, ("gerenciar_contas",))
         if erro is not None:
             return erro
         try:
@@ -316,7 +333,7 @@ class ContaView(GetObjectMixin, APIView):
         return Response(_resposta_conta(conta))
 
     def patch(self, request, pk):
-        _, erro = _acesso(request, ("configurar",))
+        _, erro = _acesso(request, ("gerenciar_contas",))
         if erro is not None:
             return erro
         conta, bloqueio = self.object_or_404(pk)
@@ -337,7 +354,7 @@ class ContaView(GetObjectMixin, APIView):
         return Response(_resposta_conta(conta))
 
     def delete(self, request, pk):
-        _, erro = _acesso(request, ("configurar",))
+        _, erro = _acesso(request, ("gerenciar_contas",))
         if erro is not None:
             return erro
         conta, bloqueio = self.object_or_404(pk)
@@ -359,7 +376,7 @@ class ContaSituacaoView(GetObjectMixin, APIView):
     not_found_message = "Conta não encontrada."
 
     def post(self, request, pk):
-        _, erro = _acesso(request, ("configurar",))
+        _, erro = _acesso(request, ("gerenciar_contas",))
         if erro is not None:
             return erro
         conta, bloqueio = self.object_or_404(pk)
@@ -398,7 +415,7 @@ class CategoriasView(APIView):
         return Response(listar_categorias())
 
     def post(self, request):
-        _, erro = _acesso(request, ("configurar",))
+        _, erro = _acesso(request, ("gerenciar_categorias",))
         if erro is not None:
             return erro
         try:
@@ -423,7 +440,7 @@ class CategoriaView(GetObjectMixin, APIView):
         return Response(apresentar_categoria(categoria))
 
     def patch(self, request, pk):
-        _, erro = _acesso(request, ("configurar",))
+        _, erro = _acesso(request, ("gerenciar_categorias",))
         if erro is not None:
             return erro
         categoria, bloqueio = self.object_or_404(pk)
@@ -438,7 +455,7 @@ class CategoriaView(GetObjectMixin, APIView):
         return Response(apresentar_categoria(categoria))
 
     def delete(self, request, pk):
-        _, erro = _acesso(request, ("configurar",))
+        _, erro = _acesso(request, ("gerenciar_categorias",))
         if erro is not None:
             return erro
         categoria, bloqueio = self.object_or_404(pk)
@@ -457,7 +474,7 @@ class CategoriaSituacaoView(GetObjectMixin, APIView):
     not_found_message = "Categoria não encontrada."
 
     def post(self, request, pk):
-        _, erro = _acesso(request, ("configurar",))
+        _, erro = _acesso(request, ("gerenciar_categorias",))
         if erro is not None:
             return erro
         categoria, bloqueio = self.object_or_404(pk)
@@ -481,7 +498,7 @@ class CategoriasImportarView(APIView):
     permission_classes = [IsAuthenticated]
 
     def post(self, request):
-        loja, erro = _acesso(request, ("configurar",))
+        loja, erro = _acesso(request, ("gerenciar_categorias",))
         if erro is not None:
             return erro
         try:
@@ -515,7 +532,9 @@ class LancamentosView(APIView):
         return Response(listar_lancamentos(date.today(), request.query_params))
 
     def post(self, request):
-        _, erro = _acesso(request, ("lancar",))
+        tipo = str(request.data.get("tipo") or "")
+        codigo = {"receita": "cadastrar_receitas", "despesa": "cadastrar_despesas", "transferencia": "transferir"}.get(tipo, "lancar")
+        _, erro = _acesso(request, (codigo,))
         if erro is not None:
             return erro
 
@@ -532,7 +551,9 @@ class LancamentoPrevisaoView(APIView):
     permission_classes = [IsAuthenticated]
 
     def post(self, request):
-        _, erro = _acesso(request, ("lancar",))
+        tipo = str(request.data.get("tipo") or "")
+        codigo = {"receita": "cadastrar_receitas", "despesa": "cadastrar_despesas", "transferencia": "transferir"}.get(tipo, "lancar")
+        _, erro = _acesso(request, (codigo,))
         if erro is not None:
             return erro
         return _tratar_lancamento(lambda: Response(previsao(request.data, date.today())))
@@ -553,7 +574,7 @@ class LancamentoView(GetObjectMixin, APIView):
         return Response(detalhar(item))
 
     def patch(self, request, pk):
-        _, erro = _acesso(request, ("lancar",))
+        _, erro = _acesso(request, ("editar_lancamentos",))
         if erro is not None:
             return erro
         item, bloqueio = self.object_or_404(pk)
@@ -568,12 +589,15 @@ class LancamentoConfirmarView(GetObjectMixin, APIView):
     not_found_message = "Lançamento não encontrado."
 
     def post(self, request, pk):
-        _, erro = _acesso(request, ("lancar",))
+        _, erro = _acesso(request, ("confirmar_pagamentos", "confirmar_recebimentos", "baixas_parciais", "transferir", "lancar"))
         if erro is not None:
             return erro
         item, bloqueio = self.object_or_404(pk)
         if bloqueio is not None:
             return bloqueio
+        _, erro = _acesso(request, (_codigo_confirmacao(item, request.data),))
+        if erro is not None:
+            return erro
         return _tratar_lancamento(lambda: Response(detalhar(confirmar(item, request.data, date.today(), request.user.id))))
 
 
@@ -583,7 +607,7 @@ class LancamentoCancelarView(GetObjectMixin, APIView):
     not_found_message = "Lançamento não encontrado."
 
     def post(self, request, pk):
-        _, erro = _acesso(request, ("lancar",))
+        _, erro = _acesso(request, ("cancelar",))
         if erro is not None:
             return erro
         item, bloqueio = self.object_or_404(pk)
@@ -598,7 +622,7 @@ class LancamentoEstornarView(GetObjectMixin, APIView):
     not_found_message = "Lançamento não encontrado."
 
     def post(self, request, pk):
-        _, erro = _acesso(request, ("lancar",))
+        _, erro = _acesso(request, ("estornar",))
         if erro is not None:
             return erro
         item, bloqueio = self.object_or_404(pk)
@@ -613,12 +637,16 @@ class LancamentoDuplicarView(GetObjectMixin, APIView):
     not_found_message = "Lançamento não encontrado."
 
     def post(self, request, pk):
-        _, erro = _acesso(request, ("lancar",))
+        _, erro = _acesso(request, ("cadastrar_receitas", "cadastrar_despesas", "transferir", "lancar"))
         if erro is not None:
             return erro
         item, bloqueio = self.object_or_404(pk)
         if bloqueio is not None:
             return bloqueio
+        codigo = {"receita": "cadastrar_receitas", "despesa": "cadastrar_despesas"}.get(item.tipo, "transferir")
+        _, erro = _acesso(request, (codigo,))
+        if erro is not None:
+            return erro
         return _tratar_lancamento(lambda: Response(detalhar(duplicar(item, date.today(), request.user.id)), status=201))
 
 
@@ -650,7 +678,7 @@ class SeriesView(APIView):
         return Response(listar_series(date.today()))
 
     def post(self, request):
-        _, erro = _acesso(request, ("lancar",))
+        _, erro = _acesso(request, ("gerenciar_series",))
         if erro is not None:
             return erro
         return _tratar_lancamento(lambda: Response(criar_serie(request.data, date.today(), request.user.id), status=201))
@@ -660,7 +688,7 @@ class SeriePreviaView(APIView):
     permission_classes = [IsAuthenticated]
 
     def post(self, request):
-        _, erro = _acesso(request, ("lancar",))
+        _, erro = _acesso(request, ("gerenciar_series",))
         if erro is not None:
             return erro
         return _tratar_lancamento(lambda: Response(previa_serie(request.data, date.today())))
@@ -689,7 +717,7 @@ class SeriePausarView(GetObjectMixin, APIView):
     not_found_message = "Série não encontrada."
 
     def post(self, request, pk):
-        _, erro = _acesso(request, ("lancar",))
+        _, erro = _acesso(request, ("gerenciar_series",))
         if erro is not None:
             return erro
         serie, bloqueio = self.object_or_404(pk)
@@ -706,7 +734,7 @@ class SerieReativarView(GetObjectMixin, APIView):
     not_found_message = "Série não encontrada."
 
     def post(self, request, pk):
-        _, erro = _acesso(request, ("lancar",))
+        _, erro = _acesso(request, ("gerenciar_series",))
         if erro is not None:
             return erro
         serie, bloqueio = self.object_or_404(pk)
@@ -721,7 +749,7 @@ class SerieEncerrarView(GetObjectMixin, APIView):
     not_found_message = "Série não encontrada."
 
     def post(self, request, pk):
-        _, erro = _acesso(request, ("lancar",))
+        _, erro = _acesso(request, ("gerenciar_series",))
         if erro is not None:
             return erro
         serie, bloqueio = self.object_or_404(pk)
@@ -738,7 +766,7 @@ class BaixaEstornarView(GetObjectMixin, APIView):
     not_found_message = "Baixa não encontrada."
 
     def post(self, request, pk):
-        _, erro = _acesso(request, ("lancar",))
+        _, erro = _acesso(request, ("estornar",))
         if erro is not None:
             return erro
         baixa, bloqueio = self.object_or_404(pk)
@@ -757,10 +785,94 @@ class AvisosView(APIView):
         return Response(listar_avisos(date.today()))
 
     def post(self, request):
-        _, erro = _acesso(request, ("lancar", "configurar"))
+        codigo = "ver_lancamentos" if request.data.get("lido") else "acessar_configuracoes"
+        _, erro = _acesso(request, (codigo,))
         if erro is not None:
             return erro
         if request.data.get("lido"):
             marcar_lido(int(request.data.get("id") or 0))
             return Response(listar_avisos(date.today()))
         return Response(salvar_preferencia(request.data))
+
+
+class UsuariosView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        loja, erro = _acesso(request, ("gerenciar_usuarios",))
+        if erro is not None:
+            return erro
+        from financeiro.usuario_service import listar
+        return Response(listar(loja))
+
+    def post(self, request):
+        loja, erro = _acesso(request, ("gerenciar_usuarios",))
+        if erro is not None:
+            return erro
+        from financeiro.usuario_service import UsuarioInvalido, UsuarioProtegido, criar
+        try:
+            return Response(criar(loja, request.data, request.user, request.user.id), status=201)
+        except UsuarioInvalido as exc:
+            return Response(exc.erros, status=400)
+        except UsuarioProtegido as exc:
+            return Response(exc.detalhe, status=exc.codigo)
+
+
+class UsuarioView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def patch(self, request, pk):
+        loja, erro = _acesso(request, ("gerenciar_usuarios",))
+        if erro is not None:
+            return erro
+        from financeiro.usuario_service import UsuarioInvalido, UsuarioProtegido, atualizar
+        try:
+            return Response(atualizar(loja, int(pk), request.data, request.user, request.user.id))
+        except UsuarioInvalido as exc:
+            return Response(exc.erros, status=400)
+        except UsuarioProtegido as exc:
+            return Response(exc.detalhe, status=exc.codigo)
+
+
+class UsuarioSituacaoView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request, pk):
+        loja, erro = _acesso(request, ("gerenciar_usuarios",))
+        if erro is not None:
+            return erro
+        from financeiro.usuario_service import UsuarioProtegido, situacao
+        try:
+            return Response(situacao(loja, int(pk), bool(request.data.get("ativo")), request.user.id))
+        except UsuarioProtegido as exc:
+            return Response(exc.detalhe, status=exc.codigo)
+
+
+class UsuarioSenhaView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request, pk):
+        loja, erro = _acesso(request, ("gerenciar_usuarios",))
+        if erro is not None:
+            return erro
+        from financeiro.usuario_service import UsuarioInvalido, UsuarioProtegido, redefinir_senha
+        try:
+            return Response(redefinir_senha(loja, int(pk), request.user.id))
+        except UsuarioInvalido as exc:
+            return Response(exc.erros, status=400)
+        except UsuarioProtegido as exc:
+            return Response(exc.detalhe, status=exc.codigo)
+
+
+class UsuarioSessoesView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request, pk):
+        loja, erro = _acesso(request, ("gerenciar_usuarios",))
+        if erro is not None:
+            return erro
+        from financeiro.usuario_service import UsuarioProtegido, encerrar_sessoes
+        try:
+            return Response(encerrar_sessoes(loja, int(pk), request.user.id))
+        except UsuarioProtegido as exc:
+            return Response(exc.detalhe, status=exc.codigo)

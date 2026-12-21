@@ -10,6 +10,7 @@ import { CategoriasFinanceiras } from "./CategoriasFinanceiras";
 import { LancamentosFinanceiros } from "./LancamentosFinanceiros";
 import { RecorrenciasFinanceiras } from "./RecorrenciasFinanceiras";
 import { ContasFinanceiras } from "./ContasFinanceiras";
+import { UsuariosFinanceiros } from "./UsuariosFinanceiros";
 import { DashboardFinanceiro } from "./DashboardFinanceiro";
 import { FinanceiroShell } from "./FinanceiroShell";
 
@@ -90,6 +91,8 @@ export default function FinanceiroPainel({
         <LancamentosFinanceiros perfil={perfil} demonstracao={demonstracao} recorte="receber" onAtualizado={() => setRevisao((valor) => valor + 1)} />
       ) : secao === "recorrencias" ? (
         <RecorrenciasFinanceiras />
+      ) : secao === "configuracoes" ? (
+        <UsuariosFinanceiros />
       ) : (
         <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
           <h1 className="text-xl font-bold">{tituloSecao(secao)}</h1>

@@ -22,10 +22,14 @@ export function FinanceiroShell({
   demonstracao: boolean;
   children: React.ReactNode;
 }) {
-  const itens = menuFinanceiro(slug);
+  const [podeUsuarios, setPodeUsuarios] = useState<boolean | null>(null);
+  const itens = menuFinanceiro(slug).filter((item) => item.id !== "configuracoes" || podeUsuarios !== false);
   const [aberto, setAberto] = useState(false);
   const [recolhido, setRecolhido] = useState(false);
-  const [cadastros, setCadastros] = useState(secao === "cadastros" || ["categorias", "centros", "clientes", "fornecedores", "formas", "recorrencias"].includes(secao));
+  const [grupos, setGrupos] = useState<Record<string, boolean>>({
+    cadastros: secao === "cadastros" || ["categorias", "centros", "clientes", "fornecedores", "formas", "recorrencias"].includes(secao),
+    configuracoes: secao === "configuracoes",
+  });
   const inferior = itens.filter((item) => MENU_INFERIOR.includes(item.id));
 
   const menu = (
@@ -48,17 +52,17 @@ export function FinanceiroShell({
               <div key={item.id}>
                 <button
                   type="button"
-                  onClick={() => setCadastros((v) => !v)}
+                  onClick={() => setGrupos((atual) => ({ ...atual, [item.id]: !atual[item.id] }))}
                   className={`flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm ${ativo ? "bg-white/10" : "hover:bg-white/5"}`}
                 >
                   <Icone className="h-4 w-4 shrink-0 text-emerald-300" />
                   {!recolhido && <span className="flex-1">{item.rotulo}</span>}
-                  {!recolhido && <ChevronDown className={`h-4 w-4 transition ${cadastros ? "rotate-180" : ""}`} />}
+                  {!recolhido && <ChevronDown className={`h-4 w-4 transition ${grupos[item.id] ? "rotate-180" : ""}`} />}
                 </button>
-                {cadastros && !recolhido && (
+                {grupos[item.id] && !recolhido && (
                   <div className="ml-9 space-y-1 py-1">
                     {item.filhos.map((filho) => (
-                      <Link key={filho.id} href={filho.href} onClick={() => setAberto(false)} className={`block rounded-lg px-2 py-1.5 text-xs ${filho.id === secao ? "bg-emerald-500 text-white" : "text-slate-200 hover:bg-white/10"}`}>
+                      <Link key={filho.id} href={filho.href} onClick={() => setAberto(false)} className={`block rounded-lg px-2 py-1.5 text-xs ${filho.id === secao || (filho.id === "usuarios" && secao === "configuracoes") ? "bg-emerald-500 text-white" : "text-slate-200 hover:bg-white/10"}`}>
                         {filho.rotulo}
                       </Link>
                     ))}
@@ -102,7 +106,7 @@ export function FinanceiroShell({
             </div>
             <AvisosSino slug={slug} />
             <a href={`/loja/${slug}/suporte`} className="rounded-full p-2 text-slate-500 hover:bg-slate-100" aria-label="Ajuda"><HelpCircle className="h-5 w-5" /></a>
-            <FinanceiroUsuario slug={slug} titulo={tituloFinanceiro(ambiente)} />
+            <FinanceiroUsuario slug={slug} titulo={tituloFinanceiro(ambiente)} onEu={(eu) => setPodeUsuarios(eu ? Boolean(eu.gerenciar_usuarios) : null)} />
           </header>
           {demonstracao && (
             <p className="bg-amber-100 px-4 py-2 text-center text-xs font-medium text-amber-900">

@@ -65,7 +65,7 @@ def validar_sessao(user_id: int, session_id: str, loja_id: int | None = None) ->
     sessao = SessaoFinanceiro.objects.filter(user_id=user_id, session_id=session_id).first()
     if sessao is None:
         return {"encontrada": False, "valid": False, "reason": "NO_SESSION", "message": "Sessão financeira não encontrada."}
-    user = User.objects.filter(pk=user_id).only("is_active", "password").first()
+    user = User.objects.filter(pk=user_id).first()
     if user is None or not user.is_active:
         sessao.delete()
         return {"encontrada": True, "valid": False, "reason": "USER_BLOCKED", "message": "Usuário bloqueado. Faça login novamente."}
@@ -75,10 +75,15 @@ def validar_sessao(user_id: int, session_id: str, loja_id: int | None = None) ->
     if sessao.is_expired(SESSION_TIMEOUT_MINUTES):
         sessao.delete()
         return {"encontrada": True, "valid": False, "reason": "TIMEOUT", "message": "Sessão expirou por inatividade. Faça login novamente."}
-    loja = Loja.objects.using("default").filter(pk=sessao.loja_id).only("is_active", "is_blocked").first()
+    loja = Loja.objects.using("default").filter(pk=sessao.loja_id).first()
     if loja is None or not loja.is_active or loja.is_blocked:
         sessao.delete()
         return {"encontrada": True, "valid": False, "reason": "LOJA_BLOQUEADA", "message": "A loja financeira está indisponível."}
+    from financeiro.permissao import usuario_ativo
+
+    if not usuario_ativo(user, loja):
+        sessao.delete()
+        return {"encontrada": True, "valid": False, "reason": "USER_BLOCKED", "message": "Usuário inativo. Faça login novamente."}
     if loja_id and loja_id != sessao.loja_id:
         return {"encontrada": True, "valid": False, "reason": "OUTRA_LOJA", "message": "Esta sessão não vale para esta loja."}
     sessao.last_activity = timezone.now()

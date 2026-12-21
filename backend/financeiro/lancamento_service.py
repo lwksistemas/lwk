@@ -367,6 +367,13 @@ def criar(dados, hoje: date, usuario_id: int | None) -> tuple[Lancamento, bool]:
 def atualizar(item: Lancamento, dados, hoje: date, usuario_id: int | None) -> Lancamento:
     with _atomico():
         item = Lancamento.objects.select_for_update().get(pk=item.pk)
+        versao = str((dados or {}).get("versao") or "")
+        atual = item.atualizado_em.isoformat() if item.atualizado_em else ""
+        if versao and versao != atual:
+            raise LancamentoProtegido({
+                "detail": "Este lançamento foi atualizado por outro usuário. Atualize os dados e tente de novo.",
+                "conflito": True,
+            })
         if item.status == Lancamento.CANCELADO:
             raise LancamentoProtegido({"detail": "Lançamento cancelado não é editado. Duplique para fazer outro."})
         antes = _foto(item)
@@ -768,7 +775,7 @@ def _eventos(auditorias, estornos, nomes) -> list[dict]:
         eventos.append({
             "acao": reg.acao,
             "quando": reg.criado_em.isoformat() if reg.criado_em else "",
-            "usuario": nomes.get(reg.usuario_id, ""),
+            "usuario": "Sistema" if not reg.usuario_id else nomes.get(reg.usuario_id, ""),
             "motivo": str(depois.get("motivo") or ""),
             "origem": antes.get("origem") or depois.get("origem") or None,
             "efeito_origem": efeito_origem,
@@ -787,7 +794,7 @@ def _baixas(item: Lancamento, nomes: dict[int, str]) -> list[dict]:
             "conta": baixa.conta.nome,
             "conta_id": baixa.conta_id,
             "forma": baixa.forma,
-            "usuario": nomes.get(baixa.usuario_id, ""),
+            "usuario": "Sistema" if not baixa.usuario_id else nomes.get(baixa.usuario_id, ""),
             "estornada": baixa.estornada,
             "situacao": "Estornada" if baixa.estornada else "Ativa",
             "comprovantes": [
@@ -818,7 +825,8 @@ def detalhar(item: Lancamento) -> dict:
     origem = _saldo_da(item.conta) if item.conta_id else dinheiro(0)
     destino = _saldo_da(item.conta_destino) if item.conta_destino_id else dinheiro(0)
     linha.update({
-        "usuario": nomes.get(item.usuario_id, ""),
+        "usuario": "Sistema" if not item.usuario_id else nomes.get(item.usuario_id, ""),
+        "versao": item.atualizado_em.isoformat() if item.atualizado_em else "",
         "comprovantes": [
             {"id": anexo.id, "nome": anexo.nome, "tipo": anexo.tipo, "tamanho": anexo.tamanho}
             for anexo in item.comprovantes.filter(baixa__isnull=True)
@@ -829,7 +837,7 @@ def detalhar(item: Lancamento) -> dict:
                 "motivo": reg.motivo,
                 "data_efetiva": reg.data_efetiva.isoformat(),
                 "quando": reg.criado_em.isoformat(),
-                "usuario": nomes.get(reg.usuario_id, ""),
+                "usuario": "Sistema" if not reg.usuario_id else nomes.get(reg.usuario_id, ""),
                 "efeito_origem": f"{dinheiro(reg.efeito_origem):f}",
                 "efeito_destino": f"{dinheiro(reg.efeito_destino):f}",
                 "reabre_obrigacao": True,

@@ -365,6 +365,22 @@ class GeracaoRecorrencia(LojaIsolationMixin, models.Model):
         ordering = ["-iniciado_em", "-id"]
 
 
+class AuditoriaAcesso(LojaIsolationMixin, models.Model):
+    """Alteração de usuário, perfil ou permissão. Não é um lançamento."""
+
+    usuario_alvo_id = models.IntegerField(null=True, blank=True)
+    acao = models.CharField(max_length=40)
+    antes = models.JSONField(default=dict, blank=True)
+    depois = models.JSONField(default=dict, blank=True)
+    usuario_id = models.IntegerField(null=True, blank=True)
+    criado_em = models.DateTimeField(auto_now_add=True)
+    objects = LojaIsolationManager()
+
+    class Meta:
+        db_table = "financeiro_auditoria_acesso"
+        ordering = ["-criado_em", "-id"]
+
+
 class Comprovante(LojaIsolationMixin, models.Model):
     lancamento = models.ForeignKey(Lancamento, on_delete=models.CASCADE, related_name="comprovantes")
     baixa = models.ForeignKey(
@@ -384,14 +400,48 @@ class Comprovante(LojaIsolationMixin, models.Model):
 
 
 class PermissaoUsuario(LojaIsolationMixin, models.Model):
-    """Quem não é dono nem administrador da loja só entra com uma destas marcas."""
+    """Quem não é dono entra com um perfil desta loja. A loja continua sendo a mesma."""
+
+    PERFIS = (
+        ("proprietario", "Proprietário"),
+        ("administrador", "Administrador"),
+        ("gestor", "Gestor financeiro"),
+        ("operador", "Operador"),
+        ("consulta", "Somente consulta"),
+        ("personalizado", "Personalizado"),
+    )
 
     user_id = models.IntegerField()
+    perfil = models.CharField(max_length=20, blank=True, default="")
+    ativo = models.BooleanField(default=True)
+    celular = models.CharField(max_length=20, blank=True, default="")
     ver_painel = models.BooleanField(default=False)
     ver_lancamentos = models.BooleanField(default=False)
     lancar = models.BooleanField(default=False)
     ver_relatorios = models.BooleanField(default=False)
     configurar = models.BooleanField(default=False)
+    ver_dashboard = models.BooleanField(default=False)
+    ver_saldos = models.BooleanField(default=False)
+    cadastrar_receitas = models.BooleanField(default=False)
+    cadastrar_despesas = models.BooleanField(default=False)
+    editar_lancamentos = models.BooleanField(default=False)
+    transferir = models.BooleanField(default=False)
+    confirmar_pagamentos = models.BooleanField(default=False)
+    confirmar_recebimentos = models.BooleanField(default=False)
+    baixas_parciais = models.BooleanField(default=False)
+    cancelar = models.BooleanField(default=False)
+    estornar = models.BooleanField(default=False)
+    gerenciar_series = models.BooleanField(default=False)
+    gerenciar_contas = models.BooleanField(default=False)
+    gerenciar_categorias = models.BooleanField(default=False)
+    ver_calendario = models.BooleanField(default=False)
+    ver_comprovantes = models.BooleanField(default=False)
+    anexar_comprovantes = models.BooleanField(default=False)
+    gerenciar_usuarios = models.BooleanField(default=False)
+    acessar_configuracoes = models.BooleanField(default=False)
+    cartoes = models.BooleanField(default=False)
+    investimentos = models.BooleanField(default=False)
+    relatorios = models.BooleanField(default=False)
     objects = LojaIsolationManager()
 
     class Meta:

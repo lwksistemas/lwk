@@ -21,12 +21,14 @@ def nome_exibicao(user) -> str:
 
 
 def perfil_acesso(user, loja) -> str:
-    if user_is_loja_admin(user, loja):
-        return "Administrador"
+    if loja.owner_id == user.id:
+        return "Proprietário"
     from .models import PermissaoUsuario
 
     marca = PermissaoUsuario.objects.filter(user_id=user.id).first()
-    if marca and marca.configurar:
+    if marca and marca.perfil:
+        return dict(PermissaoUsuario.PERFIS).get(marca.perfil, "Acesso")
+    if user_is_loja_admin(user, loja) or (marca and marca.configurar):
         return "Administrador"
     if marca and (marca.lancar or marca.ver_lancamentos or marca.ver_relatorios):
         return "Operação"
@@ -34,10 +36,14 @@ def perfil_acesso(user, loja) -> str:
 
 
 def montar_eu(user, loja) -> dict:
+    from .permissao import pode
+
     nome = nome_exibicao(user)
     return {
         "nome": nome,
         "perfil": perfil_acesso(user, loja),
+        "gerenciar_usuarios": pode(user, loja, "gerenciar_usuarios"),
+        "assinatura": loja.owner_id == user.id or getattr(user, "is_superuser", False),
         "iniciais": iniciais(nome),
         "foto": None,
     }

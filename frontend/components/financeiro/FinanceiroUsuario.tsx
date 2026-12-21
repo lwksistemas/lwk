@@ -7,9 +7,9 @@ import { authService } from "@/lib/auth";
 import { DispositivosFinanceiro } from "@/components/financeiro/DispositivosFinanceiro";
 import { CreditCard, LifeBuoy } from "lucide-react";
 
-type Eu = { nome: string; perfil: string; iniciais: string; foto: string | null };
+type Eu = { nome: string; perfil: string; iniciais: string; foto: string | null; assinatura?: boolean; gerenciar_usuarios?: boolean };
 
-export function FinanceiroUsuario({ slug, titulo = "LWK Financeiro" }: { slug: string; titulo?: string }) {
+export function FinanceiroUsuario({ slug, titulo = "LWK Financeiro", onEu }: { slug: string; titulo?: string; onEu?: (eu: Eu | null) => void }) {
   const [eu, setEu] = useState<Eu | null>(null);
   const [aberto, setAberto] = useState(false);
   const [dispositivos, setDispositivos] = useState(false);
@@ -20,9 +20,11 @@ export function FinanceiroUsuario({ slug, titulo = "LWK Financeiro" }: { slug: s
       .get<Eu>("/financeiro/eu/")
       .then((resposta) => {
         if (ativo) setEu(resposta.data);
+        onEu?.(resposta.data);
       })
       .catch(() => {
         if (ativo) setEu(null);
+        onEu?.(null);
       });
     return () => {
       ativo = false;
@@ -84,7 +86,7 @@ export function FinanceiroUsuario({ slug, titulo = "LWK Financeiro" }: { slug: s
             {letras}
           </span>
         )}
-        <span className="hidden max-w-[9rem] truncate sm:inline">{nome}</span>
+        <span className="max-w-[7rem] truncate sm:max-w-[9rem]">{nome}</span>
       </button>
       {aberto && (
         <>
@@ -94,10 +96,12 @@ export function FinanceiroUsuario({ slug, titulo = "LWK Financeiro" }: { slug: s
               <p className="truncate text-sm font-semibold">{nome}</p>
               {perfil && <p className="text-xs text-slate-500">{perfil}</p>}
             </div>
-            <a href={`/loja/${slug}/assinatura`} className="flex items-center gap-2 px-3 py-2 text-sm hover:bg-slate-50" onClick={() => setAberto(false)}>
-              <CreditCard className="h-4 w-4" />
-              Minha assinatura
-            </a>
+            {eu?.assinatura !== false && (
+              <a href={`/loja/${slug}/assinatura`} className="flex items-center gap-2 px-3 py-2 text-sm hover:bg-slate-50" onClick={() => setAberto(false)}>
+                <CreditCard className="h-4 w-4" />
+                Minha assinatura
+              </a>
+            )}
             <a href={`/loja/${slug}/suporte`} className="flex items-center gap-2 px-3 py-2 text-sm hover:bg-slate-50" onClick={() => setAberto(false)}>
               <LifeBuoy className="h-4 w-4" />
               Suporte

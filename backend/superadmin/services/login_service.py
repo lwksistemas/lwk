@@ -209,6 +209,16 @@ class LoginService:
 
         clear_login_failures(username)
 
+        if loja_login is not None:
+            from financeiro.permissao import loja_e_financeira, usuario_ativo
+
+            if loja_e_financeira(loja_login) and not usuario_ativo(user, loja_login):
+                return LoginResult(
+                    success=False,
+                    data={"detail": "Este usuário está inativo nesta loja."},
+                    status_code=http_status.HTTP_403_FORBIDDEN,
+                )
+
         access, refresh_str, session_id = self._generate_tokens(user, real_user_type, loja_login, request)
         response_data = self._build_response(
             user, real_user_type, loja_login, loja_slug,

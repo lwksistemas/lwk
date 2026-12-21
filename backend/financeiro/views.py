@@ -706,8 +706,11 @@ class SerieView(GetObjectMixin, APIView):
         serie, bloqueio = self.object_or_404(pk)
         if bloqueio is not None:
             return bloqueio
+        from .serie_service import historico_serie
+
         corpo = apresentar_serie(serie, date.today())
         corpo["afetadas"] = prever_situacao(serie, date.today())
+        corpo["historico"] = historico_serie(serie)
         return Response(corpo)
 
 

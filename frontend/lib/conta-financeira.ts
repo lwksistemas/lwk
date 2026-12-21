@@ -83,7 +83,10 @@ export interface ExtratoConta {
   mensagem: string;
   itens: {
     id: number;
+    numero?: number;
     chave: string;
+    baixa_id?: number | null;
+    parcial?: boolean;
     data: string;
     descricao: string;
     tipo: string;

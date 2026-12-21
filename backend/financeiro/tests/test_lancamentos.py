@@ -445,6 +445,7 @@ class LancamentoRegrasTests(TestCase):
         dados = extrato(self.origem)
         self.assertEqual([item["valor"] for item in dados["itens"]], ["800.00", "500.00", "500.00"])
         self.assertEqual([item["natureza"] for item in dados["itens"]], ["pagamento", "pagamento", "pagamento"])
+        self.assertTrue(all(item["parcial"] and item["numero"] == previsto.id and item["baixa_id"] for item in dados["itens"]))
         self.assertEqual([item["data"] for item in dados["itens"]], ["2026-12-10", "2026-12-12", "2026-12-15"])
         self.assertEqual(dados["itens"][0]["saldo"], "200.00")
         self.assertEqual(dados["itens"][-1]["saldo"], "-800.00")
@@ -458,6 +459,8 @@ class LancamentoRegrasTests(TestCase):
         self.assertEqual(estorno["sentido"], "entrada")
         self.assertEqual(estorno["valor"], "800.00")
         self.assertEqual(estorno["saldo"], "0.00")
+        self.assertEqual(estorno["baixa_id"], primeira.id)
+        self.assertEqual(dados["itens"][-1]["saldo"], dados["saldo_atual"])
         self.assertEqual(dados["saldo_atual"], "0.00")
         self.assertEqual(Lancamento.objects.filter(descricao="Financiamento").count(), 1)
 

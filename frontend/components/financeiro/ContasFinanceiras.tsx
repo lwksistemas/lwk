@@ -29,11 +29,11 @@ function dataBr(iso: string): string {
   return `${dia}/${mes}/${ano}`;
 }
 
-function rotuloMovimento(natureza: string): string {
-  if (natureza === "recebimento") return "Recebimento";
-  if (natureza === "pagamento") return "Pagamento";
-  if (natureza === "estorno") return "Estorno";
-  return "Transferência";
+function rotuloMovimento(item: { natureza: string; sentido: string; parcial?: boolean }): string {
+  if (item.natureza === "estorno") return "Estorno";
+  if (item.natureza === "transferencia") return item.sentido === "entrada" ? "Transferência de entrada" : "Transferência de saída";
+  if (item.natureza === "recebimento") return item.parcial ? "Recebimento parcial" : "Recebimento";
+  return item.parcial ? "Pagamento parcial" : "Pagamento";
 }
 
 export function ContasFinanceiras({ perfil, demonstracao }: { perfil: string; demonstracao: boolean }) {
@@ -51,6 +51,7 @@ export function ContasFinanceiras({ perfil, demonstracao }: { perfil: string; de
   const [confirmarAjuste, setConfirmarAjuste] = useState(false);
   const [detalhe, setDetalhe] = useState<ContaFinanceira | null>(null);
   const [extrato, setExtrato] = useState<{ conta: ContaFinanceira; dados: ExtratoConta } | null>(null);
+  const [origem, setOrigem] = useState<Record<string, string> | null>(null);
   const [confirmar, setConfirmar] = useState<{ conta: ContaFinanceira; acao: "excluir" | "situacao" } | null>(null);
 
   async function carregar() {
@@ -383,10 +384,15 @@ export function ContasFinanceiras({ perfil, demonstracao }: { perfil: string; de
           ) : (
             <ul className="mt-3 divide-y divide-slate-100 text-sm">
               {extrato.dados.itens.map((item) => (
-                <li key={item.chave || item.id} className="flex items-center gap-2 py-2">
+                <li key={item.chave || item.id} className={`flex items-start gap-2 py-2 ${item.entra_no_saldo ? "" : "opacity-70"}`}>
                   <div className="min-w-0 flex-1">
                     <p className="truncate font-medium">{item.descricao}</p>
-                    <p className="text-xs text-slate-500">{dataBr(item.data)} · {rotuloMovimento(item.natureza)} · Saldo {dinheiro(item.saldo)}</p>
+                    <p className="text-xs text-slate-500">
+                      {dataBr(item.data)} · {rotuloMovimento(item)} · Lançamento nº {item.numero || item.id}
+                      {item.baixa_id ? ` · Baixa nº ${item.baixa_id}` : ""} · Saldo {dinheiro(item.saldo)}
+                    </p>
+                    {!item.entra_no_saldo && <p className="text-xs text-amber-800">Anterior à data de referência. Não compõe o saldo calculado.</p>}
+                    <button type="button" className="mt-1 text-xs font-semibold text-emerald-800" onClick={() => void apiClient.get<Record<string, string>>(`/financeiro/lancamentos/${item.id}/`).then((resposta) => setOrigem(resposta.data))}>Ver lançamento</button>
                   </div>
                   <span className={item.sentido === "entrada" ? "font-semibold text-emerald-700" : "font-semibold text-rose-700"}>
                     {item.sentido === "entrada" ? "+" : "−"} {dinheiro(item.valor)}
@@ -395,8 +401,21 @@ export function ContasFinanceiras({ perfil, demonstracao }: { perfil: string; de
               ))}
             </ul>
           )}
-          <p className="mt-3 text-sm font-semibold">Saldo atual {dinheiro(extrato.dados.saldo_atual)}</p>
+          <p className="mt-3 text-sm font-semibold">Saldo da conta {dinheiro(extrato.dados.saldo_atual)}</p>
           <p className="mt-2 text-xs text-slate-500">{extrato.dados.mensagem}</p>
+        </Janela>
+      )}
+
+      {origem && (
+        <Janela titulo={`Lançamento nº ${origem.numero || origem.id}`} onFechar={() => setOrigem(null)}>
+          <dl className="grid gap-2 text-sm sm:grid-cols-2">
+            <div><dt className="text-xs text-slate-500">Descrição</dt><dd className="font-medium">{origem.descricao}</dd></div>
+            <div><dt className="text-xs text-slate-500">Situação</dt><dd>{origem.situacao}</dd></div>
+            <div><dt className="text-xs text-slate-500">Valor</dt><dd>{dinheiro(origem.valor)}</dd></div>
+            <div><dt className="text-xs text-slate-500">Vencimento</dt><dd>{dataBr(origem.data_vencimento)}</dd></div>
+            <div><dt className="text-xs text-slate-500">Data efetiva</dt><dd>{dataBr(origem.data_pagamento)}</dd></div>
+            <div><dt className="text-xs text-slate-500">Conta</dt><dd>{origem.conta || "—"}</dd></div>
+          </dl>
         </Janela>
       )}
 

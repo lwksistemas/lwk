@@ -348,11 +348,14 @@ def _oposto(sentido: str) -> str:
     return "saida" if sentido == "entrada" else "entrada"
 
 
-def _linha_extrato(chave: str, item: Lancamento, dia: date, natureza: str, sentido: str, valor, entra: bool, ordem: int) -> dict:
+def _linha_extrato(chave: str, item: Lancamento, dia: date, natureza: str, sentido: str, valor, entra: bool, ordem: int, baixa_id: int | None = None, parcial: bool = False) -> dict:
     descricao = item.descricao if natureza != "estorno" else f"Estorno · {item.descricao}"
     return {
         "id": item.id,
+        "numero": item.id,
         "chave": chave,
+        "baixa_id": baixa_id,
+        "parcial": parcial,
         "data": dia.isoformat(),
         "descricao": descricao,
         "tipo": item.tipo,
@@ -409,13 +412,15 @@ def _linhas_da_conta(item: Lancamento, conta: Conta) -> list[dict]:
             natureza = _natureza_liquidacao(item)
             for baixa in baixas:
                 entra = _afeta_saldo(baixa.data_efetiva, referencia)
+                parcial = dinheiro(baixa.valor) < dinheiro(item.valor)
                 linhas.append(_linha_extrato(
                     f"baixa-{baixa.id}", item, baixa.data_efetiva, natureza, sentido, baixa.valor, entra, 0,
+                    baixa.id, parcial,
                 ))
                 if baixa.estornada:
                     linhas.append(_linha_extrato(
                         f"estorno-baixa-{baixa.id}", item, _data_reversao(item, baixa), "estorno",
-                        _oposto(sentido), baixa.valor, entra, 1,
+                        _oposto(sentido), baixa.valor, entra, 1, baixa.id, parcial,
                     ))
             return linhas
     if not _conta_no_lancamento(item, conta.id):

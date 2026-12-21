@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import apiClient from "@/lib/api-client";
 import { dinheiro } from "@/lib/financeiro-tipos";
 import { MarcaInstituicao } from "./ContaFormulario";
+import { JanelaFinanceira } from "./JanelaFinanceira";
 
 type Serie = {
   id: number; modalidade: string; tipo: string; descricao: string; valor: string; valor_modo: string;
@@ -15,6 +16,11 @@ type Resumo = {
   ativas: number; pausadas: number; encerradas: number; receitas_mensais: string; despesas_mensais: string; series: Serie[];
 };
 type Afetada = { id: number; numero: number; descricao: string; vencimento: string; valor: string };
+type Historico = {
+  id: number; quando: string; usuario: string; operacao: string; alcance: string;
+  mudancas: { campo: string; antes: string; depois: string }[];
+  alteradas: number[]; preservadas: { id: number; motivo: string }[];
+};
 
 const FREQUENCIA: Record<string, string> = {
   diaria: "Diária", semanal: "Semanal", quinzenal: "Quinzenal", mensal: "Mensal", anual: "Anual", personalizada: "Personalizada",
@@ -25,6 +31,13 @@ export function RecorrenciasFinanceiras() {
   const [erro, setErro] = useState("");
   const [afetadas, setAfetadas] = useState<{ serie: Serie; acao: "pausar" | "encerrar"; itens: Afetada[] } | null>(null);
   const [retomada, setRetomada] = useState("");
+  const [historico, setHistorico] = useState<{ descricao: string; itens: Historico[] } | null>(null);
+
+  function quando(iso: string): string {
+    const data = new Date(iso);
+    if (Number.isNaN(data.getTime())) return "—";
+    return data.toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" });
+  }
 
   function carregar() {
     apiClient.get<Resumo>("/financeiro/series/").then((resposta) => setResumo(resposta.data)).catch(() => setErro("Não foi possível carregar as recorrências."));
@@ -92,6 +105,7 @@ export function RecorrenciasFinanceiras() {
                     </span>
                   )}
                   {serie.situacao !== "encerrada" && <button type="button" className="font-semibold text-rose-700" onClick={() => void preparar(serie, "encerrar")}>Encerrar</button>}
+                  <button type="button" className="font-semibold text-slate-700" onClick={() => void apiClient.get<{ descricao: string; historico: Historico[] }>(`/financeiro/series/${serie.id}/`).then((resposta) => setHistorico({ descricao: resposta.data.descricao, itens: resposta.data.historico || [] }))}>Histórico</button>
                 </td>
               </tr>
             ))}
@@ -99,6 +113,27 @@ export function RecorrenciasFinanceiras() {
         </table>
         {resumo && resumo.series.length === 0 && <p className="p-6 text-center text-sm text-slate-500">Nenhuma recorrência cadastrada.</p>}
       </section>
+      {historico && (
+        <JanelaFinanceira titulo={`Histórico · ${historico.descricao}`} onFechar={() => setHistorico(null)}>
+          {historico.itens.length === 0 ? <p className="text-sm text-slate-500">Nenhuma alteração registrada nesta série.</p> : (
+            <ol className="space-y-3">
+              {historico.itens.map((item) => (
+                <li key={item.id} className="rounded-xl border border-slate-200 p-3 text-sm">
+                  <p className="font-semibold">{item.operacao}</p>
+                  <p className="text-slate-500">{quando(item.quando)} · {item.usuario || "Sistema"} · {item.alcance}</p>
+                  {item.mudancas.length > 0 && (
+                    <ul className="mt-2 space-y-1">
+                      {item.mudancas.map((mudanca) => <li key={mudanca.campo}>{mudanca.campo}: {String(mudanca.antes ?? "—")} → {String(mudanca.depois ?? "—")}</li>)}
+                    </ul>
+                  )}
+                  {item.alteradas.length > 0 && <p className="mt-2">Ocorrências alteradas: {item.alteradas.map((id) => `nº ${id}`).join(", ")}</p>}
+                  {item.preservadas.length > 0 && <p>Preservadas: {item.preservadas.map((ocorrencia) => `nº ${ocorrencia.id} (${ocorrencia.motivo})`).join(", ")}</p>}
+                </li>
+              ))}
+            </ol>
+          )}
+        </JanelaFinanceira>
+      )}
       {afetadas && (
         <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm">
           <p className="font-semibold">{afetadas.acao === "pausar" ? "Pausar" : "Encerrar"} {afetadas.serie.descricao}</p>

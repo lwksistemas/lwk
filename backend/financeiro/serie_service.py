@@ -386,6 +386,42 @@ def _futuras_abertas(serie: Serie, hoje: date):
     ]
 
 
+def historico_serie(serie: Serie) -> list[dict]:
+    from django.contrib.auth.models import User
+
+    registros = list(serie.auditorias.all())
+    ids = {registro.usuario_id for registro in registros if registro.usuario_id}
+    nomes = {
+        usuario.id: (usuario.get_full_name() or usuario.username)
+        for usuario in User.objects.filter(id__in=ids)
+    } if ids else {}
+    operacoes = {"alterada": "Alteração", "pausada": "Pausa", "reativada": "Reativação", "encerrada": "Encerramento"}
+    alcances = {"somente": "Somente esta ocorrência", "proximas": "Esta e as próximas", "serie": "Toda a série"}
+    linhas = []
+    for registro in registros:
+        antes = registro.antes or {}
+        depois = registro.depois or {}
+        mudancas = [
+            {"campo": campo, "antes": antes.get(campo), "depois": depois.get(campo)}
+            for campo in dict.fromkeys([*antes.keys(), *depois.keys()])
+            if antes.get(campo) != depois.get(campo)
+        ]
+        linhas.append({
+            "id": registro.id,
+            "quando": registro.criado_em.isoformat() if registro.criado_em else "",
+            "usuario": "Sistema" if not registro.usuario_id else nomes.get(registro.usuario_id, ""),
+            "operacao": operacoes.get(registro.acao, registro.acao),
+            "acao": registro.acao,
+            "alcance": alcances.get(registro.alcance, "A série"),
+            "antes": antes,
+            "depois": depois,
+            "mudancas": mudancas,
+            "alteradas": registro.afetadas or [],
+            "preservadas": registro.preservadas or [],
+        })
+    return linhas
+
+
 def apresentar(serie: Serie, hoje: date) -> dict:
     proxima = serie.ocorrencias.filter(status=Lancamento.PREVISTO, suspensa=False, data_vencimento__gte=hoje).order_by("data_vencimento").first()
     return {

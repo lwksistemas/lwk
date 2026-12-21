@@ -177,6 +177,16 @@ export function resumoImportacao(itens: SugestaoCategoria[], selecao: Record<str
   };
 }
 
+export function disponibilidadeImportacao(itens: SugestaoCategoria[]) {
+  let categorias = 0;
+  let subcategorias = 0;
+  for (const item of itens) {
+    if (!item.existente) categorias += 1;
+    subcategorias += item.subcategorias.filter((sub) => !sub.existente).length;
+  }
+  return { categorias, subcategorias, completa: itens.length > 0 && categorias === 0 && subcategorias === 0 };
+}
+
 export function payloadImportacao(selecao: Record<string, string[]>) {
   return Object.entries(selecao).map(([chave, subcategorias]) => ({ chave, subcategorias }));
 }

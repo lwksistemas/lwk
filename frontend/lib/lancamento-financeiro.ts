@@ -76,8 +76,44 @@ export function filtrosAdicionaisAtivos(filtros: {
   categoriaId: string;
   subcategoriaId: string;
   situacao: string;
+  exibirCancelados?: boolean;
 }): number {
-  return [filtros.tipoData !== "movimento", Boolean(filtros.tipo), Boolean(filtros.contaId), Boolean(filtros.categoriaId), Boolean(filtros.subcategoriaId), Boolean(filtros.situacao)].filter(Boolean).length;
+  return [
+    filtros.tipoData !== "movimento",
+    Boolean(filtros.tipo),
+    Boolean(filtros.contaId),
+    Boolean(filtros.categoriaId),
+    Boolean(filtros.subcategoriaId),
+    Boolean(filtros.situacao),
+    Boolean(filtros.exibirCancelados),
+  ].filter(Boolean).length;
+}
+
+export function classeSituacao(situacao: string): string {
+  const nome = situacao.toLocaleLowerCase("pt-BR");
+  if (nome === "cancelado" || nome === "cancelada") return "bg-slate-200 text-slate-600";
+  if (nome === "vencido" || nome === "vencida") return "bg-rose-100 text-rose-800";
+  if (nome === "estornado" || nome === "estornada" || nome === "estorno") return "bg-amber-100 text-amber-900";
+  if (["recebido", "pago", "transferido", "realizada", "realizado"].includes(nome)) return "bg-emerald-100 text-emerald-800";
+  return "bg-blue-100 text-blue-800";
+}
+
+export function classeValor(status: string, tipo: string): string {
+  if (status === "cancelado") return "text-slate-400 line-through";
+  if (tipo === "receita") return "text-emerald-700";
+  if (tipo === "despesa") return "text-rose-700";
+  return "text-blue-700";
+}
+
+export function rotuloSituacao(item: { status: string; tipo: string; data?: string; data_vencimento?: string }, hoje: string): string {
+  if (item.status === "cancelado") return "Cancelado";
+  if (item.status === "realizado") {
+    if (item.tipo === "transferencia") return "Transferido";
+    return item.tipo === "receita" ? "Recebido" : "Pago";
+  }
+  const vencimento = (item.data_vencimento || item.data || "").slice(0, 10);
+  if (vencimento && vencimento < hoje) return "Vencido";
+  return item.tipo === "transferencia" ? "Programada" : "Previsto";
 }
 
 export function subcategoriasDa(categorias: { id: number; subcategorias: { id: number; nome: string }[] }[], categoriaId: string) {

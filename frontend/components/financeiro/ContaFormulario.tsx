@@ -14,6 +14,7 @@ import {
   hojeLocal,
 } from "@/lib/conta-financeira";
 import { CODIGOS_COM_LOGO, buscarInstituicao, filtrarInstituicoes } from "@/lib/instituicoes-financeiras";
+import { useTravarFundo } from "./JanelaFinanceira";
 
 const NOMES_COR: Record<string, string> = {
   "#0B1F3A": "Marinho",
@@ -79,6 +80,7 @@ export function ContaFormulario({
   onFechar: () => void;
   onSalvar: (confirmar: boolean) => void;
 }) {
+  useTravarFundo();
   const tituloId = useId();
   const buscaId = useId();
   const [aberto, setAberto] = useState(false);

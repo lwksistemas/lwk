@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   contagemSelecao,
+  disponibilidadeImportacao,
   filtrarCategorias,
   idsExpandidosPelaBusca,
   indicadoresDe,
@@ -69,5 +70,7 @@ describe("categorias financeiras", () => {
     expect(resumo.total).toBe(3);
     expect(contagemSelecao(sugestoes, selecao)).toEqual({ categorias: 1, subcategorias: 2 });
     expect(contagemSelecao(sugestoes, {})).toEqual({ categorias: 0, subcategorias: 0 });
+    expect(disponibilidadeImportacao(sugestoes).completa).toBe(false);
+    expect(disponibilidadeImportacao([{ ...sugestoes[0], existente: true, subcategorias: sugestoes[0].subcategorias.map((sub) => ({ ...sub, existente: true })) }]).completa).toBe(true);
   });
 });

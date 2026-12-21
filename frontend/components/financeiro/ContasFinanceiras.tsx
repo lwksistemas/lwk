@@ -1,8 +1,11 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { BarChart3, Building2, Landmark, Layers, LayoutGrid, LayoutList, Plus, Search, Wallet, X } from "lucide-react";
+import { BarChart3, Building2, Landmark, Layers, LayoutGrid, LayoutList, Plus, Search, Wallet } from "lucide-react";
+import { JanelaFinanceira } from "./JanelaFinanceira";
 import { ItemMenu, MenuFlutuante } from "./MenuFlutuante";
+import { classeSituacao, classeValor, rotuloSituacao } from "@/lib/lancamento-financeiro";
+import { hojeNoFuso } from "@/lib/financeiro-hora";
 import apiClient from "@/lib/api-client";
 import { dinheiro } from "@/lib/financeiro-tipos";
 import {
@@ -378,9 +381,9 @@ export function ContasFinanceiras({ perfil, demonstracao }: { perfil: string; de
                 <li key={item.id} className="flex items-center gap-2 py-2">
                   <div className="min-w-0 flex-1">
                     <p className="truncate font-medium">{item.descricao}</p>
-                    <p className="text-xs text-slate-500">{dataBr(item.data)} · {item.status === "realizado" ? "Realizado" : item.status === "previsto" ? "Previsto" : "Cancelado"}</p>
+                    <p className="text-xs text-slate-500">{dataBr(item.data)} · <span className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${classeSituacao(rotuloSituacao(item, hojeNoFuso()))}`}>{rotuloSituacao(item, hojeNoFuso())}</span></p>
                   </div>
-                  <span className={item.sentido === "entrada" ? "font-semibold text-emerald-700" : "font-semibold text-rose-700"}>
+                  <span className={item.status === "cancelado" ? classeValor(item.status, item.tipo) : item.sentido === "entrada" ? "font-semibold text-emerald-700" : "font-semibold text-rose-700"}>
                     {item.sentido === "entrada" ? "+" : "−"} {dinheiro(item.valor)}
                   </span>
                 </li>
@@ -393,7 +396,7 @@ export function ContasFinanceiras({ perfil, demonstracao }: { perfil: string; de
       )}
 
       {confirmar && (
-        <Janela titulo={confirmar.acao === "excluir" ? "Excluir conta" : confirmar.conta.ativa ? "Inativar conta" : "Reativar conta"} onFechar={() => setConfirmar(null)}>
+        <Janela titulo={confirmar.acao === "excluir" ? "Excluir conta" : confirmar.conta.ativa ? "Inativar conta" : "Reativar conta"} onFechar={() => setConfirmar(null)} rodape={<div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end"><button type="button" className="rounded-xl border border-slate-300 px-4 py-2 text-sm" onClick={() => setConfirmar(null)}>Cancelar</button><button type="button" disabled={confirmar.acao === "excluir" && !confirmar.conta.pode_excluir} className="rounded-xl bg-emerald-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50" onClick={() => executarConfirmacao().catch(() => setErro("Não foi possível concluir a operação."))}>Confirmar</button></div>}>
           <p className="text-sm text-slate-700">
             {confirmar.acao === "excluir"
               ? `Excluir ${confirmar.conta.nome}? Só é possível porque não há movimentações nem outros vínculos.`
@@ -406,17 +409,6 @@ export function ContasFinanceiras({ perfil, demonstracao }: { perfil: string; de
           {confirmar.acao === "excluir" && !confirmar.conta.pode_excluir && (
             <p className="mt-2 text-sm text-rose-700">Esta conta tem movimentações. Use a inativação para preservar o histórico.</p>
           )}
-          <div className="mt-4 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-            <button type="button" className="rounded-xl border border-slate-300 px-4 py-2 text-sm" onClick={() => setConfirmar(null)}>Cancelar</button>
-            <button
-              type="button"
-              disabled={confirmar.acao === "excluir" && !confirmar.conta.pode_excluir}
-              className="rounded-xl bg-emerald-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
-              onClick={() => executarConfirmacao().catch(() => setErro("Não foi possível concluir a operação."))}
-            >
-              Confirmar
-            </button>
-          </div>
         </Janela>
       )}
     </div>
@@ -447,16 +439,6 @@ function MenuConta({
   );
 }
 
-function Janela({ titulo, onFechar, children }: { titulo: string; onFechar: () => void; children: React.ReactNode }) {
-  return (
-    <div className="fixed inset-0 z-[70] flex items-end justify-center bg-slate-900/50 sm:items-center sm:p-4">
-      <div role="dialog" aria-modal="true" aria-label={titulo} className="max-h-[90vh] w-full overflow-y-auto rounded-t-3xl bg-white p-4 shadow-2xl sm:max-w-lg sm:rounded-3xl sm:p-5">
-        <div className="mb-3 flex items-center justify-between">
-          <h2 className="text-lg font-bold">{titulo}</h2>
-          <button type="button" aria-label="Fechar" className="rounded-full p-2 hover:bg-slate-100" onClick={onFechar}><X className="h-5 w-5" /></button>
-        </div>
-        {children}
-      </div>
-    </div>
-  );
+function Janela({ titulo, onFechar, children, rodape }: { titulo: string; onFechar: () => void; children: React.ReactNode; rodape?: React.ReactNode }) {
+  return <JanelaFinanceira titulo={titulo} onFechar={onFechar} estreita rodape={rodape}>{children}</JanelaFinanceira>;
 }

@@ -154,6 +154,17 @@ class CategoriaRegrasTests(TestCase):
         self.assertEqual(resumo["total"], 2)
         self.assertEqual(resumo["despesas"], 2)
         self.assertEqual(resumo["receitas"], 0)
+        from financeiro.categoria_service import sugestoes
+
+        grupos = {item["nome"]: item for item in sugestoes("familiar")["categorias"]}
+        self.assertTrue(grupos["Moradia"]["existente"])
+        aluguel = next(sub for sub in grupos["Moradia"]["subcategorias"] if sub["nome"] == "Aluguel")
+        iptu = next(sub for sub in grupos["Moradia"]["subcategorias"] if sub["nome"] == "IPTU")
+        self.assertTrue(aluguel["existente"])
+        self.assertTrue(iptu["existente"])
+        self.assertTrue(grupos["Alimentação"]["existente"])
+        supermercado = next(sub for sub in grupos["Alimentação"]["subcategorias"] if sub["nome"] == "Supermercado")
+        self.assertTrue(supermercado["existente"])
 
     def test_cadastro_de_outra_conta_nao_aparece(self):
         salarios = criar({"nome": "Salários", "tipo": "receita", "cor": "#0B1F3A", "icone": "trabalho"}, self.user.id)

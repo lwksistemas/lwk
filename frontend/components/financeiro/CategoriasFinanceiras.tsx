@@ -5,8 +5,9 @@ import {
   Baby, Briefcase, Building2, Car, Check, ChevronDown, Coins, Droplets, FileText, Gift,
   GraduationCap, HandHeart, Heart, Home, Landmark, Layers, Palmtree, PawPrint,
   Pill, Plane, Plus, Receipt, Repeat, Search, Shield, ShoppingBasket, ShoppingCart, TrendingUp,
-  Truck, User, Users, Utensils, Wallet, Wifi, X, Zap, type LucideIcon,
+  Truck, User, Users, Utensils, Wallet, Wifi, Zap, type LucideIcon,
 } from "lucide-react";
+import { JanelaFinanceira } from "./JanelaFinanceira";
 import { ItemMenu, MenuFlutuante } from "./MenuFlutuante";
 import apiClient from "@/lib/api-client";
 import {
@@ -17,6 +18,7 @@ import {
   type SugestaoCategoria,
   type TipoCategoria,
   contagemSelecao,
+  disponibilidadeImportacao,
   filtrarCategorias,
   fraseCategorias,
   idsExpandidosPelaBusca,
@@ -180,7 +182,13 @@ export function CategoriasFinanceiras({ perfil, demonstracao }: { perfil: string
 
   async function abrirImportacao() {
     const resposta = await apiClient.get<{ categorias: SugestaoCategoria[] }>("/financeiro/categorias/sugestoes/");
-    setImportacao({ itens: resposta.data.categorias, selecao: selecaoInicial(resposta.data.categorias), abertas: [], resumo: null });
+    const itens = resposta.data.categorias;
+    setImportacao({
+      itens,
+      selecao: selecaoInicial(itens),
+      abertas: itens.filter((item) => !item.existente || item.subcategorias.some((sub) => !sub.existente)).map((item) => item.chave),
+      resumo: null,
+    });
   }
 
   function alternarCategoria(item: SugestaoCategoria) {
@@ -227,6 +235,8 @@ export function CategoriasFinanceiras({ perfil, demonstracao }: { perfil: string
       setSalvando(false);
     }
   }
+
+  const disponibilidade = importacao ? disponibilidadeImportacao(importacao.itens) : null;
 
   return (
     <div className="min-w-0 space-y-4" onClick={() => setMenu(null)}>
@@ -355,8 +365,8 @@ export function CategoriasFinanceiras({ perfil, demonstracao }: { perfil: string
       </section>
 
       {formulario && (
-        <Janela titulo={formulario.paiId ? (formulario.id ? "Editar subcategoria" : "Nova subcategoria") : (formulario.id ? "Editar categoria" : "Nova categoria")} onFechar={() => setFormulario(null)}>
-          <form onSubmit={(evento) => { evento.preventDefault(); void salvar(); }}>
+        <Janela titulo={formulario.paiId ? (formulario.id ? "Editar subcategoria" : "Nova subcategoria") : (formulario.id ? "Editar categoria" : "Nova categoria")} onFechar={() => setFormulario(null)} estreita rodape={<div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end"><button type="button" className="rounded-xl border border-slate-300 px-4 py-2.5 text-sm font-semibold" onClick={() => setFormulario(null)}>Cancelar</button><button type="submit" form="form-categoria" disabled={salvando} className="rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-60">{salvando ? "Salvando..." : formulario.paiId ? "Salvar subcategoria" : "Salvar categoria"}</button></div>}>
+          <form id="form-categoria" onSubmit={(evento) => { evento.preventDefault(); void salvar(); }}>
             <div className="space-y-4">
               {formulario.paiId && (
                 <section>
@@ -431,16 +441,12 @@ export function CategoriasFinanceiras({ perfil, demonstracao }: { perfil: string
               </fieldset>
               {erros.detail && <p className="text-sm text-rose-600">{erros.detail}</p>}
             </div>
-            <footer className="mt-4 flex flex-col-reverse gap-2 border-t border-slate-200 pt-3 sm:flex-row sm:justify-end">
-              <button type="button" className="rounded-xl border border-slate-300 px-4 py-2.5 text-sm font-semibold" onClick={() => setFormulario(null)}>Cancelar</button>
-              <button type="submit" disabled={salvando} className="rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-60">{salvando ? "Salvando..." : formulario.paiId ? "Salvar subcategoria" : "Salvar categoria"}</button>
-            </footer>
           </form>
         </Janela>
       )}
 
       {importacao && (
-        <Janela titulo="Importar categorias sugeridas" larga onFechar={() => setImportacao(null)}>
+        <Janela titulo="Importar categorias sugeridas" larga onFechar={() => setImportacao(null)} rodape={importacao.resumo ? <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end"><button type="button" className="rounded-xl border border-slate-300 px-4 py-2.5 text-sm font-semibold" onClick={() => setImportacao({ ...importacao, resumo: null })}>Voltar</button><button type="button" disabled={salvando || importacao.resumo.total_novos === 0} className="rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-60" onClick={() => void confirmarImportacao()}>Confirmar importação</button></div> : <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-end"><p className="text-sm text-slate-600 sm:mr-auto">{rotuloContagem(contagemSelecao(importacao.itens, importacao.selecao))}</p><button type="button" className="rounded-xl border border-slate-300 px-4 py-2.5 text-sm font-semibold" onClick={() => setImportacao(null)}>Cancelar</button><button type="button" disabled={payloadImportacao(importacao.selecao).length === 0} className="rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-60" onClick={() => void revisarImportacao()}>Ver resumo</button></div>}>
           {importacao.resumo ? (
             <div className="space-y-3 text-sm">
               <p className="text-slate-600">Nada é gravado até esta confirmação. Categorias já cadastradas não mudam de nome, cor, ícone ou situação.</p>
@@ -450,21 +456,19 @@ export function CategoriasFinanceiras({ perfil, demonstracao }: { perfil: string
                 {importacao.resumo.subcategorias_novas.map((item) => <li key={`${item.categoria}-${item.nome}`}>Nova subcategoria: {item.categoria} · {item.nome}</li>)}
               </ul>
               {importacao.resumo.preservadas.length > 0 && <p className="text-xs text-slate-500">{importacao.resumo.preservadas.length} registros já existentes permanecem como estão.</p>}
-              <footer className="flex flex-col-reverse gap-2 border-t border-slate-200 pt-3 sm:flex-row sm:justify-end">
-                <button type="button" className="rounded-xl border border-slate-300 px-4 py-2.5 text-sm font-semibold" onClick={() => setImportacao({ ...importacao, resumo: null })}>Voltar</button>
-                <button type="button" disabled={salvando || importacao.resumo.total_novos === 0} className="rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-60" onClick={() => void confirmarImportacao()}>Confirmar importação</button>
-              </footer>
+              {importacao.resumo.total_novos === 0 && <p className="rounded-xl bg-slate-50 px-3 py-2 text-slate-700">Todas as categorias sugeridas do perfil já foram importadas. As personalizações existentes permanecem.</p>}
             </div>
           ) : (
             <div className="space-y-3">
               <p className="text-sm text-slate-600">{fraseCategorias(perfil)} Você escolhe o que entra. A personalização já feita permanece. Transferências, aplicações e resgates do principal não fazem parte das sugestões.</p>
+              {disponibilidade?.completa ? <p className="rounded-xl bg-slate-50 px-3 py-2 text-sm text-slate-700">Todas as categorias sugeridas do perfil já foram importadas. As personalizações existentes permanecem.</p> : <p className="text-sm text-slate-600">Ainda disponíveis: {disponibilidade?.categorias || 0} categorias e {disponibilidade?.subcategorias || 0} subcategorias.</p>}
               <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm font-semibold text-emerald-700">
                 <button type="button" onClick={() => setImportacao({ ...importacao, selecao: selecaoInicial(importacao.itens) })}>Selecionar todas as sugestões novas</button>
                 <button type="button" onClick={() => setImportacao({ ...importacao, selecao: {} })}>Desmarcar todas</button>
                 <button type="button" onClick={() => setImportacao({ ...importacao, abertas: importacao.itens.map((item) => item.chave) })}>Expandir todas</button>
                 <button type="button" onClick={() => setImportacao({ ...importacao, abertas: [] })}>Recolher todas</button>
               </div>
-              <div className="max-h-[50vh] overflow-y-auto">
+              <div>
                 {importacao.itens.map((item) => {
                   const aberta = importacao.abertas.includes(item.chave);
                   const marcada = item.chave in importacao.selecao;
@@ -476,32 +480,27 @@ export function CategoriasFinanceiras({ perfil, demonstracao }: { perfil: string
                         <span className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-white" style={{ background: item.cor }}><IconeCategoria id={item.icone} /></span>
                         <div className="min-w-0">
                           <p className="font-semibold">{item.nome}</p>
-                          <p className="text-xs text-slate-500">{item.tipo === "receita" ? "Receita" : "Despesa"}{item.existente ? " · Já cadastrada. A personalização permanece." : ""}</p>
+                          <p className="text-xs text-slate-500">{item.tipo === "receita" ? "Receita" : "Despesa"} · {item.existente ? "Já cadastrada. A personalização permanece." : "Disponível para importar"}</p>
                         </div>
                       </div>
                       {aberta && item.subcategorias.map((sub) => (
                         <label key={sub.chave} className="ml-10 mt-1 flex items-center gap-2 text-sm">
                           <input type="checkbox" checked={sub.existente || (importacao.selecao[item.chave] || []).includes(sub.chave)} disabled={sub.existente} onChange={() => alternarSub(item, sub.chave)} />
                           {sub.nome}
-                          {sub.existente && <span className="text-xs text-emerald-700">Já cadastrada</span>}
+                          <span className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${sub.existente ? "bg-slate-200 text-slate-600" : "bg-blue-100 text-blue-800"}`}>{sub.existente ? "Já cadastrada" : "Disponível"}</span>
                         </label>
                       ))}
                     </div>
                   );
                 })}
               </div>
-              <footer className="flex flex-col gap-2 border-t border-slate-200 pt-3 sm:flex-row sm:items-center sm:justify-end">
-                <p className="text-sm text-slate-600 sm:mr-auto">{rotuloContagem(contagemSelecao(importacao.itens, importacao.selecao))}</p>
-                <button type="button" className="rounded-xl border border-slate-300 px-4 py-2.5 text-sm font-semibold" onClick={() => setImportacao(null)}>Cancelar</button>
-                <button type="button" disabled={payloadImportacao(importacao.selecao).length === 0} className="rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-60" onClick={() => void revisarImportacao()}>Ver resumo</button>
-              </footer>
             </div>
           )}
         </Janela>
       )}
 
       {confirmar && (
-        <Janela titulo={confirmar.acao === "excluir" ? "Excluir categoria" : confirmar.ativa ? "Inativar categoria" : "Reativar categoria"} onFechar={() => setConfirmar(null)}>
+        <Janela titulo={confirmar.acao === "excluir" ? "Excluir categoria" : confirmar.ativa ? "Inativar categoria" : "Reativar categoria"} onFechar={() => setConfirmar(null)} estreita rodape={<div className="flex justify-end gap-2"><button type="button" className="rounded-xl border border-slate-300 px-4 py-2.5 text-sm font-semibold" onClick={() => setConfirmar(null)}>Cancelar</button><button type="button" className="rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white" onClick={() => void executarConfirmacao()}>Confirmar</button></div>}>
           <p className="text-sm text-slate-600">
             {confirmar.acao === "excluir"
               ? `${confirmar.nome} será excluída. Isso só é possível sem subcategorias e sem lançamentos.`
@@ -509,10 +508,6 @@ export function CategoriasFinanceiras({ perfil, demonstracao }: { perfil: string
                 ? `${confirmar.nome} deixa de receber lançamentos novos. O histórico e a situação de cada subcategoria permanecem.`
                 : `${confirmar.nome} volta a receber lançamentos. Cada subcategoria continua na situação em que estava.`}
           </p>
-          <footer className="mt-4 flex justify-end gap-2">
-            <button type="button" className="rounded-xl border border-slate-300 px-4 py-2.5 text-sm font-semibold" onClick={() => setConfirmar(null)}>Cancelar</button>
-            <button type="button" className="rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white" onClick={() => void executarConfirmacao()}>Confirmar</button>
-          </footer>
         </Janela>
       )}
     </div>
@@ -574,16 +569,6 @@ function rotuloContagem(contagem: { categorias: number; subcategorias: number })
   return `${categorias} e ${subcategorias} selecionadas`;
 }
 
-function Janela({ titulo, onFechar, children, larga = false }: { titulo: string; onFechar: () => void; children: React.ReactNode; larga?: boolean }) {
-  return (
-    <div className="fixed inset-0 z-[70] flex items-end justify-center bg-slate-900/50 sm:items-center sm:p-4">
-      <div role="dialog" aria-modal="true" aria-label={titulo} className={`max-h-[94vh] w-full overflow-y-auto rounded-t-3xl bg-white p-4 shadow-2xl sm:rounded-3xl sm:p-5 ${larga ? "sm:max-w-3xl" : "sm:max-w-xl"}`}>
-        <div className="mb-3 flex items-center justify-between">
-          <h2 className="text-lg font-bold">{titulo}</h2>
-          <button type="button" aria-label="Fechar" className="rounded-full p-2 hover:bg-slate-100" onClick={onFechar}><X className="h-5 w-5" /></button>
-        </div>
-        {children}
-      </div>
-    </div>
-  );
+function Janela({ titulo, onFechar, children, larga = false, estreita = false, rodape }: { titulo: string; onFechar: () => void; children: React.ReactNode; larga?: boolean; estreita?: boolean; rodape?: React.ReactNode }) {
+  return <JanelaFinanceira titulo={titulo} onFechar={onFechar} larga={larga} estreita={estreita || !larga} rodape={rodape}>{children}</JanelaFinanceira>;
 }

@@ -3,14 +3,15 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import {
-  ArrowLeftRight, Ban, Check, ChevronDown, Copy, Eye, Paperclip, Pencil, Search, ShoppingCart, Undo2, Wallet, X,
+  ArrowLeftRight, Ban, Check, ChevronDown, Copy, Eye, Paperclip, Pencil, Search, ShoppingCart, Undo2, Wallet,
 } from "lucide-react";
 import apiClient from "@/lib/api-client";
 import { formatarDataHoraFinanceira, hojeNoFuso } from "@/lib/financeiro-hora";
 import {
-  alteraSaldo, filtrosAdicionaisAtivos, formasDoTipo, fraseLancamentos, mascaraReais, mensagemSaldo, reaisParaApi,
+  alteraSaldo, classeSituacao, classeValor, filtrosAdicionaisAtivos, formasDoTipo, fraseLancamentos, mascaraReais, mensagemSaldo, reaisParaApi,
   saldoDepois, subcategoriasDa, PERIODOS_LANCAMENTO,
 } from "@/lib/lancamento-financeiro";
+import { JanelaFinanceira } from "./JanelaFinanceira";
 import { MarcaInstituicao } from "./ContaFormulario";
 import { IconeCategoria } from "./CategoriasFinanceiras";
 import { ItemMenu, MenuFlutuante } from "./MenuFlutuante";
@@ -61,9 +62,9 @@ type Formulario = {
   observacoes: string;
   confirmarNegativo: boolean;
   travado: boolean;
-  comprovantes: { nome: string; tipo: string; conteudo: string }[];
+  comprovantes: Anexo[];
 };
-type Anexo = { nome: string; tipo: string; conteudo: string };
+type Anexo = { nome: string; tipo: string; conteudo: string; tamanho: number };
 type Baixa = {
   item: LancamentoLinha;
   data: string;
@@ -112,6 +113,7 @@ export function LancamentosFinanceiros({ perfil, demonstracao, onAtualizado }: {
   const [categoriaId, setCategoriaId] = useState("");
   const [subcategoriaId, setSubcategoriaId] = useState("");
   const [situacao, setSituacao] = useState("");
+  const [exibirCancelados, setExibirCancelados] = useState(false);
   const [menu, setMenu] = useState<number | null>(null);
   const [formulario, setFormulario] = useState<Formulario | null>(null);
   const [detalhe, setDetalhe] = useState<LancamentoLinha | null>(null);
@@ -125,12 +127,12 @@ export function LancamentosFinanceiros({ perfil, demonstracao, onAtualizado }: {
   const [erro, setErro] = useState("");
   const [aviso, setAviso] = useState("");
   const [salvando, setSalvando] = useState(false);
-  const adicionais = filtrosAdicionaisAtivos({ tipoData, tipo, contaId, categoriaId, subcategoriaId, situacao });
+  const adicionais = filtrosAdicionaisAtivos({ tipoData, tipo, contaId, categoriaId, subcategoriaId, situacao, exibirCancelados });
 
   function carregar() {
     if (demonstracao) return Promise.resolve(true);
     return apiClient.get<Resumo>("/financeiro/lancamentos/", {
-      params: { periodo, inicio, fim, busca, tipo_data: tipoData, tipo, conta_id: contaId, categoria_id: categoriaId, subcategoria_id: subcategoriaId, situacao },
+      params: { periodo, inicio, fim, busca, tipo_data: tipoData, tipo, conta_id: contaId, categoria_id: categoriaId, subcategoria_id: subcategoriaId, situacao, exibir_cancelados: exibirCancelados ? "1" : "" },
     }).then((resposta) => {
       setResumo(resposta.data);
       return true;
@@ -140,7 +142,7 @@ export function LancamentosFinanceiros({ perfil, demonstracao, onAtualizado }: {
     });
   }
 
-  useEffect(() => { carregar(); }, [periodo, inicio, fim, busca, tipoData, tipo, contaId, categoriaId, subcategoriaId, situacao, demonstracao]);
+  useEffect(() => { carregar(); }, [periodo, inicio, fim, busca, tipoData, tipo, contaId, categoriaId, subcategoriaId, situacao, exibirCancelados, demonstracao]);
 
   const subsFiltro = subcategoriasDa(resumo.categorias, categoriaId);
   const categoriasDoTipo = formulario ? resumo.categorias.filter((item) => item.tipo === formulario.tipo) : [];
@@ -153,29 +155,11 @@ export function LancamentosFinanceiros({ perfil, demonstracao, onAtualizado }: {
   const saldoPosterior = formulario ? saldoDepois(saldoAtual, formulario.tipo, valorNumero, mudaSaldo) : saldoAtual;
   const destinoAtual = Number(destinoEscolhido?.saldo_atual || 0);
   const destinoMuda = formulario ? alteraSaldo(realizado(formulario), formulario.efetiva, destinoEscolhido?.data_saldo || "") : false;
-  const destinoPosterior = formulario ? saldoDepois(destinoAtual, formulario.tipo, valorNumero, destinoMuda, true) : destinoAtual;
+  const dataSimulacao = formulario ? (realizado(formulario) ? formulario.efetiva : formulario.vencimento) : "";
+  const origemProjetada = formulario ? saldoDepois(saldoAtual, formulario.tipo, valorNumero, alteraSaldo(true, dataSimulacao, contaEscolhida?.data_saldo || "")) : saldoAtual;
+  const destinoProjetado = formulario ? saldoDepois(destinoAtual, formulario.tipo, valorNumero, alteraSaldo(true, dataSimulacao, destinoEscolhido?.data_saldo || ""), true) : destinoAtual;
   const negativo = Boolean(formulario && formulario.tipo !== "receita" && mudaSaldo && saldoPosterior < 0);
   const textoSaldo = formulario ? mensagemSaldo(formulario.tipo, realizado(formulario), mudaSaldo, negativo) : "";
-
-  async function lerArquivos(lista: FileList | null, atuais: Anexo[], aplicar: (anexos: Anexo[]) => void) {
-    if (!lista) return;
-    const anexos = [...atuais];
-    for (const arquivo of Array.from(lista).slice(0, 3 - anexos.length)) {
-      const tipoArquivo = arquivo.type === "image/jpg" ? "image/jpeg" : arquivo.type;
-      if (!["application/pdf", "image/jpeg", "image/png"].includes(tipoArquivo) || arquivo.size > 5_000_000) {
-        setErro("O comprovante precisa ser PDF, JPG ou PNG de até 5 MB.");
-        continue;
-      }
-      const conteudo = await new Promise<string>((resolver, rejeitar) => {
-        const leitor = new FileReader();
-        leitor.onload = () => resolver(String(leitor.result).split(",")[1] || "");
-        leitor.onerror = () => rejeitar(leitor.error);
-        leitor.readAsDataURL(arquivo);
-      });
-      anexos.push({ nome: arquivo.name, tipo: tipoArquivo, conteudo });
-    }
-    aplicar(anexos);
-  }
 
   function payload(extra: Partial<Formulario> = {}) {
     if (!formulario) return {};
@@ -313,9 +297,9 @@ export function LancamentosFinanceiros({ perfil, demonstracao, onAtualizado }: {
             </>
           )}
           <label className="relative block sm:ml-auto sm:w-72">
-            <span className="sr-only">Buscar descrição</span>
+            <span className="sr-only">Buscar descrição ou número</span>
             <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-            <input value={busca} onChange={(evento) => setBusca(evento.target.value)} placeholder="Buscar descrição..." className="w-full rounded-xl border border-slate-200 py-2 pl-9 pr-3 text-sm" />
+            <input value={busca} onChange={(evento) => setBusca(evento.target.value)} placeholder="Buscar descrição ou nº..." className="w-full rounded-xl border border-slate-200 py-2 pl-9 pr-3 text-sm" />
           </label>
           <button type="button" className="rounded-xl border border-slate-300 px-4 py-2 text-sm font-semibold" onClick={() => setFiltrosAbertos((valor) => !valor)}>
             Filtros {adicionais > 0 && <span className="ml-1 rounded-full bg-emerald-100 px-2 py-0.5 text-xs text-emerald-800">{adicionais}</span>}
@@ -353,13 +337,17 @@ export function LancamentosFinanceiros({ perfil, demonstracao, onAtualizado }: {
             </Campo>
             <Campo rotulo="Situação">
               <select aria-label="Situação" value={situacao} onChange={(evento) => setSituacao(evento.target.value)} className={seletor}>
-                <option value="">Todas</option><option value="Previsto">Previsto</option><option value="Recebido">Recebido</option><option value="Pago">Pago</option><option value="Programada">Programada</option><option value="Realizada">Realizada</option><option value="Cancelado">Cancelado</option>
+                <option value="">Todas</option><option value="Previsto">Previsto</option><option value="Programada">Programada</option><option value="Recebido">Recebido</option><option value="Pago">Pago</option><option value="Transferido">Transferido</option><option value="Vencido">Vencido</option><option value="Cancelado">Cancelado</option>
               </select>
             </Campo>
+            <label className="flex items-center gap-2 self-end pb-2 text-sm text-slate-700">
+              <input type="checkbox" checked={exibirCancelados} onChange={(evento) => setExibirCancelados(evento.target.checked)} />
+              Exibir lançamentos cancelados
+            </label>
           </div>
         )}
         {(adicionais > 0 || busca || periodo !== "mes_atual") && (
-          <button type="button" className="mt-2 text-sm font-semibold text-emerald-700" onClick={() => { setBusca(""); setPeriodo("mes_atual"); setInicio(""); setFim(""); setTipoData("movimento"); setTipo(""); setContaId(""); setCategoriaId(""); setSubcategoriaId(""); setSituacao(""); }}>Limpar filtros</button>
+          <button type="button" className="mt-2 text-sm font-semibold text-emerald-700" onClick={() => { setBusca(""); setPeriodo("mes_atual"); setInicio(""); setFim(""); setTipoData("movimento"); setTipo(""); setContaId(""); setCategoriaId(""); setSubcategoriaId(""); setSituacao(""); setExibirCancelados(false); }}>Limpar filtros</button>
         )}
         <div className="mt-4 hidden md:block">
           <table className="w-full text-sm">
@@ -367,12 +355,12 @@ export function LancamentosFinanceiros({ perfil, demonstracao, onAtualizado }: {
             <tbody>
               {resumo.lancamentos.map((item) => (
                 <tr key={item.id} className="border-t border-slate-100">
-                  <td className="py-3"><b>{item.descricao}</b><br /><Selo item={item} /></td>
+                  <td className="py-3"><b>{item.descricao}</b><br /><span className="text-xs text-slate-500">nº {item.numero}</span><br /><Selo item={item} /></td>
                   <td>{datas(item)}</td>
                   <td>{item.categoria || "Sem categoria"}{item.subcategoria ? <><br />{item.subcategoria}</> : null}</td>
                   <td><ContaResumo item={item} /></td>
                   <td><Selo item={item} situacao /></td>
-                  <td className={corValor(item.tipo)}>{dinheiro(item.valor)}</td>
+                  <td className={classeValor(item.status, item.tipo)}>{dinheiro(item.valor)}</td>
                   <td><MenuAcoes item={item} aberto={menu === item.id} onAbrir={() => setMenu(menu === item.id ? null : item.id)} onFechar={() => setMenu(null)} onDetalhe={() => void abrirDetalhe(item.id)} onEditar={() => prepararEdicao(item, setFormulario, setMenu)} onConfirmar={() => abrirConfirmacao(item, setConfirmando, setMenu)} onDuplicar={() => prepararDuplicacao(item, setFormulario, setMenu)} onCancelar={() => abrirCancelamento(item, setCancelando, setMotivoCancelamento, setMenu, setErro)} onEstornar={() => { setMenu(null); setEstornando(item); setMotivo(""); }} /></td>
                 </tr>
               ))}
@@ -385,21 +373,22 @@ export function LancamentosFinanceiros({ perfil, demonstracao, onAtualizado }: {
               <span className={`mt-0.5 inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-white ${fundoTipo(item.tipo)}`} style={item.categoria_cor ? { background: item.categoria_cor } : undefined}><IconeCategoria id={item.categoria_icone || ""} /></span>
               <div className="min-w-0 flex-1">
                 <p className="truncate font-semibold">{item.descricao}</p>
+                <p className="text-xs text-slate-500">nº {item.numero}</p>
                 <p className="truncate text-xs text-slate-500">{item.categoria || item.tipo_rotulo} · {item.conta}{item.conta_destino ? ` → ${item.conta_destino}` : ""}</p>
-                <p className="text-xs text-slate-500">{item.situacao} · {dataPrincipal(item)}</p>
+                <p className="text-xs text-slate-500"><span className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${classeSituacao(item.situacao)}`}>{item.situacao}</span> · {dataPrincipal(item)}</p>
               </div>
               <div className="text-right">
-                <p className={`whitespace-nowrap font-bold ${corValor(item.tipo)}`}>{dinheiro(item.valor)}</p>
+                <p className={`whitespace-nowrap font-bold ${classeValor(item.status, item.tipo)}`}>{dinheiro(item.valor)}</p>
                 <MenuAcoes item={item} aberto={menu === item.id} onAbrir={() => setMenu(menu === item.id ? null : item.id)} onFechar={() => setMenu(null)} onDetalhe={() => void abrirDetalhe(item.id)} onEditar={() => prepararEdicao(item, setFormulario, setMenu)} onConfirmar={() => abrirConfirmacao(item, setConfirmando, setMenu)} onDuplicar={() => prepararDuplicacao(item, setFormulario, setMenu)} onCancelar={() => abrirCancelamento(item, setCancelando, setMotivoCancelamento, setMenu, setErro)} onEstornar={() => { setMenu(null); setEstornando(item); setMotivo(""); }} />
               </div>
             </article>
           ))}
         </div>
-        {resumo.lancamentos.length === 0 && <p className="py-10 text-center text-sm text-slate-500">Nenhum lançamento neste período.</p>}
+        {resumo.lancamentos.length === 0 && <p className="py-10 text-center text-sm text-slate-500">{exibirCancelados ? "Nenhum lançamento neste período." : "Nenhum lançamento em aberto neste período. Os cancelados ficam ocultos."}</p>}
       </section>
 
       {formulario && (
-        <Janela titulo={formulario.id ? (formulario.tipo === "transferencia" ? "Editar transferência" : "Editar lançamento") : formulario.tipo === "receita" ? "Nova receita" : formulario.tipo === "despesa" ? "Nova despesa" : "Nova transferência"} onFechar={() => setFormulario(null)}>
+        <Janela titulo={formulario.id ? (formulario.tipo === "transferencia" ? "Editar transferência" : "Editar lançamento") : formulario.tipo === "receita" ? "Nova receita" : formulario.tipo === "despesa" ? "Nova despesa" : "Nova transferência"} onFechar={() => setFormulario(null)} rodape={<div className="flex justify-end gap-2"><button type="button" className="rounded-xl border border-slate-300 px-4 py-2.5 text-sm font-semibold" onClick={() => setFormulario(null)}>Cancelar</button><button type="button" disabled={salvando} className={`rounded-xl px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-60 ${formulario.tipo === "receita" ? "bg-emerald-600" : formulario.tipo === "despesa" ? "bg-rose-600" : "bg-blue-700"}`} onClick={() => void salvar(formulario.confirmarNegativo || negativo)}>{rotuloSalvar(formulario, negativo)}</button></div>}>
           {formulario.origemId ? <p className="mb-3 rounded-xl bg-slate-50 px-3 py-2 text-sm text-slate-600">Cópia do lançamento nº {formulario.origemId}. Nada é gravado até salvar, e o novo registro nasce {formulario.tipo === "transferencia" ? "programado" : "previsto"}.</p> : null}
           <div className="grid gap-3 sm:grid-cols-2">
             <Campo rotulo="Descrição"><input value={formulario.descricao} onChange={(evento) => setFormulario({ ...formulario, descricao: evento.target.value })} className={seletor} /></Campo>
@@ -439,39 +428,38 @@ export function LancamentosFinanceiros({ perfil, demonstracao, onAtualizado }: {
               <>
                 <Campo rotulo="Situação">
                   <select aria-label="Situação da transferência" value={formulario.situacao} disabled={formulario.travado || Boolean(formulario.origemId)} onChange={(evento) => setFormulario({ ...formulario, situacao: evento.target.value, efetiva: evento.target.value === "realizada" ? (formulario.efetiva || formulario.vencimento || hoje()) : formulario.efetiva })} className={seletor}>
-                    <option value="programada">Programada</option><option value="realizada">Realizada</option>
+                    <option value="programada">Programada</option><option value="realizada">Transferido</option>
                   </select>
                 </Campo>
                 <Campo rotulo={realizado(formulario) ? "Data efetiva" : "Data prevista"}><input type="date" disabled={formulario.travado} value={realizado(formulario) ? formulario.efetiva : formulario.vencimento} onChange={(evento) => setFormulario(realizado(formulario) ? { ...formulario, efetiva: evento.target.value } : { ...formulario, vencimento: evento.target.value })} className={seletor} /></Campo>
                 <SeletorConta rotulo="Conta de origem" contas={resumo.contas} valor={formulario.contaId} desabilitado={formulario.travado} onChange={(valor) => setFormulario({ ...formulario, contaId: valor, destinoId: formulario.destinoId === valor ? "" : formulario.destinoId })} />
                 <SeletorConta rotulo="Conta de destino" contas={resumo.contas.filter((conta) => String(conta.id) !== formulario.contaId)} valor={formulario.destinoId} desabilitado={formulario.travado} onChange={(valor) => setFormulario({ ...formulario, destinoId: valor })} />
-                {contaEscolhida && <p className="rounded-xl bg-slate-50 p-3 text-sm">Origem agora {dinheiro(contaEscolhida.saldo_atual)}<br />Depois: {dinheiro(saldoPosterior.toFixed(2))}</p>}
-                {destinoEscolhido && <p className="rounded-xl bg-slate-50 p-3 text-sm">Destino agora {dinheiro(destinoEscolhido.saldo_atual)}<br />Depois: {dinheiro(destinoPosterior.toFixed(2))}</p>}
+                {formulario.contaId && formulario.destinoId && formulario.contaId === formulario.destinoId && <p className="text-sm text-rose-700 sm:col-span-2">A origem e o destino precisam ser contas diferentes.</p>}
+                <div className="grid gap-3 sm:col-span-2 sm:grid-cols-2">
+                  {contaEscolhida && <CartaoTransferencia conta={contaEscolhida} sentido="saida" valor={valorNumero} projetado={origemProjetada} legenda={legendaTransferencia(realizado(formulario), mudaSaldo)} aviso={origemProjetada < 0} />}
+                  {destinoEscolhido && <CartaoTransferencia conta={destinoEscolhido} sentido="entrada" valor={valorNumero} projetado={destinoProjetado} legenda={legendaTransferencia(realizado(formulario), destinoMuda)} />}
+                </div>
               </>
             )}
             <label className="block text-sm sm:col-span-2">Observações<textarea value={formulario.observacoes} onChange={(evento) => setFormulario({ ...formulario, observacoes: evento.target.value })} rows={2} className={`${seletor} mt-1`} /></label>
             {formulario.tipo !== "transferencia" && (
-              <CampoAnexo rotulo="Anexar comprovante" nomes={formulario.comprovantes.map((anexo) => anexo.nome)} onArquivos={(lista) => void lerArquivos(lista, formulario.comprovantes, (anexos) => setFormulario({ ...formulario, comprovantes: anexos }))} />
+              <ComprovantesCampo anexos={formulario.comprovantes} onChange={(anexos) => setFormulario({ ...formulario, comprovantes: anexos })} onInvalido={setErro} />
             )}
           </div>
           {formulario.travado && <p className="mt-3 rounded-xl bg-slate-50 px-3 py-2 text-sm text-slate-600">Valor, conta e datas de um lançamento realizado permanecem. A correção do dinheiro é feita pelo estorno.</p>}
           <p className={`mt-3 rounded-xl px-3 py-2 text-sm ${negativo ? "bg-amber-50 text-amber-900" : "text-slate-600"}`}>{textoSaldo}</p>
           {erro && <p className="mt-2 text-sm text-rose-700">{erro}</p>}
-          <footer className="sticky bottom-0 mt-3 flex justify-end gap-2 border-t border-slate-200 bg-white py-3">
-            <button type="button" className="rounded-xl border border-slate-300 px-4 py-2.5 text-sm font-semibold" onClick={() => setFormulario(null)}>Cancelar</button>
-            <button type="button" disabled={salvando} className={`rounded-xl px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-60 ${formulario.tipo === "receita" ? "bg-emerald-600" : formulario.tipo === "despesa" ? "bg-rose-600" : "bg-blue-700"}`} onClick={() => void salvar(formulario.confirmarNegativo || negativo)}>{rotuloSalvar(formulario, negativo)}</button>
-          </footer>
         </Janela>
       )}
 
       {detalhe && (
-        <Janela titulo="Detalhes do lançamento" onFechar={() => setDetalhe(null)} estreita>
+        <Janela titulo="Detalhes do lançamento" onFechar={() => setDetalhe(null)} estreita rodape={<div className="flex justify-end"><button type="button" className="rounded-xl border border-slate-300 px-4 py-2.5 text-sm font-semibold" onClick={() => setDetalhe(null)}>Fechar</button></div>}>
           <dl className="grid gap-3 sm:grid-cols-2">
             <Leitura rotulo="Número">{detalhe.numero}</Leitura>
             <Leitura rotulo="Descrição">{detalhe.descricao}</Leitura>
-            <Leitura rotulo="Valor previsto">{dinheiro(detalhe.valor)}</Leitura>
+            <Leitura rotulo="Valor previsto"><span className={classeValor(detalhe.status, detalhe.tipo)}>{dinheiro(detalhe.valor)}</span></Leitura>
             {detalhe.status === "realizado" && <Leitura rotulo="Valor efetivo">{dinheiro(detalhe.valor_pago || detalhe.valor)}</Leitura>}
-            <Leitura rotulo="Situação">{detalhe.situacao}</Leitura>
+            <Leitura rotulo="Situação"><span className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${classeSituacao(detalhe.situacao)}`}>{detalhe.situacao}</span></Leitura>
             <Leitura rotulo="Tipo">{detalhe.tipo_rotulo}</Leitura>
             <Leitura rotulo="Conta bancária"><ContaResumo item={detalhe} /></Leitura>
             {detalhe.conta_destino ? <Leitura rotulo="Conta de destino"><span className="inline-flex items-center gap-2"><MarcaInstituicao codigo={detalhe.instituicao_destino_codigo} nome={detalhe.instituicao_destino || detalhe.conta_destino} />{detalhe.conta_destino}</span></Leitura> : null}
@@ -485,14 +473,14 @@ export function LancamentosFinanceiros({ perfil, demonstracao, onAtualizado }: {
           </dl>
           <h3 className="mt-4 text-sm font-semibold">Comprovantes</h3>
           {detalhe.comprovantes && detalhe.comprovantes.length > 0 ? (
-            <ul className="mt-1 space-y-1 text-sm">{detalhe.comprovantes.map((anexo) => <li key={anexo.id}><button type="button" className="font-semibold text-emerald-700" onClick={() => void baixar(anexo.id, anexo.nome, true)}>Ver {anexo.nome}</button> · <button type="button" className="font-semibold text-emerald-700" onClick={() => void baixar(anexo.id, anexo.nome, false)}>Baixar</button></li>)}</ul>
+            <ul className="mt-2 space-y-2">{detalhe.comprovantes.map((anexo) => <ComprovanteSalvo key={anexo.id} nome={anexo.nome} tipo={anexo.tipo} tamanho={anexo.tamanho} onVer={() => void baixar(anexo.id, anexo.nome, true)} onBaixar={() => void baixar(anexo.id, anexo.nome, false)} />)}</ul>
           ) : <p className="mt-1 text-sm text-slate-500">Nenhum comprovante.</p>}
           <h3 className="mt-4 text-sm font-semibold">Histórico</h3>
           {detalhe.historico && detalhe.historico.length > 0 ? (
             <ol className="mt-2 space-y-2 border-l border-slate-200 pl-3">
               {detalhe.historico.map((evento, indice) => (
                 <li key={indice} className="text-sm">
-                  <p className="font-semibold text-slate-800">{textoEvento(evento)}</p>
+                  <p className={`font-semibold ${evento.acao === "estornada" ? "text-amber-800" : evento.acao === "cancelada" ? "text-slate-500" : "text-slate-800"}`}>{textoEvento(evento)}</p>
                   <p className="text-slate-500">{formatarDataHoraFinanceira(evento.quando)} · {evento.usuario || "usuário"}</p>
                   {evento.motivo ? <p className="text-slate-600">Motivo: {evento.motivo}</p> : null}
                   {evento.acao === "estornada" && evento.efeito_origem ? <p className="text-slate-600">Efeito na origem {dinheiro(evento.efeito_origem)}{evento.efeito_destino && evento.efeito_destino !== "0.00" ? ` e no destino ${dinheiro(evento.efeito_destino)}` : ""}.</p> : null}
@@ -500,12 +488,11 @@ export function LancamentosFinanceiros({ perfil, demonstracao, onAtualizado }: {
               ))}
             </ol>
           ) : <p className="mt-1 text-sm text-slate-500">Incluído por {detalhe.usuario || "usuário"} em {formatarDataHoraFinanceira(detalhe.criado_em)}.</p>}
-          <footer className="sticky bottom-0 mt-3 flex justify-end bg-white py-3"><button type="button" className="rounded-xl border border-slate-300 px-4 py-2.5 text-sm font-semibold" onClick={() => setDetalhe(null)}>Fechar</button></footer>
         </Janela>
       )}
 
       {confirmando && (
-        <Janela titulo={confirmando.item.tipo === "receita" ? "Confirmar recebimento" : confirmando.item.tipo === "despesa" ? "Confirmar pagamento" : "Confirmar realização"} onFechar={() => setConfirmando(null)} estreita>
+        <Janela titulo={confirmando.item.tipo === "receita" ? "Confirmar recebimento" : confirmando.item.tipo === "despesa" ? "Confirmar pagamento" : "Confirmar transferência"} onFechar={() => setConfirmando(null)} estreita rodape={<div className="flex justify-end gap-2"><button type="button" className="rounded-xl border border-slate-300 px-4 py-2.5 text-sm font-semibold" onClick={() => setConfirmando(null)}>Cancelar</button><button type="button" disabled={salvando} className="rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-60" onClick={() => void acao(`/financeiro/lancamentos/${confirmando.item.id}/confirmar/`, { data_efetiva: confirmando.data, valor_efetivo: confirmando.item.valor, conta_id: confirmando.contaId || undefined, forma: confirmando.item.tipo === "transferencia" ? undefined : confirmando.forma, observacoes: confirmando.observacoes, comprovantes: confirmando.comprovantes, confirmar_negativo: confirmando.confirmarNegativo }, () => setConfirmando(null))}>{confirmando.confirmarNegativo ? "Confirmar mesmo assim" : "Confirmar"}</button></div>}>
           <p className="font-semibold">{confirmando.item.descricao}</p>
           <p className="mt-2 text-sm">Valor previsto {dinheiro(confirmando.item.valor)}. Nesta etapa a baixa é integral: o valor realizado permanece igual ao previsto e o histórico do valor original é preservado.</p>
           <div className="mt-3 grid gap-3 sm:grid-cols-2">
@@ -525,19 +512,15 @@ export function LancamentosFinanceiros({ perfil, demonstracao, onAtualizado }: {
             )}
             <label className="block text-sm sm:col-span-2">Observações<textarea aria-label="Observações da confirmação" value={confirmando.observacoes} onChange={(evento) => setConfirmando({ ...confirmando, observacoes: evento.target.value })} rows={2} className={`${seletor} mt-1`} /></label>
             {confirmando.item.tipo !== "transferencia" && (
-              <CampoAnexo rotulo="Anexar comprovante" nomes={confirmando.comprovantes.map((anexo) => anexo.nome)} onArquivos={(lista) => void lerArquivos(lista, confirmando.comprovantes, (anexos) => setConfirmando({ ...confirmando, comprovantes: anexos }))} />
+              <ComprovantesCampo anexos={confirmando.comprovantes} onChange={(anexos) => setConfirmando({ ...confirmando, comprovantes: anexos })} onInvalido={setErro} />
             )}
           </div>
           {erro && <p className="mt-2 text-sm text-rose-700">{erro}</p>}
-          <footer className="sticky bottom-0 mt-3 flex justify-end gap-2 border-t border-slate-200 bg-white py-3">
-            <button type="button" className="rounded-xl border border-slate-300 px-4 py-2.5 text-sm font-semibold" onClick={() => setConfirmando(null)}>Cancelar</button>
-            <button type="button" disabled={salvando} className="rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-60" onClick={() => void acao(`/financeiro/lancamentos/${confirmando.item.id}/confirmar/`, { data_efetiva: confirmando.data, valor_efetivo: confirmando.item.valor, conta_id: confirmando.contaId || undefined, forma: confirmando.item.tipo === "transferencia" ? undefined : confirmando.forma, observacoes: confirmando.observacoes, comprovantes: confirmando.comprovantes, confirmar_negativo: confirmando.confirmarNegativo }, () => setConfirmando(null))}>{confirmando.confirmarNegativo ? "Confirmar mesmo assim" : "Confirmar"}</button>
-          </footer>
         </Janela>
       )}
 
       {cancelando && (
-        <Janela titulo={cancelando.tipo === "transferencia" ? "Cancelar transferência" : "Cancelar lançamento"} onFechar={() => setCancelando(null)} estreita>
+        <Janela titulo={cancelando.tipo === "transferencia" ? "Cancelar transferência" : "Cancelar lançamento"} onFechar={() => setCancelando(null)} estreita rodape={<div className="flex justify-end gap-2"><button type="button" className="rounded-xl border border-slate-300 px-4 py-2.5 text-sm font-semibold" onClick={() => setCancelando(null)}>Voltar</button><button type="button" disabled={salvando || !motivoCancelamento.trim()} className="rounded-xl bg-red-600 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-60" onClick={() => void acao(`/financeiro/lancamentos/${cancelando.id}/cancelar/`, { motivo: motivoCancelamento }, () => setCancelando(null), "Lançamento cancelado.")}>Confirmar cancelamento</button></div>}>
           <dl className="grid gap-3 sm:grid-cols-2">
             <Leitura rotulo="Número">{cancelando.numero}</Leitura>
             <Leitura rotulo="Descrição">{cancelando.descricao}</Leitura>
@@ -548,25 +531,17 @@ export function LancamentosFinanceiros({ perfil, demonstracao, onAtualizado }: {
           <p className="mt-3 text-sm text-slate-600">O registro permanece no histórico e o saldo bancário não muda. O valor sai dos previstos em aberto.</p>
           <Campo rotulo="Motivo do cancelamento"><textarea aria-label="Motivo do cancelamento" value={motivoCancelamento} onChange={(evento) => setMotivoCancelamento(evento.target.value)} rows={2} className={`${seletor} mt-1`} /></Campo>
           {erro && <p className="mt-2 text-sm text-rose-700">{erro}</p>}
-          <footer className="sticky bottom-0 mt-3 flex justify-end gap-2 border-t border-slate-200 bg-white py-3">
-            <button type="button" className="rounded-xl border border-slate-300 px-4 py-2.5 text-sm font-semibold" onClick={() => setCancelando(null)}>Voltar</button>
-            <button type="button" disabled={salvando || !motivoCancelamento.trim()} className="rounded-xl bg-red-600 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-60" onClick={() => void acao(`/financeiro/lancamentos/${cancelando.id}/cancelar/`, { motivo: motivoCancelamento }, () => setCancelando(null), "Lançamento cancelado.")}>Confirmar cancelamento</button>
-          </footer>
         </Janela>
       )}
 
       {estornando && (
-        <Janela titulo={estornando.tipo === "transferencia" ? "Estornar transferência" : "Estornar lançamento"} onFechar={() => setEstornando(null)} estreita>
+        <Janela titulo={estornando.tipo === "transferencia" ? "Estornar transferência" : "Estornar lançamento"} onFechar={() => setEstornando(null)} estreita rodape={<div className="flex justify-end gap-2"><button type="button" className="rounded-xl border border-slate-300 px-4 py-2.5 text-sm font-semibold" onClick={() => setEstornando(null)}>Cancelar</button><button type="button" disabled={salvando || !motivo.trim()} className="rounded-xl bg-red-600 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-60" onClick={() => void acao(`/financeiro/lancamentos/${estornando.id}/estornar/`, { motivo, data_efetiva: dataEstorno }, () => setEstornando(null))}>Confirmar estorno</button></div>}>
           <p className="text-sm">{estornando.descricao} · {dinheiro(estornando.valor)}. O lançamento original permanece e a obrigação volta a ficar em aberto. Não é criado outro lançamento.</p>
           {estornando.tipo === "transferencia" && <p className="mt-2 text-sm">As duas contas são revertidas juntas.</p>}
           <Campo rotulo="Data efetiva do estorno"><input type="date" value={dataEstorno} onChange={(evento) => setDataEstorno(evento.target.value)} className={seletor} /></Campo>
           <Campo rotulo="Motivo"><textarea aria-label="Motivo do estorno" value={motivo} onChange={(evento) => setMotivo(evento.target.value)} rows={2} className={`${seletor} mt-1`} /></Campo>
           <p className="mt-2 text-sm text-slate-600">O valor sai dos indicadores realizados e volta para os previstos em aberto, se o vencimento estiver no período.</p>
           {erro && <p className="mt-2 text-sm text-rose-700">{erro}</p>}
-          <footer className="sticky bottom-0 mt-3 flex justify-end gap-2 bg-white py-3">
-            <button type="button" className="rounded-xl border border-slate-300 px-4 py-2.5 text-sm font-semibold" onClick={() => setEstornando(null)}>Cancelar</button>
-            <button type="button" disabled={salvando || !motivo.trim()} className="rounded-xl bg-red-600 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-60" onClick={() => void acao(`/financeiro/lancamentos/${estornando.id}/estornar/`, { motivo, data_efetiva: dataEstorno }, () => setEstornando(null))}>Confirmar estorno</button>
-          </footer>
         </Janela>
       )}
     </div>
@@ -644,18 +619,110 @@ function SeletorConta({ rotulo, contas, valor, onChange, desabilitado = false }:
   );
 }
 
-function CampoAnexo({ rotulo, nomes, onArquivos }: { rotulo: string; nomes: string[]; onArquivos: (lista: FileList | null) => void }) {
+function ComprovantesCampo({ anexos, onChange, onInvalido }: { anexos: Anexo[]; onChange: (anexos: Anexo[]) => void; onInvalido?: (mensagem: string) => void }) {
   const entrada = useRef<HTMLInputElement>(null);
+  const troca = useRef<number | null>(null);
+  async function incluir(lista: FileList | null) {
+    if (!lista) return;
+    const indice = troca.current;
+    troca.current = null;
+    const lidos: Anexo[] = [];
+    for (const arquivo of Array.from(lista)) {
+      const tipoArquivo = arquivo.type === "image/jpg" ? "image/jpeg" : arquivo.type;
+      if (!["application/pdf", "image/jpeg", "image/png"].includes(tipoArquivo) || arquivo.size > 5_000_000) {
+        onInvalido?.("O comprovante precisa ser PDF, JPG ou PNG de até 5 MB.");
+        continue;
+      }
+      const conteudo = await new Promise<string>((resolver, rejeitar) => {
+        const leitor = new FileReader();
+        leitor.onload = () => resolver(String(leitor.result).split(",")[1] || "");
+        leitor.onerror = () => rejeitar(leitor.error);
+        leitor.readAsDataURL(arquivo);
+      });
+      lidos.push({ nome: arquivo.name, tipo: tipoArquivo, conteudo, tamanho: arquivo.size });
+    }
+    if (indice !== null && lidos[0]) onChange(anexos.map((anexo, posicao) => posicao === indice ? lidos[0] : anexo));
+    else onChange([...anexos, ...lidos].slice(0, 3));
+  }
   return (
-    <div className="sm:col-span-2">
-      <button type="button" className="inline-flex items-center gap-2 rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-800" onClick={() => entrada.current?.click()}>
-        <Paperclip className="h-4 w-4" /> {rotulo}
+    <div className="space-y-2 sm:col-span-2">
+      <button type="button" disabled={anexos.length >= 3} className="inline-flex items-center gap-2 rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-800 disabled:opacity-50" onClick={() => { troca.current = null; entrada.current?.click(); }}>
+        <Paperclip className="h-4 w-4" /> Anexar comprovante
       </button>
-      <input ref={entrada} type="file" accept="application/pdf,image/jpeg,image/png" multiple className="sr-only" onChange={(evento) => { onArquivos(evento.target.files); evento.target.value = ""; }} />
-      <p className="mt-1 text-xs text-slate-500">PDF, JPG ou PNG, até 5 MB.</p>
-      {nomes.length > 0 && <p className="mt-1 text-sm text-slate-700">{nomes.join(", ")}</p>}
+      <input ref={entrada} type="file" accept="application/pdf,image/jpeg,image/png" multiple className="sr-only" onChange={(evento) => { void incluir(evento.target.files); evento.target.value = ""; }} />
+      <p className="text-xs text-slate-500">PDF, JPG ou PNG, até 5 MB. Até 3 comprovantes por lançamento.</p>
+      {anexos.map((anexo, indice) => (
+        <article key={`${anexo.nome}-${indice}`} className="flex flex-wrap items-center gap-2 rounded-xl border border-slate-200 px-3 py-2 text-sm">
+          <Paperclip className="h-4 w-4 text-slate-500" />
+          <div className="min-w-0 flex-1">
+            <p className="truncate font-semibold">{anexo.nome}</p>
+            <p className="text-xs text-slate-500">{formatoArquivo(anexo.tipo, anexo.nome)} · {tamanhoLegivel(anexo.tamanho)}</p>
+          </div>
+          <button type="button" className="font-semibold text-emerald-700" onClick={() => verAnexo(anexo)}>Visualizar</button>
+          <button type="button" className="font-semibold text-slate-700" onClick={() => { troca.current = indice; entrada.current?.click(); }}>Substituir</button>
+          <button type="button" className="font-semibold text-rose-700" onClick={() => onChange(anexos.filter((_, posicao) => posicao !== indice))}>Remover</button>
+        </article>
+      ))}
     </div>
   );
+}
+
+function ComprovanteSalvo({ nome, tipo, tamanho, onVer, onBaixar }: { nome: string; tipo: string; tamanho: number; onVer: () => void; onBaixar: () => void }) {
+  return (
+    <li className="flex flex-wrap items-center gap-2 rounded-xl border border-slate-200 px-3 py-2 text-sm">
+      <Paperclip className="h-4 w-4 text-slate-500" />
+      <div className="min-w-0 flex-1">
+        <p className="truncate font-semibold">{nome}</p>
+        <p className="text-xs text-slate-500">{formatoArquivo(tipo, nome)} · {tamanhoLegivel(tamanho)}</p>
+      </div>
+      <button type="button" className="font-semibold text-emerald-700" onClick={onVer}>Visualizar</button>
+      <button type="button" className="font-semibold text-emerald-700" onClick={onBaixar}>Baixar</button>
+    </li>
+  );
+}
+
+function legendaTransferencia(realizada: boolean, altera: boolean) {
+  if (!realizada) return "O saldo real permanece até a confirmação.";
+  return altera ? "Este valor entra no saldo nesta gravação." : "A data é anterior à referência. O saldo desta conta não muda.";
+}
+
+function CartaoTransferencia({ conta, sentido, valor, projetado, legenda, aviso = false }: { conta: ContaOpcao; sentido: "saida" | "entrada"; valor: number; projetado: number; legenda: string; aviso?: boolean }) {
+  return (
+    <article className="rounded-2xl border border-slate-200 p-3">
+      <div className="flex items-center gap-2">
+        <MarcaInstituicao codigo={conta.instituicao_codigo} nome={conta.instituicao || conta.nome} />
+        <div className="min-w-0">
+          <p className="text-xs text-slate-500">{sentido === "saida" ? "Origem" : "Destino"}</p>
+          <p className="truncate font-semibold">{conta.nome}</p>
+        </div>
+      </div>
+      <p className="mt-2 text-sm">Saldo atual {dinheiro(conta.saldo_atual)}</p>
+      <p className="text-sm">{sentido === "saida" ? "Saída" : "Entrada"} {dinheiro(valor.toFixed(2))}</p>
+      <p className="text-sm font-semibold">Saldo projetado {dinheiro(projetado.toFixed(2))}</p>
+      <p className="mt-1 text-xs text-slate-500">{legenda}</p>
+      {aviso && <p className="mt-1 text-xs font-semibold text-amber-800">O saldo projetado fica negativo.</p>}
+    </article>
+  );
+}
+
+function formatoArquivo(tipo: string, nome: string) {
+  const texto = `${tipo} ${nome}`.toLowerCase();
+  if (texto.includes("pdf")) return "PDF";
+  if (texto.includes("png")) return "PNG";
+  return "JPG";
+}
+
+function tamanhoLegivel(bytes: number) {
+  if (!bytes) return "—";
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function verAnexo(anexo: Anexo) {
+  const binario = Uint8Array.from(atob(anexo.conteudo), (caractere) => caractere.charCodeAt(0));
+  const url = URL.createObjectURL(new Blob([binario], { type: anexo.tipo }));
+  window.open(url, "_blank", "noopener");
 }
 
 function MenuAcoes({ item, aberto, onAbrir, onFechar, onDetalhe, onEditar, onConfirmar, onDuplicar, onCancelar, onEstornar }: {
@@ -679,15 +746,8 @@ function MenuAcoes({ item, aberto, onAbrir, onFechar, onDetalhe, onEditar, onCon
   );
 }
 
-function Janela({ titulo, onFechar, children, estreita = false }: { titulo: string; onFechar: () => void; children: ReactNode; estreita?: boolean }) {
-  return (
-    <div className="fixed inset-0 z-[70] flex items-end justify-center bg-slate-900/50 sm:items-center sm:p-4">
-      <div role="dialog" aria-modal="true" aria-label={titulo} className={`flex max-h-[92vh] w-full flex-col overflow-hidden rounded-t-3xl bg-white shadow-2xl sm:rounded-3xl ${estreita ? "sm:max-w-xl" : "sm:max-w-3xl"}`}>
-        <div className="flex shrink-0 items-center justify-between px-4 pt-4 sm:px-5 sm:pt-5"><h2 className="text-lg font-bold">{titulo}</h2><button type="button" aria-label="Fechar" className="rounded-full p-2 hover:bg-slate-100" onClick={onFechar}><X className="h-5 w-5" /></button></div>
-        <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3 sm:px-5">{children}</div>
-      </div>
-    </div>
-  );
+function Janela({ titulo, onFechar, children, estreita = false, rodape }: { titulo: string; onFechar: () => void; children: ReactNode; estreita?: boolean; rodape?: ReactNode }) {
+  return <JanelaFinanceira titulo={titulo} onFechar={onFechar} estreita={estreita} rodape={rodape}>{children}</JanelaFinanceira>;
 }
 
 function prepararEdicao(item: LancamentoLinha, definir: (valor: Formulario) => void, fecharMenu: (valor: number | null) => void) {
@@ -737,10 +797,11 @@ function abrirConfirmacao(item: LancamentoLinha, definir: (valor: Baixa) => void
 }
 
 function Selo({ item, situacao = false }: { item: LancamentoLinha; situacao?: boolean }) {
-  const classe = item.tipo === "receita" ? "bg-emerald-100 text-emerald-800" : item.tipo === "despesa" ? "bg-rose-100 text-rose-800" : "bg-blue-100 text-blue-800";
+  const classe = situacao
+    ? classeSituacao(item.situacao)
+    : item.tipo === "receita" ? "bg-emerald-100 text-emerald-800" : item.tipo === "despesa" ? "bg-rose-100 text-rose-800" : "bg-blue-100 text-blue-800";
   return <span className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${classe}`}>{situacao ? item.situacao : item.tipo_rotulo}</span>;
 }
-function corValor(tipo: string) { return tipo === "receita" ? "text-emerald-700" : tipo === "despesa" ? "text-rose-700" : "text-blue-700"; }
 function fundoTipo(tipo: string) { return tipo === "receita" ? "bg-emerald-600" : tipo === "despesa" ? "bg-rose-600" : "bg-blue-700"; }
 function datas(item: LancamentoLinha) { return <span>Comp. {formatar(item.data_competencia)}<br />Venc. {formatar(item.data_vencimento)}<br />{item.data_pagamento ? formatar(item.data_pagamento) : "Sem realização"}</span>; }
 function dataPrincipal(item: LancamentoLinha) { return formatar(item.data_pagamento || item.data_vencimento); }

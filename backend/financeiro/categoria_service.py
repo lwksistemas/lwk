@@ -257,9 +257,12 @@ def sugestoes(perfil: str) -> dict:
     for item in itens_catalogo(perfil):
         existente = principais.get((item["nome"].casefold(), item["tipo"]))
         # Match by normalized catalog name, not by the suggestion key.
-        filhas = {}
+        chaves_filhas: set[str] = set()
+        nomes_filhas: set[str] = set()
         if existente:
-            filhas = {filha.chave: filha for filha in existente.subcategorias.all()}
+            for filha in existente.subcategorias.all():
+                chaves_filhas.add(filha.chave)
+                nomes_filhas.add(filha.nome.casefold())
         grupos.append({
             "chave": item["chave"],
             "nome": item["nome"],
@@ -272,7 +275,7 @@ def sugestoes(perfil: str) -> dict:
                 {
                     "chave": sub["chave"],
                     "nome": sub["nome"],
-                    "existente": sub["nome"].casefold() in filhas,
+                    "existente": sub["chave"] in chaves_filhas or sub["nome"].casefold() in nomes_filhas or sub["nome"].casefold() in chaves_filhas,
                 }
                 for sub in item["subcategorias"]
             ],

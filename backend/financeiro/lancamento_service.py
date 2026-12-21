@@ -570,24 +570,54 @@ def indicadores(hoje: date, codigo: str, inicio: date | None, fim: date | None) 
     }
 
 
-def _rotulo_situacao(item: Lancamento) -> str:
-    if item.tipo == Lancamento.TRANSFERENCIA:
-        return "Programada" if item.status == Lancamento.PREVISTO else "Realizada" if item.status == Lancamento.REALIZADO else "Cancelada"
-    if item.status == Lancamento.REALIZADO:
-        return "Recebido" if item.tipo == Lancamento.RECEITA else "Pago"
+def _rotulo_situacao(item: Lancamento, hoje: date | None = None) -> str:
+    from django.utils import timezone
+
+    referencia = hoje or timezone.localdate()
     if item.status == Lancamento.CANCELADO:
         return "Cancelado"
+    if item.status == Lancamento.REALIZADO:
+        if item.tipo == Lancamento.TRANSFERENCIA:
+            return "Transferido"
+        return "Recebido" if item.tipo == Lancamento.RECEITA else "Pago"
+    if item.data_vencimento and item.data_vencimento < referencia:
+        return "Vencido"
+    if item.tipo == Lancamento.TRANSFERENCIA:
+        return "Programada"
     return "Previsto"
 
 
-def _linha(item: Lancamento) -> dict:
+def _situacao_pedida(rotulo: str, status: str, pedido: str) -> bool:
+    if not pedido:
+        return True
+    alvo = pedido.casefold()
+    atual = rotulo.casefold()
+    if alvo in {"realizada", "realizado", "transferido"} and atual == "transferido":
+        return True
+    if alvo in {"cancelada", "cancelado"} and atual == "cancelado":
+        return True
+    if alvo in {"programada", "programado"} and atual == "programada":
+        return True
+    return atual == alvo or status == alvo
+
+
+def _busca_aceita(item: Lancamento, busca: str) -> bool:
+    if not busca:
+        return True
+    if busca in item.descricao.casefold():
+        return True
+    numero = busca.lstrip("#").removeprefix("nº").removeprefix("n°").strip()
+    return numero.isdigit() and int(numero) == item.id
+
+
+def _linha(item: Lancamento, hoje: date | None = None) -> dict:
     return {
         "id": item.id,
         "numero": item.id,
         "tipo": item.tipo,
         "tipo_rotulo": dict(Lancamento.TIPOS).get(item.tipo, item.tipo),
         "status": item.status,
-        "situacao": _rotulo_situacao(item),
+        "situacao": _rotulo_situacao(item, hoje),
         "descricao": item.descricao,
         "valor": f"{dinheiro(item.valor):f}",
         "valor_pago": f"{dinheiro(item.valor_pago):f}",
@@ -700,12 +730,15 @@ def listar(hoje: date, params) -> dict:
     categoria_id = str(params.get("categoria_id") or "")
     sub_id = str(params.get("subcategoria_id") or "")
     situacao = str(params.get("situacao") or "")
+    exibir_cancelados = str(params.get("exibir_cancelados") or "").lower() in {"1", "true", "sim", "on"}
     consulta = Lancamento.objects.select_related("categoria", "subcategoria", "conta", "conta_destino")
     linhas = []
     for item in consulta:
         if not _no_periodo(_dia_lista(item, tipo_data), ini, fim_p):
             continue
-        if busca and busca not in item.descricao.casefold():
+        if item.status == Lancamento.CANCELADO and not exibir_cancelados and situacao.casefold() not in {"cancelado", "cancelada"}:
+            continue
+        if not _busca_aceita(item, busca):
             continue
         if tipo and item.tipo != tipo:
             continue
@@ -715,9 +748,9 @@ def listar(hoje: date, params) -> dict:
             continue
         if sub_id and str(item.subcategoria_id) != sub_id:
             continue
-        if situacao and _rotulo_situacao(item).casefold() != situacao.casefold() and item.status != situacao:
+        if not _situacao_pedida(_rotulo_situacao(item, hoje), item.status, situacao):
             continue
-        linhas.append(_linha(item))
+        linhas.append(_linha(item, hoje))
     contas = [
         {
             "id": conta.id,

@@ -262,6 +262,36 @@ class LancamentoRegrasTests(TestCase):
         self.assertEqual(pagina["lancamentos"], [])
         self.assertEqual(pagina["indicadores"]["despesas_previstas"]["valor"], "15.00")
 
+    def test_cancelado_fica_oculto_e_a_busca_acha_o_numero(self):
+        aberto, _ = criar({
+            "tipo": "receita", "descricao": "Aula", "valor": "100,00", "situacao": "previsto",
+            "data_vencimento": "2026-12-21", "conta_id": self.origem.id,
+        }, HOJE, self.user.id)
+        encerrado, _ = criar({
+            "tipo": "receita", "descricao": "Aula antiga", "valor": "40,00", "situacao": "previsto",
+            "data_vencimento": "2026-12-18", "conta_id": self.origem.id,
+        }, HOJE, self.user.id)
+        cancelar(encerrado, {"motivo": "Não aconteceu"}, self.user.id)
+        pagina = listar(HOJE, {"periodo": "mes_atual"})
+        self.assertEqual([linha["id"] for linha in pagina["lancamentos"]], [aberto.id])
+        self.assertEqual(pagina["indicadores"]["receitas_previstas"]["valor"], "100.00")
+        visivel = listar(HOJE, {"periodo": "mes_atual", "exibir_cancelados": "1"})
+        self.assertEqual({linha["id"] for linha in visivel["lancamentos"]}, {aberto.id, encerrado.id})
+        self.assertEqual(visivel["indicadores"]["receitas_previstas"]["valor"], "100.00")
+        self.assertEqual(listar(HOJE, {"periodo": "mes_atual", "exibir_cancelados": "1", "busca": f"nº {encerrado.id}"})["lancamentos"][0]["situacao"], "Cancelado")
+        vencido = listar(HOJE, {"periodo": "mes_atual", "situacao": "Vencido"})
+        self.assertEqual(vencido["lancamentos"], [])
+        atrasado, _ = criar({
+            "tipo": "despesa", "descricao": "Conta atrasada", "valor": "12,00", "situacao": "previsto",
+            "data_vencimento": "2026-12-10", "conta_id": self.origem.id,
+        }, HOJE, self.user.id)
+        self.assertEqual(listar(HOJE, {"periodo": "mes_atual", "situacao": "Vencido"})["lancamentos"][0]["id"], atrasado.id)
+        feita, _ = criar({
+            "tipo": "transferencia", "descricao": "Reserva feita", "valor": "8,00", "situacao": "realizada",
+            "data_vencimento": "2026-12-21", "data_pagamento": "2026-12-21", "conta_id": self.origem.id, "conta_destino_id": self.destino.id,
+        }, HOJE, self.user.id)
+        self.assertEqual(detalhar(feita)["situacao"], "Transferido")
+
     def test_transacao_acompanha_o_banco_da_loja(self):
         self.assertEqual(_banco_da_loja(), "default")
         set_current_tenant_db("loja_isolada")

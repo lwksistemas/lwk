@@ -2,7 +2,8 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { Bell, ChevronDown, HelpCircle, Menu, PanelLeftClose, PanelLeftOpen, X } from "lucide-react";
+import { ChevronDown, HelpCircle, Menu, PanelLeftClose, PanelLeftOpen, X } from "lucide-react";
+import { AvisosSino } from "./AvisosSino";
 import { menuFinanceiro, MENU_INFERIOR } from "@/lib/financeiro-menu";
 import { tituloFinanceiro } from "@/lib/loja-tipo";
 import { FinanceiroUsuario } from "./FinanceiroUsuario";
@@ -24,7 +25,7 @@ export function FinanceiroShell({
   const itens = menuFinanceiro(slug);
   const [aberto, setAberto] = useState(false);
   const [recolhido, setRecolhido] = useState(false);
-  const [cadastros, setCadastros] = useState(secao === "cadastros" || ["categorias", "centros", "clientes", "fornecedores", "formas"].includes(secao));
+  const [cadastros, setCadastros] = useState(secao === "cadastros" || ["categorias", "centros", "clientes", "fornecedores", "formas", "recorrencias"].includes(secao));
   const inferior = itens.filter((item) => MENU_INFERIOR.includes(item.id));
 
   const menu = (
@@ -83,7 +84,7 @@ export function FinanceiroShell({
 
   return (
     <div className="min-h-screen overflow-x-hidden bg-[#F3F6FB] text-slate-900">
-      <div className="lg:flex">
+      <div className="lg:flex lg:items-start">
         <aside className={`sticky top-0 hidden h-screen shrink-0 lg:block ${recolhido ? "w-[76px]" : "w-64"}`}>{menu}</aside>
         {aberto && (
           <div className="fixed inset-0 z-40 lg:hidden">
@@ -99,7 +100,7 @@ export function FinanceiroShell({
             <div className="min-w-0 flex-1">
               <p className="truncate rounded-full border border-slate-200 bg-slate-50 px-3 py-1.5 text-sm font-semibold">{ambiente}</p>
             </div>
-            <button type="button" className="rounded-full p-2 text-slate-500 hover:bg-slate-100" aria-label="Notificações"><Bell className="h-5 w-5" /></button>
+            <AvisosSino slug={slug} />
             <a href={`/loja/${slug}/suporte`} className="rounded-full p-2 text-slate-500 hover:bg-slate-100" aria-label="Ajuda"><HelpCircle className="h-5 w-5" /></a>
             <FinanceiroUsuario slug={slug} titulo={tituloFinanceiro(ambiente)} />
           </header>

@@ -8,6 +8,7 @@ import { painelVazio, type PainelFinanceiro, type PeriodoFinanceiro } from "@/li
 import { tituloSecao } from "@/lib/financeiro-menu";
 import { CategoriasFinanceiras } from "./CategoriasFinanceiras";
 import { LancamentosFinanceiros } from "./LancamentosFinanceiros";
+import { RecorrenciasFinanceiras } from "./RecorrenciasFinanceiras";
 import { ContasFinanceiras } from "./ContasFinanceiras";
 import { DashboardFinanceiro } from "./DashboardFinanceiro";
 import { FinanceiroShell } from "./FinanceiroShell";
@@ -83,6 +84,12 @@ export default function FinanceiroPainel({
         <CategoriasFinanceiras perfil={perfil} demonstracao={demonstracao} />
       ) : secao === "lancamentos" ? (
         <LancamentosFinanceiros perfil={perfil} demonstracao={demonstracao} onAtualizado={() => setRevisao((valor) => valor + 1)} />
+      ) : secao === "pagar" ? (
+        <LancamentosFinanceiros perfil={perfil} demonstracao={demonstracao} recorte="pagar" onAtualizado={() => setRevisao((valor) => valor + 1)} />
+      ) : secao === "receber" ? (
+        <LancamentosFinanceiros perfil={perfil} demonstracao={demonstracao} recorte="receber" onAtualizado={() => setRevisao((valor) => valor + 1)} />
+      ) : secao === "recorrencias" ? (
+        <RecorrenciasFinanceiras />
       ) : (
         <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
           <h1 className="text-xl font-bold">{tituloSecao(secao)}</h1>

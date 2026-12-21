@@ -85,16 +85,23 @@ def _realizado(item: dict) -> bool:
     return item.get("status") == "realizado" and item.get("pagamento") is not None
 
 
+def _liquidacoes(item: dict) -> list[tuple[Decimal, date | None]]:
+    baixas = [baixa for baixa in (item.get("baixas") or []) if not baixa.get("estornada")]
+    if baixas:
+        return [(dinheiro(baixa.get("valor")), baixa.get("pagamento")) for baixa in baixas]
+    if _realizado(item):
+        return [(dinheiro(item.get("valor_pago") or item.get("valor")), item.get("pagamento"))]
+    return []
+
+
 def _soma(itens, tipo: str, inicio: date, fim: date) -> Decimal:
     total = Decimal("0")
     for item in itens:
-        if item.get("tipo") != tipo or item.get("status") == "cancelado":
+        if item.get("tipo") != tipo or item.get("status") == "cancelado" or item.get("tipo") == "transferencia":
             continue
-        if item.get("tipo") == "transferencia":
-            continue
-        if not _realizado(item) or not _no_intervalo(item.get("pagamento"), inicio, fim):
-            continue
-        total += dinheiro(item.get("valor_pago") or item.get("valor"))
+        for valor, pagamento in _liquidacoes(item):
+            if _no_intervalo(pagamento, inicio, fim):
+                total += valor
     return total
 
 
@@ -116,6 +123,19 @@ def _partes(lancamentos: list[dict], referencias: dict[int, date | None] | None 
     saidas: dict[int, Decimal] = {}
     entradas: dict[int, Decimal] = {}
     for item in lancamentos:
+        baixas = [baixa for baixa in (item.get("baixas") or []) if not baixa.get("estornada")]
+        if baixas and item.get("tipo") != "transferencia":
+            for baixa in baixas:
+                valor = dinheiro(baixa.get("valor"))
+                origem = baixa.get("conta_id") or item.get("conta_id")
+                pagamento = baixa.get("pagamento")
+                if not origem or not _afeta_saldo(pagamento, referencias.get(origem)):
+                    continue
+                if item.get("tipo") == "receita":
+                    entradas[origem] = entradas.get(origem, Decimal("0")) + valor
+                elif item.get("tipo") == "despesa":
+                    saidas[origem] = saidas.get(origem, Decimal("0")) + valor
+            continue
         if not _realizado(item):
             continue
         valor = dinheiro(item.get("valor_pago") or item.get("valor"))
@@ -161,6 +181,7 @@ def saldo_contas(contas: list[dict], lancamentos: list[dict]) -> list[dict]:
             "id": conta["id"],
             "nome": conta.get("nome") or "",
             "instituicao": conta.get("instituicao") or "",
+            "instituicao_codigo": conta.get("instituicao_codigo") or "",
             "tipo": conta.get("tipo") or "banco",
             "saldo": saldo_calculado(conta, entradas, saidas),
         })
@@ -227,7 +248,7 @@ def montar_painel(
     contas_tipo = {conta["id"]: conta.get("tipo") for conta in contas}
     abertos = []
     for item in lancamentos:
-        if item.get("status") != "previsto" or item.get("tipo") == "transferencia":
+        if item.get("suspensa") or item.get("status") != "previsto" or item.get("tipo") == "transferencia":
             continue
         falta = _restante(item)
         if falta <= 0:
@@ -244,13 +265,16 @@ def montar_painel(
         if atrasado:
             vencido += falta
         if vencimento:
+            pago = dinheiro(item.get("valor_pago"))
             abertos.append({
+                "id": item.get("id"),
                 "descricao": item.get("descricao") or "",
                 "categoria": item.get("categoria") or "",
                 "vencimento": vencimento,
                 "valor": falta,
                 "tipo": item.get("tipo"),
                 "vencido": atrasado,
+                "situacao": "Parcial" if pago > 0 else ("Vencido" if atrasado else "Previsto"),
             })
     abertos.sort(key=lambda linha: (not linha["vencido"], linha["vencimento"]))
 
@@ -272,12 +296,12 @@ def montar_painel(
 
     grupos: dict[str, Decimal] = {}
     for item in lancamentos:
-        if item.get("tipo") != "despesa" or not _realizado(item):
-            continue
-        if not _no_intervalo(item.get("pagamento"), ini, fim_p):
+        if item.get("tipo") != "despesa":
             continue
         nome = item.get("categoria") or "Outros"
-        grupos[nome] = grupos.get(nome, Decimal("0")) + dinheiro(item.get("valor_pago") or item.get("valor"))
+        for valor, pagamento in _liquidacoes(item):
+            if _no_intervalo(pagamento, ini, fim_p):
+                grupos[nome] = grupos.get(nome, Decimal("0")) + valor
     composicao = []
     for nome, valor in sorted(grupos.items(), key=lambda par: -par[1]):
         percentual = Decimal("0") if despesas == 0 else (valor / despesas * Decimal("100")).quantize(Decimal("0.1"), rounding=ROUND_HALF_UP)
@@ -292,7 +316,7 @@ def montar_painel(
         entra = Decimal("0")
         sai = Decimal("0")
         for item in lancamentos:
-            if item.get("status") != "previsto" or item.get("vencimento") != data:
+            if item.get("suspensa") or item.get("status") != "previsto" or item.get("vencimento") != data:
                 continue
             falta = _restante(item)
             if item.get("tipo") == "receita":
@@ -302,7 +326,7 @@ def montar_painel(
         recebimentos += entra
         pagamentos += sai
         projetado = projetado + entra - sai
-        if dia in {0, 5, 10, 15, 20, 25, 30}:
+        if dia in {0, 30} or entra or sai:
             fluxo.append({"data": data, "saldo": projetado})
 
     def num(valor: Decimal) -> str:
@@ -339,6 +363,7 @@ def montar_painel(
             "receber": num(receber),
             "cartao": num(cartao),
             "vencido": num(vencido),
+            "base": "Todas as obrigações em aberto, sem o recorte do período.",
         },
         "vencimentos": [
             {**linha, "valor": num(linha["valor"]), "vencimento": linha["vencimento"].isoformat()}

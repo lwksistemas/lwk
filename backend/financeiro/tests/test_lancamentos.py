@@ -122,7 +122,7 @@ class LancamentoRegrasTests(TestCase):
             "data_vencimento": "2026-12-22", "conta_id": self.origem.id,
         }, HOJE, self.user.id)
         with self.assertRaises(LancamentoInvalido):
-            confirmar(previsto, {"data_efetiva": "2026-12-21", "valor_efetivo": "30,00"}, HOJE, self.user.id)
+            confirmar(previsto, {"data_efetiva": "2026-12-21", "valor_efetivo": "50,00"}, HOJE, self.user.id)
 
     def test_saldo_negativo_exige_confirmacao_explicita(self):
         with self.assertRaises(LancamentoProtegido):

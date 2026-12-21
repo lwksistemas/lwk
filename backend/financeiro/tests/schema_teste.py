@@ -5,13 +5,13 @@ def garantir_schema_financeiro():
     from django.db import connection
 
     from financeiro.models import (
-        AuditoriaCategoria, AuditoriaConta, AuditoriaLancamento, Categoria, Comprovante, Conta, Estorno, Lancamento,
-        PermissaoUsuario,
+        AuditoriaCategoria, AuditoriaConta, AuditoriaLancamento, Aviso, AvisoPreferencia, Baixa, Categoria,
+        Comprovante, Conta, Estorno, Lancamento, PermissaoUsuario, Serie,
     )
 
     modelos = (
-        Conta, Categoria, Lancamento, AuditoriaConta, AuditoriaCategoria, Estorno, AuditoriaLancamento,
-        Comprovante, PermissaoUsuario,
+        Conta, Categoria, Serie, Lancamento, AuditoriaConta, AuditoriaCategoria, Estorno, AuditoriaLancamento,
+        Comprovante, Baixa, AvisoPreferencia, Aviso, PermissaoUsuario,
     )
     existentes = set(connection.introspection.table_names())
     with connection.constraint_checks_disabled():

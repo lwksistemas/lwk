@@ -46,6 +46,7 @@ export function menuFinanceiro(slug: string): ItemMenuFinanceiro[] {
         { id: "clientes", rotulo: "Clientes", href: `${base}/cadastros/clientes` },
         { id: "fornecedores", rotulo: "Fornecedores", href: `${base}/cadastros/fornecedores` },
         { id: "formas", rotulo: "Formas de pagamento", href: `${base}/cadastros/formas` },
+        { id: "recorrencias", rotulo: "Lançamentos recorrentes", href: `${base}/cadastros/recorrencias` },
       ],
     },
     { id: "configuracoes", rotulo: "Configurações", href: `${base}/configuracoes`, icone: Settings },
@@ -70,6 +71,7 @@ export function tituloSecao(id: string): string {
     clientes: "Clientes",
     fornecedores: "Fornecedores",
     formas: "Formas de pagamento",
+    recorrencias: "Lançamentos recorrentes",
     configuracoes: "Configurações",
   };
   return nomes[id] || "LWK Financeiro";

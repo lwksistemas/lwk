@@ -34,17 +34,20 @@ export interface SaldoConta {
   id: number;
   nome: string;
   instituicao: string;
+  instituicao_codigo?: string;
   tipo: string;
   saldo: string;
 }
 
 export interface Vencimento {
+  id?: number;
   descricao: string;
   categoria: string;
   vencimento: string;
   valor: string;
   tipo: string;
   vencido: boolean;
+  situacao?: string;
 }
 
 export interface PainelFinanceiro {
@@ -64,7 +67,7 @@ export interface PainelFinanceiro {
   saldos: SaldoConta[];
   evolucao: PontoEvolucao[];
   composicao: FatiaDespesa[];
-  aberto: { pagar: string; receber: string; cartao: string; vencido: string };
+  aberto: { pagar: string; receber: string; cartao: string; vencido: string; base?: string };
   vencimentos: Vencimento[];
   fluxo: {
     saldo_atual: string;

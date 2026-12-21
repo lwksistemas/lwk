@@ -3,7 +3,8 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Area, AreaChart, Bar, CartesianGrid, Cell, ComposedChart, Legend, Line, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { ArrowDownRight, ArrowUpRight, CalendarDays, CreditCard, Landmark, Sparkles, Wallet } from "lucide-react";
+import { ArrowDownRight, ArrowUpRight, CalendarDays, CreditCard, Sparkles, Wallet } from "lucide-react";
+import { MarcaInstituicao } from "./ContaFormulario";
 import { dataCurta, dinheiro, mesCurto, PERIODOS, type PainelFinanceiro, type PeriodoFinanceiro, saudacao, variacaoTexto } from "@/lib/financeiro-tipos";
 import { frasePerfilFinanceiro } from "@/lib/loja-tipo";
 
@@ -151,7 +152,8 @@ export function DashboardFinanceiro({ slug, painel, periodo, onPeriodo, vazio, p
 
       <section className="grid gap-3 lg:grid-cols-3">
         <article className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-          <h2 className="mb-3 font-semibold">Contas em aberto</h2>
+          <h2 className="mb-1 font-semibold">Contas em aberto</h2>
+          <p className="mb-3 text-[11px] text-slate-500">{painel.aberto.base || "Todas as obrigações em aberto, sem o recorte do período."}</p>
           {[
             [CreditCard, "A pagar", painel.aberto.pagar, `${base}/pagar`, "text-rose-600"],
             [ArrowDownRight, "A receber", painel.aberto.receber, `${base}/receber`, "text-emerald-600"],
@@ -175,13 +177,13 @@ export function DashboardFinanceiro({ slug, painel, periodo, onPeriodo, vazio, p
           </div>
           <p className="mb-2 text-[11px] text-slate-500">Referência {dataCurta(painel.referencia)}</p>
           {painel.vencimentos.length === 0 ? <p className="text-sm text-slate-500">Nenhum vencimento em aberto.</p> : painel.vencimentos.map((item) => (
-            <div key={`${item.descricao}-${item.vencimento}`} className={`mb-2 flex items-center gap-2 rounded-xl px-2 py-2 text-sm ${item.vencido ? "bg-rose-50" : "bg-amber-50/60"}`}>
+            <button key={`${item.id || item.descricao}-${item.vencimento}`} type="button" onClick={() => item.id && router.push(`${base}/lancamentos?lancamento=${item.id}`)} className={`mb-2 flex w-full items-center gap-2 rounded-xl px-2 py-2 text-left text-sm ${item.tipo === "receita" ? "bg-emerald-50" : "bg-rose-50"}`}>
               <div className="min-w-0 flex-1">
                 <p className="truncate font-medium">{item.descricao}</p>
-                <p className="text-xs text-slate-500">{item.categoria} · {dataCurta(item.vencimento)} · {item.vencido ? "Vencido" : "A vencer"}</p>
+                <p className="text-xs text-slate-500">{item.categoria || "Sem categoria"} · {dataCurta(item.vencimento)} · {item.situacao || (item.vencido ? "Vencido" : "Previsto")}</p>
               </div>
-              <span className="font-semibold">{dinheiro(item.valor)}</span>
-            </div>
+              <span className={`font-semibold ${item.tipo === "receita" ? "text-emerald-700" : "text-rose-700"}`}>{dinheiro(item.valor)}</span>
+            </button>
           ))}
         </article>
         <article className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
@@ -189,7 +191,7 @@ export function DashboardFinanceiro({ slug, painel, periodo, onPeriodo, vazio, p
           <p className="mb-2 text-[11px] text-slate-500">Somente movimentações realizadas · {dataCurta(painel.referencia)}</p>
           {painel.saldos.length === 0 ? <p className="text-sm text-slate-500">Nenhuma conta cadastrada.</p> : painel.saldos.map((conta) => (
             <div key={conta.id} className="flex items-center gap-2 border-b border-slate-100 py-2 text-sm last:border-0">
-              <Landmark className="h-4 w-4 text-sky-600" />
+              <MarcaInstituicao codigo={conta.instituicao_codigo || ""} nome={conta.instituicao || conta.nome} />
               <span className="min-w-0 flex-1 truncate">{conta.nome}{conta.instituicao ? ` · ${conta.instituicao}` : ""}</span>
               <span className="font-semibold">{dinheiro(conta.saldo)}</span>
             </div>
@@ -200,7 +202,7 @@ export function DashboardFinanceiro({ slug, painel, periodo, onPeriodo, vazio, p
 
       <article className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
         <h2 className="font-semibold">Fluxo de caixa (próximos 30 dias)</h2>
-        <p className="text-xs text-slate-500">Projeção a partir de {dataCurta(painel.referencia)}. O fluxo realizado entra em uma próxima etapa.</p>
+        <p className="text-xs text-slate-500">Próximos 30 dias, a partir de {dataCurta(painel.referencia)}. O saldo fica constante até a data de cada vencimento.</p>
         {fluxo.length === 0 && <p className="text-xs text-slate-500">Sem projeção: não há lançamentos previstos. A linha mostra o saldo atual, sem valores inventados.</p>}
         <div className="h-36 min-w-0 overflow-hidden sm:h-44">
             <ResponsiveContainer width="100%" height="100%">
@@ -209,7 +211,7 @@ export function DashboardFinanceiro({ slug, painel, periodo, onPeriodo, vazio, p
                 <XAxis dataKey="nome" fontSize={12} />
                 <YAxis fontSize={11} width={72} domain={fluxoZerado ? [0, 1] : ["auto", "auto"]} ticks={fluxoZerado ? [0] : undefined} tickFormatter={(valor) => eixoReais(Number(valor))} />
                 <Tooltip formatter={(valor) => dinheiro(Number(valor))} />
-                <Area dataKey="saldoN" name="Saldo projetado" stroke="#16A34A" fill="#BBF7D0" />
+                <Area type="stepAfter" dataKey="saldoN" name="Saldo projetado" stroke="#16A34A" fill="#BBF7D0" />
               </AreaChart>
             </ResponsiveContainer>
         </div>

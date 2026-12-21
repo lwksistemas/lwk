@@ -175,19 +175,9 @@ def _dict_conta(conta: Conta) -> dict:
 
 def _saldos() -> tuple[dict[int, Decimal], dict[int, Decimal]]:
     contas = list(Conta.objects.all())
-    lancamentos = [
-        {
-            "tipo": item.tipo,
-            "status": item.status,
-            "valor": item.valor,
-            "valor_pago": item.valor_pago,
-            "pagamento": item.data_pagamento,
-            "conta_id": item.conta_id,
-            "conta_destino_id": item.conta_destino_id,
-        }
-        for item in Lancamento.objects.all()
-    ]
-    return _partes(lancamentos, {conta.id: conta.data_saldo for conta in contas})
+    from financeiro.views import _lancamentos_painel
+
+    return _partes(_lancamentos_painel(), {conta.id: conta.data_saldo for conta in contas})
 
 
 def apresentar(conta: Conta, saldo: Decimal, movimentos: int, auditoria: list | None = None) -> dict:

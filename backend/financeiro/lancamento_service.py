@@ -255,7 +255,7 @@ def _montar(dados, hoje: date):
         raise LancamentoInvalido({"descricao": "Informe a descrição."})
     valor = _valor(dados.get("valor"))
     status = _situacao(tipo, dados.get("situacao") or dados.get("status"))
-    competencia = _data(dados.get("data_competencia") or dados.get("data") or hoje.isoformat(), "data_competencia")
+    competencia = _data(dados.get("data_competencia") or dados.get("data") or hoje.isoformat(), "data_competencia").replace(day=1)
     vencimento = _data(dados.get("data_vencimento") or dados.get("data") or competencia.isoformat(), "data_vencimento")
     efetiva = None
     if status == Lancamento.REALIZADO:
@@ -345,6 +345,11 @@ def criar(dados, hoje: date, usuario_id: int | None) -> tuple[Lancamento, bool]:
                 observacoes=limpo["observacoes"], chave_idempotencia=chave, usuario_id=usuario_id,
             )
             _anexar(item, limpo["anexos"], usuario_id)
+            if dados.get("serie_id"):
+                item.serie_id = int(dados.get("serie_id"))
+                item.ocorrencia = int(dados.get("ocorrencia") or 0) or None
+                item.parcelas = int(dados.get("parcelas") or 0) or None
+                item.save(update_fields=["serie", "ocorrencia", "parcelas"])
             if origem is not None:
                 _auditar(item, "duplicada", {"origem": origem.id}, {**_foto(item), "origem": origem.id}, usuario_id)
             else:
@@ -363,7 +368,7 @@ def atualizar(item: Lancamento, dados, hoje: date, usuario_id: int | None) -> La
         if item.status == Lancamento.CANCELADO:
             raise LancamentoProtegido({"detail": "Lançamento cancelado não é editado. Duplique para fazer outro."})
         antes = _foto(item)
-        if item.status == Lancamento.REALIZADO:
+        if item.status == Lancamento.REALIZADO or dinheiro(item.valor_pago) > 0:
             item.descricao = " ".join(str(dados.get("descricao") or item.descricao).split())[:200]
             item.observacoes = str(dados.get("observacoes") if "observacoes" in dados else item.observacoes)[:2000]
             if item.tipo != Lancamento.TRANSFERENCIA and dados.get("forma"):
@@ -405,11 +410,10 @@ def confirmar(item: Lancamento, dados, hoje: date, usuario_id: int | None) -> La
         if efetiva > hoje:
             raise LancamentoInvalido({"data_pagamento": "A data efetiva não pode ser futura."})
         if item.tipo != Lancamento.TRANSFERENCIA:
-            efetivo = _valor(dados.get("valor_efetivo") if dados.get("valor_efetivo") not in (None, "") else item.valor)
-            if efetivo != dinheiro(item.valor):
-                raise LancamentoInvalido({
-                    "valor_efetivo": "Nesta etapa a baixa é integral. O valor realizado precisa ser igual ao previsto.",
-                })
+            restante = dinheiro(item.valor) - dinheiro(item.valor_pago)
+            efetivo = _valor(dados.get("valor_efetivo") if dados.get("valor_efetivo") not in (None, "") else restante)
+            if efetivo <= 0 or efetivo > restante:
+                raise LancamentoInvalido({"valor_efetivo": "A baixa precisa ser maior que zero e não pode passar do saldo restante."})
             if dados.get("conta_id"):
                 item.conta = _conta_elegivel(dados.get("conta_id"), "conta_id")
             if dados.get("forma"):
@@ -421,9 +425,21 @@ def confirmar(item: Lancamento, dados, hoje: date, usuario_id: int | None) -> La
             _exigir_negativo(item.conta, dinheiro(item.valor), Lancamento.REALIZADO, efetiva, bool(dados.get("confirmar_negativo")))
         if "observacoes" in dados:
             item.observacoes = str(dados.get("observacoes") or "")[:2000]
-        item.status = Lancamento.REALIZADO
-        item.data_pagamento = efetiva
-        item.valor_pago = dinheiro(item.valor)
+        if item.tipo == Lancamento.TRANSFERENCIA:
+            item.valor_pago = dinheiro(item.valor)
+            item.data_pagamento = efetiva
+            item.status = Lancamento.REALIZADO
+        else:
+            from financeiro.models import Baixa
+
+            Baixa.objects.create(
+                lancamento=item, valor=efetivo, data_efetiva=efetiva,
+                conta=item.conta, forma=item.forma, usuario_id=usuario_id,
+            )
+            pago = dinheiro(item.valor_pago) + efetivo
+            item.valor_pago = pago
+            item.data_pagamento = efetiva
+            item.status = Lancamento.REALIZADO if pago >= dinheiro(item.valor) else Lancamento.PREVISTO
         item.save()
         _anexar(item, dados.get("comprovantes") or [], usuario_id)
         _auditar(item, "confirmada", antes, _foto(item), usuario_id)
@@ -436,8 +452,8 @@ def cancelar(item: Lancamento, dados, usuario_id: int | None) -> Lancamento:
         raise LancamentoInvalido({"motivo": "Informe o motivo do cancelamento."})
     with _atomico():
         item = Lancamento.objects.select_for_update().get(pk=item.pk)
-        if item.status != Lancamento.PREVISTO:
-            raise LancamentoProtegido({"detail": "Lançamento realizado não é cancelado. Use o estorno para preservar o histórico."})
+        if item.status != Lancamento.PREVISTO or dinheiro(item.valor_pago) > 0:
+            raise LancamentoProtegido({"detail": "Lançamento realizado ou parcial não é cancelado. Use o estorno para preservar o histórico."})
         antes = _foto(item)
         item.status = Lancamento.CANCELADO
         item.save(update_fields=["status", "atualizado_em"])
@@ -474,11 +490,44 @@ def estornar(item: Lancamento, dados, hoje: date, usuario_id: int | None) -> Lan
             lancamento=item, motivo=motivo[:2000], data_efetiva=efetiva,
             efeito_origem=efeito_origem, efeito_destino=efeito_destino, usuario_id=usuario_id,
         )
+        from financeiro.models import Baixa
+
+        Baixa.objects.filter(lancamento=item, estornada=False).update(estornada=True, motivo_estorno=motivo[:2000])
         item.status = Lancamento.PREVISTO
         item.data_pagamento = None
         item.valor_pago = dinheiro(0)
         item.save(update_fields=["status", "data_pagamento", "valor_pago", "atualizado_em"])
         _auditar(item, "estornada", antes, {**_foto(item), "motivo": motivo, "data_estorno": efetiva.isoformat(), "reabre_obrigacao": True}, usuario_id)
+        return item
+
+
+def estornar_baixa(item: Lancamento, baixa_id: int, dados, hoje: date, usuario_id: int | None) -> Lancamento:
+    from financeiro.models import Baixa
+
+    motivo = " ".join(str((dados or {}).get("motivo") or "").split())
+    if not motivo:
+        raise LancamentoInvalido({"motivo": "Informe o motivo do estorno."})
+    with _atomico():
+        item = Lancamento.objects.select_for_update().get(pk=item.pk)
+        baixa = Baixa.objects.select_for_update().get(pk=baixa_id, lancamento=item)
+        if baixa.estornada:
+            raise LancamentoProtegido({"detail": "Esta baixa já foi estornada."})
+        antes = _foto(item)
+        baixa.estornada = True
+        baixa.motivo_estorno = motivo[:2000]
+        baixa.save(update_fields=["estornada", "motivo_estorno"])
+        item.valor_pago = max(dinheiro(item.valor_pago) - dinheiro(baixa.valor), dinheiro(0))
+        if item.valor_pago < dinheiro(item.valor):
+            item.status = Lancamento.PREVISTO
+        if item.valor_pago == 0:
+            item.data_pagamento = None
+        item.save(update_fields=["valor_pago", "status", "data_pagamento", "atualizado_em"])
+        efeito = dinheiro(baixa.valor) if item.tipo == Lancamento.DESPESA else -dinheiro(baixa.valor)
+        Estorno.objects.create(
+            lancamento=item, motivo=motivo[:2000], data_efetiva=baixa.data_efetiva,
+            efeito_origem=efeito, efeito_destino=dinheiro(0), usuario_id=usuario_id,
+        )
+        _auditar(item, "estornada", antes, {**_foto(item), "motivo": motivo, "baixa": baixa.id}, usuario_id)
         return item
 
 
@@ -539,9 +588,27 @@ def indicadores(hoje: date, codigo: str, inicio: date | None, fim: date | None) 
     q_receitas = q_despesas = q_transferencias = 0
     prev_receitas = prev_despesas = dinheiro(0)
     q_prev_receitas = q_prev_despesas = 0
-    for item in Lancamento.objects.all():
-        valor = dinheiro(item.valor)
-        if item.status == Lancamento.REALIZADO and _no_periodo(item.data_pagamento, ini, fim_p):
+    for item in Lancamento.objects.prefetch_related("baixas"):
+        if item.suspensa:
+            continue
+        baixas = [baixa for baixa in item.baixas.all() if not baixa.estornada]
+        if baixas and item.tipo != Lancamento.TRANSFERENCIA:
+            entrou = False
+            for baixa in baixas:
+                if not _no_periodo(baixa.data_efetiva, ini, fim_p):
+                    continue
+                entrou = True
+                if item.tipo == Lancamento.RECEITA:
+                    receitas += dinheiro(baixa.valor)
+                else:
+                    despesas += dinheiro(baixa.valor)
+            if entrou:
+                if item.tipo == Lancamento.RECEITA:
+                    q_receitas += 1
+                else:
+                    q_despesas += 1
+        elif item.status == Lancamento.REALIZADO and _no_periodo(item.data_pagamento, ini, fim_p):
+            valor = dinheiro(item.valor)
             if item.tipo == Lancamento.RECEITA:
                 receitas += valor
                 q_receitas += 1
@@ -552,11 +619,14 @@ def indicadores(hoje: date, codigo: str, inicio: date | None, fim: date | None) 
                 transferencias += valor
                 q_transferencias += 1
         if item.status == Lancamento.PREVISTO and item.tipo != Lancamento.TRANSFERENCIA and _no_periodo(item.data_vencimento, ini, fim_p):
+            falta = dinheiro(item.valor) - dinheiro(item.valor_pago)
+            if falta <= 0:
+                continue
             if item.tipo == Lancamento.RECEITA:
-                prev_receitas += valor
+                prev_receitas += falta
                 q_prev_receitas += 1
             else:
-                prev_despesas += valor
+                prev_despesas += falta
                 q_prev_despesas += 1
     return {
         "inicio": ini.isoformat(),
@@ -580,6 +650,9 @@ def _rotulo_situacao(item: Lancamento, hoje: date | None = None) -> str:
         if item.tipo == Lancamento.TRANSFERENCIA:
             return "Transferido"
         return "Recebido" if item.tipo == Lancamento.RECEITA else "Pago"
+    pago = dinheiro(item.valor_pago)
+    if item.status == Lancamento.PREVISTO and 0 < pago < dinheiro(item.valor):
+        return "Parcial"
     if item.data_vencimento and item.data_vencimento < referencia:
         return "Vencido"
     if item.tipo == Lancamento.TRANSFERENCIA:
@@ -622,6 +695,12 @@ def _linha(item: Lancamento, hoje: date | None = None) -> dict:
         "valor": f"{dinheiro(item.valor):f}",
         "valor_pago": f"{dinheiro(item.valor_pago):f}",
         "data_competencia": item.data_competencia.isoformat(),
+        "competencia": f"{item.data_competencia.month:02d}/{item.data_competencia.year}",
+        "restante": f"{(dinheiro(item.valor) - dinheiro(item.valor_pago)):f}",
+        "serie_id": item.serie_id,
+        "ocorrencia": item.ocorrencia,
+        "parcelas": item.parcelas,
+        "suspensa": item.suspensa,
         "data_vencimento": item.data_vencimento.isoformat(),
         "data_pagamento": item.data_pagamento.isoformat() if item.data_pagamento else "",
         "categoria_id": item.categoria_id,
@@ -707,11 +786,52 @@ def detalhar(item: Lancamento) -> dict:
             }
             for reg in estornos
         ],
+        "baixas": [
+            {
+                "id": baixa.id,
+                "valor": f"{dinheiro(baixa.valor):f}",
+                "data_efetiva": baixa.data_efetiva.isoformat(),
+                "conta": baixa.conta.nome,
+                "forma": baixa.forma,
+                "estornada": baixa.estornada,
+            }
+            for baixa in item.baixas.select_related("conta")
+        ],
         "saldo_origem": f"{origem:f}",
         "saldo_destino": f"{destino:f}",
         "mensagem_saldo": _mensagem_saldo(item.tipo, item.status, linha["altera_saldo"], False),
     })
     return linha
+
+
+def resumo_obrigacoes(hoje: date, tipo: str) -> dict:
+    ini, fim_p = _intervalo(hoje, "mes_atual", None, None)
+    a_vencer = vence_hoje = vencido = parcial = realizado = dinheiro(0)
+    for item in Lancamento.objects.filter(tipo=tipo).prefetch_related("baixas"):
+        if item.suspensa or item.status == Lancamento.CANCELADO:
+            continue
+        falta = dinheiro(item.valor) - dinheiro(item.valor_pago)
+        if item.status == Lancamento.PREVISTO and falta > 0:
+            if dinheiro(item.valor_pago) > 0:
+                parcial += falta
+            elif item.data_vencimento == hoje:
+                vence_hoje += falta
+            elif item.data_vencimento < hoje:
+                vencido += falta
+            else:
+                a_vencer += falta
+        for baixa in item.baixas.all():
+            if not baixa.estornada and _no_periodo(baixa.data_efetiva, ini, fim_p):
+                realizado += dinheiro(baixa.valor)
+    return {
+        "a_vencer": f"{a_vencer:f}",
+        "vence_hoje": f"{vence_hoje:f}",
+        "vencido": f"{vencido:f}",
+        "parcial": f"{parcial:f}",
+        "realizado_periodo": f"{realizado:f}",
+        "base_aberto": "Obrigações em aberto, sem recorte de período.",
+        "base_realizado": "Baixas com data efetiva no mês atual.",
+    }
 
 
 def listar(hoje: date, params) -> dict:
@@ -723,6 +843,9 @@ def listar(hoje: date, params) -> dict:
     if params.get("fim"):
         fim = _data(params.get("fim"), "fim")
     ini, fim_p = _intervalo(hoje, codigo, inicio, fim)
+    from financeiro.serie_service import garantir
+
+    garantir(hoje, fim_p)
     tipo_data = str(params.get("tipo_data") or "movimento")
     busca = " ".join(str(params.get("busca") or "").split()).casefold()
     tipo = str(params.get("tipo") or "")
@@ -730,13 +853,22 @@ def listar(hoje: date, params) -> dict:
     categoria_id = str(params.get("categoria_id") or "")
     sub_id = str(params.get("subcategoria_id") or "")
     situacao = str(params.get("situacao") or "")
+    origem = str(params.get("origem") or "")
     exibir_cancelados = str(params.get("exibir_cancelados") or "").lower() in {"1", "true", "sim", "on"}
     consulta = Lancamento.objects.select_related("categoria", "subcategoria", "conta", "conta_destino")
     linhas = []
     for item in consulta:
         if not _no_periodo(_dia_lista(item, tipo_data), ini, fim_p):
             continue
+        if item.suspensa:
+            continue
         if item.status == Lancamento.CANCELADO and not exibir_cancelados and situacao.casefold() not in {"cancelado", "cancelada"}:
+            continue
+        if origem == "unico" and item.serie_id:
+            continue
+        if origem == "recorrente" and (not item.serie_id or item.parcelas):
+            continue
+        if origem == "parcelado" and not item.parcelas:
             continue
         if not _busca_aceita(item, busca):
             continue
@@ -779,6 +911,7 @@ def listar(hoje: date, params) -> dict:
     return {
         "periodo": {"codigo": codigo, "inicio": ini.isoformat(), "fim": fim_p.isoformat()},
         "indicadores": indicadores(hoje, codigo, inicio, fim),
+        "obrigacoes": resumo_obrigacoes(hoje, tipo) if tipo in {Lancamento.RECEITA, Lancamento.DESPESA} else None,
         "lancamentos": linhas,
         "contas": contas,
         "categorias": categorias,

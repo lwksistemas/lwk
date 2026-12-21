@@ -166,6 +166,12 @@ class Lancamento(LojaIsolationMixin, models.Model):
     valor_desconto = models.DecimalField(max_digits=14, decimal_places=2, default=0)
     valor_juros = models.DecimalField(max_digits=14, decimal_places=2, default=0)
     valor_multa = models.DecimalField(max_digits=14, decimal_places=2, default=0)
+    serie = models.ForeignKey(
+        "Serie", null=True, blank=True, on_delete=models.SET_NULL, related_name="ocorrencias",
+    )
+    ocorrencia = models.PositiveIntegerField(null=True, blank=True)
+    parcelas = models.PositiveIntegerField(null=True, blank=True)
+    suspensa = models.BooleanField(default=False)
     usuario_id = models.IntegerField(null=True, blank=True)
     criado_em = models.DateTimeField(auto_now_add=True)
     atualizado_em = models.DateTimeField(auto_now=True)
@@ -216,6 +222,102 @@ class AuditoriaLancamento(LojaIsolationMixin, models.Model):
     class Meta:
         db_table = "financeiro_auditoria_lancamento"
         ordering = ["-criado_em", "-id"]
+
+
+class Serie(LojaIsolationMixin, models.Model):
+    """Modelo da repetição. O saldo nasce só nas ocorrências, que são lançamentos."""
+
+    RECORRENTE = "recorrente"
+    PARCELADO = "parcelado"
+    FIXO = "fixo"
+    VARIAVEL = "variavel"
+    SEM_FIM = "sem_fim"
+    QUANTIDADE = "quantidade"
+    ATE_DATA = "data"
+    ATIVA = "ativa"
+    PAUSADA = "pausada"
+    ENCERRADA = "encerrada"
+    modalidade = models.CharField(max_length=20)
+    tipo = models.CharField(max_length=20)
+    descricao = models.CharField(max_length=200)
+    valor = models.DecimalField(max_digits=14, decimal_places=2)
+    valor_modo = models.CharField(max_length=20, default=FIXO)
+    frequencia = models.CharField(max_length=20)
+    intervalo = models.PositiveIntegerField(default=1)
+    unidade = models.CharField(max_length=20, blank=True, default="")
+    competencia_inicial = models.DateField()
+    primeiro_vencimento = models.DateField()
+    dia_vencimento = models.PositiveSmallIntegerField(default=1)
+    ultimo_dia_mes = models.BooleanField(default=False)
+    termino = models.CharField(max_length=20, default=SEM_FIM)
+    quantidade = models.PositiveIntegerField(null=True, blank=True)
+    data_fim = models.DateField(null=True, blank=True)
+    conta = models.ForeignKey(Conta, on_delete=models.PROTECT, related_name="series")
+    categoria = models.ForeignKey(
+        Categoria, null=True, blank=True, on_delete=models.PROTECT, related_name="series",
+    )
+    subcategoria = models.ForeignKey(
+        Categoria, null=True, blank=True, on_delete=models.PROTECT, related_name="series_detalhe",
+    )
+    forma = models.CharField(max_length=20, blank=True, default="")
+    observacoes = models.TextField(blank=True, default="")
+    situacao = models.CharField(max_length=20, default=ATIVA)
+    usuario_id = models.IntegerField(null=True, blank=True)
+    criado_em = models.DateTimeField(auto_now_add=True)
+    atualizado_em = models.DateTimeField(auto_now=True)
+    objects = LojaIsolationManager()
+
+    class Meta:
+        db_table = "financeiro_serie"
+        ordering = ["descricao", "id"]
+
+
+class Baixa(LojaIsolationMixin, models.Model):
+    """Parte liquidada de um lançamento. Não cria outra receita ou despesa."""
+
+    lancamento = models.ForeignKey(Lancamento, on_delete=models.PROTECT, related_name="baixas")
+    valor = models.DecimalField(max_digits=14, decimal_places=2)
+    data_efetiva = models.DateField()
+    conta = models.ForeignKey(Conta, on_delete=models.PROTECT, related_name="baixas")
+    forma = models.CharField(max_length=20, blank=True, default="")
+    estornada = models.BooleanField(default=False)
+    motivo_estorno = models.TextField(blank=True, default="")
+    usuario_id = models.IntegerField(null=True, blank=True)
+    criado_em = models.DateTimeField(auto_now_add=True)
+    objects = LojaIsolationManager()
+
+    class Meta:
+        db_table = "financeiro_baixa"
+        ordering = ["data_efetiva", "id"]
+
+
+class AvisoPreferencia(LojaIsolationMixin, models.Model):
+    ativo = models.BooleanField(default=True)
+    no_dia = models.BooleanField(default=True)
+    um_dia = models.BooleanField(default=False)
+    tres_dias = models.BooleanField(default=False)
+    objects = LojaIsolationManager()
+
+    class Meta:
+        db_table = "financeiro_aviso_preferencia"
+
+
+class Aviso(LojaIsolationMixin, models.Model):
+    lancamento = models.ForeignKey(Lancamento, on_delete=models.CASCADE, related_name="avisos")
+    dias_antes = models.PositiveSmallIntegerField()
+    vencimento = models.DateField()
+    lido = models.BooleanField(default=False)
+    criado_em = models.DateTimeField(auto_now_add=True)
+    objects = LojaIsolationManager()
+
+    class Meta:
+        db_table = "financeiro_aviso"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["loja_id", "lancamento", "dias_antes", "vencimento"],
+                name="financeiro_aviso_unico",
+            ),
+        ]
 
 
 class Comprovante(LojaIsolationMixin, models.Model):

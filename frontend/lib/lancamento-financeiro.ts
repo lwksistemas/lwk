@@ -77,6 +77,7 @@ export function filtrosAdicionaisAtivos(filtros: {
   subcategoriaId: string;
   situacao: string;
   exibirCancelados?: boolean;
+  origem?: string;
 }): number {
   return [
     filtros.tipoData !== "movimento",
@@ -86,12 +87,14 @@ export function filtrosAdicionaisAtivos(filtros: {
     Boolean(filtros.subcategoriaId),
     Boolean(filtros.situacao),
     Boolean(filtros.exibirCancelados),
+    Boolean(filtros.origem && filtros.origem !== "todos"),
   ].filter(Boolean).length;
 }
 
 export function classeSituacao(situacao: string): string {
   const nome = situacao.toLocaleLowerCase("pt-BR");
   if (nome === "cancelado" || nome === "cancelada") return "bg-slate-200 text-slate-600";
+  if (nome === "parcial") return "bg-amber-100 text-amber-900";
   if (nome === "vencido" || nome === "vencida") return "bg-rose-100 text-rose-800";
   if (nome === "estornado" || nome === "estornada" || nome === "estorno") return "bg-amber-100 text-amber-900";
   if (["recebido", "pago", "transferido", "realizada", "realizado"].includes(nome)) return "bg-emerald-100 text-emerald-800";
@@ -105,12 +108,15 @@ export function classeValor(status: string, tipo: string): string {
   return "text-blue-700";
 }
 
-export function rotuloSituacao(item: { status: string; tipo: string; data?: string; data_vencimento?: string }, hoje: string): string {
+export function rotuloSituacao(item: { status: string; tipo: string; data?: string; data_vencimento?: string; valor?: string; valor_pago?: string }, hoje: string): string {
   if (item.status === "cancelado") return "Cancelado";
   if (item.status === "realizado") {
     if (item.tipo === "transferencia") return "Transferido";
     return item.tipo === "receita" ? "Recebido" : "Pago";
   }
+  const previsto = Number(item.valor || 0);
+  const pago = Number(item.valor_pago || 0);
+  if (pago > 0 && pago < previsto) return "Parcial";
   const vencimento = (item.data_vencimento || item.data || "").slice(0, 10);
   if (vencimento && vencimento < hoje) return "Vencido";
   return item.tipo === "transferencia" ? "Programada" : "Previsto";

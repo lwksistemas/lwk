@@ -5,7 +5,7 @@ import { useParams } from "next/navigation";
 import { RefreshCw } from "lucide-react";
 import FinanceiroPorta from "@/components/financeiro/FinanceiroPorta";
 
-const ITENS = new Set(["categorias", "centros", "clientes", "fornecedores", "formas"]);
+const ITENS = new Set(["categorias", "centros", "clientes", "fornecedores", "formas", "recorrencias"]);
 
 export default function FinanceiroCadastroPage() {
   const params = useParams();

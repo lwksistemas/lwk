@@ -48,10 +48,23 @@ from .lancamento_service import (
     detalhar,
     duplicar,
     estornar,
+    estornar_baixa,
     listar as listar_lancamentos,
     previsao,
 )
-from .models import Categoria, Comprovante, Conta, Lancamento
+from .serie_service import (
+    apresentar as apresentar_serie,
+    criar_serie,
+    editar as editar_ocorrencia,
+    encerrar as encerrar_serie,
+    listar_series,
+    pausar as pausar_serie,
+    prever_situacao,
+    previa as previa_serie,
+    reativar as reativar_serie,
+)
+from .aviso_service import listar_avisos, marcar_lido, salvar_preferencia
+from .models import Baixa, Categoria, Comprovante, Conta, Lancamento, Serie
 from .painel_service import _partes, montar_painel, saldo_calculado
 from .permissao import loja_e_financeira, pode
 from .sessao_service import encerrar_outras, encerrar_sessao, listar_sessoes
@@ -153,6 +166,37 @@ class EncerrarOutrasSessoesView(APIView):
         return Response({"encerradas": encerrar_outras(request.user.id, loja.id, atual)})
 
 
+def _lancamentos_painel() -> list[dict]:
+    itens = []
+    for item in Lancamento.objects.prefetch_related("baixas"):
+        itens.append({
+            "id": item.id,
+            "tipo": item.tipo,
+            "status": item.status,
+            "suspensa": item.suspensa,
+            "valor": item.valor,
+            "valor_pago": item.valor_pago,
+            "pagamento": item.data_pagamento,
+            "vencimento": item.data_vencimento,
+            "categoria": item.categoria_nome,
+            "descricao": item.descricao,
+            "conta_id": item.conta_id,
+            "conta_destino_id": item.conta_destino_id,
+            "baixas": [
+                {
+                    "id": baixa.id,
+                    "valor": baixa.valor,
+                    "pagamento": baixa.data_efetiva,
+                    "conta_id": baixa.conta_id,
+                    "estornada": baixa.estornada,
+                    "forma": baixa.forma,
+                }
+                for baixa in item.baixas.all()
+            ],
+        })
+    return itens
+
+
 class PainelView(APIView):
     permission_classes = [IsAuthenticated]
 
@@ -166,26 +210,13 @@ class PainelView(APIView):
         if not pode(request.user, loja, "ver_painel"):
             return Response({"detail": "Sem permissão para ver o painel financeiro."}, status=403)
         hoje = _data(request.query_params.get("hoje")) or datetime.now().date()
-        lancamentos = [
-            {
-                "tipo": item.tipo,
-                "status": item.status,
-                "valor": item.valor,
-                "valor_pago": item.valor_pago,
-                "pagamento": item.data_pagamento,
-                "vencimento": item.data_vencimento,
-                "categoria": item.categoria_nome,
-                "descricao": item.descricao,
-                "conta_id": item.conta_id,
-                "conta_destino_id": item.conta_destino_id,
-            }
-            for item in Lancamento.objects.all()
-        ]
+        lancamentos = _lancamentos_painel()
         contas = [
             {
                 "id": conta.id,
                 "nome": conta.nome,
                 "instituicao": conta.instituicao,
+                "instituicao_codigo": conta.instituicao_codigo,
                 "tipo": conta.tipo,
                 "saldo_inicial": conta.saldo_inicial,
                 "data_saldo": conta.data_saldo,
@@ -217,18 +248,7 @@ def _acesso(request, codigos: tuple[str, ...]):
 
 
 def _resposta_conta(conta: Conta):
-    entradas, saidas = _partes([
-        {
-            "tipo": item.tipo,
-            "status": item.status,
-            "valor": item.valor,
-            "valor_pago": item.valor_pago,
-            "pagamento": item.data_pagamento,
-            "conta_id": item.conta_id,
-            "conta_destino_id": item.conta_destino_id,
-        }
-        for item in Lancamento.objects.all()
-    ])
+    entradas, saidas = _partes(_lancamentos_painel())
     saldo = saldo_calculado(
         {
             "id": conta.id,
@@ -536,7 +556,7 @@ class LancamentoView(GetObjectMixin, APIView):
         item, bloqueio = self.object_or_404(pk)
         if bloqueio is not None:
             return bloqueio
-        return _tratar_lancamento(lambda: Response(detalhar(atualizar_lancamento(item, request.data, date.today(), request.user.id))))
+        return _tratar_lancamento(lambda: Response(detalhar(editar_ocorrencia(item, request.data, date.today(), request.user.id))))
 
 
 class LancamentoConfirmarView(GetObjectMixin, APIView):
@@ -615,3 +635,129 @@ class ComprovanteView(GetObjectMixin, APIView):
         resposta = FileResponse(BytesIO(bytes(anexo.conteudo)), content_type=anexo.tipo, as_attachment=baixar, filename=anexo.nome)
         resposta["Cache-Control"] = "private, no-store"
         return resposta
+
+
+class SeriesView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        _, erro = _acesso(request, ("ver_lancamentos", "lancar", "configurar"))
+        if erro is not None:
+            return erro
+        return Response(listar_series(date.today()))
+
+    def post(self, request):
+        _, erro = _acesso(request, ("lancar",))
+        if erro is not None:
+            return erro
+        return _tratar_lancamento(lambda: Response(criar_serie(request.data, date.today(), request.user.id), status=201))
+
+
+class SeriePreviaView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        _, erro = _acesso(request, ("lancar",))
+        if erro is not None:
+            return erro
+        return _tratar_lancamento(lambda: Response(previa_serie(request.data, date.today())))
+
+
+class SerieView(GetObjectMixin, APIView):
+    permission_classes = [IsAuthenticated]
+    model_class = Serie
+    not_found_message = "Série não encontrada."
+
+    def get(self, request, pk):
+        _, erro = _acesso(request, ("ver_lancamentos", "lancar", "configurar"))
+        if erro is not None:
+            return erro
+        serie, bloqueio = self.object_or_404(pk)
+        if bloqueio is not None:
+            return bloqueio
+        corpo = apresentar_serie(serie, date.today())
+        corpo["afetadas"] = prever_situacao(serie, date.today())
+        return Response(corpo)
+
+
+class SeriePausarView(GetObjectMixin, APIView):
+    permission_classes = [IsAuthenticated]
+    model_class = Serie
+    not_found_message = "Série não encontrada."
+
+    def post(self, request, pk):
+        _, erro = _acesso(request, ("lancar",))
+        if erro is not None:
+            return erro
+        serie, bloqueio = self.object_or_404(pk)
+        if bloqueio is not None:
+            return bloqueio
+        if not request.data.get("confirmar"):
+            return Response({"afetadas": prever_situacao(serie, date.today()), "exige_confirmacao": True})
+        return Response(apresentar_serie(pausar_serie(serie, date.today(), request.user.id), date.today()))
+
+
+class SerieReativarView(GetObjectMixin, APIView):
+    permission_classes = [IsAuthenticated]
+    model_class = Serie
+    not_found_message = "Série não encontrada."
+
+    def post(self, request, pk):
+        _, erro = _acesso(request, ("lancar",))
+        if erro is not None:
+            return erro
+        serie, bloqueio = self.object_or_404(pk)
+        if bloqueio is not None:
+            return bloqueio
+        return _tratar_lancamento(lambda: Response(apresentar_serie(reativar_serie(serie, request.data, date.today(), request.user.id), date.today())))
+
+
+class SerieEncerrarView(GetObjectMixin, APIView):
+    permission_classes = [IsAuthenticated]
+    model_class = Serie
+    not_found_message = "Série não encontrada."
+
+    def post(self, request, pk):
+        _, erro = _acesso(request, ("lancar",))
+        if erro is not None:
+            return erro
+        serie, bloqueio = self.object_or_404(pk)
+        if bloqueio is not None:
+            return bloqueio
+        if not request.data.get("confirmar"):
+            return Response({"afetadas": prever_situacao(serie, date.today()), "exige_confirmacao": True})
+        return _tratar_lancamento(lambda: Response(apresentar_serie(encerrar_serie(serie, date.today(), request.user.id), date.today())))
+
+
+class BaixaEstornarView(GetObjectMixin, APIView):
+    permission_classes = [IsAuthenticated]
+    model_class = Baixa
+    not_found_message = "Baixa não encontrada."
+
+    def post(self, request, pk):
+        _, erro = _acesso(request, ("lancar",))
+        if erro is not None:
+            return erro
+        baixa, bloqueio = self.object_or_404(pk)
+        if bloqueio is not None:
+            return bloqueio
+        return _tratar_lancamento(lambda: Response(detalhar(estornar_baixa(baixa.lancamento, baixa.id, request.data, date.today(), request.user.id))))
+
+
+class AvisosView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        _, erro = _acesso(request, ("ver_painel", "ver_lancamentos", "lancar"))
+        if erro is not None:
+            return erro
+        return Response(listar_avisos(date.today()))
+
+    def post(self, request):
+        _, erro = _acesso(request, ("lancar", "configurar"))
+        if erro is not None:
+            return erro
+        if request.data.get("lido"):
+            marcar_lido(int(request.data.get("id") or 0))
+            return Response(listar_avisos(date.today()))
+        return Response(salvar_preferencia(request.data))

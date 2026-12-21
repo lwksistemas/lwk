@@ -1,0 +1,118 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import apiClient from "@/lib/api-client";
+import { dinheiro } from "@/lib/financeiro-tipos";
+import { MarcaInstituicao } from "./ContaFormulario";
+
+type Serie = {
+  id: number; modalidade: string; tipo: string; descricao: string; valor: string; valor_modo: string;
+  frequencia: string; intervalo: number; unidade: string; situacao: string; conta: string;
+  instituicao: string; instituicao_codigo: string; categoria: string; subcategoria: string;
+  proximo_vencimento: string;
+};
+type Resumo = {
+  ativas: number; pausadas: number; encerradas: number; receitas_mensais: string; despesas_mensais: string; series: Serie[];
+};
+type Afetada = { id: number; numero: number; descricao: string; vencimento: string; valor: string };
+
+const FREQUENCIA: Record<string, string> = {
+  diaria: "Diária", semanal: "Semanal", quinzenal: "Quinzenal", mensal: "Mensal", anual: "Anual", personalizada: "Personalizada",
+};
+
+export function RecorrenciasFinanceiras() {
+  const [resumo, setResumo] = useState<Resumo | null>(null);
+  const [erro, setErro] = useState("");
+  const [afetadas, setAfetadas] = useState<{ serie: Serie; acao: "pausar" | "encerrar"; itens: Afetada[] } | null>(null);
+  const [retomada, setRetomada] = useState("");
+
+  function carregar() {
+    apiClient.get<Resumo>("/financeiro/series/").then((resposta) => setResumo(resposta.data)).catch(() => setErro("Não foi possível carregar as recorrências."));
+  }
+
+  useEffect(() => { carregar(); }, []);
+
+  async function preparar(serie: Serie, acao: "pausar" | "encerrar") {
+    const resposta = await apiClient.post<{ afetadas: Afetada[] }>(`/financeiro/series/${serie.id}/${acao}/`, {});
+    setAfetadas({ serie, acao, itens: resposta.data.afetadas || [] });
+  }
+
+  async function confirmar() {
+    if (!afetadas) return;
+    await apiClient.post(`/financeiro/series/${afetadas.serie.id}/${afetadas.acao}/`, { confirmar: true });
+    setAfetadas(null);
+    carregar();
+  }
+
+  async function reativar(serie: Serie) {
+    if (!retomada) return;
+    await apiClient.post(`/financeiro/series/${serie.id}/reativar/`, { data_retomada: retomada });
+    setRetomada("");
+    carregar();
+  }
+
+  return (
+    <div className="space-y-4">
+      <h1 className="text-2xl font-bold">Lançamentos recorrentes</h1>
+      {erro && <p className="rounded-xl bg-rose-50 px-3 py-2 text-sm text-rose-800">{erro}</p>}
+      <section className="grid grid-cols-2 gap-2 lg:grid-cols-5">
+        {[
+          ["Ativas", resumo?.ativas],
+          ["Pausadas", resumo?.pausadas],
+          ["Encerradas", resumo?.encerradas],
+          ["Receitas mensais", dinheiro(resumo?.receitas_mensais)],
+          ["Despesas mensais", dinheiro(resumo?.despesas_mensais)],
+        ].map(([titulo, valor]) => (
+          <article key={String(titulo)} className="rounded-2xl border border-slate-200 bg-white p-3">
+            <p className="text-xs text-slate-500">{titulo}</p>
+            <p className="text-lg font-bold">{valor ?? "—"}</p>
+          </article>
+        ))}
+      </section>
+      <section className="overflow-x-auto rounded-3xl border border-slate-200 bg-white">
+        <table className="w-full min-w-[1100px] text-sm">
+          <thead className="text-left text-xs text-slate-500"><tr><th className="p-3">Descrição</th><th>Tipo</th><th>Categoria</th><th>Conta</th><th>Frequência</th><th>Valor</th><th>Próximo</th><th>Situação</th><th /></tr></thead>
+          <tbody>
+            {resumo?.series.map((serie) => (
+              <tr key={serie.id} className="border-t border-slate-100">
+                <td className="p-3 font-medium">{serie.descricao}</td>
+                <td>{serie.tipo === "receita" ? "Receita" : "Despesa"}</td>
+                <td>{serie.categoria || "—"}{serie.subcategoria ? ` · ${serie.subcategoria}` : ""}</td>
+                <td><span className="inline-flex items-center gap-2"><MarcaInstituicao codigo={serie.instituicao_codigo} nome={serie.instituicao || serie.conta} />{serie.conta}</span></td>
+                <td>{FREQUENCIA[serie.frequencia] || serie.frequencia}</td>
+                <td>{dinheiro(serie.valor)}<br /><span className="text-xs text-slate-500">{serie.valor_modo === "variavel" ? "Variável" : "Fixo"}</span></td>
+                <td>{serie.proximo_vencimento ? serie.proximo_vencimento.split("-").reverse().join("/") : "—"}</td>
+                <td>{serie.situacao}</td>
+                <td className="space-x-2 whitespace-nowrap p-3">
+                  {serie.situacao === "ativa" && <button type="button" className="font-semibold text-amber-800" onClick={() => void preparar(serie, "pausar")}>Pausar</button>}
+                  {serie.situacao === "pausada" && (
+                    <span className="inline-flex items-center gap-1">
+                      <input type="date" aria-label={`Retomada de ${serie.descricao}`} value={retomada} onChange={(evento) => setRetomada(evento.target.value)} className="rounded border px-1 py-0.5 text-xs" />
+                      <button type="button" className="font-semibold text-emerald-700" onClick={() => void reativar(serie)}>Reativar</button>
+                    </span>
+                  )}
+                  {serie.situacao !== "encerrada" && <button type="button" className="font-semibold text-rose-700" onClick={() => void preparar(serie, "encerrar")}>Encerrar</button>}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        {resumo && resumo.series.length === 0 && <p className="p-6 text-center text-sm text-slate-500">Nenhuma recorrência cadastrada.</p>}
+      </section>
+      {afetadas && (
+        <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm">
+          <p className="font-semibold">{afetadas.acao === "pausar" ? "Pausar" : "Encerrar"} {afetadas.serie.descricao}</p>
+          <p className="mt-1">Ocorrências futuras em aberto que serão {afetadas.acao === "pausar" ? "suspensas" : "canceladas"}:</p>
+          <ul className="mt-2 max-h-40 overflow-y-auto">
+            {afetadas.itens.length === 0 && <li>Nenhuma ocorrência futura em aberto.</li>}
+            {afetadas.itens.map((item) => <li key={item.id}>nº {item.numero} · {item.vencimento.split("-").reverse().join("/")} · {dinheiro(item.valor)}</li>)}
+          </ul>
+          <div className="mt-3 flex gap-2">
+            <button type="button" className="rounded-xl bg-slate-900 px-3 py-2 font-semibold text-white" onClick={() => void confirmar()}>Confirmar</button>
+            <button type="button" className="rounded-xl border px-3 py-2" onClick={() => setAfetadas(null)}>Voltar</button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

@@ -3,9 +3,10 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import {
-  ArrowLeftRight, ChevronDown, Paperclip, Search, ShoppingCart, Wallet, X,
+  ArrowLeftRight, Ban, Check, ChevronDown, Copy, Eye, Paperclip, Pencil, Search, ShoppingCart, Undo2, Wallet, X,
 } from "lucide-react";
 import apiClient from "@/lib/api-client";
+import { formatarDataHoraFinanceira, hojeNoFuso } from "@/lib/financeiro-hora";
 import {
   alteraSaldo, filtrosAdicionaisAtivos, formasDoTipo, fraseLancamentos, mascaraReais, mensagemSaldo, reaisParaApi,
   saldoDepois, subcategoriasDa, PERIODOS_LANCAMENTO,
@@ -30,20 +31,21 @@ type Resumo = {
 };
 type LancamentoLinha = {
   id: number; numero: number; tipo: string; tipo_rotulo: string; status: string; situacao: string;
-  descricao: string; valor: string; data_competencia: string; data_vencimento: string; data_pagamento: string;
+  descricao: string; valor: string; valor_pago?: string; data_competencia: string; data_vencimento: string; data_pagamento: string;
   categoria: string; categoria_icone: string; categoria_cor: string; subcategoria: string;
   conta: string; instituicao: string; instituicao_codigo: string; conta_id: number | null;
   conta_destino_id: number | null; categoria_id: number | null; subcategoria_id: number | null;
   conta_destino: string; instituicao_destino: string; instituicao_destino_codigo: string; forma: string;
   forma_rotulo: string; observacoes: string; altera_saldo: boolean; criado_em: string; usuario?: string;
   comprovantes?: { id: number; nome: string; tipo: string; tamanho: number }[];
-  historico?: { acao: string; quando: string; usuario: string }[];
+  historico?: { acao: string; quando: string; usuario: string; motivo?: string; origem?: number | null; efeito_origem?: string; efeito_destino?: string }[];
   estornos?: { motivo: string; data_efetiva: string; quando: string; usuario: string; efeito_origem: string; efeito_destino: string }[];
   saldo_origem?: string; saldo_destino?: string; mensagem_saldo?: string;
 };
 type Formulario = {
   tipo: "receita" | "despesa" | "transferencia";
   id: number | null;
+  origemId: number | null;
   chave: string;
   descricao: string;
   valor: string;
@@ -81,14 +83,13 @@ const VAZIO: Resumo = {
 };
 
 function hoje(): string {
-  const data = new Date();
-  return `${data.getFullYear()}-${String(data.getMonth() + 1).padStart(2, "0")}-${String(data.getDate()).padStart(2, "0")}`;
+  return hojeNoFuso();
 }
 
 function novo(tipo: Formulario["tipo"]): Formulario {
   const dia = hoje();
   return {
-    tipo, id: null, chave: crypto.randomUUID(), descricao: "", valor: "", competencia: dia, vencimento: dia,
+    tipo, id: null, origemId: null, chave: crypto.randomUUID(), descricao: "", valor: "", competencia: dia, vencimento: dia,
     efetiva: "", situacao: tipo === "transferencia" ? "programada" : "previsto", contaId: "", destinoId: "",
     categoriaId: "", subcategoriaId: "", forma: "a_definir", observacoes: "", confirmarNegativo: false, travado: false, comprovantes: [],
   };
@@ -116,7 +117,10 @@ export function LancamentosFinanceiros({ perfil, demonstracao, onAtualizado }: {
   const [detalhe, setDetalhe] = useState<LancamentoLinha | null>(null);
   const [confirmando, setConfirmando] = useState<Baixa | null>(null);
   const [estornando, setEstornando] = useState<LancamentoLinha | null>(null);
+  const [cancelando, setCancelando] = useState<LancamentoLinha | null>(null);
+  const [motivoCancelamento, setMotivoCancelamento] = useState("");
   const [motivo, setMotivo] = useState("");
+  const gravacao = useRef(false);
   const [dataEstorno, setDataEstorno] = useState(hoje());
   const [erro, setErro] = useState("");
   const [aviso, setAviso] = useState("");
@@ -185,11 +189,13 @@ export function LancamentosFinanceiros({ perfil, demonstracao, onAtualizado }: {
       categoria_id: atual.categoriaId || null, subcategoria_id: atual.subcategoriaId || null,
       forma: atual.tipo === "transferencia" ? "" : atual.forma, observacoes: atual.observacoes,
       comprovantes: atual.comprovantes, confirmar_negativo: atual.confirmarNegativo, chave_idempotencia: atual.chave,
+      origem_id: atual.origemId || undefined,
     };
   }
 
   async function salvar(confirmarNegativo = false) {
-    if (!formulario) return;
+    if (!formulario || gravacao.current) return;
+    gravacao.current = true;
     setSalvando(true);
     setErro("");
     try {
@@ -206,6 +212,7 @@ export function LancamentosFinanceiros({ perfil, demonstracao, onAtualizado }: {
       if (resposta?.status === 409 && resposta.data?.exige_confirmacao) setFormulario({ ...formulario, confirmarNegativo: true });
       else setErro(resposta?.data?.detail || resposta?.data?.valor || "Não foi possível gravar o lançamento.");
     } finally {
+      gravacao.current = false;
       setSalvando(false);
     }
   }
@@ -216,7 +223,9 @@ export function LancamentosFinanceiros({ perfil, demonstracao, onAtualizado }: {
     setDetalhe(resposta.data);
   }
 
-  async function acao(caminho: string, corpo: object, fechar: () => void) {
+  async function acao(caminho: string, corpo: object, fechar: () => void, avisoOperacao = "Operação registrada no histórico.") {
+    if (gravacao.current) return;
+    gravacao.current = true;
     setSalvando(true);
     setErro("");
     try {
@@ -224,7 +233,7 @@ export function LancamentosFinanceiros({ perfil, demonstracao, onAtualizado }: {
       fechar();
       if (await carregar()) {
         onAtualizado?.();
-        setAviso("Operação registrada no histórico.");
+        setAviso(avisoOperacao);
       }
     } catch (falha: unknown) {
       const resposta = (falha as { response?: { status?: number; data?: { detail?: string; motivo?: string; valor_efetivo?: string; exige_confirmacao?: boolean } } }).response;
@@ -233,9 +242,9 @@ export function LancamentosFinanceiros({ perfil, demonstracao, onAtualizado }: {
         setErro("A conta de origem ficará negativa. Confirme novamente para concluir.");
         return;
       }
-      const dados = resposta?.data;
-      setErro(dados?.detail || dados?.motivo || dados?.valor_efetivo || "Não foi possível concluir a operação.");
+      setErro(mensagemErro(resposta?.data, "Não foi possível concluir a operação."));
     } finally {
+      gravacao.current = false;
       setSalvando(false);
     }
   }
@@ -364,7 +373,7 @@ export function LancamentosFinanceiros({ perfil, demonstracao, onAtualizado }: {
                   <td><ContaResumo item={item} /></td>
                   <td><Selo item={item} situacao /></td>
                   <td className={corValor(item.tipo)}>{dinheiro(item.valor)}</td>
-                  <td><MenuAcoes item={item} aberto={menu === item.id} onAbrir={() => setMenu(menu === item.id ? null : item.id)} onFechar={() => setMenu(null)} onDetalhe={() => void abrirDetalhe(item.id)} onEditar={() => prepararEdicao(item, setFormulario, setMenu)} onConfirmar={() => abrirConfirmacao(item, setConfirmando, setMenu)} onDuplicar={() => void acao(`/financeiro/lancamentos/${item.id}/duplicar/`, {}, () => undefined)} onCancelar={() => void acao(`/financeiro/lancamentos/${item.id}/cancelar/`, {}, () => undefined)} onEstornar={() => { setMenu(null); setEstornando(item); setMotivo(""); }} /></td>
+                  <td><MenuAcoes item={item} aberto={menu === item.id} onAbrir={() => setMenu(menu === item.id ? null : item.id)} onFechar={() => setMenu(null)} onDetalhe={() => void abrirDetalhe(item.id)} onEditar={() => prepararEdicao(item, setFormulario, setMenu)} onConfirmar={() => abrirConfirmacao(item, setConfirmando, setMenu)} onDuplicar={() => prepararDuplicacao(item, setFormulario, setMenu)} onCancelar={() => abrirCancelamento(item, setCancelando, setMotivoCancelamento, setMenu, setErro)} onEstornar={() => { setMenu(null); setEstornando(item); setMotivo(""); }} /></td>
                 </tr>
               ))}
             </tbody>
@@ -381,7 +390,7 @@ export function LancamentosFinanceiros({ perfil, demonstracao, onAtualizado }: {
               </div>
               <div className="text-right">
                 <p className={`whitespace-nowrap font-bold ${corValor(item.tipo)}`}>{dinheiro(item.valor)}</p>
-                <MenuAcoes item={item} aberto={menu === item.id} onAbrir={() => setMenu(menu === item.id ? null : item.id)} onFechar={() => setMenu(null)} onDetalhe={() => void abrirDetalhe(item.id)} onEditar={() => prepararEdicao(item, setFormulario, setMenu)} onConfirmar={() => abrirConfirmacao(item, setConfirmando, setMenu)} onDuplicar={() => void acao(`/financeiro/lancamentos/${item.id}/duplicar/`, {}, () => undefined)} onCancelar={() => void acao(`/financeiro/lancamentos/${item.id}/cancelar/`, {}, () => undefined)} onEstornar={() => { setMenu(null); setEstornando(item); setMotivo(""); }} />
+                <MenuAcoes item={item} aberto={menu === item.id} onAbrir={() => setMenu(menu === item.id ? null : item.id)} onFechar={() => setMenu(null)} onDetalhe={() => void abrirDetalhe(item.id)} onEditar={() => prepararEdicao(item, setFormulario, setMenu)} onConfirmar={() => abrirConfirmacao(item, setConfirmando, setMenu)} onDuplicar={() => prepararDuplicacao(item, setFormulario, setMenu)} onCancelar={() => abrirCancelamento(item, setCancelando, setMotivoCancelamento, setMenu, setErro)} onEstornar={() => { setMenu(null); setEstornando(item); setMotivo(""); }} />
               </div>
             </article>
           ))}
@@ -390,7 +399,8 @@ export function LancamentosFinanceiros({ perfil, demonstracao, onAtualizado }: {
       </section>
 
       {formulario && (
-        <Janela titulo={formulario.id ? "Editar lançamento" : formulario.tipo === "receita" ? "Nova receita" : formulario.tipo === "despesa" ? "Nova despesa" : "Nova transferência"} onFechar={() => setFormulario(null)}>
+        <Janela titulo={formulario.id ? (formulario.tipo === "transferencia" ? "Editar transferência" : "Editar lançamento") : formulario.tipo === "receita" ? "Nova receita" : formulario.tipo === "despesa" ? "Nova despesa" : "Nova transferência"} onFechar={() => setFormulario(null)}>
+          {formulario.origemId ? <p className="mb-3 rounded-xl bg-slate-50 px-3 py-2 text-sm text-slate-600">Cópia do lançamento nº {formulario.origemId}. Nada é gravado até salvar, e o novo registro nasce {formulario.tipo === "transferencia" ? "programado" : "previsto"}.</p> : null}
           <div className="grid gap-3 sm:grid-cols-2">
             <Campo rotulo="Descrição"><input value={formulario.descricao} onChange={(evento) => setFormulario({ ...formulario, descricao: evento.target.value })} className={seletor} /></Campo>
             <Campo rotulo="Valor"><input inputMode="numeric" aria-label="Valor" value={formulario.valor} disabled={formulario.travado} onChange={(evento) => setFormulario({ ...formulario, valor: mascaraReais(evento.target.value) })} className={seletor} /></Campo>
@@ -399,7 +409,7 @@ export function LancamentosFinanceiros({ perfil, demonstracao, onAtualizado }: {
                 <Campo rotulo="Competência"><input type="date" value={formulario.competencia} disabled={formulario.travado} onChange={(evento) => setFormulario({ ...formulario, competencia: evento.target.value })} className={seletor} /></Campo>
                 <Campo rotulo="Vencimento"><input type="date" value={formulario.vencimento} disabled={formulario.travado} onChange={(evento) => setFormulario({ ...formulario, vencimento: evento.target.value })} className={seletor} /></Campo>
                 <Campo rotulo="Situação">
-                  <select aria-label="Situação do lançamento" value={formulario.situacao} disabled={formulario.travado} onChange={(evento) => setFormulario({ ...formulario, situacao: evento.target.value, efetiva: evento.target.value === "previsto" ? formulario.efetiva : (formulario.efetiva || hoje()) })} className={seletor}>
+                  <select aria-label="Situação do lançamento" value={formulario.situacao} disabled={formulario.travado || Boolean(formulario.origemId)} onChange={(evento) => setFormulario({ ...formulario, situacao: evento.target.value, efetiva: evento.target.value === "previsto" ? formulario.efetiva : (formulario.efetiva || hoje()) })} className={seletor}>
                     <option value="previsto">Previsto</option>
                     <option value={formulario.tipo === "receita" ? "recebido" : "pago"}>{formulario.tipo === "receita" ? "Recebido" : "Pago"}</option>
                   </select>
@@ -428,7 +438,7 @@ export function LancamentosFinanceiros({ perfil, demonstracao, onAtualizado }: {
             ) : (
               <>
                 <Campo rotulo="Situação">
-                  <select aria-label="Situação da transferência" value={formulario.situacao} disabled={formulario.travado} onChange={(evento) => setFormulario({ ...formulario, situacao: evento.target.value, efetiva: evento.target.value === "realizada" ? (formulario.efetiva || formulario.vencimento || hoje()) : formulario.efetiva })} className={seletor}>
+                  <select aria-label="Situação da transferência" value={formulario.situacao} disabled={formulario.travado || Boolean(formulario.origemId)} onChange={(evento) => setFormulario({ ...formulario, situacao: evento.target.value, efetiva: evento.target.value === "realizada" ? (formulario.efetiva || formulario.vencimento || hoje()) : formulario.efetiva })} className={seletor}>
                     <option value="programada">Programada</option><option value="realizada">Realizada</option>
                   </select>
                 </Campo>
@@ -449,25 +459,47 @@ export function LancamentosFinanceiros({ perfil, demonstracao, onAtualizado }: {
           {erro && <p className="mt-2 text-sm text-rose-700">{erro}</p>}
           <footer className="sticky bottom-0 mt-3 flex justify-end gap-2 border-t border-slate-200 bg-white py-3">
             <button type="button" className="rounded-xl border border-slate-300 px-4 py-2.5 text-sm font-semibold" onClick={() => setFormulario(null)}>Cancelar</button>
-            <button type="button" disabled={salvando} className={`rounded-xl px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-60 ${formulario.tipo === "receita" ? "bg-emerald-600" : formulario.tipo === "despesa" ? "bg-rose-600" : "bg-blue-700"}`} onClick={() => void salvar(formulario.confirmarNegativo || negativo)}>{negativo ? "Confirmar saldo negativo" : formulario.tipo === "receita" ? "Salvar receita" : formulario.tipo === "despesa" ? "Salvar despesa" : "Salvar transferência"}</button>
+            <button type="button" disabled={salvando} className={`rounded-xl px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-60 ${formulario.tipo === "receita" ? "bg-emerald-600" : formulario.tipo === "despesa" ? "bg-rose-600" : "bg-blue-700"}`} onClick={() => void salvar(formulario.confirmarNegativo || negativo)}>{rotuloSalvar(formulario, negativo)}</button>
           </footer>
         </Janela>
       )}
 
       {detalhe && (
-        <Janela titulo={detalhe.descricao} onFechar={() => setDetalhe(null)} estreita>
-          <p className="text-sm text-slate-500">Lançamento nº {detalhe.numero}</p>
-          <p className="mt-2 text-2xl font-bold">{dinheiro(detalhe.valor)} · {detalhe.situacao}</p>
-          <p className="mt-2 text-sm">{detalhe.tipo_rotulo} · {detalhe.conta}{detalhe.instituicao ? ` · ${detalhe.instituicao}` : ""}{detalhe.conta_destino ? ` → ${detalhe.conta_destino}${detalhe.instituicao_destino ? ` · ${detalhe.instituicao_destino}` : ""}` : ""}</p>
-          <p className="text-sm">{detalhe.categoria || "Sem categoria"}{detalhe.subcategoria ? ` · ${detalhe.subcategoria}` : ""}</p>
-          <p className="text-sm">Competência {formatar(detalhe.data_competencia)} · Vencimento {formatar(detalhe.data_vencimento)} · Efetiva {formatar(detalhe.data_pagamento)}</p>
-          {detalhe.forma_rotulo && <p className="text-sm">{detalhe.forma_rotulo}</p>}
-          {detalhe.observacoes && <p className="text-sm">{detalhe.observacoes}</p>}
-          {detalhe.tipo === "transferencia" && <p className="mt-2 text-sm">Efeito: sai de {detalhe.conta} e entra em {detalhe.conta_destino}. Fora do resultado.</p>}
-          <p className="mt-2 text-xs text-slate-500">Incluído por {detalhe.usuario || "usuário"} em {formatarHora(detalhe.criado_em)}</p>
-          <ul className="mt-3 space-y-1 text-sm">{detalhe.comprovantes?.map((anexo) => <li key={anexo.id}><button type="button" className="font-semibold text-emerald-700" onClick={() => void baixar(anexo.id, anexo.nome, true)}>Ver {anexo.nome}</button> · <button type="button" className="font-semibold text-emerald-700" onClick={() => void baixar(anexo.id, anexo.nome, false)}>Baixar</button></li>)}</ul>
+        <Janela titulo="Detalhes do lançamento" onFechar={() => setDetalhe(null)} estreita>
+          <dl className="grid gap-3 sm:grid-cols-2">
+            <Leitura rotulo="Número">{detalhe.numero}</Leitura>
+            <Leitura rotulo="Descrição">{detalhe.descricao}</Leitura>
+            <Leitura rotulo="Valor previsto">{dinheiro(detalhe.valor)}</Leitura>
+            {detalhe.status === "realizado" && <Leitura rotulo="Valor efetivo">{dinheiro(detalhe.valor_pago || detalhe.valor)}</Leitura>}
+            <Leitura rotulo="Situação">{detalhe.situacao}</Leitura>
+            <Leitura rotulo="Tipo">{detalhe.tipo_rotulo}</Leitura>
+            <Leitura rotulo="Conta bancária"><ContaResumo item={detalhe} /></Leitura>
+            {detalhe.conta_destino ? <Leitura rotulo="Conta de destino"><span className="inline-flex items-center gap-2"><MarcaInstituicao codigo={detalhe.instituicao_destino_codigo} nome={detalhe.instituicao_destino || detalhe.conta_destino} />{detalhe.conta_destino}</span></Leitura> : null}
+            <Leitura rotulo="Categoria">{detalhe.categoria || "Sem categoria"}</Leitura>
+            <Leitura rotulo="Subcategoria">{detalhe.subcategoria || "—"}</Leitura>
+            <Leitura rotulo={detalhe.tipo === "receita" ? "Forma de recebimento" : "Forma de pagamento"}>{detalhe.forma_rotulo || "—"}</Leitura>
+            <Leitura rotulo="Competência">{formatar(detalhe.data_competencia)}</Leitura>
+            <Leitura rotulo={detalhe.tipo === "transferencia" ? "Data prevista" : "Vencimento"}>{formatar(detalhe.data_vencimento)}</Leitura>
+            <Leitura rotulo="Data efetiva">{formatar(detalhe.data_pagamento)}</Leitura>
+            <div className="sm:col-span-2"><Leitura rotulo="Observações">{detalhe.observacoes || "—"}</Leitura></div>
+          </dl>
+          <h3 className="mt-4 text-sm font-semibold">Comprovantes</h3>
+          {detalhe.comprovantes && detalhe.comprovantes.length > 0 ? (
+            <ul className="mt-1 space-y-1 text-sm">{detalhe.comprovantes.map((anexo) => <li key={anexo.id}><button type="button" className="font-semibold text-emerald-700" onClick={() => void baixar(anexo.id, anexo.nome, true)}>Ver {anexo.nome}</button> · <button type="button" className="font-semibold text-emerald-700" onClick={() => void baixar(anexo.id, anexo.nome, false)}>Baixar</button></li>)}</ul>
+          ) : <p className="mt-1 text-sm text-slate-500">Nenhum comprovante.</p>}
           <h3 className="mt-4 text-sm font-semibold">Histórico</h3>
-          <ul className="mt-1 space-y-1 text-sm text-slate-600">{detalhe.historico?.map((evento, indice) => <li key={indice}>{rotuloAcao(evento.acao)} · {formatarHora(evento.quando)} · {evento.usuario}</li>)}{detalhe.estornos?.map((evento, indice) => <li key={`e${indice}`}>Estorno em {formatar(evento.data_efetiva)} · {evento.motivo} · efeito {dinheiro(evento.efeito_origem)}{evento.efeito_destino !== "0.00" ? ` e ${dinheiro(evento.efeito_destino)}` : ""}</li>)}</ul>
+          {detalhe.historico && detalhe.historico.length > 0 ? (
+            <ol className="mt-2 space-y-2 border-l border-slate-200 pl-3">
+              {detalhe.historico.map((evento, indice) => (
+                <li key={indice} className="text-sm">
+                  <p className="font-semibold text-slate-800">{textoEvento(evento)}</p>
+                  <p className="text-slate-500">{formatarDataHoraFinanceira(evento.quando)} · {evento.usuario || "usuário"}</p>
+                  {evento.motivo ? <p className="text-slate-600">Motivo: {evento.motivo}</p> : null}
+                  {evento.acao === "estornada" && evento.efeito_origem ? <p className="text-slate-600">Efeito na origem {dinheiro(evento.efeito_origem)}{evento.efeito_destino && evento.efeito_destino !== "0.00" ? ` e no destino ${dinheiro(evento.efeito_destino)}` : ""}.</p> : null}
+                </li>
+              ))}
+            </ol>
+          ) : <p className="mt-1 text-sm text-slate-500">Incluído por {detalhe.usuario || "usuário"} em {formatarDataHoraFinanceira(detalhe.criado_em)}.</p>}
           <footer className="sticky bottom-0 mt-3 flex justify-end bg-white py-3"><button type="button" className="rounded-xl border border-slate-300 px-4 py-2.5 text-sm font-semibold" onClick={() => setDetalhe(null)}>Fechar</button></footer>
         </Janela>
       )}
@@ -500,6 +532,25 @@ export function LancamentosFinanceiros({ perfil, demonstracao, onAtualizado }: {
           <footer className="sticky bottom-0 mt-3 flex justify-end gap-2 border-t border-slate-200 bg-white py-3">
             <button type="button" className="rounded-xl border border-slate-300 px-4 py-2.5 text-sm font-semibold" onClick={() => setConfirmando(null)}>Cancelar</button>
             <button type="button" disabled={salvando} className="rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-60" onClick={() => void acao(`/financeiro/lancamentos/${confirmando.item.id}/confirmar/`, { data_efetiva: confirmando.data, valor_efetivo: confirmando.item.valor, conta_id: confirmando.contaId || undefined, forma: confirmando.item.tipo === "transferencia" ? undefined : confirmando.forma, observacoes: confirmando.observacoes, comprovantes: confirmando.comprovantes, confirmar_negativo: confirmando.confirmarNegativo }, () => setConfirmando(null))}>{confirmando.confirmarNegativo ? "Confirmar mesmo assim" : "Confirmar"}</button>
+          </footer>
+        </Janela>
+      )}
+
+      {cancelando && (
+        <Janela titulo={cancelando.tipo === "transferencia" ? "Cancelar transferência" : "Cancelar lançamento"} onFechar={() => setCancelando(null)} estreita>
+          <dl className="grid gap-3 sm:grid-cols-2">
+            <Leitura rotulo="Número">{cancelando.numero}</Leitura>
+            <Leitura rotulo="Descrição">{cancelando.descricao}</Leitura>
+            <Leitura rotulo="Valor">{dinheiro(cancelando.valor)}</Leitura>
+            <Leitura rotulo="Conta bancária"><ContaResumo item={cancelando} /></Leitura>
+            <Leitura rotulo={cancelando.tipo === "transferencia" ? "Data prevista" : "Vencimento"}>{formatar(cancelando.data_vencimento)}</Leitura>
+          </dl>
+          <p className="mt-3 text-sm text-slate-600">O registro permanece no histórico e o saldo bancário não muda. O valor sai dos previstos em aberto.</p>
+          <Campo rotulo="Motivo do cancelamento"><textarea aria-label="Motivo do cancelamento" value={motivoCancelamento} onChange={(evento) => setMotivoCancelamento(evento.target.value)} rows={2} className={`${seletor} mt-1`} /></Campo>
+          {erro && <p className="mt-2 text-sm text-rose-700">{erro}</p>}
+          <footer className="sticky bottom-0 mt-3 flex justify-end gap-2 border-t border-slate-200 bg-white py-3">
+            <button type="button" className="rounded-xl border border-slate-300 px-4 py-2.5 text-sm font-semibold" onClick={() => setCancelando(null)}>Voltar</button>
+            <button type="button" disabled={salvando || !motivoCancelamento.trim()} className="rounded-xl bg-red-600 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-60" onClick={() => void acao(`/financeiro/lancamentos/${cancelando.id}/cancelar/`, { motivo: motivoCancelamento }, () => setCancelando(null), "Lançamento cancelado.")}>Confirmar cancelamento</button>
           </footer>
         </Janela>
       )}
@@ -615,14 +666,15 @@ function MenuAcoes({ item, aberto, onAbrir, onFechar, onDetalhe, onEditar, onCon
   const duplicar = transferencia ? "Duplicar transferência" : "Duplicar lançamento";
   const confirmar = item.tipo === "receita" ? "Confirmar recebimento" : item.tipo === "despesa" ? "Confirmar pagamento" : "Confirmar transferência";
   const estornar = item.tipo === "receita" ? "Estornar recebimento" : item.tipo === "despesa" ? "Estornar pagamento" : "Estornar transferência";
+  const icone = "h-4 w-4";
   return (
     <MenuFlutuante aberto={aberto} onAbrir={onAbrir} onFechar={onFechar} rotulo={`Ações de ${item.descricao}`}>
-      <ItemMenu onClick={() => { onFechar(); onDetalhe(); }}>Visualizar detalhes</ItemMenu>
-      {item.status === "previsto" && <ItemMenu onClick={() => { onFechar(); onEditar(); }}>{transferencia ? "Editar transferência" : "Editar lançamento"}</ItemMenu>}
-      {item.status === "previsto" && <ItemMenu onClick={() => { onFechar(); onConfirmar(); }}>{confirmar}</ItemMenu>}
-      <ItemMenu onClick={() => { onFechar(); onDuplicar(); }}>{duplicar}</ItemMenu>
-      {item.status === "previsto" && <ItemMenu onClick={() => { onFechar(); onCancelar(); }}>{transferencia ? "Cancelar transferência" : "Cancelar lançamento"}</ItemMenu>}
-      {item.status === "realizado" && <ItemMenu perigo onClick={() => { onFechar(); onEstornar(); }}>{estornar}</ItemMenu>}
+      <ItemMenu icone={<Eye className={icone} />} onClick={() => { onFechar(); onDetalhe(); }}>Visualizar detalhes</ItemMenu>
+      {item.status === "previsto" && <ItemMenu icone={<Pencil className={icone} />} onClick={() => { onFechar(); onEditar(); }}>{transferencia ? "Editar transferência" : "Editar lançamento"}</ItemMenu>}
+      {item.status === "previsto" && <ItemMenu tom="confirmar" icone={<Check className={icone} />} onClick={() => { onFechar(); onConfirmar(); }}>{confirmar}</ItemMenu>}
+      <ItemMenu icone={<Copy className={icone} />} onClick={() => { onFechar(); onDuplicar(); }}>{duplicar}</ItemMenu>
+      {item.status === "previsto" && <ItemMenu tom="cancelar" icone={<Ban className={icone} />} onClick={() => { onFechar(); onCancelar(); }}>{transferencia ? "Cancelar transferência" : "Cancelar lançamento"}</ItemMenu>}
+      {item.status === "realizado" && <ItemMenu tom="estorno" icone={<Undo2 className={icone} />} onClick={() => { onFechar(); onEstornar(); }}>{estornar}</ItemMenu>}
     </MenuFlutuante>
   );
 }
@@ -641,7 +693,7 @@ function Janela({ titulo, onFechar, children, estreita = false }: { titulo: stri
 function prepararEdicao(item: LancamentoLinha, definir: (valor: Formulario) => void, fecharMenu: (valor: number | null) => void) {
   fecharMenu(null);
   definir({
-    tipo: item.tipo as Formulario["tipo"], id: item.id, chave: "", descricao: item.descricao, valor: dinheiro(item.valor),
+    tipo: item.tipo as Formulario["tipo"], id: item.id, origemId: null, chave: "", descricao: item.descricao, valor: dinheiro(item.valor),
     competencia: item.data_competencia, vencimento: item.data_vencimento, efetiva: item.data_pagamento,
     situacao: item.tipo === "transferencia" ? (item.status === "realizado" ? "realizada" : "programada") : item.status === "realizado" ? (item.tipo === "receita" ? "recebido" : "pago") : "previsto",
     contaId: item.conta_id ? String(item.conta_id) : "", destinoId: item.conta_destino_id ? String(item.conta_destino_id) : "",
@@ -649,6 +701,31 @@ function prepararEdicao(item: LancamentoLinha, definir: (valor: Formulario) => v
     forma: item.forma || "a_definir", observacoes: item.observacoes || "", confirmarNegativo: false,
     travado: item.status === "realizado", comprovantes: [],
   });
+}
+
+function prepararDuplicacao(item: LancamentoLinha, definir: (valor: Formulario) => void, fecharMenu: (valor: number | null) => void) {
+  fecharMenu(null);
+  definir({
+    tipo: item.tipo as Formulario["tipo"], id: null, origemId: item.id, chave: crypto.randomUUID(),
+    descricao: item.descricao, valor: dinheiro(item.valor), competencia: item.data_competencia, vencimento: item.data_vencimento,
+    efetiva: "", situacao: item.tipo === "transferencia" ? "programada" : "previsto",
+    contaId: item.conta_id ? String(item.conta_id) : "", destinoId: item.conta_destino_id ? String(item.conta_destino_id) : "",
+    categoriaId: item.categoria_id ? String(item.categoria_id) : "", subcategoriaId: item.subcategoria_id ? String(item.subcategoria_id) : "",
+    forma: item.forma || "a_definir", observacoes: item.observacoes || "", confirmarNegativo: false, travado: false, comprovantes: [],
+  });
+}
+
+function abrirCancelamento(
+  item: LancamentoLinha,
+  definir: (valor: LancamentoLinha | null) => void,
+  definirMotivo: (valor: string) => void,
+  fecharMenu: (valor: number | null) => void,
+  definirErro: (valor: string) => void,
+) {
+  fecharMenu(null);
+  definirErro("");
+  definirMotivo("");
+  definir(item);
 }
 
 function abrirConfirmacao(item: LancamentoLinha, definir: (valor: Baixa) => void, fecharMenu: (valor: number | null) => void) {
@@ -667,10 +744,34 @@ function corValor(tipo: string) { return tipo === "receita" ? "text-emerald-700"
 function fundoTipo(tipo: string) { return tipo === "receita" ? "bg-emerald-600" : tipo === "despesa" ? "bg-rose-600" : "bg-blue-700"; }
 function datas(item: LancamentoLinha) { return <span>Comp. {formatar(item.data_competencia)}<br />Venc. {formatar(item.data_vencimento)}<br />{item.data_pagamento ? formatar(item.data_pagamento) : "Sem realização"}</span>; }
 function dataPrincipal(item: LancamentoLinha) { return formatar(item.data_pagamento || item.data_vencimento); }
+function Leitura({ rotulo, children }: { rotulo: string; children: ReactNode }) {
+  return <div><dt className="text-xs font-medium text-slate-500">{rotulo}</dt><dd className="mt-0.5 text-sm text-slate-900">{children}</dd></div>;
+}
 function formatar(valor?: string) { if (!valor) return "—"; const [ano, mes, dia] = valor.slice(0, 10).split("-"); return dia && mes && ano ? `${dia}/${mes}/${ano}` : "—"; }
-function formatarHora(valor?: string) { if (!valor) return "—"; return `${formatar(valor)} ${valor.slice(11, 16)}`; }
 function dinheiro(valor?: string) { const numero = Number(String(valor || "0").replace(",", ".")); return numero.toLocaleString("pt-BR", { style: "currency", currency: "BRL" }); }
-function rotuloAcao(acao: string) { return ({ criada: "Inclusão", alterada: "Alteração", confirmada: "Confirmação", cancelada: "Cancelamento", estornada: "Estorno", duplicada: "Duplicação" } as Record<string, string>)[acao] || acao; }
+function rotuloAcao(acao: string) { return ({ criada: "Inclusão", alterada: "Edição", confirmada: "Confirmação", cancelada: "Cancelamento", estornada: "Estorno", duplicada: "Duplicação" } as Record<string, string>)[acao] || acao; }
+function textoEvento(evento: { acao: string; origem?: number | null }) {
+  const base = rotuloAcao(evento.acao);
+  return evento.origem ? `${base} do lançamento nº ${evento.origem}` : base;
+}
+function rotuloSalvar(formulario: Formulario, negativo: boolean) {
+  if (negativo) return "Confirmar saldo negativo";
+  if (formulario.id) return "Salvar alterações";
+  if (formulario.tipo === "receita") return "Salvar receita";
+  if (formulario.tipo === "despesa") return "Salvar despesa";
+  return "Salvar transferência";
+}
+function mensagemErro(dados: unknown, padrao: string) {
+  if (typeof dados === "string" && dados.trim()) return dados;
+  if (!dados || typeof dados !== "object") return padrao;
+  const registro = dados as Record<string, unknown>;
+  for (const chave of ["detail", "motivo", "valor_efetivo", "descricao", "origem_id"]) {
+    const valor = registro[chave];
+    if (typeof valor === "string" && valor.trim()) return valor;
+    if (Array.isArray(valor) && typeof valor[0] === "string") return valor[0];
+  }
+  return padrao;
+}
 function ContaResumo({ item }: { item: LancamentoLinha }) {
   return <span className="inline-flex items-center gap-2"><MarcaInstituicao codigo={item.instituicao_codigo} nome={item.instituicao || item.conta} />{item.conta}{item.conta_destino ? ` → ${item.conta_destino}` : ""}</span>;
 }

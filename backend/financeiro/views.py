@@ -566,7 +566,7 @@ class LancamentoCancelarView(GetObjectMixin, APIView):
         item, bloqueio = self.object_or_404(pk)
         if bloqueio is not None:
             return bloqueio
-        return _tratar_lancamento(lambda: Response(detalhar(cancelar(item, request.user.id))))
+        return _tratar_lancamento(lambda: Response(detalhar(cancelar(item, request.data, request.user.id))))
 
 
 class LancamentoEstornarView(GetObjectMixin, APIView):

@@ -83,7 +83,7 @@ export function MenuFlutuante({
           ref={painel}
           role="menu"
           data-menu-flutuante
-          className="fixed z-[80] w-64 rounded-xl border border-slate-200 bg-white py-1 text-sm shadow-xl"
+          className="fixed z-[80] w-72 rounded-xl border border-slate-200 bg-white py-1 text-sm shadow-xl"
           style={{ top: caixa?.topo ?? -9999, left: caixa?.esquerda ?? 8, visibility: caixa ? "visible" : "hidden" }}
         >
           {children}
@@ -98,18 +98,30 @@ export function ItemMenu({
   children,
   onClick,
   perigo = false,
+  tom = "",
+  icone,
   disabled = false,
   title,
 }: {
   children: ReactNode;
   onClick: () => void;
   perigo?: boolean;
+  tom?: "" | "confirmar" | "cancelar" | "estorno";
+  icone?: ReactNode;
   disabled?: boolean;
   title?: string;
 }) {
+  const cor = tom === "confirmar"
+    ? "text-emerald-700 hover:bg-emerald-50"
+    : tom === "cancelar" || perigo
+      ? "text-rose-700 hover:bg-rose-50"
+      : tom === "estorno"
+        ? "text-amber-800 hover:bg-amber-50"
+        : "text-slate-800";
   return (
-    <button type="button" role="menuitem" disabled={disabled} title={title} className={`block w-full px-3 py-2 text-left hover:bg-slate-50 disabled:cursor-not-allowed disabled:text-slate-400 ${perigo ? "text-rose-700 hover:bg-rose-50" : ""}`} onClick={onClick}>
-      {children}
+    <button type="button" role="menuitem" disabled={disabled} title={title} className={`flex w-full items-center gap-2 px-3 py-2 text-left hover:bg-slate-50 disabled:cursor-not-allowed disabled:text-slate-400 ${cor}`} onClick={onClick}>
+      {icone ? <span className="inline-flex h-4 w-4 shrink-0 items-center justify-center">{icone}</span> : null}
+      <span>{children}</span>
     </button>
   );
 }

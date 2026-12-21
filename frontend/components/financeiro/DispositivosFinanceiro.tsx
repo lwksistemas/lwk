@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import apiClient from "@/lib/api-client";
 import { authService } from "@/lib/auth";
+import { formatarDataHoraFinanceira } from "@/lib/financeiro-hora";
 
 type Sessao = {
   id: string;
@@ -22,9 +23,8 @@ function texto(valor: string) {
 }
 
 function quando(valor: string) {
-  const data = new Date(valor);
-  if (Number.isNaN(data.getTime())) return "Não identificado";
-  return data.toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" });
+  const textoHora = formatarDataHoraFinanceira(valor);
+  return textoHora === "—" ? "Não identificado" : textoHora;
 }
 
 export function DispositivosFinanceiro({

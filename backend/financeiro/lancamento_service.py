@@ -43,6 +43,21 @@ class LancamentoProtegido(Exception):
         self.codigo = codigo
 
 
+def _banco_da_loja() -> str:
+    from tenants.middleware import get_current_tenant_db
+
+    return get_current_tenant_db() or "default"
+
+
+def _atomico():
+    """Abre a transação no banco da loja.
+
+    atomic() sem using usa o banco default. O lançamento mora em outro banco,
+    e o select_for_update recusa a operação fora da transação desse banco.
+    """
+    return transaction.atomic(using=_banco_da_loja())
+
+
 def _data(valor, campo: str) -> date:
     try:
         return date.fromisoformat(str(valor or "")[:10])
@@ -288,19 +303,39 @@ def _repetido(chave: str):
     return Lancamento.objects.filter(chave_idempotencia=chave).first()
 
 
+def _origem_da_copia(dados):
+    bruto = dados.get("origem_id")
+    if bruto in (None, "", 0, "0"):
+        return None
+    try:
+        numero = int(bruto)
+    except (TypeError, ValueError) as exc:
+        raise LancamentoInvalido({"origem_id": "A origem da duplicação é inválida."}) from exc
+    origem = Lancamento.objects.filter(pk=numero).first()
+    if origem is None:
+        raise LancamentoInvalido({"origem_id": "O lançamento de origem não foi encontrado."})
+    return origem
+
+
 def criar(dados, hoje: date, usuario_id: int | None) -> tuple[Lancamento, bool]:
     chave = str(dados.get("chave_idempotencia") or "").strip()[:64]
     existente = _repetido(chave)
     if existente is not None:
         return existente, True
+    origem = _origem_da_copia(dados)
     limpo = _montar(dados, hoje)
+    if origem is not None:
+        limpo["status"] = Lancamento.PREVISTO
+        limpo["data_pagamento"] = None
+        limpo["valor_pago"] = dinheiro(0)
+        limpo["anexos"] = []
     negativa = False
     if limpo["tipo"] in {Lancamento.DESPESA, Lancamento.TRANSFERENCIA}:
         negativa = _exigir_negativo(
             limpo["conta"], limpo["valor"], limpo["status"], limpo["data_pagamento"], limpo["confirmar_negativo"],
         )
     try:
-        with transaction.atomic():
+        with _atomico():
             item = Lancamento.objects.create(
                 tipo=limpo["tipo"], status=limpo["status"], descricao=limpo["descricao"], valor=limpo["valor"],
                 valor_pago=limpo["valor_pago"], data_competencia=limpo["data_competencia"],
@@ -310,7 +345,10 @@ def criar(dados, hoje: date, usuario_id: int | None) -> tuple[Lancamento, bool]:
                 observacoes=limpo["observacoes"], chave_idempotencia=chave, usuario_id=usuario_id,
             )
             _anexar(item, limpo["anexos"], usuario_id)
-            _auditar(item, "criada", {}, {**_foto(item), "saldo_negativo_confirmado": negativa}, usuario_id)
+            if origem is not None:
+                _auditar(item, "duplicada", {"origem": origem.id}, {**_foto(item), "origem": origem.id}, usuario_id)
+            else:
+                _auditar(item, "criada", {}, {**_foto(item), "saldo_negativo_confirmado": negativa}, usuario_id)
     except IntegrityError:
         existente = _repetido(chave)
         if existente is not None:
@@ -320,7 +358,7 @@ def criar(dados, hoje: date, usuario_id: int | None) -> tuple[Lancamento, bool]:
 
 
 def atualizar(item: Lancamento, dados, hoje: date, usuario_id: int | None) -> Lancamento:
-    with transaction.atomic():
+    with _atomico():
         item = Lancamento.objects.select_for_update().get(pk=item.pk)
         if item.status == Lancamento.CANCELADO:
             raise LancamentoProtegido({"detail": "Lançamento cancelado não é editado. Duplique para fazer outro."})
@@ -358,7 +396,7 @@ def atualizar(item: Lancamento, dados, hoje: date, usuario_id: int | None) -> La
 
 
 def confirmar(item: Lancamento, dados, hoje: date, usuario_id: int | None) -> Lancamento:
-    with transaction.atomic():
+    with _atomico():
         item = Lancamento.objects.select_for_update().get(pk=item.pk)
         if item.status != Lancamento.PREVISTO:
             raise LancamentoProtegido({"detail": "Só um lançamento previsto ou programado pode ser confirmado."})
@@ -392,15 +430,18 @@ def confirmar(item: Lancamento, dados, hoje: date, usuario_id: int | None) -> La
         return item
 
 
-def cancelar(item: Lancamento, usuario_id: int | None) -> Lancamento:
-    with transaction.atomic():
+def cancelar(item: Lancamento, dados, usuario_id: int | None) -> Lancamento:
+    motivo = " ".join(str((dados or {}).get("motivo") or "").split())
+    if not motivo:
+        raise LancamentoInvalido({"motivo": "Informe o motivo do cancelamento."})
+    with _atomico():
         item = Lancamento.objects.select_for_update().get(pk=item.pk)
         if item.status != Lancamento.PREVISTO:
             raise LancamentoProtegido({"detail": "Lançamento realizado não é cancelado. Use o estorno para preservar o histórico."})
         antes = _foto(item)
         item.status = Lancamento.CANCELADO
         item.save(update_fields=["status", "atualizado_em"])
-        _auditar(item, "cancelada", antes, _foto(item), usuario_id)
+        _auditar(item, "cancelada", antes, {**_foto(item), "motivo": motivo}, usuario_id)
         return item
 
 
@@ -411,7 +452,7 @@ def estornar(item: Lancamento, dados, hoje: date, usuario_id: int | None) -> Lan
     efetiva = _data(dados.get("data_efetiva") or hoje.isoformat(), "data_efetiva")
     if efetiva > hoje:
         raise LancamentoInvalido({"data_efetiva": "A data do estorno não pode ser futura."})
-    with transaction.atomic():
+    with _atomico():
         item = Lancamento.objects.select_for_update().get(pk=item.pk)
         if item.status != Lancamento.REALIZADO:
             raise LancamentoProtegido({"detail": "Este lançamento não está realizado e não pode ser estornado de novo."})
@@ -442,7 +483,7 @@ def estornar(item: Lancamento, dados, hoje: date, usuario_id: int | None) -> Lan
 
 
 def duplicar(item: Lancamento, hoje: date, usuario_id: int | None) -> Lancamento:
-    with transaction.atomic():
+    with _atomico():
         novo = Lancamento.objects.create(
             tipo=item.tipo, status=Lancamento.PREVISTO, descricao=item.descricao, valor=item.valor,
             valor_pago=dinheiro(0), data_competencia=item.data_competencia, data_vencimento=item.data_vencimento,
@@ -549,6 +590,7 @@ def _linha(item: Lancamento) -> dict:
         "situacao": _rotulo_situacao(item),
         "descricao": item.descricao,
         "valor": f"{dinheiro(item.valor):f}",
+        "valor_pago": f"{dinheiro(item.valor_pago):f}",
         "data_competencia": item.data_competencia.isoformat(),
         "data_vencimento": item.data_vencimento.isoformat(),
         "data_pagamento": item.data_pagamento.isoformat() if item.data_pagamento else "",
@@ -582,6 +624,33 @@ def _nomes(ids: set[int]) -> dict[int, str]:
     return {usuario.id: usuario.get_full_name() or usuario.username for usuario in User.objects.filter(id__in=ids)}
 
 
+def _eventos(auditorias, estornos, nomes) -> list[dict]:
+    restantes = list(estornos)
+    eventos = []
+    for reg in sorted(auditorias, key=lambda registro: (registro.criado_em, registro.id)):
+        depois = reg.depois if isinstance(reg.depois, dict) else {}
+        antes = reg.antes if isinstance(reg.antes, dict) else {}
+        efeito_origem = ""
+        efeito_destino = ""
+        if reg.acao == "estornada":
+            for indice, estorno in enumerate(restantes):
+                if estorno.motivo == str(depois.get("motivo") or ""):
+                    efeito_origem = f"{dinheiro(estorno.efeito_origem):f}"
+                    efeito_destino = f"{dinheiro(estorno.efeito_destino):f}"
+                    restantes.pop(indice)
+                    break
+        eventos.append({
+            "acao": reg.acao,
+            "quando": reg.criado_em.isoformat() if reg.criado_em else "",
+            "usuario": nomes.get(reg.usuario_id, ""),
+            "motivo": str(depois.get("motivo") or ""),
+            "origem": antes.get("origem") or depois.get("origem") or None,
+            "efeito_origem": efeito_origem,
+            "efeito_destino": efeito_destino,
+        })
+    return eventos
+
+
 def detalhar(item: Lancamento) -> dict:
     linha = _linha(item)
     auditorias = list(item.auditorias.all())
@@ -595,16 +664,7 @@ def detalhar(item: Lancamento) -> dict:
             {"id": anexo.id, "nome": anexo.nome, "tipo": anexo.tipo, "tamanho": anexo.tamanho}
             for anexo in item.comprovantes.all()
         ],
-        "historico": [
-            {
-                "acao": reg.acao,
-                "quando": reg.criado_em.isoformat(),
-                "usuario": nomes.get(reg.usuario_id, ""),
-                "antes": reg.antes,
-                "depois": reg.depois,
-            }
-            for reg in auditorias
-        ],
+        "historico": _eventos(auditorias, estornos, nomes),
         "estornos": [
             {
                 "motivo": reg.motivo,

@@ -8,9 +8,11 @@ from financeiro.conta_service import criar as criar_conta
 from financeiro.lancamento_service import (
     LancamentoInvalido,
     LancamentoProtegido,
+    _banco_da_loja,
     cancelar,
     confirmar,
     criar,
+    detalhar,
     duplicar,
     estornar,
     indicadores,
@@ -203,9 +205,19 @@ class LancamentoRegrasTests(TestCase):
             "tipo": "receita", "descricao": "Freelance", "valor": "90,00", "situacao": "previsto",
             "data_vencimento": "2026-12-30", "conta_id": self.origem.id,
         }, HOJE, self.user.id)
-        cancelar(item, self.user.id)
+        saldo = _saldo_da(self.origem)
+        with self.assertRaises(LancamentoInvalido):
+            cancelar(item, {}, self.user.id)
+        cancelar(item, {"motivo": "Combinado com o cliente"}, self.user.id)
         item.refresh_from_db()
         self.assertEqual(item.status, "cancelado")
+        self.assertEqual(item.valor, Decimal("90.00"))
+        self.assertEqual(_saldo_da(self.origem), saldo)
+        evento = AuditoriaLancamento.objects.get(lancamento=item, acao="cancelada")
+        self.assertEqual(evento.depois["motivo"], "Combinado com o cliente")
+        self.assertEqual(evento.usuario_id, self.user.id)
+        pagina = listar(HOJE, {"periodo": "mes_atual"})
+        self.assertEqual(pagina["indicadores"]["receitas_previstas"]["valor"], "0.00")
         copia = duplicar(item, HOJE, self.user.id)
         self.assertEqual(copia.status, "previsto")
         self.assertNotEqual(copia.id, item.id)
@@ -249,6 +261,96 @@ class LancamentoRegrasTests(TestCase):
         pagina = listar(HOJE, {"periodo": "mes_atual", "tipo_data": "realizacao"})
         self.assertEqual(pagina["lancamentos"], [])
         self.assertEqual(pagina["indicadores"]["despesas_previstas"]["valor"], "15.00")
+
+    def test_transacao_acompanha_o_banco_da_loja(self):
+        self.assertEqual(_banco_da_loja(), "default")
+        set_current_tenant_db("loja_isolada")
+        self.assertEqual(_banco_da_loja(), "loja_isolada")
+        set_current_tenant_db("default")
+
+    def test_duplicar_abre_previsto_sem_gravar_a_realizacao(self):
+        item, _ = criar({
+            "tipo": "receita", "descricao": "Honorários", "valor": "200,00", "situacao": "recebido",
+            "data_competencia": "2026-12-10", "data_vencimento": "2026-12-10", "data_pagamento": "2026-12-10",
+            "conta_id": self.origem.id, "forma": "pix", "observacoes": "Nota original",
+        }, HOJE, self.user.id)
+        antes = _saldo_da(self.origem)
+        copia, repetido = criar({
+            "tipo": "receita", "descricao": "Honorários revisados", "valor": "180,00", "situacao": "recebido",
+            "data_competencia": "2026-12-20", "data_vencimento": "2026-12-28", "data_pagamento": "2026-12-20",
+            "conta_id": self.origem.id, "forma": "boleto", "observacoes": "Cópia ajustada",
+            "origem_id": item.id, "chave_idempotencia": "copia-honorarios",
+            "comprovantes": [{"nome": "nota.pdf", "tipo": "application/pdf", "conteudo": "YQ=="}],
+        }, HOJE, self.user.id)
+        de_novo, repetiu = criar({
+            "tipo": "receita", "descricao": "Honorários revisados", "valor": "180,00", "situacao": "previsto",
+            "data_vencimento": "2026-12-28", "conta_id": self.origem.id, "origem_id": item.id,
+            "chave_idempotencia": "copia-honorarios",
+        }, HOJE, self.user.id)
+        self.assertFalse(repetido)
+        self.assertTrue(repetiu)
+        self.assertEqual(copia.id, de_novo.id)
+        self.assertEqual(copia.status, "previsto")
+        self.assertIsNone(copia.data_pagamento)
+        self.assertEqual(copia.valor_pago, Decimal("0"))
+        self.assertEqual(copia.comprovantes.count(), 0)
+        self.assertEqual(_saldo_da(self.origem), antes)
+        historia = detalhar(copia)["historico"]
+        self.assertEqual(historia[0]["acao"], "duplicada")
+        self.assertEqual(historia[0]["origem"], item.id)
+        self.assertEqual(Lancamento.objects.filter(descricao="Honorários revisados").count(), 1)
+
+    def test_cancelar_despesa_e_transferencia_programada_preserva_o_saldo(self):
+        saldo = _saldo_da(self.origem)
+        despesa, _ = criar({
+            "tipo": "despesa", "descricao": "Aluguel", "valor": "40,00", "situacao": "previsto",
+            "data_vencimento": "2026-12-25", "conta_id": self.origem.id,
+        }, HOJE, self.user.id)
+        transferencia, _ = criar({
+            "tipo": "transferencia", "descricao": "Reserva", "valor": "25,00", "situacao": "programada",
+            "data_vencimento": "2026-12-26", "conta_id": self.origem.id, "conta_destino_id": self.destino.id,
+        }, HOJE, self.user.id)
+        cancelar(despesa, {"motivo": "Conta errada"}, self.user.id)
+        cancelar(transferencia, {"motivo": "Data errada"}, self.user.id)
+        despesa.refresh_from_db()
+        transferencia.refresh_from_db()
+        self.assertEqual(despesa.status, "cancelado")
+        self.assertEqual(transferencia.status, "cancelado")
+        self.assertEqual(despesa.descricao, "Aluguel")
+        self.assertEqual(_saldo_da(self.origem), saldo)
+        self.assertEqual(_saldo_da(self.destino), saldo)
+        pagina = listar(HOJE, {"periodo": "mes_atual"})
+        self.assertEqual(pagina["indicadores"]["despesas_previstas"]["valor"], "0.00")
+        outra = Loja.objects.create(
+            nome="Outra lan", slug="fin-lan-2", atalho="finlan2", database_name="loja_teste_lan_2",
+            tipo_loja=self.loja.tipo_loja, plano=self.loja.plano, owner=self.user, is_active=True,
+        )
+        set_current_loja_id(outra.id)
+        self.assertFalse(Lancamento.objects.filter(pk=despesa.id).exists())
+        set_current_loja_id(self.loja.id)
+
+    def test_ciclo_de_confirmacao_e_estorno_atualiza_indicadores(self):
+        saldo = _saldo_da(self.origem)
+        receita, _ = criar({
+            "tipo": "receita", "descricao": "Consulta", "valor": "70,00", "situacao": "previsto",
+            "data_vencimento": "2026-12-21", "conta_id": self.origem.id, "forma": "pix",
+        }, HOJE, self.user.id)
+        confirmar(receita, {"data_efetiva": "2026-12-21", "valor_efetivo": "70,00", "forma": "dinheiro"}, HOJE, self.user.id)
+        self.assertEqual(_saldo_da(self.origem), saldo + Decimal("70"))
+        pagina = listar(HOJE, {"periodo": "mes_atual"})
+        self.assertEqual(pagina["indicadores"]["receitas_realizadas"]["valor"], "70.00")
+        self.assertEqual(pagina["indicadores"]["receitas_previstas"]["valor"], "0.00")
+        estornar(receita, {"motivo": "Valor lançado na conta errada", "data_efetiva": "2026-12-21"}, HOJE, self.user.id)
+        receita.refresh_from_db()
+        self.assertEqual(receita.status, "previsto")
+        self.assertEqual(_saldo_da(self.origem), saldo)
+        historia = detalhar(receita)["historico"]
+        self.assertEqual([evento["acao"] for evento in historia], ["criada", "confirmada", "estornada"])
+        self.assertEqual(historia[-1]["motivo"], "Valor lançado na conta errada")
+        outra_loja = set_current_loja_id
+        outra_loja(None)
+        self.assertFalse(Lancamento.objects.filter(pk=receita.id).exists())
+        set_current_loja_id(self.loja.id)
 
 
 def totais_partes(contas, lancamentos):

@@ -52,6 +52,23 @@ export function saldoDepois(atual: number, tipo: string, valor: number, altera: 
   return atual - valor;
 }
 
+export const FORMAS_LANCAMENTO = [
+  ["a_definir", "A definir"],
+  ["pix", "Pix"],
+  ["dinheiro", "Dinheiro"],
+  ["debito", "Cartão de débito"],
+  ["boleto", "Boleto bancário"],
+  ["transferencia", "Transferência bancária"],
+  ["deposito", "Depósito bancário"],
+  ["debito_automatico", "Débito automático"],
+  ["cheque", "Cheque"],
+  ["outro", "Outro"],
+] as const;
+
+export function formasDoTipo(tipo: string): [string, string][] {
+  return FORMAS_LANCAMENTO.filter(([codigo]) => codigo !== "debito_automatico" || tipo === "despesa");
+}
+
 export function filtrosAdicionaisAtivos(filtros: {
   tipoData: string;
   tipo: string;
@@ -60,7 +77,7 @@ export function filtrosAdicionaisAtivos(filtros: {
   subcategoriaId: string;
   situacao: string;
 }): number {
-  return [filtros.tipoData !== "vencimento", Boolean(filtros.tipo), Boolean(filtros.contaId), Boolean(filtros.categoriaId), Boolean(filtros.subcategoriaId), Boolean(filtros.situacao)].filter(Boolean).length;
+  return [filtros.tipoData !== "movimento", Boolean(filtros.tipo), Boolean(filtros.contaId), Boolean(filtros.categoriaId), Boolean(filtros.subcategoriaId), Boolean(filtros.situacao)].filter(Boolean).length;
 }
 
 export function subcategoriasDa(categorias: { id: number; subcategorias: { id: number; nome: string }[] }[], categoriaId: string) {

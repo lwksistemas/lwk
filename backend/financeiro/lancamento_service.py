@@ -14,14 +14,18 @@ from django.utils import timezone
 
 from .conta_service import _saldos
 from .models import AuditoriaLancamento, Categoria, Comprovante, Conta, Estorno, Lancamento
-from .painel_service import _afeta_saldo, dinheiro, intervalo_periodo, saldo_calculado
+from .painel_service import _afeta_saldo, _fim_mes, dinheiro, intervalo_periodo, saldo_calculado
 
 FORMAS = {
+    "a_definir": "A definir",
     "pix": "Pix",
     "dinheiro": "Dinheiro",
-    "debito": "Débito",
-    "boleto": "Boleto",
-    "transferencia": "Transferência",
+    "debito": "Cartão de débito",
+    "boleto": "Boleto bancário",
+    "transferencia": "Transferência bancária",
+    "deposito": "Depósito bancário",
+    "debito_automatico": "Débito automático",
+    "cheque": "Cheque",
     "outro": "Outro",
 }
 TIPOS_ANEXO = {"application/pdf", "image/jpeg", "image/png"}
@@ -253,6 +257,8 @@ def _montar(dados, hoje: date):
     forma = str(dados.get("forma") or "").strip().lower()
     if forma and forma not in FORMAS:
         raise LancamentoInvalido({"forma": "Escolha uma forma de pagamento conhecida."})
+    if forma == "debito_automatico" and tipo != Lancamento.DESPESA:
+        raise LancamentoInvalido({"forma": "Débito automático vale somente para despesa."})
     if tipo == Lancamento.TRANSFERENCIA:
         forma = ""
     return {
@@ -449,10 +455,37 @@ def duplicar(item: Lancamento, hoje: date, usuario_id: int | None) -> Lancamento
 
 
 def _intervalo(hoje: date, codigo: str, inicio: date | None, fim: date | None):
+    """Período da listagem e dos indicadores. O mês atual vai até o fim do mês.
+
+    O painel continua fechando o mês no dia de hoje. Aqui o vencimento futuro
+    do mesmo mês precisa aparecer, como uma receita prevista para o dia 31.
+    """
     mapa = {"mes_passado": "mes_anterior", "anual": "ano_atual"}
     if codigo == "hoje":
         return hoje, hoje
-    return intervalo_periodo(hoje, mapa.get(codigo, codigo), inicio, fim)
+    ini, fim_p = intervalo_periodo(hoje, mapa.get(codigo, codigo), inicio, fim)
+    if codigo == "mes_atual":
+        return ini, _fim_mes(hoje)
+    if codigo == "trimestre":
+        mes_fim = ((hoje.month - 1) // 3) * 3 + 3
+        return ini, _fim_mes(date(hoje.year, mes_fim, 1))
+    if codigo == "semestre":
+        return ini, _fim_mes(date(hoje.year, 6 if hoje.month <= 6 else 12, 1))
+    if codigo == "anual":
+        return date(hoje.year, 1, 1), date(hoje.year, 12, 31)
+    return ini, fim_p
+
+
+def _dia_lista(item: Lancamento, tipo_data: str):
+    if tipo_data == "competencia":
+        return item.data_competencia
+    if tipo_data == "vencimento":
+        return item.data_vencimento
+    if tipo_data == "realizacao":
+        return item.data_pagamento if item.status == Lancamento.REALIZADO else None
+    if item.status == Lancamento.REALIZADO and item.data_pagamento:
+        return item.data_pagamento
+    return item.data_vencimento
 
 
 def _no_periodo(dia: date | None, inicio: date, fim: date) -> bool:
@@ -600,7 +633,7 @@ def listar(hoje: date, params) -> dict:
     if params.get("fim"):
         fim = _data(params.get("fim"), "fim")
     ini, fim_p = _intervalo(hoje, codigo, inicio, fim)
-    tipo_data = str(params.get("tipo_data") or "realizacao")
+    tipo_data = str(params.get("tipo_data") or "movimento")
     busca = " ".join(str(params.get("busca") or "").split()).casefold()
     tipo = str(params.get("tipo") or "")
     conta_id = str(params.get("conta_id") or "")
@@ -610,10 +643,7 @@ def listar(hoje: date, params) -> dict:
     consulta = Lancamento.objects.select_related("categoria", "subcategoria", "conta", "conta_destino")
     linhas = []
     for item in consulta:
-        dia = item.data_competencia if tipo_data == "competencia" else item.data_vencimento if tipo_data == "vencimento" else item.data_pagamento
-        if tipo_data == "realizacao" and item.status != Lancamento.REALIZADO:
-            dia = None
-        if not _no_periodo(dia, ini, fim_p):
+        if not _no_periodo(_dia_lista(item, tipo_data), ini, fim_p):
             continue
         if busca and busca not in item.descricao.casefold():
             continue

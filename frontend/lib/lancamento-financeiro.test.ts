@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { alteraSaldo, filtrosAdicionaisAtivos, mascaraReais, mensagemSaldo, saldoDepois, subcategoriasDa } from "./lancamento-financeiro";
+import { alteraSaldo, filtrosAdicionaisAtivos, formasDoTipo, mascaraReais, mensagemSaldo, saldoDepois, subcategoriasDa } from "./lancamento-financeiro";
 
 describe("lançamentos", () => {
   it("formata o valor em reais e avisa o efeito no saldo", () => {
@@ -13,7 +13,10 @@ describe("lançamentos", () => {
   });
 
   it("conta só os filtros adicionais e limita a subcategoria à categoria", () => {
-    expect(filtrosAdicionaisAtivos({ tipoData: "vencimento", tipo: "", contaId: "", categoriaId: "4", subcategoriaId: "", situacao: "" })).toBe(1);
+    expect(filtrosAdicionaisAtivos({ tipoData: "movimento", tipo: "", contaId: "", categoriaId: "4", subcategoriaId: "", situacao: "" })).toBe(1);
+    expect(filtrosAdicionaisAtivos({ tipoData: "vencimento", tipo: "", contaId: "", categoriaId: "", subcategoriaId: "", situacao: "" })).toBe(1);
+    expect(formasDoTipo("receita").some(([codigo]) => codigo === "debito_automatico")).toBe(false);
+    expect(formasDoTipo("despesa")[0][0]).toBe("a_definir");
     const categorias = [{ id: 4, subcategorias: [{ id: 8, nome: "Supermercado" }] }, { id: 5, subcategorias: [{ id: 9, nome: "Salário" }] }];
     expect(subcategoriasDa(categorias, "4").map((item) => item.nome)).toEqual(["Supermercado"]);
   });

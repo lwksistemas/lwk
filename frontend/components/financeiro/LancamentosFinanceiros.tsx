@@ -1,12 +1,13 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import {
-  ArrowLeftRight, ChevronDown, MoreVertical, Search, ShoppingCart, Wallet, X,
+  ArrowLeftRight, ChevronDown, MoreVertical, Paperclip, Search, ShoppingCart, Wallet, X,
 } from "lucide-react";
 import apiClient from "@/lib/api-client";
 import {
-  alteraSaldo, filtrosAdicionaisAtivos, fraseLancamentos, mascaraReais, mensagemSaldo, reaisParaApi,
+  alteraSaldo, filtrosAdicionaisAtivos, formasDoTipo, fraseLancamentos, mascaraReais, mensagemSaldo, reaisParaApi,
   saldoDepois, subcategoriasDa, PERIODOS_LANCAMENTO,
 } from "@/lib/lancamento-financeiro";
 import { MarcaInstituicao } from "./ContaFormulario";
@@ -88,7 +89,7 @@ function novo(tipo: Formulario["tipo"]): Formulario {
   return {
     tipo, id: null, chave: crypto.randomUUID(), descricao: "", valor: "", competencia: dia, vencimento: dia,
     efetiva: "", situacao: tipo === "transferencia" ? "programada" : "previsto", contaId: "", destinoId: "",
-    categoriaId: "", subcategoriaId: "",     forma: "pix", observacoes: "", confirmarNegativo: false, travado: false, comprovantes: [],
+    categoriaId: "", subcategoriaId: "", forma: "a_definir", observacoes: "", confirmarNegativo: false, travado: false, comprovantes: [],
   };
 }
 
@@ -96,14 +97,14 @@ function realizado(formulario: Formulario): boolean {
   return ["recebido", "pago", "realizada"].includes(formulario.situacao);
 }
 
-export function LancamentosFinanceiros({ perfil, demonstracao }: { perfil: string; demonstracao: boolean }) {
+export function LancamentosFinanceiros({ perfil, demonstracao, onAtualizado }: { perfil: string; demonstracao: boolean; onAtualizado?: () => void }) {
   const [resumo, setResumo] = useState<Resumo>(VAZIO);
   const [periodo, setPeriodo] = useState("mes_atual");
   const [inicio, setInicio] = useState("");
   const [fim, setFim] = useState("");
   const [busca, setBusca] = useState("");
   const [filtrosAbertos, setFiltrosAbertos] = useState(false);
-  const [tipoData, setTipoData] = useState("vencimento");
+  const [tipoData, setTipoData] = useState("movimento");
   const [tipo, setTipo] = useState("");
   const [contaId, setContaId] = useState("");
   const [categoriaId, setCategoriaId] = useState("");
@@ -122,11 +123,15 @@ export function LancamentosFinanceiros({ perfil, demonstracao }: { perfil: strin
   const adicionais = filtrosAdicionaisAtivos({ tipoData, tipo, contaId, categoriaId, subcategoriaId, situacao });
 
   function carregar() {
-    if (demonstracao) return;
-    apiClient.get<Resumo>("/financeiro/lancamentos/", {
+    if (demonstracao) return Promise.resolve(true);
+    return apiClient.get<Resumo>("/financeiro/lancamentos/", {
       params: { periodo, inicio, fim, busca, tipo_data: tipoData, tipo, conta_id: contaId, categoria_id: categoriaId, subcategoria_id: subcategoriaId, situacao },
-    }).then((resposta) => setResumo(resposta.data)).catch((falha: { response?: { status?: number } }) => {
+    }).then((resposta) => {
+      setResumo(resposta.data);
+      return true;
+    }).catch((falha: { response?: { status?: number } }) => {
       setErro(falha.response?.status === 403 ? "Seu usuário não tem permissão para ver os lançamentos." : "Não foi possível carregar os lançamentos.");
+      return false;
     });
   }
 
@@ -191,8 +196,10 @@ export function LancamentosFinanceiros({ perfil, demonstracao }: { perfil: strin
       if (formulario.id) await apiClient.patch(`/financeiro/lancamentos/${formulario.id}/`, corpo);
       else await apiClient.post("/financeiro/lancamentos/", corpo);
       setFormulario(null);
-      setAviso("Lançamento gravado.");
-      carregar();
+      if (await carregar()) {
+        onAtualizado?.();
+        setAviso("Lançamento gravado.");
+      }
     } catch (falha: unknown) {
       const resposta = (falha as { response?: { status?: number; data?: { detail?: string; exige_confirmacao?: boolean; valor?: string } } }).response;
       if (resposta?.status === 409 && resposta.data?.exige_confirmacao) setFormulario({ ...formulario, confirmarNegativo: true });
@@ -214,8 +221,10 @@ export function LancamentosFinanceiros({ perfil, demonstracao }: { perfil: strin
     try {
       await apiClient.post(caminho, corpo);
       fechar();
-      setAviso("Operação registrada no histórico.");
-      carregar();
+      if (await carregar()) {
+        onAtualizado?.();
+        setAviso("Operação registrada no histórico.");
+      }
     } catch (falha: unknown) {
       const resposta = (falha as { response?: { status?: number; data?: { detail?: string; motivo?: string; valor_efetivo?: string; exige_confirmacao?: boolean } } }).response;
       if (resposta?.status === 409 && resposta.data?.exige_confirmacao) {
@@ -306,7 +315,7 @@ export function LancamentosFinanceiros({ perfil, demonstracao }: { perfil: strin
           <div className="mt-3 grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
             <Campo rotulo="Tipo de data">
               <select aria-label="Tipo de data" value={tipoData} onChange={(evento) => setTipoData(evento.target.value)} className={seletor}>
-                <option value="realizacao">Realização</option><option value="competencia">Competência</option><option value="vencimento">Vencimento</option>
+                <option value="movimento">Data do movimento</option><option value="competencia">Competência</option><option value="vencimento">Vencimento</option><option value="realizacao">Realização</option>
               </select>
             </Campo>
             <Campo rotulo="Tipo de lançamento">
@@ -340,7 +349,7 @@ export function LancamentosFinanceiros({ perfil, demonstracao }: { perfil: strin
           </div>
         )}
         {(adicionais > 0 || busca || periodo !== "mes_atual") && (
-          <button type="button" className="mt-2 text-sm font-semibold text-emerald-700" onClick={() => { setBusca(""); setPeriodo("mes_atual"); setInicio(""); setFim(""); setTipoData("vencimento"); setTipo(""); setContaId(""); setCategoriaId(""); setSubcategoriaId(""); setSituacao(""); }}>Limpar filtros</button>
+          <button type="button" className="mt-2 text-sm font-semibold text-emerald-700" onClick={() => { setBusca(""); setPeriodo("mes_atual"); setInicio(""); setFim(""); setTipoData("movimento"); setTipo(""); setContaId(""); setCategoriaId(""); setSubcategoriaId(""); setSituacao(""); }}>Limpar filtros</button>
         )}
         <div className="mt-4 hidden md:block">
           <table className="w-full text-sm">
@@ -403,15 +412,16 @@ export function LancamentosFinanceiros({ perfil, demonstracao }: { perfil: strin
                   </select>
                 </Campo>
                 <Campo rotulo="Subcategoria">
-                  <select aria-label="Subcategoria do lançamento" value={formulario.subcategoriaId} onChange={(evento) => setFormulario({ ...formulario, subcategoriaId: evento.target.value })} className={seletor}>
-                    <option value="">Opcional</option>
+                  <select aria-label="Subcategoria do lançamento" value={formulario.subcategoriaId} disabled={!formulario.categoriaId} onChange={(evento) => setFormulario({ ...formulario, subcategoriaId: evento.target.value })} className={seletor}>
+                    <option value="">{formulario.categoriaId ? "Opcional" : "Selecione a categoria"}</option>
                     {subsFormulario.map((sub) => <option key={sub.id} value={sub.id}>{sub.nome}</option>)}
                   </select>
                 </Campo>
                 <Campo rotulo={formulario.tipo === "receita" ? "Forma de recebimento" : "Forma de pagamento"}>
                   <select aria-label="Forma" value={formulario.forma} onChange={(evento) => setFormulario({ ...formulario, forma: evento.target.value })} className={seletor}>
-                    <option value="pix">Pix</option><option value="dinheiro">Dinheiro</option><option value="debito">Débito</option><option value="boleto">Boleto</option><option value="outro">Outro</option>
+                    {formasDoTipo(formulario.tipo).map(([codigo, rotulo]) => <option key={codigo} value={codigo}>{rotulo}</option>)}
                   </select>
+                  <span className="mt-1 block text-[11px] font-normal text-slate-500">Forma deste lançamento. Transferência entre contas próprias fica em Nova transferência.</span>
                 </Campo>
               </>
             ) : (
@@ -430,9 +440,7 @@ export function LancamentosFinanceiros({ perfil, demonstracao }: { perfil: strin
             )}
             <label className="block text-sm sm:col-span-2">Observações<textarea value={formulario.observacoes} onChange={(evento) => setFormulario({ ...formulario, observacoes: evento.target.value })} rows={2} className={`${seletor} mt-1`} /></label>
             {formulario.tipo !== "transferencia" && (
-              <label className="block rounded-xl border border-dashed border-slate-300 p-3 text-sm text-slate-600 sm:col-span-2">Anexar comprovante · PDF, JPG ou PNG
-                <input type="file" accept="application/pdf,image/jpeg,image/png" multiple className="mt-2 block w-full text-sm" onChange={(evento) => void lerArquivos(evento.target.files, formulario.comprovantes, (anexos) => setFormulario({ ...formulario, comprovantes: anexos }))} />
-              </label>
+              <CampoAnexo rotulo="Anexar comprovante" nomes={formulario.comprovantes.map((anexo) => anexo.nome)} onArquivos={(lista) => void lerArquivos(lista, formulario.comprovantes, (anexos) => setFormulario({ ...formulario, comprovantes: anexos }))} />
             )}
           </div>
           {formulario.travado && <p className="mt-3 rounded-xl bg-slate-50 px-3 py-2 text-sm text-slate-600">Valor, conta e datas de um lançamento realizado permanecem. A correção do dinheiro é feita pelo estorno.</p>}
@@ -440,7 +448,7 @@ export function LancamentosFinanceiros({ perfil, demonstracao }: { perfil: strin
           {erro && <p className="mt-2 text-sm text-rose-700">{erro}</p>}
           <footer className="sticky bottom-0 mt-3 flex justify-end gap-2 border-t border-slate-200 bg-white py-3">
             <button type="button" className="rounded-xl border border-slate-300 px-4 py-2.5 text-sm font-semibold" onClick={() => setFormulario(null)}>Cancelar</button>
-            <button type="button" disabled={salvando} className={`rounded-xl px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-60 ${formulario.tipo === "receita" ? "bg-emerald-600" : formulario.tipo === "despesa" ? "bg-rose-600" : "bg-blue-700"}`} onClick={() => void salvar(formulario.confirmarNegativo || negativo)}>{negativo ? "Confirmar saldo negativo" : "Salvar"}</button>
+            <button type="button" disabled={salvando} className={`rounded-xl px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-60 ${formulario.tipo === "receita" ? "bg-emerald-600" : formulario.tipo === "despesa" ? "bg-rose-600" : "bg-blue-700"}`} onClick={() => void salvar(formulario.confirmarNegativo || negativo)}>{negativo ? "Confirmar saldo negativo" : formulario.tipo === "receita" ? "Salvar receita" : formulario.tipo === "despesa" ? "Salvar despesa" : "Salvar transferência"}</button>
           </footer>
         </Janela>
       )}
@@ -477,16 +485,14 @@ export function LancamentosFinanceiros({ perfil, demonstracao }: { perfil: strin
                 <SeletorConta rotulo="Conta bancária" contas={resumo.contas} valor={confirmando.contaId} onChange={(valor) => setConfirmando({ ...confirmando, contaId: valor })} />
                 <Campo rotulo={confirmando.item.tipo === "receita" ? "Forma de recebimento" : "Forma de pagamento"}>
                   <select aria-label="Forma da confirmação" value={confirmando.forma} onChange={(evento) => setConfirmando({ ...confirmando, forma: evento.target.value })} className={seletor}>
-                    <option value="pix">Pix</option><option value="dinheiro">Dinheiro</option><option value="debito">Débito</option><option value="boleto">Boleto</option><option value="outro">Outro</option>
+                    {formasDoTipo(confirmando.item.tipo).map(([codigo, rotulo]) => <option key={codigo} value={codigo}>{rotulo}</option>)}
                   </select>
                 </Campo>
               </>
             )}
             <label className="block text-sm sm:col-span-2">Observações<textarea aria-label="Observações da confirmação" value={confirmando.observacoes} onChange={(evento) => setConfirmando({ ...confirmando, observacoes: evento.target.value })} rows={2} className={`${seletor} mt-1`} /></label>
             {confirmando.item.tipo !== "transferencia" && (
-              <label className="block rounded-xl border border-dashed border-slate-300 p-3 text-sm text-slate-600 sm:col-span-2">Comprovante opcional · PDF, JPG ou PNG
-                <input type="file" aria-label="Comprovante da confirmação" accept="application/pdf,image/jpeg,image/png" className="mt-2 block w-full text-sm" onChange={(evento) => void lerArquivos(evento.target.files, confirmando.comprovantes, (anexos) => setConfirmando({ ...confirmando, comprovantes: anexos }))} />
-              </label>
+              <CampoAnexo rotulo="Anexar comprovante" nomes={confirmando.comprovantes.map((anexo) => anexo.nome)} onArquivos={(lista) => void lerArquivos(lista, confirmando.comprovantes, (anexos) => setConfirmando({ ...confirmando, comprovantes: anexos }))} />
             )}
           </div>
           {erro && <p className="mt-2 text-sm text-rose-700">{erro}</p>}
@@ -523,25 +529,79 @@ function Campo({ rotulo, children }: { rotulo: string; children: ReactNode }) {
 
 function SeletorConta({ rotulo, contas, valor, onChange, desabilitado = false }: { rotulo: string; contas: ContaOpcao[]; valor: string; onChange: (valor: string) => void; desabilitado?: boolean }) {
   const [aberto, setAberto] = useState(false);
+  const [busca, setBusca] = useState("");
+  const [caixa, setCaixa] = useState({ topo: 0, esquerda: 0, largura: 280 });
+  const botao = useRef<HTMLButtonElement>(null);
   const escolhida = contas.find((conta) => String(conta.id) === valor);
+  const termo = busca.trim().toLocaleLowerCase("pt-BR");
+  const visiveis = contas.filter((conta) => `${conta.nome} ${conta.instituicao}`.toLocaleLowerCase("pt-BR").includes(termo));
+
+  useEffect(() => {
+    if (!aberto) return;
+    function fechar(evento: Event) {
+      const alvo = evento.target;
+      if (alvo instanceof Node && botao.current?.contains(alvo)) return;
+      if (alvo instanceof Element && alvo.closest("[data-seletor-conta]")) return;
+      setAberto(false);
+    }
+    function aoMover() { setAberto(false); }
+    document.addEventListener("mousedown", fechar);
+    window.addEventListener("resize", aoMover);
+    window.addEventListener("scroll", aoMover, true);
+    return () => {
+      document.removeEventListener("mousedown", fechar);
+      window.removeEventListener("resize", aoMover);
+      window.removeEventListener("scroll", aoMover, true);
+    };
+  }, [aberto]);
+
+  function abrir() {
+    const rect = botao.current?.getBoundingClientRect();
+    if (!rect) return;
+    setBusca("");
+    setCaixa({ topo: rect.bottom + 4, esquerda: rect.left, largura: Math.max(rect.width, 280) });
+    setAberto(true);
+  }
+
   return (
     <div className="text-xs font-medium text-slate-600">
       {rotulo}
-      <button type="button" aria-label={rotulo} disabled={desabilitado} className="mt-1 flex w-full items-center gap-2 rounded-xl border border-slate-300 px-3 py-2 text-left text-sm font-normal text-slate-900 disabled:bg-slate-100" onClick={() => setAberto((item) => !item)}>
+      <button ref={botao} type="button" aria-label={rotulo} disabled={desabilitado} className="mt-1 flex w-full items-center gap-2 rounded-xl border border-slate-300 px-3 py-2 text-left text-sm font-normal text-slate-900 disabled:bg-slate-100" onClick={() => (aberto ? setAberto(false) : abrir())}>
         {escolhida ? <MarcaInstituicao codigo={escolhida.instituicao_codigo} nome={escolhida.instituicao || escolhida.nome} /> : null}
         <span className="min-w-0 flex-1 truncate">{escolhida ? `${escolhida.nome}${escolhida.instituicao ? ` · ${escolhida.instituicao}` : ""}` : "Escolha a conta"}</span>
         <ChevronDown className="h-4 w-4" />
       </button>
-      {aberto && !desabilitado && (
-        <div className="mt-1 max-h-52 overflow-y-auto rounded-xl border border-slate-200 bg-white shadow-xl">
-          {contas.map((conta) => (
-            <button key={conta.id} type="button" className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm hover:bg-slate-50" onClick={() => { onChange(String(conta.id)); setAberto(false); }}>
-              <MarcaInstituicao codigo={conta.instituicao_codigo} nome={conta.instituicao || conta.nome} />
-              <span><b>{conta.nome}</b><br /><span className="text-xs text-slate-500">{conta.instituicao || "Sem instituição"}</span></span>
-            </button>
-          ))}
-        </div>
+      {aberto && !desabilitado && createPortal(
+        <div data-seletor-conta className="fixed z-[80] overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xl" style={{ top: caixa.topo, left: caixa.esquerda, width: caixa.largura }}>
+          <div className="border-b border-slate-100 p-2">
+            <input autoFocus aria-label="Buscar conta ou instituição" value={busca} onChange={(evento) => setBusca(evento.target.value)} placeholder="Buscar conta ou instituição" className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm" />
+          </div>
+          <div className="max-h-52 overflow-y-auto">
+            {visiveis.map((conta) => (
+              <button key={conta.id} type="button" className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm hover:bg-slate-50" onClick={() => { onChange(String(conta.id)); setAberto(false); }}>
+                <MarcaInstituicao codigo={conta.instituicao_codigo} nome={conta.instituicao || conta.nome} />
+                <span><b>{conta.nome}</b><br /><span className="text-xs text-slate-500">{conta.instituicao || "Sem instituição"}</span></span>
+              </button>
+            ))}
+            {visiveis.length === 0 && <p className="px-3 py-3 text-sm text-slate-500">Nenhuma conta encontrada.</p>}
+          </div>
+        </div>,
+        document.body,
       )}
+    </div>
+  );
+}
+
+function CampoAnexo({ rotulo, nomes, onArquivos }: { rotulo: string; nomes: string[]; onArquivos: (lista: FileList | null) => void }) {
+  const entrada = useRef<HTMLInputElement>(null);
+  return (
+    <div className="sm:col-span-2">
+      <button type="button" className="inline-flex items-center gap-2 rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-800" onClick={() => entrada.current?.click()}>
+        <Paperclip className="h-4 w-4" /> {rotulo}
+      </button>
+      <input ref={entrada} type="file" accept="application/pdf,image/jpeg,image/png" multiple className="sr-only" onChange={(evento) => { onArquivos(evento.target.files); evento.target.value = ""; }} />
+      <p className="mt-1 text-xs text-slate-500">PDF, JPG ou PNG, até 5 MB.</p>
+      {nomes.length > 0 && <p className="mt-1 text-sm text-slate-700">{nomes.join(", ")}</p>}
     </div>
   );
 }
@@ -587,7 +647,7 @@ function prepararEdicao(item: LancamentoLinha, definir: (valor: Formulario) => v
     situacao: item.tipo === "transferencia" ? (item.status === "realizado" ? "realizada" : "programada") : item.status === "realizado" ? (item.tipo === "receita" ? "recebido" : "pago") : "previsto",
     contaId: item.conta_id ? String(item.conta_id) : "", destinoId: item.conta_destino_id ? String(item.conta_destino_id) : "",
     categoriaId: item.categoria_id ? String(item.categoria_id) : "", subcategoriaId: item.subcategoria_id ? String(item.subcategoria_id) : "",
-    forma: item.forma || "pix", observacoes: item.observacoes || "", confirmarNegativo: false,
+    forma: item.forma || "a_definir", observacoes: item.observacoes || "", confirmarNegativo: false,
     travado: item.status === "realizado", comprovantes: [],
   });
 }
@@ -595,7 +655,7 @@ function prepararEdicao(item: LancamentoLinha, definir: (valor: Formulario) => v
 function abrirConfirmacao(item: LancamentoLinha, definir: (valor: Baixa) => void, fecharMenu: (valor: number | null) => void) {
   fecharMenu(null);
   definir({
-    item, data: hoje(), contaId: item.conta_id ? String(item.conta_id) : "", forma: item.forma || "pix",
+    item, data: hoje(), contaId: item.conta_id ? String(item.conta_id) : "", forma: item.forma || "a_definir",
     observacoes: item.observacoes || "", comprovantes: [], confirmarNegativo: false,
   });
 }

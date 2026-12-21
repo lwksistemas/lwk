@@ -15,6 +15,7 @@ from financeiro.lancamento_service import (
     estornar,
     indicadores,
     listar,
+    _saldo_da,
 )
 from financeiro.models import AuditoriaLancamento, Estorno, Lancamento, PermissaoUsuario
 from financeiro.painel_service import saldo_calculado, totais_contas
@@ -211,6 +212,34 @@ class LancamentoRegrasTests(TestCase):
         self.assertTrue(pode(self.user, self.loja, "lancar"))
         self.assertFalse(pode(self.leitura, self.loja, "lancar"))
         self.assertTrue(pode(self.leitura, self.loja, "ver_lancamentos"))
+
+    def test_previsto_do_fim_do_mes_aparece_no_mes_atual_sem_mexer_no_saldo(self):
+        from financeiro.painel_service import intervalo_periodo
+
+        antes = _saldo_da(self.origem)
+        item, _ = criar({
+            "tipo": "receita", "descricao": "Representações", "valor": "6750,00", "situacao": "previsto",
+            "data_competencia": "2026-12-01", "data_vencimento": "2026-12-31", "conta_id": self.origem.id, "forma": "pix",
+        }, HOJE, self.user.id)
+        self.assertEqual(item.status, "previsto")
+        self.assertIsNone(item.data_pagamento)
+        self.assertEqual(_saldo_da(self.origem), antes)
+        self.assertEqual(intervalo_periodo(HOJE, "mes_atual")[1], HOJE)
+        pagina = listar(HOJE, {"periodo": "mes_atual"})
+        self.assertEqual(pagina["periodo"]["fim"], "2026-12-31")
+        self.assertEqual([linha["descricao"] for linha in pagina["lancamentos"]], ["Representações"])
+        self.assertEqual(pagina["indicadores"]["receitas_previstas"]["valor"], "6750.00")
+        self.assertEqual(pagina["indicadores"]["receitas_previstas"]["quantidade"], 1)
+        self.assertEqual(pagina["indicadores"]["receitas_realizadas"]["valor"], "0.00")
+        self.assertEqual(pagina["indicadores"]["resultado"]["valor"], "0.00")
+        realizada = listar(HOJE, {"periodo": "mes_atual", "tipo_data": "realizacao"})
+        self.assertEqual(realizada["lancamentos"], [])
+        self.assertEqual(realizada["indicadores"]["receitas_previstas"]["valor"], "6750.00")
+        with self.assertRaises(LancamentoInvalido):
+            criar({
+                "tipo": "receita", "descricao": "Automático", "valor": "10,00", "situacao": "previsto",
+                "data_vencimento": "2026-12-31", "conta_id": self.origem.id, "forma": "debito_automatico",
+            }, HOJE, self.user.id)
 
     def test_indicador_previsto_nao_segue_o_filtro_de_realizacao_da_lista(self):
         criar({

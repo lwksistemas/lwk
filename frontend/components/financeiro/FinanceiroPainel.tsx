@@ -40,6 +40,7 @@ export default function FinanceiroPainel({
     demonstracao ? painelDemonstracao("mes_atual") : painelVazio(hojeIso()),
   );
   const [aviso, setAviso] = useState("");
+  const [revisao, setRevisao] = useState(0);
 
   useEffect(() => {
     if (demonstracao) {
@@ -67,7 +68,7 @@ export default function FinanceiroPainel({
     return () => {
       ativo = false;
     };
-  }, [demonstracao, periodo, router, slug]);
+  }, [demonstracao, periodo, revisao, router, secao, slug]);
 
   const semMovimento = Number(painel.receitas) === 0 && Number(painel.despesas) === 0 && painel.saldos.length === 0;
 
@@ -81,7 +82,7 @@ export default function FinanceiroPainel({
       ) : secao === "categorias" ? (
         <CategoriasFinanceiras perfil={perfil} demonstracao={demonstracao} />
       ) : secao === "lancamentos" ? (
-        <LancamentosFinanceiros perfil={perfil} demonstracao={demonstracao} />
+        <LancamentosFinanceiros perfil={perfil} demonstracao={demonstracao} onAtualizado={() => setRevisao((valor) => valor + 1)} />
       ) : (
         <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
           <h1 className="text-xl font-bold">{tituloSecao(secao)}</h1>

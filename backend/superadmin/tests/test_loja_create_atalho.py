@@ -22,3 +22,25 @@ class LojaCreateAtalhoTests(SimpleTestCase):
         mock_objects.filter.return_value.exists.return_value = False
         ser = LojaCreateSerializer()
         self.assertEqual(ser.validate_atalho("clinica-felix"), "clinica-felix")
+
+
+class ContratacaoInativaTests(SimpleTestCase):
+    def test_tipo_inativo_nao_entra_no_cadastro(self):
+        ser = LojaCreateSerializer()
+        tipo = type("Tipo", (), {"is_active": False})()
+        with self.assertRaises(ValidationError) as ctx:
+            ser._recusar_contratacao_inativa({"tipo_loja": tipo})
+        self.assertIn("não está disponível", str(ctx.exception).lower())
+
+    def test_plano_inativo_nao_entra_no_cadastro(self):
+        ser = LojaCreateSerializer()
+        plano = type("Plano", (), {"is_active": False})()
+        with self.assertRaises(ValidationError) as ctx:
+            ser._recusar_contratacao_inativa({"plano": plano})
+        self.assertIn("não está disponível", str(ctx.exception).lower())
+
+    def test_tipo_e_plano_ativos_seguem(self):
+        ser = LojaCreateSerializer()
+        tipo = type("Tipo", (), {"is_active": True})()
+        plano = type("Plano", (), {"is_active": True})()
+        ser._recusar_contratacao_inativa({"tipo_loja": tipo, "plano": plano})

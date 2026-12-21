@@ -47,6 +47,7 @@ class Command(BaseCommand):
                 is_blocked=False,
                 senha_foi_alterada=True,
                 senha_provisoria="",
+                perfil_financeiro="empresarial",
             )
             loja.save()
             self.stdout.write(f"Loja criada: id={loja.id}")
@@ -54,6 +55,10 @@ class Command(BaseCommand):
             self.stdout.write(f"Loja já existia: id={loja.id}")
             self._atualizar_atalho(loja)
             loja.refresh_from_db()
+
+        if loja.perfil_financeiro != "empresarial":
+            Loja.objects.filter(pk=loja.pk).update(perfil_financeiro="empresarial")
+            loja.perfil_financeiro = "empresarial"
 
         if not loja.database_created:
             DatabaseSchemaService.configurar_schema_completo(loja)

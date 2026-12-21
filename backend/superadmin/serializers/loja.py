@@ -271,7 +271,26 @@ class LojaCreateSerializer(
         self._exigir_cep_valido_attrs(attrs, cep_raw)
         return attrs
 
+    @staticmethod
+    def _recusar_contratacao_inativa(attrs):
+        """O catálogo público e a contratação usam a mesma trava.
+
+        Assinatura já existente não passa por aqui e continua válida.
+        """
+        tipo = attrs.get("tipo_loja")
+        plano = attrs.get("plano")
+        if tipo is not None and not getattr(tipo, "is_active", True):
+            raise serializers.ValidationError(
+                {"tipo_loja": "Este aplicativo não está disponível para contratação."}
+            )
+        if plano is not None and not getattr(plano, "is_active", True):
+            raise serializers.ValidationError(
+                {"plano": "Este plano não está disponível para contratação."}
+            )
+
     def validate(self, attrs):
+        if self.instance is None:
+            self._recusar_contratacao_inativa(attrs)
         attrs = self._validate_cep_enriquecer(attrs)
         attrs = super().validate(attrs)
         cpf_cnpj = (attrs.get("cpf_cnpj") or "").strip()

@@ -433,7 +433,7 @@ class CategoriasView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
-        _, erro = _acesso(request, ("ver_lancamentos", "gerenciar_categorias", "cadastrar_receitas", "cadastrar_despesas"))
+        _, erro = _acesso(request, ("ver_lancamentos", "gerenciar_categorias", "cadastrar_receitas", "cadastrar_despesas", "registrar_compras"))
         if erro is not None:
             return erro
         return Response(listar_categorias())
@@ -988,6 +988,90 @@ class CartaoView(GetObjectMixin, APIView):
         if bloqueio is not None:
             return bloqueio
         return _tratar_cartao(lambda: (excluir(cartao, request.user.id), Response(status=204))[1])
+
+
+def _tratar_compra(acao):
+    from financeiro.compra_service import CompraInvalida, CompraProtegida
+
+    try:
+        return acao()
+    except CompraInvalida as exc:
+        return Response(exc.erros, status=400)
+    except CompraProtegida as exc:
+        return Response(exc.detalhe, status=exc.codigo)
+
+
+class ComprasCartaoView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        _, erro = _acesso(request, ("ver_cartoes", "ver_lancamentos"))
+        if erro is not None:
+            return erro
+        from financeiro.compra_service import listar
+
+        return Response(listar(request.query_params.get("cartao_id")))
+
+    def post(self, request):
+        loja, erro = _acesso(request, ("registrar_compras", "cadastrar_despesas"))
+        if erro is not None:
+            return erro
+        recusa = _recusar_anexo(request, loja)
+        if recusa is not None:
+            return recusa
+        from financeiro.compra_service import criar, detalhar
+
+        def gravar():
+            compra, repetida = criar(request.data, date.today(), request.user.id)
+            corpo = detalhar(compra)
+            corpo["repetida"] = repetida
+            return Response(corpo, status=200 if repetida else 201)
+
+        return _tratar_compra(gravar)
+
+
+class ComprasCartaoPreviaView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        _, erro = _acesso(request, ("registrar_compras", "cadastrar_despesas", "ver_cartoes"))
+        if erro is not None:
+            return erro
+        from financeiro.compra_service import previa
+
+        def montar():
+            corpo = previa(request.data, date.today())
+            if not pode(request.user, _loja_atual(), "ver_limites"):
+                corpo.pop("limites", None)
+            return Response(corpo)
+
+        return _tratar_compra(montar)
+
+
+class CompraCartaoView(GetObjectMixin, APIView):
+    permission_classes = [IsAuthenticated]
+    not_found_message = "Compra não encontrada."
+
+    @property
+    def model_class(self):
+        from financeiro.models import CompraCartao
+        return CompraCartao
+
+    def get(self, request, pk):
+        loja, erro = _acesso(request, ("ver_cartoes", "ver_lancamentos"))
+        if erro is not None:
+            return erro
+        from financeiro.compra_service import detalhar
+
+        compra, bloqueio = self.object_or_404(pk)
+        if bloqueio is not None:
+            return bloqueio
+        corpo = detalhar(compra)
+        if not pode(request.user, loja, "ver_comprovantes"):
+            corpo["comprovantes"] = []
+        if not pode(request.user, loja, "ver_limites"):
+            corpo.pop("limites", None)
+        return Response(corpo)
 
 
 class CartaoSituacaoView(GetObjectMixin, APIView):

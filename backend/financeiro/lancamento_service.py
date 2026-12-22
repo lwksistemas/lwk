@@ -27,6 +27,7 @@ FORMAS = {
     "debito_automatico": "Débito automático",
     "cheque": "Cheque",
     "outro": "Outro",
+    "cartao_credito": "Cartão de crédito",
 }
 TIPOS_ANEXO = {"application/pdf", "image/jpeg", "image/png"}
 LIMITE_ANEXO = 5_000_000
@@ -326,6 +327,20 @@ def _origem_da_copia(dados):
 
 
 def criar(dados, hoje: date, usuario_id: int | None) -> tuple[Lancamento, bool]:
+    forma = str((dados or {}).get("forma") or "").strip().lower()
+    if forma == "cartao_credito":
+        from financeiro.compra_service import CompraInvalida, CompraProtegida, criar as criar_compra
+
+        try:
+            compra, repetida = criar_compra(dados, hoje, usuario_id)
+        except CompraInvalida as exc:
+            raise LancamentoInvalido(exc.erros) from exc
+        except CompraProtegida as exc:
+            raise LancamentoProtegido(exc.detalhe, exc.codigo) from exc
+        parcela = compra.parcelas.select_related("lancamento").first()
+        if parcela is None or parcela.lancamento_id is None:
+            raise LancamentoInvalido({"forma": "A compra recorrente futura ainda não gera despesa realizada."})
+        return parcela.lancamento, repetida
     chave = str(dados.get("chave_idempotencia") or "").strip()[:64]
     existente = _repetido(chave)
     if existente is not None:
@@ -384,6 +399,8 @@ def atualizar(item: Lancamento, dados, hoje: date, usuario_id: int | None) -> La
             })
         if item.status == Lancamento.CANCELADO:
             raise LancamentoProtegido({"detail": "Lançamento cancelado não é editado. Duplique para fazer outro."})
+        if item.forma == "cartao_credito":
+            raise LancamentoProtegido({"detail": "A compra no cartão é alterada pela tela de compras."})
         antes = _foto(item)
         if item.status == Lancamento.REALIZADO or dinheiro(item.valor_pago) > 0:
             item.descricao = " ".join(str(dados.get("descricao") or item.descricao).split())[:200]
@@ -423,6 +440,8 @@ def confirmar(item: Lancamento, dados, hoje: date, usuario_id: int | None) -> La
         _travar_contas(item.conta, item.conta_destino)
         if item.status != Lancamento.PREVISTO:
             raise LancamentoProtegido({"detail": "Só um lançamento previsto ou programado pode ser confirmado."})
+        if item.forma == "cartao_credito":
+            raise LancamentoProtegido({"detail": "A compra no cartão é paga pela fatura, sem nova despesa na categoria."})
         antes = _foto(item)
         efetiva = _data(dados.get("data_pagamento") or dados.get("data_efetiva") or hoje.isoformat(), "data_pagamento")
         if efetiva > hoje:
@@ -475,6 +494,8 @@ def cancelar(item: Lancamento, dados, usuario_id: int | None) -> Lancamento:
         item = Lancamento.objects.select_for_update().get(pk=item.pk)
         if item.status != Lancamento.PREVISTO or dinheiro(item.valor_pago) > 0:
             raise LancamentoProtegido({"detail": "Lançamento realizado ou parcial não é cancelado. Use o estorno para preservar o histórico."})
+        if item.forma == "cartao_credito":
+            raise LancamentoProtegido({"detail": "A compra no cartão permanece no histórico da fatura."})
         antes = _foto(item)
         item.status = Lancamento.CANCELADO
         item.save(update_fields=["status", "atualizado_em"])
@@ -744,7 +765,7 @@ def _linha(item: Lancamento, hoje: date | None = None) -> dict:
         "subcategoria_id": item.subcategoria_id,
         "subcategoria": item.subcategoria.nome if item.subcategoria_id else "",
         "conta_id": item.conta_id,
-        "conta": item.conta.nome if item.conta_id else "",
+        "conta": item.conta.nome if item.conta_id else ("Cartão de crédito" if item.forma == "cartao_credito" else ""),
         "instituicao": item.conta.instituicao if item.conta_id else "",
         "instituicao_codigo": item.conta.instituicao_codigo if item.conta_id else "",
         "conta_destino_id": item.conta_destino_id,

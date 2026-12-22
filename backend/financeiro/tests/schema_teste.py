@@ -6,12 +6,12 @@ def garantir_schema_financeiro():
     from django.db.utils import OperationalError
 
     from financeiro.models import (
-        AuditoriaAcesso, AuditoriaCartao, AuditoriaCategoria, AuditoriaConta, AuditoriaLancamento, AuditoriaSerie, Aviso, AvisoPreferencia, Baixa,
-        Cartao, Categoria, Comprovante, Conta, Estorno, GeracaoRecorrencia, Lancamento, PermissaoUsuario, Serie,
+        AuditoriaAcesso, AuditoriaCartao, AuditoriaCategoria, AuditoriaCompra, AuditoriaConta, AuditoriaLancamento, AuditoriaSerie, Aviso, AvisoPreferencia, Baixa,
+        Cartao, Categoria, CompraCartao, CompraRecorrente, Comprovante, Conta, Estorno, FaturaCartao, GeracaoRecorrencia, Lancamento, ParcelaCompra, PermissaoUsuario, Serie,
     )
 
     modelos = (
-        Conta, Cartao, Categoria, Serie, Lancamento, AuditoriaConta, AuditoriaCartao, AuditoriaCategoria, Estorno, AuditoriaLancamento,
+        Conta, Cartao, Categoria, Serie, Lancamento, FaturaCartao, CompraRecorrente, CompraCartao, ParcelaCompra, AuditoriaConta, AuditoriaCartao, AuditoriaCompra, AuditoriaCategoria, Estorno, AuditoriaLancamento,
         Baixa, Comprovante, AvisoPreferencia, Aviso, PermissaoUsuario, AuditoriaSerie, AuditoriaAcesso, GeracaoRecorrencia,
     )
     existentes = set(connection.introspection.table_names())

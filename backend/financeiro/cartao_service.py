@@ -1,4 +1,4 @@
-"""Cadastro de cartões de crédito. Compras e faturas entram nas etapas seguintes."""
+"""Cadastro de cartões de crédito. O limite utilizado soma as compras realizadas."""
 from __future__ import annotations
 
 import calendar
@@ -86,12 +86,16 @@ def ciclo_aberto(hoje: date, dia_fechamento: int, dia_vencimento: int) -> dict:
     }
 
 
-def _utilizado(_cartao: Cartao) -> Decimal:
-    return Decimal("0.00")
+def _utilizado(cartao: Cartao) -> Decimal:
+    from financeiro.compra_service import _utilizado_cartao, _utilizado_grupo
+
+    if cartao.sublimite is not None:
+        return _utilizado_cartao(cartao)
+    return _utilizado_grupo(cartao)
 
 
 def _movimentos(cartao: Cartao) -> int:
-    return cartao.vinculados.count()
+    return cartao.vinculados.count() + cartao.compras.count()
 
 
 def _foto(cartao: Cartao) -> dict:
@@ -251,11 +255,14 @@ def _limite_exibido(cartao: Cartao) -> Decimal:
 
 
 def apresentar(cartao: Cartao, hoje: date, ver_limites: bool = True) -> dict:
+    from financeiro.compra_service import fatura_atual_valor
+
     ciclo = ciclo_aberto(hoje, cartao.dia_fechamento, cartao.dia_vencimento)
     usado = _utilizado(cartao)
     limite = _limite_exibido(cartao)
     disponivel = limite - usado
     percentual = Decimal("0.0") if limite == 0 else (usado / limite * Decimal("100")).quantize(Decimal("0.1"))
+    fatura_valor = fatura_atual_valor(cartao, hoje)
     corpo = {
         "id": cartao.id,
         "nome": cartao.nome,
@@ -279,7 +286,7 @@ def apresentar(cartao: Cartao, hoje: date, ver_limites: bool = True) -> dict:
         "observacoes": cartao.observacoes,
         "ativo": cartao.ativo,
         "situacao": "Ativo" if cartao.ativo else "Inativo",
-        "fatura_atual": "0.00",
+        "fatura_atual": f"{fatura_valor:f}",
         "fatura_situacao": "Aberta",
         "fatura_competencia": ciclo["fatura"],
         "fechamento": ciclo["fechamento"].isoformat(),
@@ -288,7 +295,7 @@ def apresentar(cartao: Cartao, hoje: date, ver_limites: bool = True) -> dict:
         "movimentos": _movimentos(cartao),
         "pode_excluir": _movimentos(cartao) == 0,
         "versao": cartao.atualizado_em.isoformat() if cartao.atualizado_em else "",
-        "acoes_futuras": ["compras", "faturas", "pagamentos"],
+        "acoes_futuras": ["faturas", "pagamentos"],
     }
     if ver_limites:
         corpo.update({
@@ -303,7 +310,7 @@ def apresentar(cartao: Cartao, hoje: date, ver_limites: bool = True) -> dict:
     return corpo
 
 
-def _totais(cartoes: list[Cartao]) -> dict:
+def _totais(cartoes: list[Cartao], hoje: date) -> dict:
     vistos = set()
     total = Decimal("0.00")
     usado = Decimal("0.00")
@@ -316,16 +323,16 @@ def _totais(cartoes: list[Cartao]) -> dict:
         vistos.add(grupo.id)
         total += dinheiro(grupo.limite)
         usado += _utilizado(grupo)
-        if grupo.limite_modo == Cartao.INDIVIDUAL:
-            for filho in grupo.vinculados.filter(ativo=True, limite_modo=Cartao.COMPARTILHADO):
-                usado += _utilizado(filho)
+    from financeiro.compra_service import totais_faturas
+
+    faturas = totais_faturas(hoje)
     return {
         "limite_total": f"{total:f}",
         "limite_utilizado": f"{usado:f}",
         "limite_disponivel": f"{(total - usado):f}",
-        "faturas_mes": "0.00",
-        "faturas_aberto": "0.00",
-        "faturas_vencidas": "0.00",
+        "faturas_mes": faturas["faturas_mes"],
+        "faturas_aberto": faturas["faturas_aberto"],
+        "faturas_vencidas": faturas["faturas_vencidas"],
         "limite_estimado": True,
     }
 
@@ -356,7 +363,7 @@ def listar(hoje: date, loja=None, ver_limites: bool = True) -> dict:
         "bandeiras": [{"id": codigo, "rotulo": rotulo} for codigo, rotulo in Cartao.BANDEIRAS],
     }
     if ver_limites:
-        corpo["indicadores"] = _totais(cartoes)
+        corpo["indicadores"] = _totais(cartoes, hoje)
     else:
         corpo["indicadores"] = {
             "faturas_mes": "0.00",

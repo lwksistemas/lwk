@@ -18,6 +18,8 @@ import { IconeCategoria } from "./CategoriasFinanceiras";
 import { ItemMenu, MenuFlutuante } from "./MenuFlutuante";
 import { SeletorLista, type OpcaoSeletor } from "./SeletorLista";
 import { CalendarioFinanceiro } from "./CalendarioFinanceiro";
+import { CompraCartaoJanela } from "./CompraCartaoJanela";
+import type { CartaoCompraOpcao } from "@/lib/compra-financeiro";
 
 type ContaOpcao = {
   id: number; nome: string; instituicao: string; instituicao_codigo: string; tipo: string;
@@ -162,6 +164,9 @@ export function LancamentosFinanceiros({ perfil, demonstracao, onAtualizado, rec
   const consulta = useSearchParams();
   const [menu, setMenu] = useState<number | null>(null);
   const [formulario, setFormulario] = useState<Formulario | null>(null);
+  const [compraCartao, setCompraCartao] = useState(false);
+  const [cartoesCompra, setCartoesCompra] = useState<CartaoCompraOpcao[]>([]);
+  const [sementeCompra, setSementeCompra] = useState<{ descricao?: string; valor?: string; categoria_id?: string; subcategoria_id?: string; competencia?: string; observacoes?: string }>({});
   const [formularioBase, setFormularioBase] = useState("");
   const [conflito, setConflito] = useState(false);
   const [descartar, setDescartar] = useState(false);
@@ -501,6 +506,15 @@ export function LancamentosFinanceiros({ perfil, demonstracao, onAtualizado, rec
         {resumo.lancamentos.length === 0 && <p className="py-10 text-center text-sm text-slate-500">{exibirCancelados ? "Nenhum lançamento neste período." : "Nenhum lançamento em aberto neste período. Os cancelados ficam ocultos."}</p>}
       </section>
 
+      {compraCartao && (
+        <CompraCartaoJanela
+          cartoes={cartoesCompra}
+          categorias={resumo.categorias}
+          semente={sementeCompra}
+          onFechar={() => setCompraCartao(false)}
+          onGravada={() => { setCompraCartao(false); void carregar(); onAtualizado?.(); setAviso("Compra no cartão gravada."); }}
+        />
+      )}
       {formulario && (
         <Janela titulo={formulario.id ? (formulario.tipo === "transferencia" ? "Editar transferência" : "Editar lançamento") : formulario.tipo === "receita" ? "Nova receita" : formulario.tipo === "despesa" ? "Nova despesa" : "Nova transferência"} onFechar={pedirFecharFormulario} rodape={<div className="flex justify-end gap-2"><button type="button" className="rounded-xl border border-slate-300 px-4 py-2.5 text-sm font-semibold" onClick={pedirFecharFormulario}>Cancelar</button><button type="button" disabled={salvando || conflito || (serieNova && !previaValida)} className={`rounded-xl px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-60 ${formulario.tipo === "receita" ? "bg-emerald-600" : formulario.tipo === "despesa" ? "bg-rose-600" : "bg-blue-700"}`} onClick={() => void salvar(formulario.confirmarNegativo || negativo)}>{textoGravar}</button></div>}>
           {formulario.origemId ? <p className="mb-3 rounded-xl bg-slate-50 px-3 py-2 text-sm text-slate-600">Cópia do lançamento nº {formulario.origemId}. Nada é gravado até salvar, e o novo registro nasce {formulario.tipo === "transferencia" ? "programado" : "previsto"}.</p> : null}
@@ -561,7 +575,16 @@ export function LancamentosFinanceiros({ perfil, demonstracao, onAtualizado, rec
                 <SeletorLista rotulo="Categoria" valor={formulario.categoriaId} placeholder="Sem classificação" pesquisar rotuloBusca="Buscar categoria" opcoes={opcoesCategoria(categoriasDoTipo, "Sem classificação")} onChange={(valor) => setFormulario({ ...formulario, categoriaId: valor, subcategoriaId: "" })} />
                 <SeletorLista rotulo="Subcategoria" valor={formulario.subcategoriaId} placeholder={formulario.categoriaId ? "Opcional" : "Selecione a categoria"} pesquisar rotuloBusca="Buscar subcategoria" desabilitado={!formulario.categoriaId} opcoes={opcoesSubcategoria(subsFormulario, categoriasDoTipo.find((item) => String(item.id) === formulario.categoriaId)?.cor || "", "Opcional")} onChange={(valor) => setFormulario({ ...formulario, subcategoriaId: valor })} />
                 <div>
-                  <SeletorLista rotulo={formulario.tipo === "receita" ? "Forma de recebimento" : "Forma de pagamento"} valor={formulario.forma} pesquisar rotuloBusca="Buscar forma" opcoes={opcoesForma(formulario.tipo)} onChange={(valor) => setFormulario({ ...formulario, forma: valor })} />
+                  <SeletorLista rotulo={formulario.tipo === "receita" ? "Forma de recebimento" : "Forma de pagamento"} valor={formulario.forma} pesquisar rotuloBusca="Buscar forma" opcoes={opcoesForma(formulario.tipo)} onChange={(valor) => {
+                    if (valor === "cartao_credito" && !formulario.id) {
+                      setSementeCompra({ descricao: formulario.descricao, valor: formulario.valor, categoria_id: formulario.categoriaId, subcategoria_id: formulario.subcategoriaId, competencia: formulario.competencia, observacoes: formulario.observacoes });
+                      setFormulario(null);
+                      void apiClient.get<{ cartoes: CartaoCompraOpcao[] }>("/financeiro/cartoes/").then((resposta) => setCartoesCompra(resposta.data.cartoes || [])).catch(() => setCartoesCompra([]));
+                      setCompraCartao(true);
+                      return;
+                    }
+                    setFormulario({ ...formulario, forma: valor });
+                  }} />
                   <span className="mt-1 block text-[11px] font-normal text-slate-500">Forma deste lançamento. Transferência entre contas próprias fica em Nova transferência.</span>
                 </div>
               </>
@@ -909,10 +932,10 @@ function MenuAcoes({ item, aberto, onAbrir, onFechar, onDetalhe, onEditar, onCon
   return (
     <MenuFlutuante aberto={aberto} onAbrir={onAbrir} onFechar={onFechar} rotulo={`Ações de ${item.descricao}`}>
       <ItemMenu icone={<Eye className={icone} />} onClick={() => { onFechar(); onDetalhe(); }}>Visualizar detalhes</ItemMenu>
-      {item.status === "previsto" && <ItemMenu icone={<Pencil className={icone} />} onClick={() => { onFechar(); onEditar(); }}>{transferencia ? "Editar transferência" : "Editar lançamento"}</ItemMenu>}
-      {item.status === "previsto" && <ItemMenu tom="confirmar" icone={<Check className={icone} />} onClick={() => { onFechar(); onConfirmar(); }}>{confirmar}</ItemMenu>}
+      {item.status === "previsto" && item.forma !== "cartao_credito" && <ItemMenu icone={<Pencil className={icone} />} onClick={() => { onFechar(); onEditar(); }}>{transferencia ? "Editar transferência" : "Editar lançamento"}</ItemMenu>}
+      {item.status === "previsto" && item.forma !== "cartao_credito" && <ItemMenu tom="confirmar" icone={<Check className={icone} />} onClick={() => { onFechar(); onConfirmar(); }}>{confirmar}</ItemMenu>}
       <ItemMenu icone={<Copy className={icone} />} onClick={() => { onFechar(); onDuplicar(); }}>{duplicar}</ItemMenu>
-      {item.status === "previsto" && Number(item.valor_pago || 0) === 0 && <ItemMenu tom="cancelar" icone={<Ban className={icone} />} onClick={() => { onFechar(); onCancelar(); }}>{transferencia ? "Cancelar transferência" : "Cancelar lançamento"}</ItemMenu>}
+      {item.status === "previsto" && item.forma !== "cartao_credito" && Number(item.valor_pago || 0) === 0 && <ItemMenu tom="cancelar" icone={<Ban className={icone} />} onClick={() => { onFechar(); onCancelar(); }}>{transferencia ? "Cancelar transferência" : "Cancelar lançamento"}</ItemMenu>}
       {item.status === "realizado" && <ItemMenu tom="estorno" icone={<Undo2 className={icone} />} onClick={() => { onFechar(); onEstornar(); }}>{estornar}</ItemMenu>}
     </MenuFlutuante>
   );

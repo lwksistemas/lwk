@@ -457,6 +457,171 @@ class Cartao(LojaIsolationMixin, models.Model):
         ordering = ["nome", "id"]
 
 
+class FaturaCartao(LojaIsolationMixin, models.Model):
+    """Fatura do cartão de cobrança. Em 4B nasce aberta; fechamento e pagamento entram depois."""
+
+    ABERTA = "aberta"
+    FECHADA = "fechada"
+    PARCIAL = "parcial"
+    PAGA = "paga"
+    SITUACOES = (
+        (ABERTA, "Aberta"),
+        (FECHADA, "Fechada"),
+        (PARCIAL, "Parcialmente paga"),
+        (PAGA, "Paga"),
+    )
+
+    cartao = models.ForeignKey(Cartao, on_delete=models.PROTECT, related_name="faturas")
+    competencia = models.DateField()
+    fechamento = models.DateField()
+    vencimento = models.DateField()
+    situacao = models.CharField(max_length=20, choices=SITUACOES, default=ABERTA)
+    criado_em = models.DateTimeField(auto_now_add=True)
+    atualizado_em = models.DateTimeField(auto_now=True)
+    objects = LojaIsolationManager()
+
+    class Meta:
+        db_table = "financeiro_fatura_cartao"
+        ordering = ["-competencia", "-id"]
+        constraints = [
+            models.UniqueConstraint(fields=["loja_id", "cartao", "competencia"], name="financeiro_fatura_cartao_unica"),
+        ]
+
+
+class CompraRecorrente(LojaIsolationMixin, models.Model):
+    """Assinatura no cartão. Só a ocorrência já realizada compromete o limite atual."""
+
+    cartao = models.ForeignKey(Cartao, on_delete=models.PROTECT, related_name="recorrencias")
+    descricao = models.CharField(max_length=200)
+    estabelecimento = models.CharField(max_length=160, blank=True, default="")
+    valor = models.DecimalField(max_digits=14, decimal_places=2)
+    categoria = models.ForeignKey(Categoria, null=True, blank=True, on_delete=models.PROTECT, related_name="compras_recorrentes")
+    subcategoria = models.ForeignKey(
+        Categoria, null=True, blank=True, on_delete=models.PROTECT, related_name="compras_recorrentes_detalhe",
+    )
+    dia = models.PositiveSmallIntegerField(default=1)
+    ativa = models.BooleanField(default=True)
+    observacoes = models.TextField(blank=True, default="")
+    usuario_id = models.IntegerField(null=True, blank=True)
+    criado_em = models.DateTimeField(auto_now_add=True)
+    atualizado_em = models.DateTimeField(auto_now=True)
+    objects = LojaIsolationManager()
+
+    class Meta:
+        db_table = "financeiro_compra_recorrente"
+        ordering = ["descricao", "id"]
+
+
+class CompraCartao(LojaIsolationMixin, models.Model):
+    """Compra no cartão. A origem prepara a importação futura sem criar outro fluxo financeiro."""
+
+    AVISTA = "avista"
+    PARCELADA = "parcelada"
+    RECORRENTE = "recorrente"
+    TIPOS = (
+        (AVISTA, "À vista"),
+        (PARCELADA, "Parcelada"),
+        (RECORRENTE, "Recorrente"),
+    )
+    MANUAL = "manual"
+    IMPORTACAO = "importacao"
+    EXTERNO = "externo"
+    ORIGENS = (
+        (MANUAL, "Manual"),
+        (IMPORTACAO, "Importação"),
+        (EXTERNO, "Externo"),
+    )
+    PENDENTE = "pendente"
+    CONCILIADA = "conciliada"
+    DIVERGENTE = "divergente"
+
+    cartao = models.ForeignKey(Cartao, on_delete=models.PROTECT, related_name="compras")
+    descricao = models.CharField(max_length=200)
+    estabelecimento = models.CharField(max_length=160, blank=True, default="")
+    data_compra = models.DateField()
+    data_original = models.DateField(null=True, blank=True)
+    competencia = models.DateField()
+    valor_total = models.DecimalField(max_digits=14, decimal_places=2)
+    valor_informado = models.DecimalField(max_digits=14, decimal_places=2, null=True, blank=True)
+    categoria = models.ForeignKey(Categoria, null=True, blank=True, on_delete=models.PROTECT, related_name="compras_cartao")
+    subcategoria = models.ForeignKey(
+        Categoria, null=True, blank=True, on_delete=models.PROTECT, related_name="compras_cartao_detalhe",
+    )
+    tipo = models.CharField(max_length=20, choices=TIPOS, default=AVISTA)
+    parcelas_qtd = models.PositiveIntegerField(default=1)
+    observacoes = models.TextField(blank=True, default="")
+    origem = models.CharField(max_length=20, choices=ORIGENS, default=MANUAL)
+    identificacao_externa = models.CharField(max_length=80, blank=True, default="")
+    conciliacao = models.CharField(max_length=20, default=PENDENTE)
+    compra_manual = models.ForeignKey(
+        "self", null=True, blank=True, on_delete=models.SET_NULL, related_name="importadas",
+    )
+    recorrencia = models.ForeignKey(
+        CompraRecorrente, null=True, blank=True, on_delete=models.SET_NULL, related_name="ocorrencias",
+    )
+    realizada = models.BooleanField(default=True)
+    chave_idempotencia = models.CharField(max_length=64, blank=True, default="")
+    usuario_id = models.IntegerField(null=True, blank=True)
+    criado_em = models.DateTimeField(auto_now_add=True)
+    atualizado_em = models.DateTimeField(auto_now=True)
+    objects = LojaIsolationManager()
+
+    class Meta:
+        db_table = "financeiro_compra_cartao"
+        ordering = ["-data_compra", "-id"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["loja_id", "chave_idempotencia"],
+                condition=~models.Q(chave_idempotencia=""),
+                name="financeiro_compra_cartao_idempotente",
+            ),
+            models.UniqueConstraint(
+                fields=["loja_id", "cartao", "identificacao_externa"],
+                condition=~models.Q(identificacao_externa=""),
+                name="financeiro_compra_cartao_externa",
+            ),
+        ]
+
+
+class ParcelaCompra(LojaIsolationMixin, models.Model):
+    """Parcela com identidade própria, para competência, fatura e conciliação futura."""
+
+    compra = models.ForeignKey(CompraCartao, on_delete=models.CASCADE, related_name="parcelas")
+    fatura = models.ForeignKey(FaturaCartao, on_delete=models.PROTECT, related_name="parcelas")
+    lancamento = models.ForeignKey(
+        Lancamento, null=True, blank=True, on_delete=models.SET_NULL, related_name="parcelas_cartao",
+    )
+    numero = models.PositiveIntegerField()
+    total = models.PositiveIntegerField()
+    competencia = models.DateField()
+    valor = models.DecimalField(max_digits=14, decimal_places=2)
+    valor_informado = models.DecimalField(max_digits=14, decimal_places=2, null=True, blank=True)
+    identificacao_externa = models.CharField(max_length=80, blank=True, default="")
+    objects = LojaIsolationManager()
+
+    class Meta:
+        db_table = "financeiro_parcela_compra"
+        ordering = ["numero", "id"]
+        constraints = [
+            models.UniqueConstraint(fields=["loja_id", "compra", "numero"], name="financeiro_parcela_compra_unica"),
+        ]
+
+
+class AuditoriaCompra(LojaIsolationMixin, models.Model):
+    compra = models.ForeignKey(CompraCartao, null=True, blank=True, on_delete=models.SET_NULL, related_name="auditorias")
+    compra_descricao = models.CharField(max_length=200, blank=True, default="")
+    acao = models.CharField(max_length=40)
+    antes = models.JSONField(default=dict, blank=True)
+    depois = models.JSONField(default=dict, blank=True)
+    usuario_id = models.IntegerField(null=True, blank=True)
+    criado_em = models.DateTimeField(auto_now_add=True)
+    objects = LojaIsolationManager()
+
+    class Meta:
+        db_table = "financeiro_auditoria_compra"
+        ordering = ["-criado_em", "-id"]
+
+
 class AuditoriaCartao(LojaIsolationMixin, models.Model):
     cartao = models.ForeignKey(Cartao, null=True, blank=True, on_delete=models.SET_NULL, related_name="auditorias")
     cartao_nome = models.CharField(max_length=120)

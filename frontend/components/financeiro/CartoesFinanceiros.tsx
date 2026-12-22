@@ -37,6 +37,8 @@ import { JanelaFinanceira } from "./JanelaFinanceira";
 import { MarcaInstituicao } from "./ContaFormulario";
 import { ItemMenu, MenuFlutuante } from "./MenuFlutuante";
 import { SeletorLista } from "./SeletorLista";
+import { CompraCartaoJanela } from "./CompraCartaoJanela";
+import { competenciaBr, type CategoriaCompra, type CompraCartao } from "@/lib/compra-financeiro";
 
 const VAZIO: ResumoCartoes = {
   indicadores: { faturas_mes: "0.00", faturas_aberto: "0.00", faturas_vencidas: "0.00" },
@@ -150,6 +152,12 @@ export function CartoesFinanceiros({ demonstracao }: { demonstracao: boolean }) 
   const [historico, setHistorico] = useState<CartaoFinanceiro | null>(null);
   const [confirmar, setConfirmar] = useState<{ cartao: CartaoFinanceiro; acao: "excluir" | "situacao" } | null>(null);
   const [eu, setEu] = useState<Record<string, boolean>>({});
+  const [compraCartao, setCompraCartao] = useState<string | null>(null);
+  const [listaCompras, setListaCompras] = useState(false);
+  const [filtroCompra, setFiltroCompra] = useState("");
+  const [compras, setCompras] = useState<CompraCartao[]>([]);
+  const [detalheCompra, setDetalheCompra] = useState<CompraCartao | null>(null);
+  const [categorias, setCategorias] = useState<CategoriaCompra[]>([]);
 
   async function carregar() {
     if (demonstracao) return;
@@ -159,6 +167,18 @@ export function CartoesFinanceiros({ demonstracao }: { demonstracao: boolean }) 
     ]);
     setResumo(cartoes.data);
     setEu(acesso.data.permissoes || {});
+    try {
+      const lista = await apiClient.get<{ compras: CompraCartao[] }>("/financeiro/compras-cartao/");
+      setCompras(lista.data.compras || []);
+    } catch {
+      setCompras([]);
+    }
+    try {
+      const cats = await apiClient.get<{ categorias: CategoriaCompra[] }>("/financeiro/categorias/");
+      setCategorias((cats.data.categorias || []).filter((item) => item.tipo === "despesa"));
+    } catch {
+      setCategorias([]);
+    }
   }
 
   useEffect(() => {
@@ -185,6 +205,8 @@ export function CartoesFinanceiros({ demonstracao }: { demonstracao: boolean }) 
 
   const podeGerenciar = eu.gerenciar_cartoes !== false;
   const podeHistorico = eu.ver_historico_cartoes !== false;
+  const podeComprar = eu.registrar_compras !== false;
+  const comprasVisiveis = compras.filter((item) => !filtroCompra || String(item.cartao_id) === filtroCompra);
   const vazio = indicador.startsWith("faturas")
     ? "Nenhuma fatura neste indicador. As faturas entram na próxima etapa."
     : busca || instituicao || situacao !== "ativas" || indicador
@@ -288,6 +310,7 @@ export function CartoesFinanceiros({ demonstracao }: { demonstracao: boolean }) 
 
   return (
     <div className="min-w-0 space-y-4 pb-24 lg:pb-0">
+      <style>{`.cartoes-col-fixa{position:sticky!important;left:0;z-index:20;background:#fff}`}</style>
       <section className="relative overflow-hidden rounded-3xl bg-[#0B1F3A] px-5 py-5 text-white">
         <h1 className="text-2xl font-bold">Cartões de crédito</h1>
         <p className="mt-1 max-w-xl text-sm text-slate-200">Gerencie seus cartões, limites, compras e faturas.</p>
@@ -395,14 +418,14 @@ export function CartoesFinanceiros({ demonstracao }: { demonstracao: boolean }) 
                   </div>
                   {cartao.limite && (
                     <>
-                      <p className="mt-3 text-xs font-semibold text-slate-500">Limite {modoLimite.toLowerCase()}</p>
+                      <p className="mt-3 text-xs font-semibold text-slate-500">{cartao.sublimite ? "Sublimite" : `Limite ${modoLimite.toLowerCase()}`}</p>
                       <div className="mt-2 h-2.5 overflow-hidden rounded-full bg-slate-100">
                         <div className="h-full rounded-full" style={{ width: `${uso}%`, background: cartao.cor }} />
                       </div>
-                      <div className="mt-2 grid grid-cols-3 gap-2 text-sm">
-                        <div><p className="text-xs text-slate-500">Total</p><p className="whitespace-nowrap font-semibold">{dinheiro(cartao.limite)}</p></div>
-                        <div><p className="text-xs text-slate-500">Utilizado</p><p className="whitespace-nowrap font-semibold">{dinheiro(cartao.limite_utilizado)}</p></div>
-                        <div><p className="text-xs text-slate-500">Disponível</p><p className="whitespace-nowrap font-semibold">{dinheiro(cartao.limite_disponivel)}</p></div>
+                      <div className="mt-3 space-y-2.5 text-sm sm:space-y-3">
+                        <div className="flex items-baseline justify-between gap-3"><p className="text-xs text-slate-500">{cartao.sublimite ? "Sublimite" : "Total"}</p><p className="whitespace-nowrap font-semibold">{dinheiro(cartao.limite)}</p></div>
+                        <div className="flex items-baseline justify-between gap-3"><p className="text-xs text-slate-500">Utilizado</p><p className="whitespace-nowrap font-semibold">{dinheiro(cartao.limite_utilizado)}</p></div>
+                        <div className="flex items-baseline justify-between gap-3"><p className="text-xs text-slate-500">Disponível</p><p className="whitespace-nowrap font-semibold">{dinheiro(cartao.limite_disponivel)}</p></div>
                       </div>
                     </>
                   )}
@@ -412,12 +435,12 @@ export function CartoesFinanceiros({ demonstracao }: { demonstracao: boolean }) 
                     <div className="flex items-center justify-between gap-2"><dt className="inline-flex items-center gap-2 text-slate-600"><CheckCircle2 className="h-4 w-4 text-emerald-600" />Melhor dia de compra (estimado)</dt><dd className="font-semibold text-emerald-700">{dataBr(cartao.melhor_dia)}</dd></div>
                   </dl>
                   <div className="mt-4 grid grid-cols-2 gap-2">
-                    <button type="button" disabled title="Disponível na próxima etapa" className="inline-flex items-center justify-center gap-1 whitespace-nowrap rounded-xl border border-slate-200 px-1.5 py-2 text-[11px] font-semibold text-slate-400 sm:text-xs"><ShoppingCart className="h-3.5 w-3.5 shrink-0" />Nova compra</button>
+                    <button type="button" disabled={!podeComprar || !cartao.ativo} onClick={() => setCompraCartao(String(cartao.id))} className="inline-flex items-center justify-center gap-1 whitespace-nowrap rounded-xl border border-slate-200 px-1.5 py-2 text-[11px] font-semibold text-slate-700 disabled:text-slate-400 sm:text-xs"><ShoppingCart className="h-3.5 w-3.5 shrink-0" />Nova compra</button>
                     <button type="button" disabled title="Disponível na próxima etapa" className="inline-flex items-center justify-center gap-1 whitespace-nowrap rounded-xl border border-slate-200 px-1.5 py-2 text-[11px] font-semibold text-slate-400 sm:text-xs"><FileText className="h-3.5 w-3.5 shrink-0" />Faturas</button>
-                    <button type="button" disabled title="Disponível na próxima etapa" className="inline-flex items-center justify-center gap-1 whitespace-nowrap rounded-xl border border-slate-200 px-1.5 py-2 text-[11px] font-semibold text-slate-400 sm:text-xs"><List className="h-3.5 w-3.5 shrink-0" />Compras</button>
+                    <button type="button" onClick={() => { setFiltroCompra(String(cartao.id)); setListaCompras(true); }} className="inline-flex items-center justify-center gap-1 whitespace-nowrap rounded-xl border border-slate-200 px-1.5 py-2 text-[11px] font-semibold text-slate-700 sm:text-xs"><List className="h-3.5 w-3.5 shrink-0" />Compras</button>
                     <button type="button" onClick={() => abrirEdicao(cartao)} className="inline-flex items-center justify-center gap-1 whitespace-nowrap rounded-xl border border-slate-200 px-1.5 py-2 text-[11px] font-semibold text-slate-700 sm:text-xs"><Pencil className="h-3.5 w-3.5 shrink-0" />Editar</button>
                   </div>
-                  <p className="mt-2 text-center text-[11px] text-slate-400">Compras, faturas e pagamentos ficam disponíveis nas próximas etapas.</p>
+                  <p className="mt-2 text-center text-[11px] text-slate-400">Faturas e pagamentos ficam disponíveis nas próximas etapas.</p>
                 </article>
               );
             })}
@@ -427,7 +450,7 @@ export function CartoesFinanceiros({ demonstracao }: { demonstracao: boolean }) 
             <table data-col-ajuste="conteudo" className="w-full min-w-[1280px] text-sm">
               <thead className="text-left text-xs text-slate-500">
                 <tr>
-                  <th className="px-3 py-2" data-col-min="150">Cartão</th>
+                  <th className="cartoes-col-fixa px-3 py-2 shadow-[6px_0_8px_-6px_rgba(15,23,42,0.18)]" data-col-min="150">Cartão</th>
                   <th className="px-3 py-2" data-col-min="150">Instituição</th>
                   <th className="px-3 py-2" data-col-min="120">Bandeira</th>
                   <th className="px-3 py-2" data-col-min="110">Titular</th>
@@ -447,13 +470,13 @@ export function CartoesFinanceiros({ demonstracao }: { demonstracao: boolean }) 
               <tbody>
                 {visiveis.map((cartao) => (
                   <tr key={cartao.id} className="border-t border-slate-100">
-                    <td className="px-3 py-2 font-medium">{cartao.nome}</td>
+                    <td className="cartoes-col-fixa px-3 py-2 font-medium shadow-[6px_0_8px_-6px_rgba(15,23,42,0.18)]">{cartao.nome}</td>
                     <td className="px-3 py-2"><span className="inline-flex items-center gap-2 whitespace-nowrap"><MarcaInstituicao codigo={cartao.instituicao_codigo} nome={cartao.instituicao} />{cartao.instituicao}</span></td>
                     <td className="px-3 py-2"><span className="inline-flex items-center gap-2 whitespace-nowrap"><BandeiraCartao nome={cartao.bandeira} />{cartao.bandeira_rotulo || cartao.bandeira}</span></td>
                     <td className="px-3 py-2">{cartao.titular}</td>
                     <td className="px-3 py-2">{cartao.tipo_rotulo}</td>
                     <td className="whitespace-nowrap px-3 py-2">•••• {cartao.final}</td>
-                    <td className="col-valor-completo whitespace-nowrap px-3 py-2">{cartao.limite ? dinheiro(cartao.limite) : "—"}</td>
+                    <td className="col-valor-completo whitespace-nowrap px-3 py-2">{cartao.limite ? `${cartao.sublimite ? "Sublimite " : ""}${dinheiro(cartao.limite)}` : "—"}</td>
                     <td className="col-valor-completo whitespace-nowrap px-3 py-2">{cartao.limite_utilizado ? dinheiro(cartao.limite_utilizado) : "—"}</td>
                     <td className="col-valor-completo whitespace-nowrap px-3 py-2">{cartao.limite_disponivel ? dinheiro(cartao.limite_disponivel) : "—"}</td>
                     <td className="col-valor-completo whitespace-nowrap px-3 py-2">{dinheiro(cartao.fatura_atual)}</td>
@@ -469,6 +492,84 @@ export function CartoesFinanceiros({ demonstracao }: { demonstracao: boolean }) 
           </div>
         )}
       </section>
+      <section className="rounded-3xl border border-slate-200 bg-white p-4">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <h2 className="text-lg font-semibold">Compras no cartão</h2>
+          <div className="flex flex-wrap gap-2">
+            <button type="button" className="rounded-xl border border-slate-200 px-3 py-2 text-sm font-semibold" onClick={() => { setFiltroCompra(""); setListaCompras(true); }}>Ver todas</button>
+            {podeComprar && <button type="button" className="rounded-xl bg-emerald-600 px-3 py-2 text-sm font-semibold text-white" onClick={() => setCompraCartao("")}>Nova compra</button>}
+          </div>
+        </div>
+        {comprasVisiveis.length === 0 ? (
+          <p className="py-8 text-center text-sm text-slate-500">{filtroCompra ? "Nenhuma compra neste cartão." : "Nenhuma compra registrada."}</p>
+        ) : (
+          <div className="mt-4 w-full max-w-full overflow-x-auto">
+            <table data-col-ajuste="conteudo" className="w-full min-w-[860px] text-sm">
+              <thead className="text-left text-xs text-slate-500">
+                <tr>
+                  <th className="cartoes-col-fixa px-3 py-2" data-col-min="160">Compra</th>
+                  <th className="px-3 py-2" data-col-min="140">Cartão</th>
+                  <th className="px-3 py-2" data-col-min="120">Estabelecimento</th>
+                  <th className="px-3 py-2" data-col-min="110">Data</th>
+                  <th className="px-3 py-2" data-col-min="110">Competência</th>
+                  <th className="px-3 py-2" data-col-min="110">Tipo</th>
+                  <th className="col-valor-completo whitespace-nowrap px-3 py-2" data-col-min="132">Valor</th>
+                </tr>
+              </thead>
+              <tbody>
+                {comprasVisiveis.map((compra) => (
+                  <tr key={compra.id} className="cursor-pointer border-t border-slate-100" onClick={() => void apiClient.get<CompraCartao>(`/financeiro/compras-cartao/${compra.id}/`).then((resposta) => setDetalheCompra(resposta.data))}>
+                    <td className="cartoes-col-fixa px-3 py-2 font-medium">{compra.descricao}</td>
+                    <td className="px-3 py-2"><span className="inline-flex items-center gap-2 whitespace-nowrap"><MarcaInstituicao codigo={compra.instituicao_codigo} nome={compra.instituicao} />{compra.cartao} · {compra.cartao_final}</span></td>
+                    <td className="px-3 py-2">{compra.estabelecimento || "—"}</td>
+                    <td className="whitespace-nowrap px-3 py-2">{dataBr(compra.data_compra)}</td>
+                    <td className="whitespace-nowrap px-3 py-2">{competenciaBr(compra.competencia)}</td>
+                    <td className="px-3 py-2">{compra.tipo_rotulo}{compra.parcelas_qtd > 1 ? ` · ${compra.parcelas_qtd}x` : ""}</td>
+                    <td className="col-valor-completo whitespace-nowrap px-3 py-2">{dinheiro(compra.valor_total)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+        {listaCompras && filtroCompra ? <button type="button" className="mt-2 text-sm font-semibold text-emerald-700" onClick={() => { setFiltroCompra(""); setListaCompras(false); }}>Limpar filtros</button> : null}
+      </section>
+      {compraCartao !== null && (
+        <CompraCartaoJanela
+          cartoes={resumo.cartoes}
+          categorias={categorias}
+          cartaoInicial={compraCartao}
+          onFechar={() => setCompraCartao(null)}
+          onGravada={() => { setCompraCartao(null); void carregar(); }}
+        />
+      )}
+      {detalheCompra && (
+        <JanelaFinanceira titulo={`Compra · ${detalheCompra.descricao}`} larga onFechar={() => setDetalheCompra(null)}>
+          <dl className="grid gap-3 text-sm sm:grid-cols-2">
+            <div><dt className="text-xs text-slate-500">Cartão</dt><dd className="inline-flex items-center gap-2 font-semibold"><MarcaInstituicao codigo={detalheCompra.instituicao_codigo} nome={detalheCompra.instituicao} />{detalheCompra.cartao} · {detalheCompra.cartao_final}</dd></div>
+            <div><dt className="text-xs text-slate-500">Estabelecimento</dt><dd>{detalheCompra.estabelecimento || "—"}</dd></div>
+            <div><dt className="text-xs text-slate-500">Data da compra</dt><dd>{dataBr(detalheCompra.data_compra)}</dd></div>
+            <div><dt className="text-xs text-slate-500">Competência</dt><dd>{competenciaBr(detalheCompra.competencia)}</dd></div>
+            <div><dt className="text-xs text-slate-500">Valor total</dt><dd className="font-semibold">{dinheiro(detalheCompra.valor_total)}</dd></div>
+            <div><dt className="text-xs text-slate-500">Tipo</dt><dd>{detalheCompra.tipo_rotulo}</dd></div>
+            <div><dt className="text-xs text-slate-500">Categoria</dt><dd>{detalheCompra.categoria || "Sem categoria"}{detalheCompra.subcategoria ? ` · ${detalheCompra.subcategoria}` : ""}</dd></div>
+            <div><dt className="text-xs text-slate-500">Origem</dt><dd>{detalheCompra.origem_rotulo}</dd></div>
+            <div className="sm:col-span-2"><dt className="text-xs text-slate-500">Observações</dt><dd>{detalheCompra.observacoes || "—"}</dd></div>
+          </dl>
+          <p className="mt-4 text-sm font-semibold">Parcelas</p>
+          <ul className="mt-2 space-y-2 text-sm">
+            {detalheCompra.parcelas.map((linha) => (
+              <li key={linha.numero} className="grid grid-cols-2 gap-1 rounded-xl bg-slate-50 px-3 py-2 sm:grid-cols-5">
+                <span>Parcela {linha.rotulo}</span>
+                <span>Comp. {competenciaBr(linha.competencia)}</span>
+                <span>Fatura {linha.fatura}</span>
+                <span>Venc. {dataBr(linha.vencimento)}</span>
+                <span>{dinheiro(linha.valor)}</span>
+              </li>
+            ))}
+          </ul>
+        </JanelaFinanceira>
+      )}
       {formulario && (
         <JanelaFinanceira
           titulo={editando ? "Editar cartão" : "Novo cartão"}
@@ -482,8 +583,8 @@ export function CartoesFinanceiros({ demonstracao }: { demonstracao: boolean }) 
           )}
         >
           {confirmarLimite && <p className="mb-3 rounded-xl bg-amber-50 px-3 py-2 text-sm text-amber-900">{confirmarLimite}</p>}
-          <div className="mb-4 max-w-sm">
-            <p className="mb-2 text-sm font-medium text-slate-600">Prévia do cartão</p>
+          <div className="mx-auto mb-4 max-w-sm">
+            <p className="mb-2 text-center text-sm font-medium text-slate-600">Prévia do cartão</p>
             <FaceCartao
               nome={formulario.nome}
               instituicao={formulario.instituicao || buscarInstituicao(formulario.instituicao_codigo)?.nome || ""}

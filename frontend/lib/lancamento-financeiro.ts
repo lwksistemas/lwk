@@ -63,10 +63,15 @@ export const FORMAS_LANCAMENTO = [
   ["debito_automatico", "Débito automático"],
   ["cheque", "Cheque"],
   ["outro", "Outro"],
+  ["cartao_credito", "Cartão de crédito"],
 ] as const;
 
 export function formasDoTipo(tipo: string): [string, string][] {
-  return FORMAS_LANCAMENTO.filter(([codigo]) => codigo !== "debito_automatico" || tipo === "despesa");
+  return FORMAS_LANCAMENTO.filter(([codigo]) => {
+    if (codigo === "debito_automatico" && tipo !== "despesa") return false;
+    if (codigo === "cartao_credito" && tipo !== "despesa") return false;
+    return true;
+  });
 }
 
 export function filtrosAdicionaisAtivos(filtros: {

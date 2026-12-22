@@ -213,6 +213,7 @@ export function UsuariosFinanceiros() {
                   <div className="min-w-0">
                     <p className="font-semibold">{usuario.nome}</p>
                     <p className="truncate text-slate-500">{usuario.email}</p>
+                    <p className="text-slate-600">{usuario.perfil_rotulo}</p>
                   </div>
                   {acoes(usuario)}
                 </div>

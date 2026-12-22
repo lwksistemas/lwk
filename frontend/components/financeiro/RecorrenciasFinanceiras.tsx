@@ -81,7 +81,7 @@ export function RecorrenciasFinanceiras({ onAtualizado }: { onAtualizado?: () =>
   }
 
   return (
-    <div className="space-y-4">
+    <div className="min-w-0 space-y-4">
       <h1 className="text-2xl font-bold">Lançamentos recorrentes</h1>
       {erro && <p className="rounded-xl bg-rose-50 px-3 py-2 text-sm text-rose-800">{erro}</p>}
       <section className="grid grid-cols-2 gap-2 lg:grid-cols-5">
@@ -98,21 +98,21 @@ export function RecorrenciasFinanceiras({ onAtualizado }: { onAtualizado?: () =>
           </article>
         ))}
       </section>
-      <section className="overflow-x-auto rounded-3xl border border-slate-200 bg-white">
-        <table className="w-full min-w-[1100px] text-sm">
-          <thead className="text-left text-xs text-slate-500"><tr><th className="p-3">Descrição</th><th>Tipo</th><th>Categoria</th><th>Conta</th><th>Frequência</th><th>Valor</th><th>Próximo</th><th>Situação</th><th /></tr></thead>
+      <section className="w-full max-w-full overflow-x-auto rounded-3xl border border-slate-200 bg-white">
+        <table className="w-full min-w-[1320px] text-sm">
+          <thead className="text-left text-xs text-slate-500"><tr><th className="px-4 py-3">Descrição</th><th className="px-4 py-3">Tipo</th><th className="px-4 py-3">Categoria</th><th className="min-w-[13rem] px-4 py-3">Conta</th><th className="min-w-[8.5rem] px-4 py-3">Frequência</th><th className="px-4 py-3">Valor</th><th className="px-4 py-3">Próximo</th><th className="px-4 py-3">Situação</th><th className="min-w-[16rem] px-4 py-3" /></tr></thead>
           <tbody>
             {resumo?.series.map((serie) => (
               <tr key={serie.id} className="border-t border-slate-100">
-                <td className="p-3 font-medium">{serie.descricao}</td>
-                <td>{serie.tipo === "receita" ? "Receita" : "Despesa"}</td>
-                <td>{serie.categoria || "—"}{serie.subcategoria ? ` · ${serie.subcategoria}` : ""}</td>
-                <td><span className="inline-flex items-center gap-2"><MarcaInstituicao codigo={serie.instituicao_codigo} nome={serie.instituicao || serie.conta} />{serie.conta}</span></td>
-                <td>{FREQUENCIA[serie.frequencia] || serie.frequencia}</td>
-                <td>{dinheiro(serie.valor)}<br /><span className="text-xs text-slate-500">{serie.valor_modo === "variavel" ? "Variável" : "Fixo"}</span></td>
-                <td>{serie.proximo_vencimento ? serie.proximo_vencimento.split("-").reverse().join("/") : "—"}</td>
-                <td>{serie.situacao}</td>
-                <td className="space-x-2 whitespace-nowrap p-3">
+                <td className="px-4 py-3 font-medium">{serie.descricao}</td>
+                <td className="px-4 py-3">{serie.tipo === "receita" ? "Receita" : "Despesa"}</td>
+                <td className="px-4 py-3">{serie.categoria || "—"}{serie.subcategoria ? ` · ${serie.subcategoria}` : ""}</td>
+                <td className="min-w-[12rem] px-4 py-3"><span className="inline-flex items-center gap-2 whitespace-nowrap"><MarcaInstituicao codigo={serie.instituicao_codigo} nome={serie.instituicao || serie.conta} />{serie.conta}</span></td>
+                <td className="min-w-[8rem] whitespace-nowrap px-4 py-3">{FREQUENCIA[serie.frequencia] || serie.frequencia}</td>
+                <td className="px-4 py-3">{dinheiro(serie.valor)}<br /><span className="text-xs text-slate-500">{serie.valor_modo === "variavel" ? "Variável" : "Fixo"}</span></td>
+                <td className="whitespace-nowrap px-4 py-3">{serie.proximo_vencimento ? serie.proximo_vencimento.split("-").reverse().join("/") : "—"}</td>
+                <td className="px-4 py-3">{serie.situacao}</td>
+                <td className="min-w-[16rem] space-x-3 whitespace-nowrap px-4 py-3">
                   {serie.situacao === "ativa" && <button type="button" className="font-semibold text-amber-800" onClick={() => void preparar(serie, "pausar")}>Pausar</button>}
                   {serie.situacao === "pausada" && (
                     <span className="inline-flex items-center gap-1">
@@ -142,7 +142,7 @@ export function RecorrenciasFinanceiras({ onAtualizado }: { onAtualizado?: () =>
                       {item.mudancas.map((mudanca) => <li key={mudanca.campo}>{rotuloCampo(mudanca.campo)}: {valorHistorico(mudanca.campo, mudanca.antes)} → {valorHistorico(mudanca.campo, mudanca.depois)}</li>)}
                     </ul>
                   )}
-                  {item.alteradas.length > 0 && <p className="mt-2">Ocorrências alteradas: {item.alteradas.map((id) => `nº ${id}`).join(", ")}</p>}
+                  {item.alteradas.length > 0 && <p className="mt-2">{item.operacao === "Criação" ? "Ocorrências criadas" : "Ocorrências alteradas"}: {item.alteradas.map((id) => `nº ${id}`).join(", ")}</p>}
                   {item.preservadas.length > 0 && <p>Preservadas: {item.preservadas.map((ocorrencia) => `nº ${ocorrencia.id} (${ocorrencia.motivo})`).join(", ")}</p>}
                 </li>
               ))}

@@ -701,7 +701,9 @@ class ComprovanteView(GetObjectMixin, APIView):
         if bloqueio is not None:
             return bloqueio
         baixar = request.query_params.get("baixar") == "1"
-        resposta = FileResponse(BytesIO(bytes(anexo.conteudo)), content_type=anexo.tipo, as_attachment=baixar, filename=anexo.nome)
+        from financeiro.arquivo_service import ler
+
+        resposta = FileResponse(BytesIO(ler(anexo.arquivo_url, anexo.conteudo)), content_type=anexo.tipo, as_attachment=baixar, filename=anexo.nome)
         resposta["Cache-Control"] = "private, no-store"
         return resposta
 
@@ -1174,3 +1176,135 @@ class FaturaFecharView(GetObjectMixin, APIView):
             return Response(detalhar(fatura, hoje))
 
         return _tratar_fatura(gravar)
+
+
+def _tratar_importacao(acao):
+    from financeiro.importacao_service import ImportacaoInvalida, ImportacaoProtegida
+
+    try:
+        return acao()
+    except ImportacaoInvalida as exc:
+        return Response(exc.erros, status=400)
+    except ImportacaoProtegida as exc:
+        return Response(exc.detalhe, status=exc.codigo)
+
+
+class FaturaImportarPreviaView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        _, erro = _acesso(request, ("registrar_compras",))
+        if erro is not None:
+            return erro
+        from financeiro.importacao_service import previa
+
+        arquivo = request.FILES.get("arquivo")
+        if arquivo is None:
+            return Response({"arquivo": "Envie o arquivo da fatura."}, status=400)
+        dados = {
+            "cartao_id": request.data.get("cartao_id"),
+            "fatura_id": request.data.get("fatura_id"),
+            "competencia": request.data.get("competencia"),
+            "fechamento": request.data.get("fechamento"),
+            "vencimento": request.data.get("vencimento"),
+            "valor_informado": request.data.get("valor_informado"),
+            "mapeamento": request.data.get("mapeamento"),
+            "salvar_mapeamento": request.data.get("salvar_mapeamento") in {True, "true", "1", "True"},
+        }
+        return _tratar_importacao(lambda: Response(previa(arquivo, dados, timezone.localdate(), request.user.id)))
+
+
+class FaturaImportacoesView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        _, erro = _acesso(request, ("ver_faturas", "registrar_compras"))
+        if erro is not None:
+            return erro
+        from financeiro.importacao_service import listar
+
+        return Response(listar())
+
+
+class FaturaImportacaoView(GetObjectMixin, APIView):
+    permission_classes = [IsAuthenticated]
+    not_found_message = "Importação não encontrada."
+
+    @property
+    def model_class(self):
+        from financeiro.models import ImportacaoFatura
+        return ImportacaoFatura
+
+    def get(self, request, pk):
+        _, erro = _acesso(request, ("ver_faturas", "registrar_compras"))
+        if erro is not None:
+            return erro
+        from financeiro.importacao_service import apresentar
+
+        importacao, bloqueio = self.object_or_404(pk)
+        if bloqueio is not None:
+            return bloqueio
+        return Response(apresentar(importacao))
+
+
+class FaturaImportacaoConfirmarView(GetObjectMixin, APIView):
+    permission_classes = [IsAuthenticated]
+    not_found_message = "Importação não encontrada."
+
+    @property
+    def model_class(self):
+        from financeiro.models import ImportacaoFatura
+        return ImportacaoFatura
+
+    def post(self, request, pk):
+        _, erro = _acesso(request, ("registrar_compras",))
+        if erro is not None:
+            return erro
+        from financeiro.importacao_service import confirmar
+
+        importacao, bloqueio = self.object_or_404(pk)
+        if bloqueio is not None:
+            return bloqueio
+        return _tratar_importacao(lambda: Response(confirmar(importacao, request.data, timezone.localdate(), request.user.id)))
+
+
+class FaturaImportacaoDesfazerView(GetObjectMixin, APIView):
+    permission_classes = [IsAuthenticated]
+    not_found_message = "Importação não encontrada."
+
+    @property
+    def model_class(self):
+        from financeiro.models import ImportacaoFatura
+        return ImportacaoFatura
+
+    def post(self, request, pk):
+        _, erro = _acesso(request, ("registrar_compras", "editar_compras"))
+        if erro is not None:
+            return erro
+        from financeiro.importacao_service import desfazer
+
+        importacao, bloqueio = self.object_or_404(pk)
+        if bloqueio is not None:
+            return bloqueio
+        return _tratar_importacao(lambda: Response(desfazer(importacao, request.data, request.user.id)))
+
+
+class FaturaImportacaoArquivoView(GetObjectMixin, APIView):
+    permission_classes = [IsAuthenticated]
+    not_found_message = "Importação não encontrada."
+
+    @property
+    def model_class(self):
+        from financeiro.models import ImportacaoFatura
+        return ImportacaoFatura
+
+    def delete(self, request, pk):
+        _, erro = _acesso(request, ("registrar_compras", "editar_compras"))
+        if erro is not None:
+            return erro
+        from financeiro.importacao_service import excluir_arquivo
+
+        importacao, bloqueio = self.object_or_404(pk)
+        if bloqueio is not None:
+            return bloqueio
+        return Response(excluir_arquivo(importacao))

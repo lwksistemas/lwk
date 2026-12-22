@@ -303,7 +303,7 @@ def _ler(dados: dict, hoje: date) -> dict:
         competencia = data_compra.replace(day=1)
     if primeira is None:
         primeira = date.fromisoformat(sugerir(cartao, data_compra)["competencia"])
-    else:
+    elif not dados.get("importacao"):
         primeira = _competencia_aberta(cartao, primeira)
     return {
         "cartao": cartao,
@@ -431,7 +431,8 @@ def _gravar_parcelas(compra: CompraCartao, usuario_id: int | None, anexos):
     primeiro_lancamento = None
     for indice, valor in enumerate(valores, start=1):
         fatura = _fatura(compra.cartao, fatura_comp)
-        _fatura_editavel(fatura)
+        if not getattr(compra, "_importacao", False):
+            _fatura_editavel(fatura)
         descricao = compra.descricao if compra.parcelas_qtd == 1 else f"{compra.descricao} · {indice}/{compra.parcelas_qtd}"
         lancamento = None
         if compra.realizada:
@@ -511,6 +512,7 @@ def criar(dados: dict, hoje: date, usuario_id: int | None) -> tuple[CompraCartao
                 recorrencia=recorrencia, realizada=realizada, chave_idempotencia=chave, usuario_id=usuario_id,
             )
             compra._primeira_fatura = limpo["primeira_fatura"]
+            compra._importacao = bool((dados or {}).get("importacao"))
             _gravar_parcelas(compra, usuario_id, limpo["anexos"])
             _auditar(compra, "criada", {}, _foto(compra), usuario_id)
     except IntegrityError:

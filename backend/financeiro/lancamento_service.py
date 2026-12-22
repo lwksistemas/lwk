@@ -198,8 +198,14 @@ def _anexar(item: Lancamento, anexos, usuario_id: int | None, baixa=None):
         if not conteudo or len(conteudo) > LIMITE_ANEXO:
             raise LancamentoInvalido({"comprovante": "O comprovante precisa ter até 5 MB."})
         nome = " ".join(str(anexo.get("nome") or "comprovante").split())[:180]
+        from financeiro.arquivo_service import guardar
+
+        pasta = "pdf" if tipo == "application/pdf" else "docs"
+        url = guardar(nome, conteudo, pasta)
         Comprovante.objects.create(
-            lancamento=item, baixa=baixa, nome=nome, tipo=tipo, conteudo=conteudo, tamanho=len(conteudo), usuario_id=usuario_id,
+            lancamento=item, baixa=baixa, nome=nome, tipo=tipo,
+            conteudo=b"" if url else conteudo, arquivo_url=url,
+            tamanho=len(conteudo), usuario_id=usuario_id,
         )
 
 

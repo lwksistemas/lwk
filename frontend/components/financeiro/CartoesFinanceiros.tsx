@@ -37,6 +37,8 @@ import {
   type FormularioCartao,
   type ResumoCartoes,
 } from "@/lib/cartao-financeiro";
+import { HistoricoImportacoes } from "./HistoricoImportacoes";
+import { ImportarFatura } from "./ImportarFatura";
 import { JanelaFinanceira } from "./JanelaFinanceira";
 import { MarcaInstituicao } from "./ContaFormulario";
 import { ItemMenu, MenuFlutuante } from "./MenuFlutuante";
@@ -159,6 +161,8 @@ export function CartoesFinanceiros({ slug = "", demonstracao }: { slug?: string;
   const [compras, setCompras] = useState<CompraCartao[]>([]);
   const [detalheCompra, setDetalheCompra] = useState<CompraCartao | null>(null);
   const [categorias, setCategorias] = useState<CategoriaCompra[]>([]);
+  const [importar, setImportar] = useState(false);
+  const [historicoImportacao, setHistoricoImportacao] = useState(false);
 
   async function carregar() {
     if (demonstracao) return;
@@ -336,7 +340,17 @@ export function CartoesFinanceiros({ slug = "", demonstracao }: { slug?: string;
         <div className="pointer-events-none absolute -right-4 top-3 hidden h-24 w-40 rotate-12 rounded-2xl bg-gradient-to-br from-sky-400/40 to-indigo-500/20 sm:block" aria-hidden />
       </section>
       {erro && <p className="rounded-xl bg-rose-50 px-3 py-2 text-sm text-rose-800">{erro}</p>}
-      <div className="flex justify-end">
+      <div className="flex flex-wrap justify-end gap-2">
+        {podeComprar && (
+          <>
+            <button type="button" onClick={() => setHistoricoImportacao(true)} className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-800">
+              Histórico de importações
+            </button>
+            <button type="button" onClick={() => setImportar(true)} className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-800">
+              Importar fatura
+            </button>
+          </>
+        )}
         {podeGerenciar && (
           <button type="button" onClick={abrirNovo} className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white">
             <Plus className="h-4 w-4" /> Novo cartão
@@ -860,6 +874,16 @@ export function CartoesFinanceiros({ slug = "", demonstracao }: { slug?: string;
                 : `Reativar ${confirmar.cartao.nome}?`}
           </p>
         </JanelaFinanceira>
+      )}
+      {importar && (
+        <ImportarFatura
+          cartoes={resumo.cartoes}
+          onFechar={() => setImportar(false)}
+          onConcluido={() => { void carregar(); }}
+        />
+      )}
+      {historicoImportacao && (
+        <HistoricoImportacoes onFechar={() => setHistoricoImportacao(false)} onAtualizado={() => { void carregar(); }} />
       )}
     </div>
   );

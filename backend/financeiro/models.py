@@ -403,7 +403,8 @@ class Comprovante(LojaIsolationMixin, models.Model):
     )
     nome = models.CharField(max_length=180)
     tipo = models.CharField(max_length=40)
-    conteudo = models.BinaryField()
+    conteudo = models.BinaryField(blank=True, default=b"")
+    arquivo_url = models.CharField(max_length=500, blank=True, default="")
     tamanho = models.PositiveIntegerField()
     usuario_id = models.IntegerField(null=True, blank=True)
     criado_em = models.DateTimeField(auto_now_add=True)
@@ -637,6 +638,91 @@ class AuditoriaFatura(LojaIsolationMixin, models.Model):
     class Meta:
         db_table = "financeiro_auditoria_fatura"
         ordering = ["-criado_em", "-id"]
+
+
+class ImportacaoFatura(LojaIsolationMixin, models.Model):
+    """Arquivo da instituição. A prévia não grava compra; a confirmação respeita a fatura escolhida."""
+
+    PREVIA = "previa"
+    CONFIRMADA = "confirmada"
+    DESFEITA = "desfeita"
+    SITUACOES = (
+        (PREVIA, "Prévia"),
+        (CONFIRMADA, "Confirmada"),
+        (DESFEITA, "Desfeita"),
+    )
+
+    cartao = models.ForeignKey(Cartao, on_delete=models.PROTECT, related_name="importacoes")
+    fatura = models.ForeignKey(FaturaCartao, null=True, blank=True, on_delete=models.PROTECT, related_name="importacoes")
+    competencia = models.DateField()
+    fechamento = models.DateField()
+    vencimento = models.DateField()
+    formato = models.CharField(max_length=10)
+    nome_arquivo = models.CharField(max_length=180)
+    hash_arquivo = models.CharField(max_length=64, db_index=True)
+    conteudo = models.BinaryField(blank=True, default=b"")
+    arquivo_url = models.CharField(max_length=500, blank=True, default="")
+    tamanho = models.PositiveIntegerField(default=0)
+    situacao = models.CharField(max_length=20, choices=SITUACOES, default=PREVIA)
+    valor_informado = models.DecimalField(max_digits=14, decimal_places=2, null=True, blank=True)
+    totais = models.JSONField(default=dict, blank=True)
+    usuario_id = models.IntegerField(null=True, blank=True)
+    criado_em = models.DateTimeField(auto_now_add=True)
+    confirmado_em = models.DateTimeField(null=True, blank=True)
+    desfeito_em = models.DateTimeField(null=True, blank=True)
+    detalhe = models.TextField(blank=True, default="")
+    objects = LojaIsolationManager()
+
+    class Meta:
+        db_table = "financeiro_importacao_fatura"
+        ordering = ["-criado_em", "-id"]
+
+
+class ImportacaoFaturaItem(LojaIsolationMixin, models.Model):
+    """Linha lida do arquivo. A conferência decide criar, conciliar ou ignorar."""
+
+    NOVA = "nova"
+    EXISTENTE = "existente"
+    POSSIVEL = "possivel_duplicata"
+    IGNORADA = "ignorada"
+    CONCILIADA = "conciliada"
+    CRIADA = "criada"
+
+    importacao = models.ForeignKey(ImportacaoFatura, on_delete=models.CASCADE, related_name="itens")
+    linha = models.PositiveIntegerField(default=1)
+    data_compra = models.DateField()
+    descricao = models.CharField(max_length=200)
+    valor = models.DecimalField(max_digits=14, decimal_places=2)
+    natureza = models.CharField(max_length=20, default="compra")
+    parcela_numero = models.PositiveIntegerField(default=1)
+    parcela_total = models.PositiveIntegerField(default=1)
+    cartao_final = models.CharField(max_length=4, blank=True, default="")
+    cartao = models.ForeignKey(Cartao, null=True, blank=True, on_delete=models.PROTECT, related_name="itens_importados")
+    identificacao_externa = models.CharField(max_length=80, blank=True, default="")
+    categoria_sugerida = models.CharField(max_length=80, blank=True, default="")
+    situacao = models.CharField(max_length=24, default=NOVA)
+    acao = models.CharField(max_length=20, default="criar")
+    compra = models.ForeignKey(CompraCartao, null=True, blank=True, on_delete=models.SET_NULL, related_name="itens_importacao")
+    objects = LojaIsolationManager()
+
+    class Meta:
+        db_table = "financeiro_importacao_fatura_item"
+        ordering = ["linha", "id"]
+
+
+class MapeamentoFaturaCsv(LojaIsolationMixin, models.Model):
+    """Padrão de colunas CSV salvo por instituição da loja."""
+
+    instituicao_codigo = models.CharField(max_length=40)
+    mapeamento = models.JSONField(default=dict, blank=True)
+    atualizado_em = models.DateTimeField(auto_now=True)
+    objects = LojaIsolationManager()
+
+    class Meta:
+        db_table = "financeiro_mapeamento_fatura_csv"
+        constraints = [
+            models.UniqueConstraint(fields=["loja_id", "instituicao_codigo"], name="financeiro_mapeamento_csv_instituicao"),
+        ]
 
 
 class AuditoriaCompra(LojaIsolationMixin, models.Model):

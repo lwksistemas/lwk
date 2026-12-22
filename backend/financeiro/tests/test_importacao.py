@@ -1,0 +1,415 @@
+from datetime import date
+from decimal import Decimal
+from django.contrib.auth.models import User
+from django.core.files.uploadedfile import SimpleUploadedFile
+from django.test import TestCase
+from rest_framework.test import APIRequestFactory, force_authenticate
+
+from unittest.mock import patch
+
+from financeiro.cartao_service import criar as criar_cartao
+from financeiro.cartao_service import listar as listar_cartoes
+from financeiro.categoria_service import criar as criar_categoria
+from financeiro.compra_service import criar as criar_compra
+from financeiro.conta_service import criar as criar_conta
+from financeiro.conta_service import listar as listar_contas
+from financeiro.fatura_service import detalhar, fechar, faturas_fluxo
+from financeiro.fatura_service import listar as listar_faturas
+from financeiro.importacao_parser import ler_arquivo
+from financeiro.importacao_service import ImportacaoInvalida, ImportacaoProtegida, confirmar, desfazer, listar as listar_importacoes, previa
+from financeiro.lancamento_service import criar as criar_lancamento
+from financeiro.lancamento_service import detalhar as detalhar_lancamento
+from financeiro.lancamento_service import listar as listar_lancamentos
+from financeiro.models import CompraCartao, Comprovante, FaturaCartao, ImportacaoFatura, Lancamento, MapeamentoFaturaCsv, ParcelaCompra, PermissaoUsuario
+from financeiro.painel_service import montar_painel
+from financeiro.views import _lancamentos_painel
+from financeiro.permissao import marcas_do_perfil
+from financeiro.sessao_service import criar_sessao
+from financeiro.tests.schema_teste import garantir_schema_financeiro
+from financeiro.views import FaturaImportarPreviaView
+from superadmin.models import Loja, PlanoAssinatura, ProfissionalUsuario, TipoLoja
+from tenants.middleware import set_current_loja_id, set_current_tenant_db
+
+HOJE = date(2026, 12, 22)
+
+CSV = (
+    "data;descricao;valor;parcela;id\n"
+    "22/12/2026;Mercado Central;150,00;1/1;FIT-150\n"
+    "22/12/2026;Farmacia 02/06;80,00;02/06;FIT-80\n"
+).encode("utf-8")
+
+OFX = b"""OFXHEADER:100
+<OFX>
+<CREDITCARDMSGSRSV1>
+<CCSTMTRS>
+<CCACCTFROM>
+<ACCTID>12344582
+</CCACCTFROM>
+<BANKTRANLIST>
+<STMTTRN>
+<TRNTYPE>DEBIT
+<DTPOSTED>20261222
+<TRNAMT>-90.00
+<FITID>OFX-90
+<MEMO>Posto Shell
+</STMTTRN>
+<STMTTRN>
+<TRNTYPE>CREDIT
+<DTPOSTED>20261222
+<TRNAMT>10.00
+<FITID>OFX-10
+<MEMO>Estorno posto
+</STMTTRN>
+</BANKTRANLIST>
+<LEDGERBAL>
+<BALAMT>-80.00
+</LEDGERBAL>
+</CCSTMTRS>
+</CREDITCARDMSGSRSV1>
+</OFX>
+"""
+
+
+def setUpModule():
+    garantir_schema_financeiro()
+
+
+class ImportacaoFaturaTests(TestCase):
+    def setUp(self):
+        self.dono = User.objects.create_user("dono-imp", email="dono-imp@example.com", password="senha-inicial")
+        self.tipo = TipoLoja.objects.create(nome="Financeiro importacao", slug="financeiro-imp", codigo="FINIMP")
+        plano = PlanoAssinatura.objects.create(nome="Plano importacao", slug="plano-importacao", descricao="Teste", preco_mensal="0")
+        self.loja = Loja.objects.create(
+            nome="Familia importacao", slug="fin-imp", atalho="finimp", database_name="loja_teste_imp",
+            tipo_loja=self.tipo, plano=plano, owner=self.dono, is_active=True, is_blocked=False,
+            senha_foi_alterada=True, database_created=True,
+        )
+        self.vizinha = Loja.objects.create(
+            nome="Outra importacao", slug="fin-imp-b", atalho="finimpb", database_name="loja_teste_impb",
+            tipo_loja=self.tipo, plano=plano, owner=User.objects.create_user("outro-imp", password="senha-inicial"),
+            is_active=True, is_blocked=False, senha_foi_alterada=True, database_created=True,
+        )
+        set_current_tenant_db("default")
+        set_current_loja_id(self.loja.id)
+        self.conta = criar_conta({
+            "nome": "Conta corrente", "tipo": "corrente", "instituicao_codigo": "itau",
+            "saldo_inicial": "1000,00", "data_saldo": "2026-12-01", "cor": "#0B1F3A", "icone": "banco",
+            "considerar_disponivel": True,
+        }, HOJE, self.dono.id)
+        self.cartao = criar_cartao({
+            "nome": "Itaú titular", "instituicao_codigo": "itau", "bandeira": "mastercard",
+            "titular": "Felix", "final": "4582", "tipo": "principal", "limite_modo": "individual",
+            "limite": "10000,00", "dia_fechamento": 25, "dia_vencimento": 5, "cor": "#EC7000",
+            "conta_pagamento_id": self.conta.id, "ativo": True,
+        }, HOJE, self.dono.id)
+        self.categoria = criar_categoria({"nome": "Mercado", "tipo": "despesa", "cor": "#0B1F3A", "icone": "doc"}, self.dono.id)
+
+    def tearDown(self):
+        set_current_loja_id(None)
+        set_current_tenant_db("default")
+
+    def arquivo(self, nome="fatura.csv", conteudo=CSV):
+        return SimpleUploadedFile(nome, conteudo)
+
+    def test_csv_e_ofx_leem_compras_parcelas_e_creditos(self):
+        csv = ler_arquivo("fatura.csv", CSV)
+        self.assertEqual(len(csv["itens"]), 2)
+        self.assertEqual(csv["itens"][1]["parcela_numero"], 2)
+        self.assertEqual(csv["itens"][1]["parcela_total"], 6)
+        ofx = ler_arquivo("fatura.ofx", OFX)
+        self.assertEqual(ofx["itens"][0]["natureza"], "compra")
+        self.assertEqual(ofx["itens"][0]["valor"], Decimal("90.00"))
+        self.assertEqual(ofx["itens"][1]["natureza"], "credito")
+        self.assertEqual(ofx["cartao_final"], "4582")
+
+    def test_excel_e_pdf_ficam_para_a_proxima_subetapa(self):
+        with self.assertRaises(ImportacaoInvalida) as erro:
+            previa(self.arquivo("fatura.xlsx", b"PK"), {"cartao_id": self.cartao.id}, HOJE, self.dono.id)
+        self.assertIn("próxima subetapa", erro.exception.erros["arquivo"])
+        with self.assertRaises(ImportacaoInvalida):
+            previa(self.arquivo("fatura.pdf", b"%PDF"), {"cartao_id": self.cartao.id}, HOJE, self.dono.id)
+
+    def test_previa_nao_grava_compra_nem_mexe_no_saldo(self):
+        antes = listar_contas()
+        resultado = previa(self.arquivo(), {"cartao_id": self.cartao.id, "competencia": "01/2027"}, HOJE, self.dono.id)
+        self.assertEqual(resultado["situacao"], "previa")
+        self.assertEqual(len(resultado["itens"]), 2)
+        self.assertEqual(CompraCartao.objects.count(), 0)
+        self.assertEqual(Lancamento.objects.count(), 0)
+        self.assertEqual(antes["contas"][0]["saldo_atual"], listar_contas()["contas"][0]["saldo_atual"])
+        self.assertTrue(ImportacaoFatura.objects.get().conteudo)
+
+    def test_confirmacao_cria_compras_na_fatura_escolhida_sem_duplicar_obrigacao(self):
+        resultado = previa(self.arquivo(), {"cartao_id": self.cartao.id, "competencia": "01/2027"}, HOJE, self.dono.id)
+        confirmada = confirmar(ImportacaoFatura.objects.get(pk=resultado["id"]), {}, HOJE, self.dono.id)
+        self.assertEqual(confirmada["situacao"], "confirmada")
+        self.assertEqual(CompraCartao.objects.count(), 2)
+        self.assertEqual(CompraCartao.objects.filter(origem=CompraCartao.IMPORTACAO).count(), 2)
+        fatura = FaturaCartao.objects.get(competencia=date(2027, 1, 1))
+        self.assertEqual(detalhar(fatura, HOJE)["valor_total"], "230.00")
+        self.assertEqual(ParcelaCompra.objects.filter(fatura=fatura).count(), 2)
+        self.assertEqual(Lancamento.objects.filter(status=Lancamento.PREVISTO).count(), 2)
+        self.assertEqual(listar_contas()["contas"][0]["saldo_atual"], "1000.00")
+        with self.assertRaises(ImportacaoProtegida):
+            previa(self.arquivo(), {"cartao_id": self.cartao.id, "competencia": "01/2027"}, HOJE, self.dono.id)
+
+    def test_compra_existente_e_conciliada_sem_duplicar(self):
+        criar_compra({
+            "cartao_id": self.cartao.id, "descricao": "Mercado Central", "valor_total": "150,00",
+            "data_compra": "2026-12-22", "competencia": "12/2026", "primeira_fatura": "01/2027",
+            "categoria_id": self.categoria.id, "chave_idempotencia": "ja-existe",
+        }, HOJE, self.dono.id)
+        resultado = previa(self.arquivo(), {"cartao_id": self.cartao.id, "competencia": "01/2027"}, HOJE, self.dono.id)
+        mercado = next(item for item in resultado["itens"] if item["descricao"] == "Mercado Central")
+        self.assertEqual(mercado["situacao"], "existente")
+        self.assertEqual(mercado["acao"], "conciliar")
+        confirmar(ImportacaoFatura.objects.get(pk=resultado["id"]), {}, HOJE, self.dono.id)
+        self.assertEqual(CompraCartao.objects.filter(descricao="Mercado Central").count(), 1)
+        self.assertEqual(CompraCartao.objects.get(descricao="Mercado Central").identificacao_externa, "FIT-150")
+
+    def test_possivel_duplicata_exige_conferencia(self):
+        criar_compra({
+            "cartao_id": self.cartao.id, "descricao": "Outro mercado", "valor_total": "150,00",
+            "data_compra": "2026-12-22", "competencia": "12/2026", "primeira_fatura": "01/2027",
+            "chave_idempotencia": "mesmo-valor",
+        }, HOJE, self.dono.id)
+        resultado = previa(self.arquivo(), {"cartao_id": self.cartao.id, "competencia": "01/2027"}, HOJE, self.dono.id)
+        mercado = next(item for item in resultado["itens"] if item["valor"] == "150.00")
+        self.assertEqual(mercado["situacao"], "possivel_duplicata")
+        with self.assertRaises(ImportacaoProtegida):
+            confirmar(ImportacaoFatura.objects.get(pk=resultado["id"]), {}, HOJE, self.dono.id)
+        confirmar(ImportacaoFatura.objects.get(pk=resultado["id"]), {"confirmar_creditos": True, "confirmar_divergencia": True}, HOJE, self.dono.id)
+        self.assertEqual(CompraCartao.objects.filter(valor_total=Decimal("150.00")).count(), 2)
+
+    def test_fatura_fechada_recebe_importacao_somente_com_confirmacao(self):
+        criar_compra({
+            "cartao_id": self.cartao.id, "descricao": "Base", "valor_total": "10,00",
+            "data_compra": "2026-12-10", "competencia": "12/2026", "primeira_fatura": "01/2027",
+            "chave_idempotencia": "base",
+        }, HOJE, self.dono.id)
+        fatura = FaturaCartao.objects.get(competencia=date(2027, 1, 1))
+        fechar(fatura, HOJE, self.dono.id, confirmar=True, confirmar_antecipado=True)
+        resultado = previa(self.arquivo(), {"cartao_id": self.cartao.id, "fatura_id": fatura.id}, HOJE, self.dono.id)
+        self.assertTrue(resultado["exige_fatura_fechada"])
+        with self.assertRaises(ImportacaoProtegida):
+            confirmar(ImportacaoFatura.objects.get(pk=resultado["id"]), {}, HOJE, self.dono.id)
+        confirmar(ImportacaoFatura.objects.get(pk=resultado["id"]), {"confirmar_fatura_fechada": True, "confirmar_divergencia": True}, HOJE, self.dono.id)
+        fatura.refresh_from_db()
+        self.assertEqual(fatura.situacao, FaturaCartao.FECHADA)
+        self.assertEqual(detalhar(fatura, HOJE)["valor_total"], "240.00")
+        self.assertFalse(FaturaCartao.objects.filter(competencia=date(2027, 2, 1), parcelas__compra__origem=CompraCartao.IMPORTACAO).exists())
+
+    def test_parcela_importada_nao_gera_as_demais_sem_confirmacao(self):
+        resultado = previa(self.arquivo(), {"cartao_id": self.cartao.id, "competencia": "01/2027"}, HOJE, self.dono.id)
+        confirmar(ImportacaoFatura.objects.get(pk=resultado["id"]), {}, HOJE, self.dono.id)
+        compra = CompraCartao.objects.get(descricao="Farmacia 02/06")
+        self.assertEqual(compra.parcelas_qtd, 1)
+        self.assertEqual(compra.valor_total, Decimal("80.00"))
+        self.assertEqual(ParcelaCompra.objects.filter(compra=compra).count(), 1)
+
+    def test_credito_ofx_exige_conferencia_e_nao_vira_despesa(self):
+        resultado = previa(self.arquivo("fatura.ofx", OFX), {"cartao_id": self.cartao.id, "competencia": "01/2027"}, HOJE, self.dono.id)
+        with self.assertRaises(ImportacaoProtegida):
+            confirmar(ImportacaoFatura.objects.get(pk=resultado["id"]), {}, HOJE, self.dono.id)
+        confirmar(ImportacaoFatura.objects.get(pk=resultado["id"]), {"confirmar_creditos": True}, HOJE, self.dono.id)
+        self.assertEqual(CompraCartao.objects.count(), 1)
+        self.assertEqual(CompraCartao.objects.get().descricao, "Posto Shell")
+
+    def test_desfazer_remove_somente_compras_criadas_pela_importacao(self):
+        criar_compra({
+            "cartao_id": self.cartao.id, "descricao": "Mercado Central", "valor_total": "150,00",
+            "data_compra": "2026-12-22", "competencia": "12/2026", "primeira_fatura": "01/2027",
+            "chave_idempotencia": "manual",
+        }, HOJE, self.dono.id)
+        resultado = previa(self.arquivo(), {"cartao_id": self.cartao.id, "competencia": "01/2027"}, HOJE, self.dono.id)
+        confirmar(ImportacaoFatura.objects.get(pk=resultado["id"]), {}, HOJE, self.dono.id)
+        desfazer(ImportacaoFatura.objects.get(pk=resultado["id"]), {}, self.dono.id)
+        self.assertEqual(CompraCartao.objects.filter(descricao="Mercado Central").count(), 1)
+        self.assertFalse(CompraCartao.objects.filter(descricao="Farmacia 02/06").exists())
+        self.assertEqual(ImportacaoFatura.objects.get().situacao, ImportacaoFatura.DESFEITA)
+
+    def test_isolamento_e_consulta_nao_importa(self):
+        resultado = previa(self.arquivo(), {"cartao_id": self.cartao.id, "competencia": "01/2027"}, HOJE, self.dono.id)
+        consulta = User.objects.create_user("consulta-imp", password="senha-inicial")
+        ProfissionalUsuario.objects.create(user=consulta, loja=self.loja, professional_id=1, perfil="caixa", precisa_trocar_senha=False)
+        marcas = marcas_do_perfil("consulta")
+        PermissaoUsuario.objects.create(user_id=consulta.id, perfil="consulta", ativo=True, **{
+            campo: marcas[campo] for campo in marcas if hasattr(PermissaoUsuario, campo)
+        })
+        sessao = criar_sessao(consulta.id, "token-consulta-imp", self.loja.id)
+        pedido = APIRequestFactory().post(
+            "/api/financeiro/faturas/importar/previa/",
+            {"cartao_id": self.cartao.id, "arquivo": self.arquivo()},
+            format="multipart",
+            HTTP_X_SESSION_ID=sessao,
+        )
+        force_authenticate(pedido, user=consulta)
+        self.assertEqual(FaturaImportarPreviaView.as_view()(pedido).status_code, 403)
+        set_current_loja_id(self.vizinha.id)
+        self.assertEqual(ImportacaoFatura.objects.count(), 0)
+        self.assertEqual(CompraCartao.objects.count(), 0)
+        set_current_loja_id(self.loja.id)
+        self.assertEqual(ImportacaoFatura.objects.get().id, resultado["id"])
+
+    def test_csv_aceita_separadores_cabecalhos_datas_e_decimais(self):
+        amostras = [
+            b"Data;Descricao;Valor\n22/12/2026;Padaria;10,50\n",
+            b"date,description,amount\n2026-12-22,Padaria,10.50\n",
+            b"dtposted\tmemo\ttrnamt\n22-12-2026\tPadaria\t1.234,56\n",
+            b"Data compra,Historico,Valor\n2026/12/22,Padaria,\"1,234.56\"\n",
+        ]
+        for conteudo in amostras:
+            lido = ler_arquivo("fatura.csv", conteudo)
+            self.assertEqual(len(lido["itens"]), 1)
+            self.assertEqual(lido["itens"][0]["data_compra"].isoformat(), "2026-12-22")
+            self.assertEqual(lido["itens"][0]["descricao"], "Padaria")
+        self.assertEqual(ler_arquivo("fatura.csv", amostras[0])["itens"][0]["valor"], Decimal("10.50"))
+        self.assertEqual(ler_arquivo("fatura.csv", amostras[2])["itens"][0]["valor"], Decimal("1234.56"))
+        self.assertEqual(ler_arquivo("fatura.csv", amostras[3])["itens"][0]["valor"], Decimal("1234.56"))
+
+    def test_mapeamento_csv_pode_ser_salvo_por_instituicao(self):
+        conteudo = b"Quando;Onde;Quanto\n22/12/2026;Livraria;45,00\n"
+        primeira = previa(self.arquivo("fatura.csv", conteudo), {"cartao_id": self.cartao.id}, HOJE, self.dono.id)
+        self.assertTrue(primeira["precisa_mapeamento"])
+        resultado = previa(
+            self.arquivo("fatura.csv", conteudo),
+            {
+                "cartao_id": self.cartao.id,
+                "competencia": "01/2027",
+                "mapeamento": {"data": "Quando", "descricao": "Onde", "valor": "Quanto"},
+                "salvar_mapeamento": True,
+            },
+            HOJE,
+            self.dono.id,
+        )
+        self.assertEqual(resultado["itens"][0]["descricao"], "Livraria")
+        self.assertEqual(MapeamentoFaturaCsv.objects.get().instituicao_codigo, "itau")
+        repetida = previa(self.arquivo("outra.csv", conteudo + b" "), {"cartao_id": self.cartao.id, "competencia": "01/2027"}, HOJE, self.dono.id)
+        self.assertEqual(repetida["itens"][0]["descricao"], "Livraria")
+
+    def test_ofx_usa_fitid_e_csv_nao_duplica_compra_ja_conciliada(self):
+        ofx = previa(self.arquivo("fatura.ofx", OFX), {"cartao_id": self.cartao.id, "competencia": "01/2027"}, HOJE, self.dono.id)
+        self.assertEqual(ofx["itens"][0]["identificacao_externa"], "OFX-90")
+        confirmar(ImportacaoFatura.objects.get(pk=ofx["id"]), {"confirmar_creditos": True}, HOJE, self.dono.id)
+        csv = (
+            "data;descricao;valor\n"
+            "22/12/2026;Posto Shell;90,00\n"
+        ).encode("utf-8")
+        segunda = previa(self.arquivo("fatura.csv", csv), {"cartao_id": self.cartao.id, "competencia": "01/2027"}, HOJE, self.dono.id)
+        self.assertEqual(segunda["itens"][0]["situacao"], "existente")
+        confirmar(ImportacaoFatura.objects.get(pk=segunda["id"]), {"confirmar_divergencia": True}, HOJE, self.dono.id)
+        self.assertEqual(CompraCartao.objects.filter(descricao="Posto Shell").count(), 1)
+        self.assertEqual(CompraCartao.objects.get(descricao="Posto Shell").identificacao_externa, "OFX-90")
+
+    def test_fatura_paga_fica_bloqueada_ate_a_etapa_de_pagamento(self):
+        resultado = previa(self.arquivo(), {"cartao_id": self.cartao.id, "competencia": "01/2027"}, HOJE, self.dono.id)
+        fatura = FaturaCartao.objects.get(pk=resultado["fatura_id"])
+        fatura.valor_pago = Decimal("10.00")
+        fatura.situacao = FaturaCartao.PARCIAL
+        fatura.save(update_fields=["valor_pago", "situacao"])
+        with self.assertRaises(ImportacaoProtegida) as erro:
+            previa(self.arquivo("outra.csv", CSV + b" "), {"cartao_id": self.cartao.id, "fatura_id": fatura.id}, HOJE, self.dono.id)
+        self.assertTrue(erro.exception.detalhe["bloqueio_pagamento"])
+        with self.assertRaises(ImportacaoProtegida):
+            confirmar(ImportacaoFatura.objects.get(pk=resultado["id"]), {}, HOJE, self.dono.id)
+        fatura.valor_pago = Decimal("0.00")
+        fatura.situacao = FaturaCartao.ABERTA
+        fatura.save(update_fields=["valor_pago", "situacao"])
+        confirmar(ImportacaoFatura.objects.get(pk=resultado["id"]), {}, HOJE, self.dono.id)
+        fatura.valor_pago = Decimal("10.00")
+        fatura.situacao = FaturaCartao.PARCIAL
+        fatura.save(update_fields=["valor_pago", "situacao"])
+        with self.assertRaises(ImportacaoProtegida):
+            desfazer(ImportacaoFatura.objects.get(pk=resultado["id"]), {}, self.dono.id)
+
+    def test_historico_registra_arquivo_usuario_e_contagens(self):
+        resultado = previa(self.arquivo(), {"cartao_id": self.cartao.id, "competencia": "01/2027"}, HOJE, self.dono.id)
+        confirmar(ImportacaoFatura.objects.get(pk=resultado["id"]), {}, HOJE, self.dono.id)
+        historico = listar_importacoes()["importacoes"][0]
+        self.assertEqual(historico["nome_arquivo"], "fatura.csv")
+        self.assertEqual(historico["formato"], "csv")
+        self.assertEqual(historico["cartao"], "Itaú titular")
+        self.assertEqual(historico["competencia"], "01/2027")
+        self.assertEqual(historico["usuario"], "dono-imp")
+        self.assertEqual(historico["contagens"]["criadas"], 2)
+        self.assertTrue(historico["criado_em"])
+
+    def test_conferencia_financeira_antes_e_depois_da_importacao(self):
+        virtual = criar_cartao({
+            "nome": "Itaú virtual", "instituicao_codigo": "itau", "bandeira": "mastercard",
+            "titular": "Felix", "final": "0123", "tipo": "virtual", "principal_id": self.cartao.id,
+            "limite_modo": "compartilhado", "limite": "10000,00", "dia_fechamento": 25, "dia_vencimento": 5,
+            "cor": "#EC7000", "conta_pagamento_id": self.conta.id, "ativo": True,
+        }, HOJE, self.dono.id)
+        criar_compra({
+            "cartao_id": self.cartao.id, "descricao": "Manual", "valor_total": "100,00",
+            "data_compra": "2026-12-22", "competencia": "12/2026", "primeira_fatura": "01/2027",
+            "chave_idempotencia": "manual-100",
+        }, HOJE, self.dono.id)
+        criar_lancamento({
+            "tipo": "despesa", "descricao": "Aluguel", "valor": "200,00", "data_competencia": "2026-12-22",
+            "data_vencimento": "2026-12-28", "categoria_id": self.categoria.id, "forma": "pix", "situacao": "previsto",
+            "conta_id": self.conta.id,
+        }, HOJE, self.dono.id)
+
+        def foto():
+            cartoes = listar_cartoes(HOJE, self.loja, True)
+            principal = next(item for item in cartoes["cartoes"] if item["id"] == self.cartao.id)
+            vinculado = next(item for item in cartoes["cartoes"] if item["id"] == virtual.id)
+            faturas = listar_faturas(HOJE, {})
+            painel = montar_painel(HOJE, "mes_atual", _lancamentos_painel(), [{
+                "id": self.conta.id, "nome": "Conta corrente", "tipo": "corrente",
+                "saldo_inicial": "1000.00", "data_saldo": HOJE, "ativa": True, "considerar_disponivel": True,
+            }], faturas=faturas_fluxo(HOJE))
+            pagar = listar_lancamentos(HOJE, {"tipo": "despesa", "sem_cartao": "1"})
+            return {
+                "limite_total": cartoes["indicadores"]["limite_total"],
+                "limite_utilizado": cartoes["indicadores"]["limite_utilizado"],
+                "limite_disponivel": cartoes["indicadores"]["limite_disponivel"],
+                "principal_utilizado": principal["limite_utilizado"],
+                "vinculado_utilizado": vinculado["limite_utilizado"],
+                "vinculado_disponivel": vinculado["limite_disponivel"],
+                "faturas": sorted((item["competencia"], item["valor_total"]) for item in faturas["faturas"]),
+                "pagar": pagar["indicadores"],
+                "fluxo": painel["fluxo"],
+                "saldo": painel["saldo"],
+                "compras": CompraCartao.objects.count(),
+                "lancamentos": Lancamento.objects.count(),
+            }
+
+        antes = foto()
+        resultado = previa(self.arquivo(), {"cartao_id": self.cartao.id, "competencia": "01/2027"}, HOJE, self.dono.id)
+        confirmar(ImportacaoFatura.objects.get(pk=resultado["id"]), {"confirmar_divergencia": True}, HOJE, self.dono.id)
+        depois = foto()
+        self.assertEqual(antes["saldo"], "1000.00")
+        self.assertEqual(depois["saldo"], "1000.00")
+        self.assertEqual(antes["limite_total"], depois["limite_total"])
+        self.assertEqual(antes["limite_utilizado"], "100.00")
+        self.assertEqual(depois["limite_utilizado"], "330.00")
+        self.assertEqual(depois["principal_utilizado"], "330.00")
+        self.assertEqual(depois["vinculado_utilizado"], "0.00")
+        self.assertEqual(antes["compras"], 1)
+        self.assertEqual(depois["compras"], 3)
+        self.assertEqual(depois["lancamentos"], antes["lancamentos"] + 2)
+        self.assertEqual(listar_contas()["contas"][0]["saldo_atual"], "1000.00")
+        self.assertEqual(antes["pagar"]["despesas_previstas"]["valor"], "200.00")
+        self.assertEqual(depois["pagar"]["despesas_previstas"]["valor"], "200.00")
+        janeiro = next(item for item in listar_faturas(HOJE, {})["faturas"] if item["competencia"] == "01/2027")
+        self.assertEqual(janeiro["valor_total"], "330.00")
+        self.test_conferencia_antes = antes
+        self.test_conferencia_depois = depois
+
+    def test_comprovante_pdf_vai_para_o_servidor_de_midia(self):
+        lancamento, _ = criar_lancamento({
+            "tipo": "despesa", "descricao": "Material", "valor": "30,00", "data_competencia": "2026-12-22",
+            "data_vencimento": "2026-12-28", "categoria_id": self.categoria.id, "forma": "pix", "situacao": "previsto",
+            "conta_id": self.conta.id,
+            "comprovantes": [{"nome": "nota.pdf", "tipo": "application/pdf", "conteudo": "YQ=="}],
+        }, HOJE, self.dono.id)
+        with patch("financeiro.arquivo_service.media_upload", return_value="https://media.lwksistemas.com.br/files/x/pdf/nota.pdf"):
+            from financeiro.lancamento_service import _anexar
+            _anexar(lancamento, [{"nome": "extra.pdf", "tipo": "application/pdf", "conteudo": "YQ=="}], self.dono.id)
+        anexo = Comprovante.objects.get(nome="extra.pdf")
+        self.assertEqual(anexo.arquivo_url, "https://media.lwksistemas.com.br/files/x/pdf/nota.pdf")
+        self.assertEqual(bytes(anexo.conteudo), b"")
+        self.assertEqual(detalhar_lancamento(lancamento)["comprovantes"][-1]["nome"], "extra.pdf")

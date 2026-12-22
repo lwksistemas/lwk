@@ -10,6 +10,8 @@ import { JanelaFinanceira } from "./JanelaFinanceira";
 import { MarcaInstituicao } from "./ContaFormulario";
 import { SeletorLista } from "./SeletorLista";
 import { CampoCompetenciaFinanceira } from "./CampoDataFinanceira";
+import { HistoricoImportacoes } from "./HistoricoImportacoes";
+import { ImportarFatura } from "./ImportarFatura";
 
 type Fatura = {
   id: number;
@@ -114,6 +116,8 @@ export function FaturasFinanceiras({ demonstracao }: { demonstracao: boolean }) 
   const [detalhe, setDetalhe] = useState<Fatura | null>(null);
   const [fechar, setFechar] = useState<Fatura | null>(null);
   const [eu, setEu] = useState<Record<string, boolean>>({});
+  const [importar, setImportar] = useState(false);
+  const [historicoImportacao, setHistoricoImportacao] = useState(false);
 
   function carregar() {
     if (demonstracao) return Promise.resolve();
@@ -187,6 +191,12 @@ export function FaturasFinanceiras({ demonstracao }: { demonstracao: boolean }) 
         <div className="pointer-events-none absolute -right-4 top-3 hidden h-24 w-40 rotate-12 rounded-2xl bg-gradient-to-br from-sky-400/40 to-indigo-500/20 sm:block" aria-hidden />
       </section>
       {erro && <p className="rounded-xl bg-rose-50 px-3 py-2 text-sm text-rose-800">{erro}</p>}
+      {eu.registrar_compras !== false && (
+        <div className="flex flex-wrap justify-end gap-2">
+          <button type="button" onClick={() => setHistoricoImportacao(true)} className="rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-800">Histórico de importações</button>
+          <button type="button" onClick={() => setImportar(true)} className="rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-800">Importar fatura</button>
+        </div>
+      )}
       <section className="grid grid-cols-2 gap-2 lg:grid-cols-6">
         {cards.map(([titulo, valor, curto, base]) => (
           <article key={titulo} className="rounded-2xl border border-slate-200 bg-white p-3">
@@ -299,6 +309,17 @@ export function FaturasFinanceiras({ demonstracao }: { demonstracao: boolean }) 
           <p className="text-sm text-slate-600">A fatura {fechar.competencia} de {fechar.cartao} será fechada. Novas compras não entram automaticamente nesta fatura.</p>
           {antecipado && <p className="mt-2 rounded-xl bg-amber-50 px-3 py-2 text-sm text-amber-900">O fechamento está sendo feito antes da data prevista ({dataBr(fechar.fechamento)}).</p>}
         </JanelaFinanceira>
+      )}
+      {importar && (
+        <ImportarFatura
+          cartoes={resumo.cartoes}
+          cartaoInicial={cartao}
+          onFechar={() => setImportar(false)}
+          onConcluido={() => { void carregar(); }}
+        />
+      )}
+      {historicoImportacao && (
+        <HistoricoImportacoes onFechar={() => setHistoricoImportacao(false)} onAtualizado={() => { void carregar(); }} />
       )}
     </section>
   );

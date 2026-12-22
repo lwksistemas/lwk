@@ -12,18 +12,20 @@ export const viewport: Viewport = {
   colorScheme: "only light",
 };
 
+const appFinanceiro = process.env.LWK_FRONTEND_APP === "financeiro" || process.env.NEXT_PUBLIC_LWK_FRONTEND_APP === "financeiro";
+
 export const metadata: Metadata = {
-  title: "LWK Sistemas - Gestão de Lojas",
-  description: "Sistema de gestão multi-loja: clínica estética, agenda, financeiro",
-  manifest: "/manifest.json",
+  title: appFinanceiro ? "LWK Financeiro" : "LWK Sistemas - Gestão de Lojas",
+  description: appFinanceiro ? "LWK Financeiro" : "Sistema de gestão multi-loja: clínica estética, agenda, financeiro",
+  manifest: appFinanceiro ? "/manifest-financeiro.json" : "/manifest.json",
   appleWebApp: {
     capable: true,
     statusBarStyle: "default",
-    title: "LWK Sistemas",
+    title: appFinanceiro ? "LWK Financeiro" : "LWK Sistemas",
   },
   icons: {
-    icon: [{ url: "/icons/icon.svg" }],
-    apple: [{ url: "/icons/icon.svg" }],
+    icon: [{ url: appFinanceiro ? "/icons/financeiro-192.png" : "/icons/icon.svg" }],
+    apple: [{ url: appFinanceiro ? "/icons/financeiro-192.png" : "/icons/icon.svg" }],
   },
   other: {
     "cache-control": "no-cache, no-store, must-revalidate",

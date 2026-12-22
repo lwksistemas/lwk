@@ -50,7 +50,7 @@ export function FinanceiroShell({
         {!recolhido && (
           <div className="min-w-0">
             <p className="truncate text-sm font-bold">LWK Financeiro</p>
-            <p className="truncate text-[11px] text-emerald-200">Controle financeiro</p>
+            <p className="truncate text-[11px] text-emerald-200">Controle financeiro inteligente</p>
           </div>
         )}
       </div>

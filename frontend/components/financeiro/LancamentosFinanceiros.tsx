@@ -205,9 +205,31 @@ export function LancamentosFinanceiros({ perfil, demonstracao, onAtualizado, rec
     }).catch(() => setVerCalendario(true));
   }, [demonstracao]);
   useEffect(() => {
+    const tipoQ = consulta.get("tipo");
+    const periodoQ = consulta.get("periodo");
+    const inicioQ = consulta.get("inicio");
+    const fimQ = consulta.get("fim");
+    const tipoDataQ = consulta.get("tipo_data");
+    const categoriaQ = consulta.get("categoria_id");
+    const subcategoriaQ = consulta.get("subcategoria_id");
+    const contaQ = consulta.get("conta_id");
+    const obrigacaoQ = consulta.get("obrigacao");
+    const situacaoQ = consulta.get("situacao");
+    const buscaQ = consulta.get("busca");
+    if (tipoQ && !recorte) setTipo(tipoQ);
+    if (periodoQ) setPeriodo(periodoQ);
+    if (inicioQ) setInicio(inicioQ);
+    if (fimQ) setFim(fimQ);
+    if (tipoDataQ) setTipoData(tipoDataQ);
+    if (categoriaQ) setCategoriaId(categoriaQ);
+    if (subcategoriaQ) setSubcategoriaId(subcategoriaQ);
+    if (contaQ) setContaId(contaQ);
+    if (obrigacaoQ) setObrigacao(obrigacaoQ);
+    if (situacaoQ) setSituacao(situacaoQ);
+    if (buscaQ) setBusca(buscaQ);
     const id = consulta.get("lancamento");
     if (id) void abrirDetalhe(Number(id));
-  }, [consulta]);
+  }, [consulta, recorte]);
 
   const subsFiltro = subcategoriasDa(resumo.categorias, categoriaId);
   const categoriasDoTipo = formulario ? resumo.categorias.filter((item) => item.tipo === formulario.tipo) : [];
@@ -490,7 +512,7 @@ export function LancamentosFinanceiros({ perfil, demonstracao, onAtualizado, rec
           </div>
         )}
         {obrigacao ? (
-          <p className="mt-2 text-sm text-slate-600">Filtro ativo: {rotuloObrigacao(obrigacao, recorte)}{obrigacao === "realizado" ? " · período selecionado" : " · obrigações em aberto, fora do recorte do mês"}</p>
+          <p className="mt-2 text-sm text-slate-600">Filtro ativo: {rotuloObrigacao(obrigacao, recorte, tipo)}{obrigacao === "realizado" ? " · período selecionado" : " · obrigações em aberto, fora do recorte do mês"}</p>
         ) : null}
         {(adicionais > 0 || busca || periodo !== "mes_atual" || obrigacao) && (
           <button type="button" className="mt-2 text-sm font-semibold text-emerald-700" onClick={() => { setBusca(""); setPeriodo("mes_atual"); setInicio(""); setFim(""); setTipoData("movimento"); setTipo(recorte === "pagar" ? "despesa" : recorte === "receber" ? "receita" : ""); setOrigem("todos"); setContaId(""); setCategoriaId(""); setSubcategoriaId(""); setSituacao(""); setObrigacao(""); setExibirCancelados(false); }}>Limpar filtros</button>
@@ -531,7 +553,7 @@ export function LancamentosFinanceiros({ perfil, demonstracao, onAtualizado, rec
             </article>
           ))}
         </div>}
-        {resumo.lancamentos.length === 0 && <p className="py-10 text-center text-sm text-slate-500">{mensagemListaVazia(obrigacao, recorte, exibirCancelados)}</p>}
+        {resumo.lancamentos.length === 0 && <p className="py-10 text-center text-sm text-slate-500">{mensagemListaVazia(obrigacao, recorte, exibirCancelados, tipo)}</p>}
       </section>
 
       {compraCartao && (
@@ -810,21 +832,23 @@ function opcoesSituacao(tipo: string): OpcaoSeletor[] {
   ];
 }
 
-function rotuloObrigacao(codigo: string, recorte?: "pagar" | "receber"): string {
+function rotuloObrigacao(codigo: string, recorte?: "pagar" | "receber", tipo = ""): string {
   if (codigo === "a_vencer") return "A vencer";
   if (codigo === "vence_hoje") return "Vence hoje";
   if (codigo === "vencido") return "Vencido";
   if (codigo === "parcial") return "Parcial";
-  if (codigo === "realizado") return recorte === "receber" ? "Recebido no período" : "Pago no período";
+  if (codigo === "realizado") return recorte === "receber" || tipo === "receita" ? "Recebido no período" : "Pago no período";
+  if (codigo === "aberto") return "Em aberto";
   return codigo;
 }
 
-function mensagemListaVazia(obrigacao: string, recorte: "pagar" | "receber" | undefined, exibirCancelados: boolean): string {
+function mensagemListaVazia(obrigacao: string, recorte: "pagar" | "receber" | undefined, exibirCancelados: boolean, tipo = ""): string {
   if (obrigacao === "a_vencer") return recorte === "receber" ? "Nenhuma conta a vencer." : "Nenhuma conta a vencer.";
   if (obrigacao === "vence_hoje") return "Nenhuma conta vence hoje.";
   if (obrigacao === "vencido") return "Nenhuma conta vencida.";
   if (obrigacao === "parcial") return "Nenhuma conta parcial.";
-  if (obrigacao === "realizado") return recorte === "receber" ? "Nenhum recebimento neste período." : "Nenhum pagamento neste período.";
+  if (obrigacao === "realizado") return recorte === "receber" || tipo === "receita" ? "Nenhum recebimento neste período." : "Nenhum pagamento neste período.";
+  if (obrigacao === "aberto") return recorte === "receber" || tipo === "receita" ? "Nenhuma conta a receber em aberto." : "Nenhuma conta em aberto.";
   return exibirCancelados ? "Nenhum lançamento neste período." : "Nenhum lançamento em aberto neste período. Os cancelados ficam ocultos.";
 }
 

@@ -226,6 +226,37 @@ def _divida_cartao(item: dict, contas_tipo: dict) -> bool:
     return contas_tipo.get(item.get("conta_id")) == "cartao"
 
 
+FLUXO_DIAS = {7, 15, 30, 60, 90, 180}
+
+
+def horizonte_fluxo(
+    hoje: date,
+    fluxo_dias=None,
+    fluxo_inicio: date | None = None,
+    fluxo_fim: date | None = None,
+) -> tuple[date, date, int, str]:
+    """Projeção a partir de hoje. O padrão continua sendo os próximos 30 dias."""
+    if fluxo_inicio and fluxo_fim and fluxo_inicio <= fluxo_fim:
+        inicio = max(fluxo_inicio, hoje)
+        fim = fluxo_fim
+        if fim < inicio:
+            fim = inicio
+        if (fim - inicio).days > 366:
+            fim = inicio + timedelta(days=366)
+        return inicio, fim, (fim - inicio).days, "personalizado"
+    try:
+        dias = int(fluxo_dias or 30)
+    except (TypeError, ValueError):
+        dias = 30
+    if dias not in FLUXO_DIAS:
+        dias = 30
+    return hoje, hoje + timedelta(days=dias), dias, str(dias)
+
+
+def _dias_vencimento(hoje: date, vencimento: date) -> int:
+    return (vencimento - hoje).days
+
+
 def montar_painel(
     hoje: date,
     codigo: str,
@@ -234,6 +265,9 @@ def montar_painel(
     inicio: date | None = None,
     fim: date | None = None,
     faturas: list[dict] | None = None,
+    fluxo_dias=None,
+    fluxo_inicio: date | None = None,
+    fluxo_fim: date | None = None,
 ) -> dict:
     if codigo not in PERIODOS:
         codigo = "mes_atual"
@@ -280,10 +314,14 @@ def montar_painel(
                     "id": item.get("id"),
                     "descricao": item.get("descricao") or "",
                     "categoria": item.get("categoria") or "",
+                    "categoria_id": item.get("categoria_id"),
+                    "subcategoria": item.get("subcategoria") or "",
+                    "subcategoria_id": item.get("subcategoria_id"),
                     "vencimento": vencimento,
                     "valor": falta,
                     "tipo": item.get("tipo"),
                     "vencido": atrasado,
+                    "dias": _dias_vencimento(hoje, vencimento),
                     "situacao": "Parcial" if pago > 0 else ("Vencido" if atrasado else "Previsto"),
                 })
     if faturas is not None:
@@ -306,10 +344,12 @@ def montar_painel(
                 "fatura_id": fatura.get("id"),
                 "descricao": f"{instituicao} · {nome_cartao}".strip(" ·"),
                 "categoria": f"{tipo_cartao} · competência {competencia}".strip(" ·"),
+                "subcategoria": "",
                 "vencimento": vencimento_fatura,
                 "valor": saldo_fatura,
                 "tipo": "fatura",
                 "vencido": atrasado,
+                "dias": _dias_vencimento(hoje, vencimento_fatura),
                 "situacao": fatura.get("situacao_rotulo") or ("Vencida" if atrasado else "Aberta"),
                 "instituicao": instituicao,
                 "cartao": nome_cartao,
@@ -333,25 +373,33 @@ def montar_painel(
         cursor = mes_ini - timedelta(days=1)
     evolucao.reverse()
 
-    grupos: dict[str, Decimal] = {}
+    grupos: dict[str, dict] = {}
     for item in lancamentos:
         if item.get("tipo") != "despesa":
             continue
         nome = item.get("categoria") or "Outros"
+        chave = f"{item.get('categoria_id') or ''}::{nome}"
         for valor, pagamento in _liquidacoes(item):
             if _no_intervalo(pagamento, ini, fim_p):
-                grupos[nome] = grupos.get(nome, Decimal("0")) + valor
+                atual = grupos.setdefault(chave, {
+                    "categoria": nome,
+                    "categoria_id": item.get("categoria_id"),
+                    "valor": Decimal("0"),
+                })
+                atual["valor"] += valor
     composicao = []
-    for nome, valor in sorted(grupos.items(), key=lambda par: -par[1]):
-        percentual = Decimal("0") if despesas == 0 else (valor / despesas * Decimal("100")).quantize(Decimal("0.1"), rounding=ROUND_HALF_UP)
-        composicao.append({"categoria": nome, "valor": valor, "percentual": percentual})
+    for linha in sorted(grupos.values(), key=lambda item: -item["valor"]):
+        percentual = Decimal("0") if despesas == 0 else (linha["valor"] / despesas * Decimal("100")).quantize(Decimal("0.1"), rounding=ROUND_HALF_UP)
+        composicao.append({**linha, "percentual": percentual})
 
     fluxo = []
     projetado = saldo
     recebimentos = Decimal("0")
     pagamentos = Decimal("0")
     faturas_vencidas = Decimal("0")
-    horizonte = hoje + timedelta(days=30)
+    fluxo_ini, fluxo_fim_p, fluxo_dias_n, fluxo_codigo = horizonte_fluxo(hoje, fluxo_dias, fluxo_inicio, fluxo_fim)
+    menor_saldo = None
+    menor_saldo_data = None
     for fatura in faturas or []:
         vencimento = fatura.get("vencimento")
         saldo_fatura = dinheiro(fatura.get("saldo"))
@@ -359,27 +407,57 @@ def montar_painel(
             continue
         if vencimento < hoje:
             faturas_vencidas += saldo_fatura
-    for dia in range(31):
-        data = hoje + timedelta(days=dia)
+    dia = fluxo_ini
+    while dia <= fluxo_fim_p:
         entra = Decimal("0")
         sai = Decimal("0")
+        itens_dia = []
         for item in lancamentos:
-            if item.get("suspensa") or item.get("status") != "previsto" or item.get("vencimento") != data:
+            if item.get("suspensa") or item.get("status") != "previsto" or item.get("vencimento") != dia:
                 continue
             falta = _restante(item)
+            if falta <= 0:
+                continue
             if item.get("tipo") == "receita":
                 entra += falta
+                itens_dia.append({
+                    "id": item.get("id"),
+                    "tipo": "receita",
+                    "descricao": item.get("descricao") or "",
+                    "valor": falta,
+                })
             elif item.get("tipo") == "despesa" and not _divida_cartao(item, contas_tipo):
                 sai += falta
-        if data <= horizonte:
-            for fatura in faturas or []:
-                if fatura.get("vencimento") == data:
-                    sai += dinheiro(fatura.get("saldo"))
+                itens_dia.append({
+                    "id": item.get("id"),
+                    "tipo": "despesa",
+                    "descricao": item.get("descricao") or "",
+                    "valor": falta,
+                })
+        for fatura in faturas or []:
+            if fatura.get("vencimento") == dia:
+                saldo_fatura = dinheiro(fatura.get("saldo"))
+                if saldo_fatura <= 0:
+                    continue
+                sai += saldo_fatura
+                itens_dia.append({
+                    "id": None,
+                    "fatura_id": fatura.get("id"),
+                    "tipo": "fatura",
+                    "descricao": f"{fatura.get('instituicao') or ''} · {fatura.get('cartao') or 'Cartão'}".strip(" ·"),
+                    "valor": saldo_fatura,
+                })
         recebimentos += entra
         pagamentos += sai
         projetado = projetado + entra - sai
-        if dia in {0, 30} or entra or sai:
-            fluxo.append({"data": data, "saldo": projetado})
+        if menor_saldo is None or projetado < menor_saldo:
+            menor_saldo = projetado
+            menor_saldo_data = dia
+        fluxo.append({"data": dia, "saldo": projetado, "itens": itens_dia})
+        dia += timedelta(days=1)
+    if menor_saldo is None:
+        menor_saldo = saldo
+        menor_saldo_data = hoje
 
     def num(valor: Decimal) -> str:
         return f"{dinheiro(valor):f}"
@@ -407,7 +485,12 @@ def montar_painel(
             for linha in evolucao
         ],
         "composicao": [
-            {**linha, "valor": num(linha["valor"]), "percentual": f"{linha['percentual']:f}"}
+            {
+                "categoria": linha["categoria"],
+                "categoria_id": linha.get("categoria_id"),
+                "valor": num(linha["valor"]),
+                "percentual": f"{linha['percentual']:f}",
+            }
             for linha in composicao
         ],
         "aberto": {
@@ -420,15 +503,28 @@ def montar_painel(
         },
         "vencimentos": [
             {**linha, "valor": num(linha["valor"]), "vencimento": linha["vencimento"].isoformat()}
-            for linha in abertos[:6]
+            for linha in abertos[:12]
         ],
         "vencimentos_horizonte": "Próximos 30 dias e vencidos em aberto, a partir da data de referência. Faturas do cartão entram pelo saldo em aberto, sem repetir as compras.",
         "fluxo": {
+            "periodo": fluxo_codigo,
+            "dias": fluxo_dias_n,
+            "inicio": fluxo_ini.isoformat(),
+            "fim": fluxo_fim_p.isoformat(),
             "saldo_atual": num(saldo),
             "recebimentos": num(recebimentos),
             "pagamentos": num(pagamentos),
             "faturas_vencidas": num(faturas_vencidas),
             "saldo_projetado": num(projetado),
-            "pontos": [{**ponto, "saldo": num(ponto["saldo"]), "data": ponto["data"].isoformat()} for ponto in fluxo],
+            "menor_saldo": num(menor_saldo),
+            "menor_saldo_data": menor_saldo_data.isoformat(),
+            "pontos": [
+                {
+                    "data": ponto["data"].isoformat(),
+                    "saldo": num(ponto["saldo"]),
+                    "itens": [{**item, "valor": num(item["valor"])} for item in ponto["itens"]],
+                }
+                for ponto in fluxo
+            ],
         },
     }

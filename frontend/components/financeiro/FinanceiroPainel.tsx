@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import apiClient from "@/lib/api-client";
 import { painelDemonstracao } from "@/lib/financeiro-demo";
-import { painelVazio, type PainelFinanceiro, type PeriodoFinanceiro } from "@/lib/financeiro-tipos";
+import { painelVazio, type PainelFinanceiro, type PeriodoFinanceiro, type PeriodoFluxo } from "@/lib/financeiro-tipos";
 import { tituloSecao } from "@/lib/financeiro-menu";
 import { CategoriasFinanceiras } from "./CategoriasFinanceiras";
 import { LancamentosFinanceiros } from "./LancamentosFinanceiros";
@@ -39,22 +39,37 @@ export default function FinanceiroPainel({
   const router = useRouter();
   const params = useSearchParams();
   const categoria = params.get("categoria") || "";
+  const cenario = params.get("cenario") || "";
   const [periodo, setPeriodo] = useState<PeriodoFinanceiro>("mes_atual");
+  const [inicioPeriodo, setInicioPeriodo] = useState("");
+  const [fimPeriodo, setFimPeriodo] = useState("");
+  const [fluxoPeriodo, setFluxoPeriodo] = useState<PeriodoFluxo>("30");
+  const [fluxoInicio, setFluxoInicio] = useState("");
+  const [fluxoFim, setFluxoFim] = useState("");
   const [painel, setPainel] = useState<PainelFinanceiro>(() =>
-    demonstracao ? painelDemonstracao("mes_atual") : painelVazio(hojeIso()),
+    demonstracao ? painelDemonstracao("mes_atual", cenario) : painelVazio(hojeIso()),
   );
   const [aviso, setAviso] = useState("");
   const [revisao, setRevisao] = useState(0);
 
   useEffect(() => {
     if (demonstracao) {
-      setPainel(painelDemonstracao(periodo));
+      setPainel(painelDemonstracao(periodo, cenario));
       setAviso("");
       return;
     }
     let ativo = true;
     apiClient
-      .get("/financeiro/painel/", { params: { periodo } })
+      .get("/financeiro/painel/", {
+        params: {
+          periodo,
+          inicio: periodo === "personalizado" ? inicioPeriodo : undefined,
+          fim: periodo === "personalizado" ? fimPeriodo : undefined,
+          fluxo_dias: fluxoPeriodo === "personalizado" ? undefined : fluxoPeriodo,
+          fluxo_inicio: fluxoPeriodo === "personalizado" ? fluxoInicio : undefined,
+          fluxo_fim: fluxoPeriodo === "personalizado" ? fluxoFim : undefined,
+        },
+      })
       .then((resposta) => {
         if (ativo) setPainel(resposta.data as PainelFinanceiro);
       })
@@ -79,7 +94,7 @@ export default function FinanceiroPainel({
       document.removeEventListener("visibilitychange", aoVoltar);
       window.removeEventListener("focus", aoVoltar);
     };
-  }, [demonstracao, periodo, revisao, router, secao, slug]);
+  }, [cenario, demonstracao, periodo, inicioPeriodo, fimPeriodo, fluxoPeriodo, fluxoInicio, fluxoFim, revisao, router, secao, slug]);
 
   const semMovimento = Number(painel.receitas) === 0 && Number(painel.despesas) === 0 && painel.saldos.length === 0;
 
@@ -87,7 +102,28 @@ export default function FinanceiroPainel({
     <FinanceiroShell slug={slug} secao={secao} ambiente={ambiente} demonstracao={demonstracao}>
       {aviso && <p className="mb-3 rounded-xl bg-amber-50 px-3 py-2 text-sm text-amber-900">{aviso}</p>}
       {secao === "dashboard" ? (
-        <DashboardFinanceiro slug={slug} painel={painel} periodo={periodo} onPeriodo={setPeriodo} vazio={semMovimento && !demonstracao} perfil={perfil} />
+        <DashboardFinanceiro
+          slug={slug}
+          painel={painel}
+          periodo={periodo}
+          onPeriodo={(proximo, inicio, fim) => {
+            setPeriodo(proximo);
+            if (proximo === "personalizado") {
+              setInicioPeriodo(inicio || painel.inicio);
+              setFimPeriodo(fim || painel.fim);
+            }
+          }}
+          vazio={semMovimento && !demonstracao}
+          perfil={perfil}
+          fluxoPeriodo={fluxoPeriodo}
+          onFluxoPeriodo={(proximo, inicio, fim) => {
+            setFluxoPeriodo(proximo);
+            if (proximo === "personalizado") {
+              setFluxoInicio(inicio || painel.referencia);
+              setFluxoFim(fim || painel.referencia);
+            }
+          }}
+        />
       ) : secao === "contas" ? (
         <ContasFinanceiras perfil={perfil} demonstracao={demonstracao} />
       ) : secao === "cartoes" ? (

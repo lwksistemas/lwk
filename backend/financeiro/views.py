@@ -169,7 +169,7 @@ class EncerrarOutrasSessoesView(APIView):
 
 def _lancamentos_painel() -> list[dict]:
     itens = []
-    for item in Lancamento.objects.prefetch_related("baixas"):
+    for item in Lancamento.objects.select_related("categoria", "subcategoria").prefetch_related("baixas"):
         itens.append({
             "id": item.id,
             "tipo": item.tipo,
@@ -179,7 +179,10 @@ def _lancamentos_painel() -> list[dict]:
             "valor_pago": item.valor_pago,
             "pagamento": item.data_pagamento,
             "vencimento": item.data_vencimento,
-            "categoria": item.categoria_nome,
+            "categoria": item.categoria.nome if item.categoria_id else (item.categoria_nome or ""),
+            "categoria_id": item.categoria_id,
+            "subcategoria": item.subcategoria.nome if item.subcategoria_id else "",
+            "subcategoria_id": item.subcategoria_id,
             "descricao": item.descricao,
             "conta_id": item.conta_id,
             "conta_destino_id": item.conta_destino_id,
@@ -240,13 +243,22 @@ class PainelView(APIView):
             _data(request.query_params.get("inicio")),
             _data(request.query_params.get("fim")),
             faturas_fluxo(hoje),
+            fluxo_dias=request.query_params.get("fluxo_dias"),
+            fluxo_inicio=_data(request.query_params.get("fluxo_inicio")),
+            fluxo_fim=_data(request.query_params.get("fluxo_fim")),
         )
         if not pode(request.user, loja, "ver_saldos"):
             corpo["saldo"] = None
             corpo["saldo_investimentos"] = None
             corpo["patrimonio"] = None
             corpo["saldos"] = []
-            corpo["fluxo"] = {**corpo["fluxo"], "saldo_atual": None, "saldo_projetado": None, "pontos": []}
+            corpo["fluxo"] = {
+                **corpo["fluxo"],
+                "saldo_atual": None,
+                "saldo_projetado": None,
+                "menor_saldo": None,
+                "pontos": [],
+            }
         return Response(corpo)
 
 

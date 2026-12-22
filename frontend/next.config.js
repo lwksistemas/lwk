@@ -181,6 +181,7 @@ const nextConfig = {
     NEXT_PUBLIC_VERSION: process.env.NEXT_PUBLIC_VERSION || '1390',
     NEXT_PUBLIC_SW_VERSION: process.env.NEXT_PUBLIC_SW_VERSION || 'v1390',
     NEXT_PUBLIC_PWA_ENABLED: process.env.NEXT_PUBLIC_PWA_ENABLED || 'false',
+    NEXT_PUBLIC_LWK_FRONTEND_APP: process.env.LWK_FRONTEND_APP || '',
   },
   
   // Build ID: usa commit SHA (Vercel injeta VERCEL_GIT_COMMIT_SHA) ou env explícito.

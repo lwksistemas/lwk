@@ -141,3 +141,69 @@ class PainelTests(SimpleTestCase):
             "descricao": "Farmácia", "conta_id": 1, "conta_destino_id": None,
         }], [])
         self.assertEqual(len(duas["composicao"]), 2)
+
+    def test_fluxo_padrao_permanece_30_dias_e_aceita_outros_horizontes(self):
+        hoje = date(2026, 12, 22)
+        painel = montar_painel(hoje, "mes_atual", [], [{"id": 1, "nome": "Caixa", "tipo": "caixa", "saldo_inicial": Decimal("100.00"), "ativa": True}])
+        self.assertEqual(painel["fluxo"]["dias"], 30)
+        self.assertEqual(painel["fluxo"]["pontos"][0]["data"], "2026-12-22")
+        self.assertEqual(painel["fluxo"]["pontos"][-1]["data"], "2027-01-21")
+        curto = montar_painel(hoje, "ano_anterior", [], [], fluxo_dias=7)
+        self.assertEqual(curto["fluxo"]["periodo"], "7")
+        self.assertEqual(curto["fluxo"]["pontos"][-1]["data"], "2026-12-29")
+        longo = montar_painel(hoje, "mes_atual", [], [], fluxo_dias=60)
+        self.assertEqual(longo["fluxo"]["pontos"][-1]["data"], "2027-02-20")
+        custom = montar_painel(
+            hoje, "mes_atual", [], [],
+            fluxo_inicio=date(2026, 12, 22), fluxo_fim=date(2027, 1, 5),
+        )
+        self.assertEqual(custom["fluxo"]["periodo"], "personalizado")
+        self.assertEqual(custom["fluxo"]["fim"], "2027-01-05")
+
+    def test_fluxo_informa_menor_saldo_e_nao_duplica_compra_do_cartao(self):
+        hoje = date(2026, 12, 22)
+        contas = [{"id": 1, "nome": "Itaú", "tipo": "banco", "saldo_inicial": Decimal("100.00"), "ativa": True}]
+        lancamentos = [
+            {
+                "id": 1, "tipo": "despesa", "status": "previsto", "valor": Decimal("180.00"), "valor_pago": Decimal("0"),
+                "pagamento": None, "vencimento": date(2026, 12, 25), "categoria": "Aluguel",
+                "descricao": "Aluguel fictício", "conta_id": 1, "conta_destino_id": None,
+            },
+            {
+                "id": 2, "tipo": "despesa", "status": "previsto", "valor": Decimal("40.00"), "valor_pago": Decimal("0"),
+                "pagamento": None, "vencimento": date(2026, 12, 25), "categoria": "Mercado",
+                "descricao": "Compra cartão", "conta_id": None, "conta_destino_id": None, "forma": "cartao_credito",
+            },
+        ]
+        painel = montar_painel(hoje, "mes_atual", lancamentos, contas, faturas=[{
+            "id": 9, "vencimento": date(2026, 12, 28), "saldo": Decimal("40.00"), "cartao": "Final 1234", "instituicao": "Nubank",
+        }])
+        self.assertEqual(painel["fluxo"]["pagamentos"], "220.00")
+        self.assertEqual(painel["fluxo"]["menor_saldo"], "-120.00")
+        self.assertEqual(painel["fluxo"]["menor_saldo_data"], "2026-12-28")
+        dia = next(ponto for ponto in painel["fluxo"]["pontos"] if ponto["data"] == "2026-12-25")
+        self.assertEqual([item["descricao"] for item in dia["itens"]], ["Aluguel fictício"])
+        fatura = next(ponto for ponto in painel["fluxo"]["pontos"] if ponto["data"] == "2026-12-28")
+        self.assertEqual(fatura["itens"][0]["tipo"], "fatura")
+
+    def test_vencimentos_priorizam_atraso_e_informam_os_dias(self):
+        hoje = date(2026, 12, 22)
+        lancamentos = [
+            {
+                "id": 1, "tipo": "despesa", "status": "previsto", "valor": Decimal("10.00"), "valor_pago": Decimal("0"),
+                "pagamento": None, "vencimento": date(2026, 12, 31), "categoria": "Moradia", "subcategoria": "Casa",
+                "descricao": "Condomínio", "conta_id": 1,
+            },
+            {
+                "id": 2, "tipo": "receita", "status": "previsto", "valor": Decimal("20.00"), "valor_pago": Decimal("0"),
+                "pagamento": None, "vencimento": date(2026, 12, 19), "categoria": "Serviços",
+                "descricao": "Honorários", "conta_id": 1,
+            },
+        ]
+        painel = montar_painel(hoje, "mes_atual", lancamentos, [])
+        self.assertEqual(painel["vencimentos"][0]["descricao"], "Honorários")
+        self.assertTrue(painel["vencimentos"][0]["vencido"])
+        self.assertEqual(painel["vencimentos"][0]["dias"], -3)
+        self.assertEqual(painel["vencimentos"][1]["dias"], 9)
+        self.assertEqual(painel["vencimentos"][1]["subcategoria"], "Casa")
+        self.assertIsNone(painel["receitas_variacao"])

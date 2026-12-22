@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect } from 'react';
-import { useParams } from 'next/navigation';
+import { useParams, usePathname } from 'next/navigation';
 import RouteGuard from '@/components/RouteGuard';
 import { useSessionMonitor } from '@/hooks/useSessionMonitor';
 import { useInactivityLogout } from '@/hooks/useInactivityLogout';
@@ -22,6 +22,7 @@ export default function LojaLayout({
   children: React.ReactNode;
 }) {
   const params = useParams();
+  const pathname = usePathname();
   const slug = params.slug as string;
 
   // Monitorar sessão em tempo real
@@ -56,7 +57,11 @@ export default function LojaLayout({
   useEffect(() => {
     if (!slug?.trim()) return;
     const tipoGuardado = sessionStorage.getItem(`loja_tipo_${slug}`) || "";
-    const financeiro = isTipoFinanceiro(tipoGuardado) || slug === "lwk" || slug === "lwkfinanceiro";
+    const financeiro = isTipoFinanceiro(tipoGuardado)
+      || slug === "lwk"
+      || slug === "lwkfinanceiro"
+      || Boolean(pathname?.includes("/financeiro"))
+      || process.env.NEXT_PUBLIC_LWK_FRONTEND_APP === "financeiro";
     if (financeiro) document.title = tituloFinanceiro(sessionStorage.getItem(`loja_nome_${slug}`) || "");
     const cached = sessionStorage.getItem(`loja_nome_${slug}`);
     if (cached && !financeiro) {
@@ -88,7 +93,7 @@ export default function LojaLayout({
       if (financeiro) return;
       document.title = 'LWK Sistemas - Gestão de Lojas';
     };
-  }, [slug]);
+  }, [pathname, slug]);
 
   // Usar manifest da loja nas páginas /loja/[slug] para que "Adicionar à tela de início" no iPhone/Android
   // instale um app que abre direto no login desta loja
@@ -105,7 +110,7 @@ export default function LojaLayout({
       link.setAttribute('href', manifestUrl);
     }
     return () => {
-      if (slug === "lwk" || slug === "lwkfinanceiro" || sessionStorage.getItem(`loja_tipo_${slug}`)?.toLowerCase().includes("financeiro")) return;
+      if (slug === "lwk" || slug === "lwkfinanceiro" || pathname?.includes("/financeiro") || process.env.NEXT_PUBLIC_LWK_FRONTEND_APP === "financeiro" || sessionStorage.getItem(`loja_tipo_${slug}`)?.toLowerCase().includes("financeiro")) return;
       link = document.querySelector<HTMLLinkElement>('link[rel="manifest"]');
       if (link) link.setAttribute('href', '/manifest.json');
     };

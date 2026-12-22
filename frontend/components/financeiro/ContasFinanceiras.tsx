@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { BarChart3, Building2, Landmark, Layers, LayoutGrid, LayoutList, Plus, Search, Wallet } from "lucide-react";
 import { JanelaFinanceira } from "./JanelaFinanceira";
 import { ItemMenu, MenuFlutuante } from "./MenuFlutuante";
@@ -57,6 +58,9 @@ export function ContasFinanceiras({ perfil, demonstracao }: { perfil: string; de
   const [extratoFim, setExtratoFim] = useState("");
   const [origem, setOrigem] = useState<Record<string, string> | null>(null);
   const [confirmar, setConfirmar] = useState<{ conta: ContaFinanceira; acao: "excluir" | "situacao" } | null>(null);
+  const consulta = useSearchParams();
+  const contaPedida = consulta.get("conta");
+  const extratoAberto = useRef(false);
 
   async function carregar() {
     if (demonstracao) return;
@@ -85,6 +89,14 @@ export function ContasFinanceiras({ perfil, demonstracao }: { perfil: string; de
       window.removeEventListener("focus", atualizar);
     };
   }, [demonstracao]);
+
+  useEffect(() => {
+    if (extratoAberto.current || !contaPedida || demonstracao || resumo.contas.length === 0) return;
+    const conta = resumo.contas.find((item) => String(item.id) === contaPedida);
+    if (!conta) return;
+    extratoAberto.current = true;
+    void abrirExtrato(conta);
+  }, [contaPedida, demonstracao, resumo.contas]);
 
   const visiveis = filtrarContas(resumo.contas, busca, filtro);
   const titulares = [...new Set(resumo.contas.map((conta) => conta.titular).filter(Boolean))].sort((a, b) => a.localeCompare(b, "pt-BR"));

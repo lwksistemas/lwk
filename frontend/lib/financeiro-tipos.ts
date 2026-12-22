@@ -26,6 +26,7 @@ export interface PontoEvolucao {
 
 export interface FatiaDespesa {
   categoria: string;
+  categoria_id?: number | null;
   valor: string;
   percentual: string;
 }
@@ -44,15 +45,29 @@ export interface Vencimento {
   fatura_id?: number;
   descricao: string;
   categoria: string;
+  categoria_id?: number | null;
+  subcategoria?: string;
+  subcategoria_id?: number | null;
   vencimento: string;
   valor: string;
   tipo: string;
   vencido: boolean;
+  dias?: number;
   situacao?: string;
   instituicao?: string;
   cartao?: string;
   competencia?: string;
 }
+
+export interface ItemFluxo {
+  id?: number | null;
+  fatura_id?: number | null;
+  tipo: string;
+  descricao: string;
+  valor: string;
+}
+
+export type PeriodoFluxo = "7" | "15" | "30" | "60" | "90" | "180" | "personalizado";
 
 export interface PainelFinanceiro {
   periodo: string;
@@ -75,12 +90,18 @@ export interface PainelFinanceiro {
   vencimentos: Vencimento[];
   vencimentos_horizonte?: string;
   fluxo: {
+    periodo?: string;
+    dias?: number;
+    inicio?: string;
+    fim?: string;
     saldo_atual: string;
     recebimentos: string;
     pagamentos: string;
     faturas_vencidas?: string;
     saldo_projetado: string;
-    pontos: { data: string; saldo: string }[];
+    menor_saldo?: string | null;
+    menor_saldo_data?: string | null;
+    pontos: { data: string; saldo: string; itens?: ItemFluxo[] }[];
   };
 }
 
@@ -94,6 +115,23 @@ export function variacaoTexto(valor: string | null): string {
   const n = Number(valor);
   const sinal = n > 0 ? "+" : "";
   return `${sinal}${n.toFixed(1).replace(".", ",")}% vs. período anterior`;
+}
+
+export function rotuloVencimento(dias: number | undefined, vencido: boolean, vencimento: string, referencia: string): string {
+  const delta = typeof dias === "number" ? dias : Math.round((Date.parse(`${vencimento}T00:00:00`) - Date.parse(`${referencia}T00:00:00`)) / 86400000);
+  if (delta < 0) {
+    const atraso = Math.abs(delta);
+    return atraso === 1 ? "Vencido há 1 dia" : `Vencido há ${atraso} dias`;
+  }
+  if (delta === 0) return "Vence hoje";
+  if (delta === 1) return "Vence amanhã";
+  return `Em ${delta} dias`;
+}
+
+export function dataBr(iso: string): string {
+  const [ano, mes, dia] = (iso || "").slice(0, 10).split("-");
+  if (!dia) return iso;
+  return `${dia}/${mes}/${ano}`;
 }
 
 export function dataCurta(iso: string): string {
@@ -138,10 +176,14 @@ export function painelVazio(referencia: string): PainelFinanceiro {
     aberto: { pagar: "0.00", receber: "0.00", cartao: "0.00", vencido: "0.00" },
     vencimentos: [],
     fluxo: {
+      periodo: "30",
+      dias: 30,
       saldo_atual: "0.00",
       recebimentos: "0.00",
       pagamentos: "0.00",
       saldo_projetado: "0.00",
+      menor_saldo: "0.00",
+      menor_saldo_data: referencia,
       pontos: [],
     },
   };

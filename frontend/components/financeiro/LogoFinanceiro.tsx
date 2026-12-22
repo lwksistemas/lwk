@@ -19,7 +19,7 @@ export function LogoFinanceiro({
       {marca}
       <span>
         <span className="block text-lg font-bold leading-tight">LWK Financeiro</span>
-        <span className={`block text-xs ${claro ? "text-emerald-200" : "text-emerald-700"}`}>Controle financeiro</span>
+        <span className={`block text-xs ${claro ? "text-emerald-200" : "text-emerald-700"}`}>Controle financeiro inteligente</span>
       </span>
     </span>
   );

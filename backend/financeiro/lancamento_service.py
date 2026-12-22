@@ -746,6 +746,8 @@ def _obrigacao_pedida(item: Lancamento, hoje: date, pedido: str, ini: date, fim:
         return bool(item.data_vencimento and item.data_vencimento < hoje)
     if pedido == "a_vencer":
         return bool(item.data_vencimento and item.data_vencimento > hoje)
+    if pedido == "aberto":
+        return True
     return False
 
 
@@ -997,7 +999,7 @@ def listar(hoje: date, params) -> dict:
     for item in consulta:
         if sem_cartao and item.forma == "cartao_credito":
             continue
-        if obrigacao in {"a_vencer", "vence_hoje", "vencido", "parcial"}:
+        if obrigacao in {"a_vencer", "vence_hoje", "vencido", "parcial", "aberto"}:
             if not _obrigacao_pedida(item, hoje, obrigacao, ini, fim_p):
                 continue
         elif obrigacao == "realizado":

@@ -104,3 +104,40 @@ class PainelTests(SimpleTestCase):
         self.assertEqual(com_fatura["aberto"]["pagar"], "0.00")
         self.assertEqual(com_fatura["fluxo"]["pagamentos"], "150.00")
         self.assertEqual(com_fatura["saldo"], "100.00")
+        self.assertEqual(com_fatura["aberto"]["cartao"], "150.00")
+        self.assertEqual(len(com_fatura["vencimentos"]), 1)
+        self.assertEqual(com_fatura["vencimentos"][0]["tipo"], "fatura")
+
+    def test_evolucao_e_composicao_acompanham_o_periodo(self):
+        hoje = date(2026, 12, 22)
+        lancamentos = [
+            {
+                "tipo": "receita", "status": "realizado", "valor": Decimal("200.00"), "valor_pago": Decimal("200.00"),
+                "pagamento": date(2026, 12, 10), "vencimento": date(2026, 12, 10), "categoria": "Serviços",
+                "descricao": "Receita", "conta_id": 1, "conta_destino_id": None,
+            },
+            {
+                "tipo": "despesa", "status": "realizado", "valor": Decimal("167.40"), "valor_pago": Decimal("167.40"),
+                "pagamento": date(2026, 12, 20), "vencimento": date(2026, 12, 20), "categoria": "Mercado",
+                "descricao": "Mercado", "conta_id": 1, "conta_destino_id": None,
+            },
+        ]
+        painel = montar_painel(hoje, "mes_atual", lancamentos, [])
+        self.assertEqual(painel["receitas"], "200.00")
+        self.assertEqual(painel["despesas"], "167.40")
+        self.assertEqual(painel["resultado"], "32.60")
+        dezembro = next(item for item in painel["evolucao"] if item["mes"] == "2026-12")
+        self.assertEqual(dezembro["receitas"], painel["receitas"])
+        self.assertEqual(dezembro["despesas"], painel["despesas"])
+        self.assertEqual(dezembro["resultado"], painel["resultado"])
+        self.assertEqual(len(painel["composicao"]), 1)
+        self.assertEqual(painel["composicao"][0]["categoria"], "Mercado")
+        self.assertEqual(painel["composicao"][0]["percentual"], "100.0")
+        vazio = montar_painel(hoje, "mes_atual", [], [])
+        self.assertEqual(vazio["composicao"], [])
+        duas = montar_painel(hoje, "mes_atual", lancamentos + [{
+            "tipo": "despesa", "status": "realizado", "valor": Decimal("32.60"), "valor_pago": Decimal("32.60"),
+            "pagamento": date(2026, 12, 21), "vencimento": date(2026, 12, 21), "categoria": "Farmácia",
+            "descricao": "Farmácia", "conta_id": 1, "conta_destino_id": None,
+        }], [])
+        self.assertEqual(len(duas["composicao"]), 2)

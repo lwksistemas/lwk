@@ -2,23 +2,71 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { Area, AreaChart, Bar, CartesianGrid, Cell, ComposedChart, Legend, Line, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { Area, AreaChart, Bar, CartesianGrid, ComposedChart, Legend, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { ArrowDownRight, ArrowUpRight, CalendarDays, CreditCard, Sparkles, Wallet } from "lucide-react";
 import { MarcaInstituicao } from "./ContaFormulario";
 import { CampoDataFinanceira } from "./CampoDataFinanceira";
 import { dataCurta, dinheiro, mesCurto, PERIODOS, type PainelFinanceiro, type PeriodoFinanceiro, saudacao, variacaoTexto } from "@/lib/financeiro-tipos";
+import { classeSaldo } from "@/lib/saldo-financeiro";
 import { frasePerfilFinanceiro } from "@/lib/loja-tipo";
 
 const CORES = ["#F59E0B", "#3B82F6", "#22C55E", "#A855F7", "#94A3B8"];
 
-function CardIndicador({ titulo, valor, detalhe, tom, icone }: { titulo: string; valor: string; detalhe: string; tom: string; icone: React.ReactNode }) {
+function tetoEixo(valores: number[]): number {
+  const maximo = Math.max(0, ...valores);
+  if (maximo <= 0) return 1;
+  const passo = maximo <= 50 ? 10 : maximo <= 200 ? 50 : maximo <= 1000 ? 100 : 500;
+  return Math.ceil(maximo / passo) * passo;
+}
+
+function DonutDespesas({ fatias, total, onFatia }: { fatias: { categoria: string; valorN: number; percentual: string; neutro: boolean }[]; total: string; onFatia: (categoria: string) => void }) {
+  const raio = 52;
+  const circ = 2 * Math.PI * raio;
+  const soma = fatias.reduce((acc, fatia) => acc + fatia.valorN, 0);
+  let acumulado = 0;
+  return (
+    <div className="relative mx-auto h-40 w-40 sm:h-48 sm:w-48">
+      <svg viewBox="0 0 140 140" className="h-full w-full" role="img" aria-label="Composição das despesas">
+        <circle cx="70" cy="70" r={raio} fill="none" stroke="#E2E8F0" strokeWidth="18" />
+        {soma > 0 && fatias.map((fatia, indice) => {
+          const fracao = fatia.valorN / soma;
+          const comprimento = Math.max(fracao * circ, fatias.length === 1 ? circ : 0);
+          const dash = `${comprimento} ${circ - comprimento}`;
+          const offset = -acumulado;
+          acumulado += comprimento;
+          return (
+            <circle
+              key={fatia.categoria}
+              cx="70"
+              cy="70"
+              r={raio}
+              fill="none"
+              stroke={fatia.neutro ? "#CBD5E1" : CORES[indice % CORES.length]}
+              strokeWidth="18"
+              strokeDasharray={dash}
+              strokeDashoffset={offset}
+              transform="rotate(-90 70 70)"
+              className={fatia.neutro ? "" : "cursor-pointer"}
+              onClick={() => { if (!fatia.neutro) onFatia(fatia.categoria); }}
+            />
+          );
+        })}
+      </svg>
+      <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
+        <span className="text-sm font-bold text-slate-800">{dinheiro(total)}</span>
+      </div>
+    </div>
+  );
+}
+
+function CardIndicador({ titulo, valor, detalhe, tom, icone, valorClasse }: { titulo: string; valor: string; detalhe: string; tom: string; icone: React.ReactNode; valorClasse?: string }) {
   return (
     <article className={`rounded-2xl border p-3 shadow-sm sm:p-4 ${tom}`}>
       <div className="mb-2 flex items-center justify-between gap-2">
         <p className="text-sm font-medium">{titulo}</p>
         <span className="rounded-2xl bg-white/80 p-2 shadow-sm">{icone}</span>
       </div>
-      <p className="text-2xl font-bold tracking-tight sm:text-3xl">{valor}</p>
+      <p className={`text-2xl font-bold tracking-tight sm:text-3xl ${valorClasse || ""}`}>{valor}</p>
       <p className="mt-1 text-xs opacity-80">{detalhe}</p>
     </article>
   );
@@ -60,13 +108,14 @@ export function DashboardFinanceiro({ slug, painel, periodo, onPeriodo, vazio, p
     { nome: dataCurta(isoMaisDias(painel.referencia, 30)), saldoN: Number(painel.fluxo.saldo_atual) },
   ];
   const evolucaoZerada = evolucao.every((ponto) => ponto.receitasN === 0 && ponto.despesasN === 0 && ponto.resultadoN === 0);
+  const tetoEvolucao = tetoEixo(evolucao.flatMap((ponto) => [ponto.receitasN, ponto.despesasN, ponto.resultadoN]));
   const fluxoZerado = fluxoGrafico.every((ponto) => ponto.saldoN === 0);
   const fatias = painel.composicao.map((item) => ({ ...item, valorN: Number(item.valor), neutro: false }));
   const semMovimento = evolucao.every((ponto) => ponto.receitasN === 0 && ponto.despesasN === 0);
   const fatiasGrafico = fatias.length > 0 ? fatias : [{ categoria: "Sem despesas", valorN: 1, percentual: "0", neutro: true }];
 
   return (
-    <div className="min-w-0 space-y-4">
+    <div className="min-w-0 space-y-4 pb-24 lg:pb-0">
       <section className="relative overflow-hidden rounded-3xl bg-[#0B3A4A] text-white shadow-sm">
         <div className="absolute inset-y-0 right-0 hidden w-[48%] sm:block" aria-hidden>
           <img src="/financeiro/banner.jpg" alt="" className="h-full w-full object-cover object-right" />
@@ -96,7 +145,7 @@ export function DashboardFinanceiro({ slug, painel, periodo, onPeriodo, vazio, p
       <section className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <CardIndicador titulo="Receitas do período" valor={dinheiro(painel.receitas)} detalhe={variacaoTexto(painel.receitas_variacao)} tom="border-emerald-200 bg-emerald-50 text-emerald-950" icone={<ArrowUpRight className="h-6 w-6 text-emerald-600" />} />
         <CardIndicador titulo="Despesas do período" valor={dinheiro(painel.despesas)} detalhe={variacaoTexto(painel.despesas_variacao)} tom="border-rose-200 bg-rose-50 text-rose-950" icone={<ArrowDownRight className="h-6 w-6 text-rose-600" />} />
-        <CardIndicador titulo="Saldo disponível" valor={dinheiro(painel.saldo)} detalhe={`Em ${painel.contas} ${painel.contas === 1 ? "conta" : "contas"} · posição em ${dataCurta(painel.referencia)}`} tom="border-sky-200 bg-sky-50 text-sky-950" icone={<Wallet className="h-6 w-6 text-sky-600" />} />
+        <CardIndicador titulo="Saldo disponível" valor={dinheiro(painel.saldo)} detalhe={`Em ${painel.contas} ${painel.contas === 1 ? "conta" : "contas"} · posição em ${dataCurta(painel.referencia)}`} tom="border-sky-200 bg-sky-50 text-sky-950" icone={<Wallet className="h-6 w-6 text-sky-600" />} valorClasse={classeSaldo(painel.saldo)} />
         <CardIndicador titulo="Resultado do período" valor={dinheiro(painel.resultado)} detalhe={painel.margem ? `Margem: ${painel.margem.replace(".", ",")}%` : "Sem margem neste período"} tom="border-violet-200 bg-violet-50 text-violet-950" icone={<Sparkles className="h-6 w-6 text-violet-600" />} />
       </section>
 
@@ -109,7 +158,7 @@ export function DashboardFinanceiro({ slug, painel, periodo, onPeriodo, vazio, p
                 <ComposedChart data={evolucao}>
                   <CartesianGrid strokeDasharray="3 3" vertical={false} />
                   <XAxis dataKey="nome" fontSize={12} />
-                  <YAxis fontSize={11} width={72} domain={evolucaoZerada ? [0, 1] : ["auto", "auto"]} ticks={evolucaoZerada ? [0] : undefined} tickFormatter={(valor) => eixoReais(Number(valor))} />
+                  <YAxis fontSize={11} width={72} domain={[0, evolucaoZerada ? 1 : tetoEvolucao]} tickFormatter={(valor) => eixoReais(Number(valor))} />
                   <Tooltip formatter={(valor) => dinheiro(Number(valor))} />
                   <Legend />
                   <Bar dataKey="receitasN" name="Receitas" fill="#22C55E" radius={[6, 6, 0, 0]} />
@@ -122,19 +171,7 @@ export function DashboardFinanceiro({ slug, painel, periodo, onPeriodo, vazio, p
         <article className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm lg:col-span-2">
           <h2 className="font-semibold">Composição das despesas</h2>
             <div className="grid items-center gap-2 sm:grid-cols-2">
-              <div className="relative h-40 min-w-0 overflow-hidden sm:h-48">
-                <ResponsiveContainer width="100%" height="100%">
-                  <PieChart>
-                    <Pie data={fatiasGrafico} dataKey="valorN" nameKey="categoria" innerRadius={42} outerRadius={64} onClick={(fatia) => { if (!fatia.neutro) router.push(`${base}/lancamentos?categoria=${encodeURIComponent(fatia.categoria)}`); }}>
-                      {fatiasGrafico.map((fatia, indice) => <Cell key={fatia.categoria} fill={fatia.neutro ? "#CBD5E1" : CORES[indice % CORES.length]} />)}
-                    </Pie>
-                    <Tooltip formatter={(valor, _nome, item) => item?.payload?.neutro ? "Sem despesas" : dinheiro(Number(valor))} />
-                  </PieChart>
-                </ResponsiveContainer>
-                <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
-                  <span className="text-sm font-bold text-slate-800">{dinheiro(painel.despesas)}</span>
-                </div>
-              </div>
+              <DonutDespesas fatias={fatiasGrafico} total={painel.despesas} onFatia={(categoria) => router.push(`${base}/lancamentos?categoria=${encodeURIComponent(categoria)}`)} />
               <ul className="space-y-1 text-sm">
                 {fatias.length === 0 && <li className="text-slate-500">Sem despesas registradas</li>}
                 {fatias.map((fatia, indice) => (
@@ -176,12 +213,13 @@ export function DashboardFinanceiro({ slug, painel, periodo, onPeriodo, vazio, p
             <h2 className="font-semibold">Próximos vencimentos</h2>
             <button type="button" className="text-xs font-semibold text-emerald-700" onClick={() => router.push(`${base}/pagar`)}>Ver todos</button>
           </div>
-          <p className="mb-2 text-[11px] text-slate-500">Referência {dataCurta(painel.referencia)}</p>
-          {painel.vencimentos.length === 0 ? <p className="text-sm text-slate-500">Nenhum vencimento em aberto.</p> : painel.vencimentos.map((item) => (
-            <button key={`${item.id || item.descricao}-${item.vencimento}`} type="button" onClick={() => item.id && router.push(`${base}/lancamentos?lancamento=${item.id}`)} className={`mb-2 flex w-full items-center gap-2 rounded-xl px-2 py-2 text-left text-sm ${item.tipo === "receita" ? "bg-emerald-50" : "bg-rose-50"}`}>
+          <p className="mb-2 text-[11px] text-slate-500">{painel.vencimentos_horizonte || `Próximos 30 dias e vencidos em aberto · referência ${dataCurta(painel.referencia)}`}</p>
+          {painel.vencimentos.length === 0 ? <p className="text-sm text-slate-500">Nenhum vencimento em aberto nos próximos 30 dias.</p> : painel.vencimentos.map((item) => (
+            <button key={`${item.fatura_id || item.id || item.descricao}-${item.vencimento}`} type="button" onClick={() => item.fatura_id ? router.push(`${base}/faturas`) : item.id && router.push(`${base}/lancamentos?lancamento=${item.id}`)} className={`mb-2 flex w-full items-center gap-2 rounded-xl px-2 py-2 text-left text-sm ${item.tipo === "receita" ? "bg-emerald-50" : item.tipo === "fatura" ? "bg-violet-50" : "bg-rose-50"}`}>
               <div className="min-w-0 flex-1">
                 <p className="truncate font-medium">{item.descricao}</p>
-                <p className="text-xs text-slate-500">{item.categoria || "Sem categoria"} · {dataCurta(item.vencimento)} · {item.situacao || (item.vencido ? "Vencido" : "Previsto")}</p>
+                <p className="text-xs text-slate-500">{item.categoria || "Sem categoria"}</p>
+                <p className="text-xs text-slate-500">Vencimento {item.vencimento.slice(8, 10)}/{item.vencimento.slice(5, 7)}/{item.vencimento.slice(0, 4)} · {item.situacao || (item.vencido ? "Vencido" : "Previsto")}</p>
               </div>
               <span className={`font-semibold ${item.tipo === "receita" ? "text-emerald-700" : "text-rose-700"}`}>{dinheiro(item.valor)}</span>
             </button>
@@ -194,10 +232,10 @@ export function DashboardFinanceiro({ slug, painel, periodo, onPeriodo, vazio, p
             <div key={conta.id} className="flex items-center gap-2 border-b border-slate-100 py-2 text-sm last:border-0">
               <MarcaInstituicao codigo={conta.instituicao_codigo || ""} nome={conta.instituicao || conta.nome} />
               <span className="min-w-0 flex-1 truncate">{conta.nome}{conta.instituicao ? ` · ${conta.instituicao}` : ""}</span>
-              <span className="font-semibold">{dinheiro(conta.saldo)}</span>
+              <span className={`font-semibold ${classeSaldo(conta.saldo)}`}>{dinheiro(conta.saldo)}</span>
             </div>
           ))}
-          <p className="mt-2 text-right text-sm font-bold">Saldo total {dinheiro(painel.saldo)}</p>
+          <p className={`mt-2 text-right text-sm font-bold ${classeSaldo(painel.saldo)}`}>Saldo total {dinheiro(painel.saldo)}</p>
         </article>
       </section>
 
@@ -220,10 +258,10 @@ export function DashboardFinanceiro({ slug, painel, periodo, onPeriodo, vazio, p
             </ResponsiveContainer>
         </div>
         <div className="grid grid-cols-2 gap-2 text-xs sm:grid-cols-4">
-          <p>Saldo atual<br /><strong>{dinheiro(painel.fluxo.saldo_atual)}</strong></p>
+          <p>Saldo atual<br /><strong className={classeSaldo(painel.fluxo.saldo_atual)}>{dinheiro(painel.fluxo.saldo_atual)}</strong></p>
           <p>Recebimentos<br /><strong className="text-emerald-700">{dinheiro(painel.fluxo.recebimentos)}</strong></p>
           <p>Pagamentos<br /><strong className="text-rose-700">{dinheiro(painel.fluxo.pagamentos)}</strong></p>
-          <p>Saldo projetado<br /><strong>{dinheiro(painel.fluxo.saldo_projetado)}</strong></p>
+          <p>Saldo projetado<br /><strong className={classeSaldo(painel.fluxo.saldo_projetado)}>{dinheiro(painel.fluxo.saldo_projetado)}</strong></p>
         </div>
       </article>
 

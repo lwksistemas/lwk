@@ -61,8 +61,11 @@ def _competencia(valor, campo: str) -> date:
 
 
 def _cartao_cobranca(cartao: Cartao) -> Cartao:
-    if cartao.limite_modo == Cartao.COMPARTILHADO and cartao.principal_id:
-        return cartao.principal
+    if cartao.principal_id:
+        try:
+            return cartao.principal or cartao
+        except Cartao.DoesNotExist:
+            return cartao
     return cartao
 
 
@@ -108,16 +111,32 @@ def _fatura_editavel(fatura: FaturaCartao):
         raise CompraProtegida({"detail": "Esta fatura já foi fechada ou paga e não recebe compra automática."})
 
 
+def _competencia_aberta(cartao: Cartao, competencia: date) -> date:
+    """Compra antiga entra na próxima fatura ainda aberta. A fatura fechada permanece intacta."""
+    atual = competencia
+    cobranca = _cartao_cobranca(cartao)
+    for _ in range(24):
+        fatura = FaturaCartao.objects.filter(cartao=cobranca, competencia=atual).first()
+        if fatura is None or fatura.situacao == FaturaCartao.ABERTA:
+            return atual
+        atual = _somar_mes(atual)
+    raise CompraProtegida({"detail": "Não há fatura aberta para registrar esta compra."})
+
+
 def sugerir(cartao: Cartao, data_compra: date) -> dict:
     cobranca = _cartao_cobranca(cartao)
     ciclo = ciclo_aberto(data_compra, cobranca.dia_fechamento, cobranca.dia_vencimento)
     competencia = date(ciclo["vencimento"].year, ciclo["vencimento"].month, 1)
+    aberta = _competencia_aberta(cartao, competencia)
+    ciclo_aberto_fatura = _ciclo_da_competencia(aberta, cobranca.dia_fechamento, cobranca.dia_vencimento)
     return {
-        "competencia": competencia.isoformat(),
-        "fatura": ciclo["fatura"],
-        "fechamento": ciclo["fechamento"].isoformat(),
-        "vencimento": ciclo["vencimento"].isoformat(),
+        "competencia": aberta.isoformat(),
+        "fatura": ciclo_aberto_fatura["fatura"],
+        "fechamento": ciclo_aberto_fatura["fechamento"].isoformat(),
+        "vencimento": ciclo_aberto_fatura["vencimento"].isoformat(),
         "melhor_dia": ciclo["melhor_dia"].isoformat(),
+        "lancamento_atrasado": aberta != competencia,
+        "competencia_original": competencia.isoformat(),
     }
 
 
@@ -140,17 +159,41 @@ def _utilizado_cartao(cartao: Cartao) -> Decimal:
 
 def limites_projetados(cartao: Cartao, valor: Decimal) -> dict:
     grupo = _grupo(cartao)
-    limite = dinheiro(cartao.sublimite) if cartao.sublimite is not None else (
-        dinheiro(grupo.limite) if cartao.limite_modo == Cartao.COMPARTILHADO else dinheiro(cartao.limite)
-    )
-    usado = _utilizado_cartao(cartao) if cartao.sublimite is not None else _utilizado_grupo(cartao)
+    if cartao.limite_modo == Cartao.COMPARTILHADO and cartao.principal_id:
+        limite_grupo = dinheiro(grupo.limite)
+        usado_grupo = _utilizado_grupo(cartao)
+        disponivel_grupo = limite_grupo - usado_grupo
+        if cartao.sublimite is not None:
+            sublimite = dinheiro(cartao.sublimite)
+            usado_cartao = _utilizado_cartao(cartao)
+            disponivel_sub = sublimite - usado_cartao
+            disponivel = min(disponivel_grupo, disponivel_sub)
+            return {
+                "limite_total": f"{limite_grupo:f}",
+                "limite_utilizado": f"{usado_grupo:f}",
+                "limite_disponivel": f"{disponivel_grupo:f}",
+                "limite_apos": f"{(disponivel - valor):f}",
+                "sublimite": True,
+                "sublimite_total": f"{sublimite:f}",
+                "sublimite_utilizado": f"{usado_cartao:f}",
+                "sublimite_disponivel": f"{disponivel_sub:f}",
+            }
+        return {
+            "limite_total": f"{limite_grupo:f}",
+            "limite_utilizado": f"{usado_grupo:f}",
+            "limite_disponivel": f"{disponivel_grupo:f}",
+            "limite_apos": f"{(disponivel_grupo - valor):f}",
+            "sublimite": False,
+        }
+    limite = dinheiro(cartao.limite)
+    usado = _utilizado_cartao(cartao)
     disponivel = limite - usado
     return {
         "limite_total": f"{limite:f}",
         "limite_utilizado": f"{usado:f}",
         "limite_disponivel": f"{disponivel:f}",
         "limite_apos": f"{(disponivel - valor):f}",
-        "sublimite": cartao.sublimite is not None,
+        "sublimite": False,
     }
 
 
@@ -220,6 +263,8 @@ def _ler(dados: dict, hoje: date) -> dict:
         competencia = data_compra.replace(day=1)
     if primeira is None:
         primeira = date.fromisoformat(sugerir(cartao, data_compra)["competencia"])
+    else:
+        primeira = _competencia_aberta(cartao, primeira)
     return {
         "cartao": cartao,
         "descricao": descricao,
@@ -262,11 +307,13 @@ def previa(dados: dict, hoje: date) -> dict:
         })
         competencia = _somar_mes(competencia)
         fatura_comp = _somar_mes(fatura_comp)
+    sugestao = sugerir(limpo["cartao"], limpo["data_compra"])
     return {
-        "sugestao": sugerir(limpo["cartao"], limpo["data_compra"]),
+        "sugestao": sugestao,
         "limites": limites_projetados(limpo["cartao"], limpo["valor_total"] if limpo["tipo"] != CompraCartao.RECORRENTE or limpo["data_compra"] <= hoje else Decimal("0.00")),
         "parcelas": linhas,
         "compromete_limite": limpo["tipo"] != CompraCartao.RECORRENTE or limpo["data_compra"] <= hoje,
+        "lancamento_atrasado": bool(sugestao.get("lancamento_atrasado")),
     }
 
 
@@ -503,4 +550,9 @@ def totais_faturas(hoje: date) -> dict:
         "faturas_mes": f"{mes:f}",
         "faturas_aberto": f"{aberto:f}",
         "faturas_vencidas": f"{vencido:f}",
+        "mes_faturas": f"{hoje.month:02d}/{hoje.year}",
+        "base_faturas_mes": (
+            f"Faturas do mês {hoje.month:02d}/{hoje.year}: soma das faturas com vencimento neste mês civil. "
+            "A fatura atualmente aberta pode vencer em outro mês."
+        ),
     }

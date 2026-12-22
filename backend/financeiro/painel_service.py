@@ -272,17 +272,48 @@ def montar_painel(
             receber += falta
         if atrasado and not (item.get("tipo") == "despesa" and _divida_cartao(item, contas_tipo)):
             vencido += falta
+        horizonte_vencimentos = hoje + timedelta(days=30)
         if vencimento and not (item.get("tipo") == "despesa" and _divida_cartao(item, contas_tipo)):
-            pago = dinheiro(item.get("valor_pago"))
+            if vencimento <= horizonte_vencimentos:
+                pago = dinheiro(item.get("valor_pago"))
+                abertos.append({
+                    "id": item.get("id"),
+                    "descricao": item.get("descricao") or "",
+                    "categoria": item.get("categoria") or "",
+                    "vencimento": vencimento,
+                    "valor": falta,
+                    "tipo": item.get("tipo"),
+                    "vencido": atrasado,
+                    "situacao": "Parcial" if pago > 0 else ("Vencido" if atrasado else "Previsto"),
+                })
+    if faturas is not None:
+        cartao = Decimal("0")
+        for fatura in faturas:
+            saldo_fatura = dinheiro(fatura.get("saldo"))
+            vencimento_fatura = fatura.get("vencimento")
+            if saldo_fatura <= 0 or vencimento_fatura is None:
+                continue
+            cartao += saldo_fatura
+            if vencimento_fatura > hoje + timedelta(days=30):
+                continue
+            atrasado = vencimento_fatura < hoje
+            instituicao = fatura.get("instituicao") or ""
+            nome_cartao = fatura.get("cartao") or "Cartão"
+            tipo_cartao = "Principal" if fatura.get("principal", True) else (fatura.get("tipo_rotulo") or "Independente")
+            competencia = fatura.get("competencia") or ""
             abertos.append({
-                "id": item.get("id"),
-                "descricao": item.get("descricao") or "",
-                "categoria": item.get("categoria") or "",
-                "vencimento": vencimento,
-                "valor": falta,
-                "tipo": item.get("tipo"),
+                "id": None,
+                "fatura_id": fatura.get("id"),
+                "descricao": f"{instituicao} · {nome_cartao}".strip(" ·"),
+                "categoria": f"{tipo_cartao} · competência {competencia}".strip(" ·"),
+                "vencimento": vencimento_fatura,
+                "valor": saldo_fatura,
+                "tipo": "fatura",
                 "vencido": atrasado,
-                "situacao": "Parcial" if pago > 0 else ("Vencido" if atrasado else "Previsto"),
+                "situacao": fatura.get("situacao_rotulo") or ("Vencida" if atrasado else "Aberta"),
+                "instituicao": instituicao,
+                "cartao": nome_cartao,
+                "competencia": competencia,
             })
     abertos.sort(key=lambda linha: (not linha["vencido"], linha["vencimento"]))
 
@@ -391,6 +422,7 @@ def montar_painel(
             {**linha, "valor": num(linha["valor"]), "vencimento": linha["vencimento"].isoformat()}
             for linha in abertos[:6]
         ],
+        "vencimentos_horizonte": "Próximos 30 dias e vencidos em aberto, a partir da data de referência. Faturas do cartão entram pelo saldo em aberto, sem repetir as compras.",
         "fluxo": {
             "saldo_atual": num(saldo),
             "recebimentos": num(recebimentos),

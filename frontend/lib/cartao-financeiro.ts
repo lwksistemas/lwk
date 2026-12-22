@@ -49,12 +49,19 @@ export type CartaoFinanceiro = {
   principal_id: number | null;
   limite_modo: ModoLimite | string;
   limite_modo_rotulo?: string;
+  limite_rotulo?: string;
+  tem_vinculados?: boolean;
+  vinculo_incompativel?: boolean;
   limite?: string;
   limite_cadastrado?: string;
   sublimite?: string;
+  sublimite_utilizado?: string;
+  sublimite_disponivel?: string;
+  limite_compartilhado?: string;
   limite_utilizado?: string;
   limite_disponivel?: string;
   utilizacao?: string;
+  faturamento_proprio?: boolean;
   dia_fechamento: number;
   dia_vencimento: number;
   conta_pagamento_id: number | null;
@@ -64,6 +71,7 @@ export type CartaoFinanceiro = {
   ativo: boolean;
   situacao: string;
   fatura_atual: string;
+  fatura_rotulo?: string;
   fatura_situacao: string;
   fatura_competencia: string;
   fechamento: string;
@@ -83,10 +91,22 @@ export type ResumoCartoes = {
     faturas_mes: string;
     faturas_aberto: string;
     faturas_vencidas: string;
+    mes_faturas?: string;
+    base_faturas_mes?: string;
   };
   cartoes: CartaoFinanceiro[];
   contas: { id: number; nome: string; instituicao: string; instituicao_codigo: string }[];
-  principais: { id: number; nome: string; final: string }[];
+  principais: {
+    id: number;
+    nome: string;
+    final: string;
+    instituicao?: string;
+    instituicao_codigo?: string;
+    bandeira?: string;
+    dia_fechamento?: number;
+    dia_vencimento?: number;
+    limite?: string;
+  }[];
   titulares: { id: number; nome: string }[];
   bandeiras: { id: string; rotulo: string }[];
 };
@@ -130,7 +150,7 @@ export function formularioCartaoVazio(): FormularioCartao {
     dia_fechamento: "25",
     dia_vencimento: "5",
     conta_pagamento_id: "",
-    cor: "#EC7000",
+    cor: "#0B1F3A",
     observacoes: "",
     ativo: true,
     versao: "",

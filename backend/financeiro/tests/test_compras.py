@@ -7,7 +7,7 @@ from rest_framework.test import APIRequestFactory, force_authenticate
 
 from financeiro.cartao_service import CartaoProtegido, criar as criar_cartao, excluir, listar as listar_cartoes
 from financeiro.categoria_service import criar as criar_categoria
-from financeiro.compra_service import CompraProtegida, criar, dividir_parcelas, previa, sugerir
+from financeiro.compra_service import criar, dividir_parcelas, previa, sugerir
 from financeiro.conta_service import criar as criar_conta
 from financeiro.conta_service import listar as listar_contas
 from financeiro.lancamento_service import LancamentoProtegido, confirmar, criar as criar_lancamento, listar as listar_lancamentos
@@ -198,8 +198,10 @@ class CompraCartaoTests(TestCase):
         fatura = compra.parcelas.get().fatura
         fatura.situacao = FaturaCartao.FECHADA
         fatura.save(update_fields=["situacao"])
-        with self.assertRaises(CompraProtegida):
-            self.compra(descricao="Outra", chave="fechada")
+        atrasada, _ = self.compra(descricao="Outra", chave="fechada")
+        self.assertNotEqual(atrasada.parcelas.get().fatura_id, fatura.id)
+        self.assertEqual(fatura.parcelas.count(), 1)
+        self.assertEqual(fatura.situacao, FaturaCartao.FECHADA)
 
     def test_recorrente_futura_nao_compromete_limite(self):
         compra, _ = self.compra(

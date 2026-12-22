@@ -365,6 +365,21 @@ class GeracaoRecorrencia(LojaIsolationMixin, models.Model):
         ordering = ["-iniciado_em", "-id"]
 
 
+class GeracaoFechamento(LojaIsolationMixin, models.Model):
+    """Resultado de uma execução do fechamento automático de faturas. Não altera fatura fechada."""
+
+    iniciado_em = models.DateTimeField()
+    concluido_em = models.DateTimeField(auto_now_add=True)
+    situacao = models.CharField(max_length=20)
+    fechadas = models.PositiveIntegerField(default=0)
+    detalhe = models.TextField(blank=True, default="")
+    objects = LojaIsolationManager()
+
+    class Meta:
+        db_table = "financeiro_geracao_fechamento"
+        ordering = ["-iniciado_em", "-id"]
+
+
 class AuditoriaAcesso(LojaIsolationMixin, models.Model):
     """Alteração de usuário, perfil ou permissão. Não é um lançamento."""
 

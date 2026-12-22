@@ -1,16 +1,19 @@
 """Faturas e limites do cartão. Pagamento e estorno entram na etapa seguinte."""
 from __future__ import annotations
 
+import logging
 from datetime import date
 from decimal import Decimal
 
 from django.utils import timezone
 
-from financeiro.cartao_service import BANDEIRAS, TIPOS, _grupo, _limite_exibido, _utilizado, ciclo_aberto
-from financeiro.compra_service import _cartao_cobranca, _ciclo_da_competencia, _fatura
+from financeiro.cartao_service import BANDEIRAS, TIPOS, _grupo, _limite_exibido, _tem_vinculados, _utilizado, ciclo_aberto
+from financeiro.compra_service import _cartao_cobranca, _ciclo_da_competencia, _fatura, _utilizado_cartao
 from financeiro.lancamento_service import _atomico
-from financeiro.models import AuditoriaFatura, Cartao, FaturaCartao, ParcelaCompra
+from financeiro.models import AuditoriaFatura, Cartao, FaturaCartao, GeracaoFechamento, ParcelaCompra
 from financeiro.painel_service import dinheiro
+
+logger = logging.getLogger(__name__)
 
 SITUACOES = {
     "aberta": "Aberta",
@@ -99,7 +102,14 @@ def fechar_vencidas(hoje: date, usuario_id: int | None = None) -> int:
     return fechadas
 
 
-def fechar(fatura: FaturaCartao, hoje: date, usuario_id: int | None, automatico: bool = False, confirmar: bool = False) -> bool:
+def fechar(
+    fatura: FaturaCartao,
+    hoje: date,
+    usuario_id: int | None,
+    automatico: bool = False,
+    confirmar: bool = False,
+    confirmar_antecipado: bool = False,
+) -> bool:
     if not automatico and not confirmar:
         raise FaturaProtegida({"detail": "O fechamento manual exige confirmação.", "exige_confirmacao": True})
     with _atomico():
@@ -108,12 +118,70 @@ def fechar(fatura: FaturaCartao, hoje: date, usuario_id: int | None, automatico:
             return False
         if automatico and atual.fechamento > hoje:
             return False
+        if not automatico and atual.fechamento > hoje and not confirmar_antecipado:
+            raise FaturaProtegida({
+                "detail": "O fechamento está sendo feito antes da data prevista.",
+                "exige_confirmacao": True,
+                "antecipado": True,
+            })
         antes = _foto(atual)
         atual.situacao = FaturaCartao.FECHADA
         atual.fechada_em = timezone.now()
         atual.save(update_fields=["situacao", "fechada_em", "atualizado_em"])
         _auditar(atual, "fechada_automatica" if automatico else "fechada_manual", antes, _foto(atual), usuario_id)
         return True
+
+
+def _registrar_fechamento(inicio, situacao: str, fechadas: int, detalhe: str):
+    GeracaoFechamento.objects.create(
+        iniciado_em=inicio,
+        situacao=situacao,
+        fechadas=fechadas,
+        detalhe=detalhe[:500],
+    )
+
+
+def fechar_loja(hoje: date) -> dict:
+    """Fecha as faturas vencidas desta loja e registra o resultado. Fechadas permanecem fechadas."""
+    inicio = timezone.now()
+    try:
+        fechadas = fechar_vencidas(hoje)
+    except Exception:
+        _registrar_fechamento(inicio, "falha", 0, "Falha ao fechar faturas. A próxima execução tenta de novo.")
+        logger.exception("Falha no fechamento automático de faturas")
+        raise
+    _registrar_fechamento(inicio, "ok", fechadas, "")
+    return {"situacao": "ok", "fechadas": fechadas}
+
+
+def fechar_faturas(hoje: date | None = None) -> str:
+    """Fecha no worker as faturas cuja data de fechamento já chegou no fuso America/Sao_Paulo.
+
+    Não depende de o usuário abrir o sistema. Recupera fechamentos pendentes se o worker
+    ficou indisponível, porque fecha toda fatura aberta com fechamento até a data de hoje.
+    Uma loja com falha não impede as outras.
+    """
+    from financeiro.recorrencia_service import _abrir, lojas_financeiras
+    from tenants.middleware import set_current_loja_id, set_current_tenant_db
+
+    dia = hoje or timezone.localdate()
+    falhou = False
+    for loja in lojas_financeiras():
+        try:
+            if not _abrir(loja):
+                falhou = True
+                logger.error("Loja financeira %s sem banco acessível para o fechamento de faturas", loja.id)
+                continue
+            fechar_loja(dia)
+        except Exception:
+            falhou = True
+            logger.exception("Fechamento de faturas da loja %s", loja.id)
+        finally:
+            set_current_loja_id(None)
+            set_current_tenant_db("default")
+    if falhou:
+        raise RuntimeError("O fechamento automático ficou incompleto.")
+    return "ok"
 
 
 def atualizar_abertas_do_cartao(cartao: Cartao):
@@ -138,7 +206,11 @@ def _limites(cartao: Cartao, ver_limites: bool) -> dict:
         "limite_disponivel": f"{(limite - usado):f}",
         "limite_modo": cartao.limite_modo,
         "limite_modo_rotulo": "Compartilhado" if cartao.limite_modo == Cartao.COMPARTILHADO else "Individual",
+        "limite_rotulo": "Limite do grupo" if _tem_vinculados(cartao) else ("Limite compartilhado" if cartao.limite_modo == Cartao.COMPARTILHADO else "Limite individual"),
         "sublimite": f"{dinheiro(cartao.sublimite):f}" if cartao.sublimite is not None else "",
+        "sublimite_disponivel": f"{(dinheiro(cartao.sublimite) - _utilizado_cartao(cartao)):f}" if cartao.sublimite is not None else "",
+        "consolidada": _tem_vinculados(cartao),
+        "obrigacao_rotulo": "Obrigação consolidada" if _tem_vinculados(cartao) else "Obrigação",
     }
 
 
@@ -183,9 +255,73 @@ def apresentar(fatura: FaturaCartao, hoje: date, ver_limites: bool = True) -> di
     return corpo
 
 
+def _periodo_faturas(hoje: date, params) -> tuple[date, date]:
+    competencia = _competencia(params.get("competencia"))
+    if competencia:
+        if competencia.month == 12:
+            fim = date(competencia.year + 1, 1, 1)
+        else:
+            fim = date(competencia.year, competencia.month + 1, 1)
+        from datetime import timedelta
+        return competencia, fim - timedelta(days=1)
+    inicio = hoje.replace(day=1)
+    if hoje.month == 12:
+        fim = date(hoje.year, 12, 31)
+    else:
+        from datetime import timedelta
+        fim = date(hoje.year, hoje.month + 1, 1) - timedelta(days=1)
+    return inicio, fim
+
+
+def _indicadores(hoje: date, params) -> dict:
+    inicio, fim = _periodo_faturas(hoje, params)
+    vistos = set()
+    mes = aberto = fechado = vencido = pago = total_aberto = Decimal("0.00")
+    qtd = {"mes": 0, "abertas": 0, "fechadas": 0, "vencidas": 0}
+    for fatura in FaturaCartao.objects.select_related("cartao").all():
+        if fatura.id in vistos:
+            continue
+        vistos.add(fatura.id)
+        saldo = _saldo(fatura)
+        situacao = situacao_exibida(fatura, hoje)
+        if inicio <= fatura.vencimento <= fim:
+            mes += saldo
+            qtd["mes"] += 1
+            pago += dinheiro(fatura.valor_pago)
+        if situacao == "aberta":
+            aberto += saldo
+            qtd["abertas"] += 1
+        if situacao in {"fechada", "parcial"}:
+            fechado += saldo
+            qtd["fechadas"] += 1
+        if situacao == "vencida":
+            vencido += saldo
+            qtd["vencidas"] += 1
+        total_aberto += saldo
+    return {
+        "faturas_mes": f"{mes:f}",
+        "faturas_abertas": f"{aberto:f}",
+        "faturas_fechadas": f"{fechado:f}",
+        "faturas_vencidas": f"{vencido:f}",
+        "pago_periodo": f"{pago:f}",
+        "total_aberto": f"{total_aberto:f}",
+        "quantidade_mes": qtd["mes"],
+        "quantidade_abertas": qtd["abertas"],
+        "quantidade_fechadas": qtd["fechadas"],
+        "quantidade_vencidas": qtd["vencidas"],
+        "mes_referencia": f"{inicio.month:02d}/{inicio.year}",
+        "base_periodo": (
+            f"Faturas do mês {inicio.month:02d}/{inicio.year}: vencimento neste mês civil"
+            + (" ou na competência selecionada." if params.get("competencia") else ".")
+            + " A fatura atualmente aberta pode vencer em outro mês."
+        ),
+        "base_obrigacoes": "Abertas, fechadas, vencidas e total em aberto consideram todas as obrigações, sem repetir a mesma fatura.",
+    }
+
+
 def listar(hoje: date, params, ver_limites: bool = True) -> dict:
     fechar_vencidas(hoje)
-    for cartao in Cartao.objects.filter(ativo=True, tipo=Cartao.PRINCIPAL):
+    for cartao in Cartao.objects.filter(ativo=True, principal_id__isnull=True):
         garantir_fatura_atual(cartao, hoje)
     cartao_id = str(params.get("cartao_id") or "")
     titular = str(params.get("titular_usuario_id") or params.get("titular") or "")
@@ -206,6 +342,7 @@ def listar(hoje: date, params, ver_limites: bool = True) -> dict:
     if competencia:
         faturas = faturas.filter(competencia=competencia)
     linhas = [apresentar(item, hoje, ver_limites) for item in faturas]
+    indicadores = _indicadores(hoje, params)
     cartoes = [
         {
             "id": item.id,
@@ -225,7 +362,7 @@ def listar(hoje: date, params, ver_limites: bool = True) -> dict:
             continue
         vistos.add(chave)
         titulares.append({"id": item.titular_usuario_id or item.titular, "nome": item.titular})
-    return {"faturas": linhas, "cartoes": cartoes, "titulares": titulares}
+    return {"faturas": linhas, "cartoes": cartoes, "titulares": titulares, "indicadores": indicadores}
 
 
 def detalhar(fatura: FaturaCartao, hoje: date, ver_limites: bool = True) -> dict:
@@ -270,11 +407,20 @@ def faturas_fluxo(hoje: date) -> list[dict]:
         saldo = _saldo(fatura)
         if saldo <= 0:
             continue
+        situacao = situacao_exibida(fatura, hoje)
         linhas.append({
             "id": fatura.id,
             "vencimento": fatura.vencimento,
             "saldo": saldo,
-            "situacao": situacao_exibida(fatura, hoje),
+            "situacao": situacao,
+            "situacao_rotulo": SITUACOES.get(situacao, situacao),
+            "instituicao": fatura.cartao.instituicao,
+            "cartao": fatura.cartao.nome,
+            "tipo": fatura.cartao.tipo,
+            "tipo_rotulo": TIPOS.get(fatura.cartao.tipo, fatura.cartao.tipo),
+            "final": fatura.cartao.final,
+            "competencia": f"{fatura.competencia.month:02d}/{fatura.competencia.year}",
+            "principal": fatura.cartao.principal_id is None,
         })
     return linhas
 

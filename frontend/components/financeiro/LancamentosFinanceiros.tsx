@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useSearchParams } from "next/navigation";
 import {
-  ArrowLeftRight, Ban, Check, Copy, Eye, Paperclip, Pencil, Repeat, Search, ShoppingCart, Undo2, Wallet,
+  ArrowLeftRight, Ban, Check, Copy, Eye, Info, Paperclip, Pencil, Repeat, Search, ShoppingCart, Undo2, Wallet,
 } from "lucide-react";
 import apiClient from "@/lib/api-client";
 import { formatarDataHoraFinanceira, hojeNoFuso } from "@/lib/financeiro-hora";
@@ -418,16 +418,19 @@ export function LancamentosFinanceiros({ perfil, demonstracao, onAtualizado, rec
       {recorte && resumo.obrigacoes && (
         <section className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
           {[
-            ["A vencer", resumo.obrigacoes.a_vencer, resumo.obrigacoes.base_aberto],
-            ["Vence hoje", resumo.obrigacoes.vence_hoje, resumo.obrigacoes.base_aberto],
-            ["Vencido", resumo.obrigacoes.vencido, resumo.obrigacoes.base_aberto],
-            ["Parcial", resumo.obrigacoes.parcial, "Saldo ainda em aberto, sem o recorte do período."],
-            [recorte === "pagar" ? "Pago no período" : "Recebido no período", resumo.obrigacoes.realizado_periodo, resumo.obrigacoes.base_realizado],
-          ].map(([titulo, valor, base]) => (
+            ["A vencer", resumo.obrigacoes.a_vencer, "Em aberto", resumo.obrigacoes.base_aberto],
+            ["Vence hoje", resumo.obrigacoes.vence_hoje, "Em aberto", resumo.obrigacoes.base_aberto],
+            ["Vencido", resumo.obrigacoes.vencido, "Em aberto", resumo.obrigacoes.base_aberto],
+            ["Parcial", resumo.obrigacoes.parcial, "Em aberto", "Saldo ainda em aberto, sem o recorte do período."],
+            [recorte === "pagar" ? "Pago no período" : "Recebido no período", resumo.obrigacoes.realizado_periodo, "No período", resumo.obrigacoes.base_realizado],
+          ].map(([titulo, valor, curto, base]) => (
             <article key={titulo} className="rounded-2xl border border-slate-200 bg-white p-3">
-              <p className="text-xs font-semibold text-slate-500">{titulo}</p>
+              <p className="flex items-center gap-1 text-xs font-semibold text-slate-500">
+                {titulo}
+                <span title={base} aria-label={base} className="inline-flex text-slate-400"><Info className="h-3.5 w-3.5" /></span>
+              </p>
               <p className="text-lg font-bold">{dinheiro(valor)}</p>
-              <p className="text-[10px] text-slate-400">{base}</p>
+              <p className="text-[10px] text-slate-400">{curto}</p>
             </article>
           ))}
         </section>

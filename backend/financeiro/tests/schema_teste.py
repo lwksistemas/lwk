@@ -7,12 +7,12 @@ def garantir_schema_financeiro():
 
     from financeiro.models import (
         AuditoriaAcesso, AuditoriaCartao, AuditoriaCategoria, AuditoriaCompra, AuditoriaConta, AuditoriaFatura, AuditoriaLancamento, AuditoriaSerie, Aviso, AvisoPreferencia, Baixa,
-        Cartao, Categoria, CompraCartao, CompraRecorrente, Comprovante, Conta, Estorno, FaturaCartao, GeracaoRecorrencia, Lancamento, ParcelaCompra, PermissaoUsuario, Serie,
+        Cartao, Categoria, CompraCartao, CompraRecorrente, Comprovante, Conta, Estorno, FaturaCartao, GeracaoFechamento, GeracaoRecorrencia, Lancamento, ParcelaCompra, PermissaoUsuario, Serie,
     )
 
     modelos = (
         Conta, Cartao, Categoria, Serie, Lancamento, FaturaCartao, CompraRecorrente, CompraCartao, ParcelaCompra, AuditoriaConta, AuditoriaCartao, AuditoriaCompra, AuditoriaFatura, AuditoriaCategoria, Estorno, AuditoriaLancamento,
-        Baixa, Comprovante, AvisoPreferencia, Aviso, PermissaoUsuario, AuditoriaSerie, AuditoriaAcesso, GeracaoRecorrencia,
+        Baixa, Comprovante, AvisoPreferencia, Aviso, PermissaoUsuario, AuditoriaSerie, AuditoriaAcesso, GeracaoFechamento, GeracaoRecorrencia,
     )
     existentes = set(connection.introspection.table_names())
     with connection.constraint_checks_disabled():

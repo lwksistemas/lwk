@@ -30,3 +30,22 @@ class Command(BaseCommand):
             agenda.save(update_fields=["func", "schedule_type", "repeats"])
         acao = "criada" if criada else "atualizada"
         self.stdout.write(self.style.SUCCESS(f"Agenda financeiro_recorrencias {acao}. Próxima execução às 03:20."))
+        fecha = agora.replace(hour=3, minute=25, second=0, microsecond=0)
+        if fecha <= agora:
+            fecha += timedelta(days=1)
+        agenda_fatura, criada_fatura = Schedule.objects.get_or_create(
+            name="financeiro_faturas",
+            defaults={
+                "func": "financeiro.fatura_service.fechar_faturas",
+                "schedule_type": Schedule.DAILY,
+                "repeats": -1,
+                "next_run": fecha,
+            },
+        )
+        if not criada_fatura:
+            agenda_fatura.func = "financeiro.fatura_service.fechar_faturas"
+            agenda_fatura.schedule_type = Schedule.DAILY
+            agenda_fatura.repeats = -1
+            agenda_fatura.save(update_fields=["func", "schedule_type", "repeats"])
+        acao_fatura = "criada" if criada_fatura else "atualizada"
+        self.stdout.write(self.style.SUCCESS(f"Agenda financeiro_faturas {acao_fatura}. Próxima execução às 03:25."))

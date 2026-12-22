@@ -6,6 +6,7 @@ import { JanelaFinanceira } from "./JanelaFinanceira";
 import { ItemMenu, MenuFlutuante } from "./MenuFlutuante";
 import apiClient from "@/lib/api-client";
 import { dinheiro } from "@/lib/financeiro-tipos";
+import { classeSaldo } from "@/lib/saldo-financeiro";
 import {
   type ContaFinanceira,
   type ExtratoConta,
@@ -191,7 +192,7 @@ export function ContasFinanceiras({ perfil, demonstracao }: { perfil: string; de
             <span className="rounded-xl bg-white p-2 text-emerald-600"><Wallet className="h-5 w-5" /></span>
             <div>
               <p className="text-sm text-emerald-900">Saldo disponível</p>
-              <p className="text-2xl font-bold text-emerald-950">{dinheiro(resumo.saldo_disponivel)}</p>
+              <p className={`text-2xl font-bold ${classeSaldo(resumo.saldo_disponivel)}`}>{dinheiro(resumo.saldo_disponivel)}</p>
             </div>
           </div>
         </article>
@@ -218,7 +219,7 @@ export function ContasFinanceiras({ perfil, demonstracao }: { perfil: string; de
             <span className="rounded-xl bg-white p-2 text-slate-700"><Layers className="h-5 w-5" /></span>
             <div>
               <p className="text-sm text-slate-700">Patrimônio financeiro</p>
-              <p className="text-2xl font-bold text-slate-950">{dinheiro(resumo.patrimonio)}</p>
+              <p className={`text-2xl font-bold ${classeSaldo(resumo.patrimonio)}`}>{dinheiro(resumo.patrimonio)}</p>
               <p className="text-xs text-slate-500">Soma das contas, inclusive investimentos e inativas, sem repetir valores.</p>
             </div>
           </div>
@@ -305,7 +306,7 @@ export function ContasFinanceiras({ perfil, demonstracao }: { perfil: string; de
                   </div>
                   <MenuConta conta={conta} aberto={menu === conta.id} onAbrir={() => setMenu(menu === conta.id ? null : conta.id)} onFechar={() => setMenu(null)} onDetalhe={() => abrirDetalhe(conta)} onEditar={() => abrirEdicao(conta)} onExtrato={() => { setExtratoInicio(""); setExtratoFim(""); void abrirExtrato(conta, "", ""); }} onSituacao={() => { setMenu(null); setConfirmar({ conta, acao: "situacao" }); }} onExcluir={() => { setMenu(null); setConfirmar({ conta, acao: "excluir" }); }} />
                 </div>
-                <p className="mt-3 text-2xl font-bold">{dinheiro(conta.saldo_atual)}</p>
+                <p className={`mt-3 text-2xl font-bold ${classeSaldo(conta.saldo_atual)}`}>{dinheiro(conta.saldo_atual)}</p>
                 <p className="text-xs text-slate-500">{conta.ativa ? "Ativa" : "Inativa — saldo preservado no patrimônio"}{conta.titular ? ` · ${conta.titular}` : ""}</p>
               </article>
             ))}
@@ -319,7 +320,7 @@ export function ContasFinanceiras({ perfil, demonstracao }: { perfil: string; de
                   <p className="truncate font-medium">{conta.nome}</p>
                   <p className="truncate text-xs text-slate-500">{conta.tipo_rotulo}{conta.titular ? ` · ${conta.titular}` : ""} · {conta.ativa ? "Ativa" : "Inativa"}</p>
                 </div>
-                <p className="font-semibold">{dinheiro(conta.saldo_atual)}</p>
+                <p className={`font-semibold ${classeSaldo(conta.saldo_atual)}`}>{dinheiro(conta.saldo_atual)}</p>
                 <MenuConta conta={conta} aberto={menu === conta.id} onAbrir={() => setMenu(menu === conta.id ? null : conta.id)} onFechar={() => setMenu(null)} onDetalhe={() => abrirDetalhe(conta)} onEditar={() => abrirEdicao(conta)} onExtrato={() => { setExtratoInicio(""); setExtratoFim(""); void abrirExtrato(conta, "", ""); }} onSituacao={() => { setMenu(null); setConfirmar({ conta, acao: "situacao" }); }} onExcluir={() => { setMenu(null); setConfirmar({ conta, acao: "excluir" }); }} />
               </li>
             ))}
@@ -353,13 +354,13 @@ export function ContasFinanceiras({ perfil, demonstracao }: { perfil: string; de
               ["Número", detalhe.numero || "—"],
               ["Saldo inicial", dinheiro(detalhe.saldo_inicial)],
               ["Data de referência", dataBr(detalhe.data_saldo)],
-              ["Saldo atual", dinheiro(detalhe.saldo_atual)],
+              ["Saldo atual", detalhe.saldo_atual],
               ["Situação", detalhe.ativa ? "Ativa" : "Inativa"],
               ["No saldo disponível", detalhe.no_disponivel ? "Sim" : "Não"],
             ].map(([rotulo, valor]) => (
               <div key={rotulo}>
                 <dt className="text-slate-500">{rotulo}</dt>
-                <dd className="font-medium">{valor}</dd>
+                <dd className={`font-medium ${rotulo === "Saldo atual" ? classeSaldo(String(valor)) : ""}`}>{rotulo === "Saldo atual" ? dinheiro(String(valor)) : valor}</dd>
               </div>
             ))}
           </dl>

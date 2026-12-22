@@ -2,6 +2,7 @@ from datetime import date, datetime
 from io import BytesIO
 
 from django.http import FileResponse
+from django.utils import timezone
 from rest_framework import status
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
@@ -1119,7 +1120,7 @@ class FaturasView(APIView):
             return erro
         from financeiro.fatura_service import listar
 
-        return _tratar_fatura(lambda: Response(listar(date.today(), request.query_params, pode(request.user, loja, "ver_limites"))))
+        return _tratar_fatura(lambda: Response(listar(timezone.localdate(), request.query_params, pode(request.user, loja, "ver_limites"))))
 
 
 class FaturaView(GetObjectMixin, APIView):
@@ -1140,7 +1141,7 @@ class FaturaView(GetObjectMixin, APIView):
         fatura, bloqueio = self.object_or_404(pk)
         if bloqueio is not None:
             return bloqueio
-        return _tratar_fatura(lambda: Response(detalhar(fatura, date.today(), pode(request.user, loja, "ver_limites"))))
+        return _tratar_fatura(lambda: Response(detalhar(fatura, timezone.localdate(), pode(request.user, loja, "ver_limites"))))
 
 
 class FaturaFecharView(GetObjectMixin, APIView):
@@ -1163,8 +1164,13 @@ class FaturaFecharView(GetObjectMixin, APIView):
             return bloqueio
 
         def gravar():
-            fechar(fatura, date.today(), request.user.id, automatico=False, confirmar=bool(request.data.get("confirmar")))
+            hoje = timezone.localdate()
+            fechar(
+                fatura, hoje, request.user.id, automatico=False,
+                confirmar=bool(request.data.get("confirmar")),
+                confirmar_antecipado=bool(request.data.get("confirmar_antecipado")),
+            )
             fatura.refresh_from_db()
-            return Response(detalhar(fatura, date.today()))
+            return Response(detalhar(fatura, hoje))
 
         return _tratar_fatura(gravar)

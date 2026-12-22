@@ -9,7 +9,7 @@ from decimal import Decimal, InvalidOperation
 from django.contrib.auth.models import User
 
 from financeiro.instituicoes import POR_CODIGO
-from financeiro.models import AuditoriaCartao, Cartao, Conta
+from financeiro.models import AuditoriaCartao, Cartao, CompraRecorrente, Conta, FaturaCartao, ParcelaCompra
 from financeiro.painel_service import dinheiro
 
 BANDEIRAS = dict(Cartao.BANDEIRAS)
@@ -89,13 +89,47 @@ def ciclo_aberto(hoje: date, dia_fechamento: int, dia_vencimento: int) -> dict:
 def _utilizado(cartao: Cartao) -> Decimal:
     from financeiro.compra_service import _utilizado_cartao, _utilizado_grupo
 
+    if cartao.limite_modo == Cartao.COMPARTILHADO and cartao.principal_id:
+        return _utilizado_grupo(cartao)
     if cartao.sublimite is not None:
         return _utilizado_cartao(cartao)
     return _utilizado_grupo(cartao)
 
 
+def _tem_historico(cartao: Cartao) -> bool:
+    if cartao.vinculados.exists() or cartao.compras.exists():
+        return True
+    if CompraRecorrente.objects.filter(cartao=cartao).exists():
+        return True
+    if ParcelaCompra.objects.filter(compra__cartao=cartao).exists():
+        return True
+    faturas = FaturaCartao.objects.filter(cartao=cartao)
+    if faturas.filter(parcelas__isnull=False).exists():
+        return True
+    if faturas.exclude(valor_pago=0).exists():
+        return True
+    if faturas.exclude(situacao=FaturaCartao.ABERTA).exists():
+        return True
+    return False
+
+
 def _movimentos(cartao: Cartao) -> int:
-    return cartao.vinculados.count() + cartao.compras.count()
+    return int(_tem_historico(cartao))
+
+
+def _mesma_instituicao(codigo: str, nome: str, principal: Cartao) -> bool:
+    if codigo and principal.instituicao_codigo and codigo != "outros" and principal.instituicao_codigo != "outros":
+        return codigo == principal.instituicao_codigo
+    return (nome or "").strip().lower() == (principal.instituicao or "").strip().lower()
+
+
+def _ler_final(valor) -> str:
+    if isinstance(valor, bool) or isinstance(valor, (int, float)):
+        raise CartaoInvalido({"final": "Informe os quatro dígitos como texto, inclusive zeros à esquerda."})
+    texto = str(valor or "").strip()
+    if not re.fullmatch(r"\d{4}", texto):
+        raise CartaoInvalido({"final": "Informe exatamente quatro dígitos numéricos."})
+    return texto
 
 
 def _foto(cartao: Cartao) -> dict:
@@ -125,7 +159,7 @@ def _registrar(cartao: Cartao | None, nome: str, acao: str, antes: dict, depois:
     )
 
 
-def ler_cartao(dados: dict) -> dict:
+def ler_cartao(dados: dict, cartao_atual: Cartao | None = None) -> dict:
     erros = {}
     for campo in ("numero", "numero_completo", "cvv", "cvc", "senha", "password"):
         if dados.get(campo) not in (None, ""):
@@ -160,9 +194,11 @@ def ler_cartao(dados: dict) -> dict:
                 titular = usuario.get_full_name() or usuario.username
     if not titular:
         erros["titular"] = "Informe o titular ou escolha um usuário da loja."
-    final = re.sub(r"\D", "", str(dados.get("final") or dados.get("ultimos_digitos") or ""))
-    if len(final) != 4:
-        erros["final"] = "Informe somente os quatro últimos dígitos."
+    try:
+        final = _ler_final(dados.get("final") if dados.get("final") not in (None, "") else dados.get("ultimos_digitos"))
+    except CartaoInvalido as exc:
+        erros.update(exc.erros)
+        final = ""
     tipo = _texto(dados.get("tipo"), 20) or Cartao.PRINCIPAL
     if tipo not in TIPOS:
         erros["tipo"] = "Escolha principal, adicional ou virtual."
@@ -170,12 +206,31 @@ def ler_cartao(dados: dict) -> dict:
     principal_id = dados.get("principal_id") or dados.get("cartao_principal_id")
     if tipo == Cartao.PRINCIPAL:
         principal_id = None
-    elif not principal_id:
-        erros["principal_id"] = "Vincule o cartão adicional ou virtual a um principal ativo."
-    else:
-        principal = Cartao.objects.filter(pk=principal_id, tipo=Cartao.PRINCIPAL, ativo=True).first()
-        if principal is None:
-            erros["principal_id"] = "Vincule o cartão adicional ou virtual a um principal ativo."
+    elif tipo == Cartao.ADICIONAL and not principal_id:
+        erros["principal_id"] = "Vincule o cartão adicional a um principal ativo da mesma instituição."
+    elif principal_id:
+        try:
+            principal_id = int(principal_id)
+        except (TypeError, ValueError):
+            erros["principal_id"] = "Escolha um cartão principal válido."
+            principal_id = None
+        else:
+            if cartao_atual is not None and principal_id == cartao_atual.id:
+                erros["principal_id"] = "O cartão não pode ser vinculado a si mesmo."
+            else:
+                principal = Cartao.objects.filter(pk=principal_id, tipo=Cartao.PRINCIPAL, ativo=True).first()
+                if principal is None:
+                    erros["principal_id"] = "Vincule o cartão a um principal ativo desta loja."
+                elif principal.principal_id:
+                    erros["principal_id"] = "O vínculo não pode ser circular."
+                elif cartao_atual is not None and principal.loja_id != cartao_atual.loja_id:
+                    erros["principal_id"] = "O cartão principal precisa pertencer à mesma loja."
+                elif not _mesma_instituicao(codigo, instituicao, principal):
+                    erros["principal_id"] = "O cartão vinculado precisa ser da mesma instituição do principal."
+                elif bandeira != principal.bandeira:
+                    erros["bandeira"] = "A bandeira do cartão vinculado precisa ser a mesma do principal."
+    elif tipo == Cartao.VIRTUAL:
+        principal = None
     limite_modo = _texto(dados.get("limite_modo"), 20) or Cartao.INDIVIDUAL
     if tipo == Cartao.PRINCIPAL:
         limite_modo = Cartao.INDIVIDUAL
@@ -187,7 +242,7 @@ def ler_cartao(dados: dict) -> dict:
         erros.update(exc.erros)
         limite = Decimal("0.00")
     sublimite = None
-    if dados.get("sublimite") not in (None, ""):
+    if limite_modo == Cartao.COMPARTILHADO and dados.get("sublimite") not in (None, ""):
         try:
             sublimite = _decimal(dados.get("sublimite"), "sublimite")
         except CartaoInvalido as exc:
@@ -197,16 +252,20 @@ def ler_cartao(dados: dict) -> dict:
             erros["limite_modo"] = "O limite compartilhado exige um cartão principal."
         else:
             limite = dinheiro(principal.limite)
-    try:
-        fechamento = _dia(dados.get("dia_fechamento"), "dia_fechamento")
-    except CartaoInvalido as exc:
-        erros.update(exc.erros)
-        fechamento = 1
-    try:
-        vencimento = _dia(dados.get("dia_vencimento"), "dia_vencimento")
-    except CartaoInvalido as exc:
-        erros.update(exc.erros)
-        vencimento = 1
+    if principal is not None:
+        fechamento = principal.dia_fechamento
+        vencimento = principal.dia_vencimento
+    else:
+        try:
+            fechamento = _dia(dados.get("dia_fechamento"), "dia_fechamento")
+        except CartaoInvalido as exc:
+            erros.update(exc.erros)
+            fechamento = 1
+        try:
+            vencimento = _dia(dados.get("dia_vencimento"), "dia_vencimento")
+        except CartaoInvalido as exc:
+            erros.update(exc.erros)
+            vencimento = 1
     conta = None
     conta_id = dados.get("conta_pagamento_id") or dados.get("conta_id")
     if conta_id not in (None, ""):
@@ -242,27 +301,79 @@ def ler_cartao(dados: dict) -> dict:
 
 def _grupo(cartao: Cartao) -> Cartao:
     if cartao.limite_modo == Cartao.COMPARTILHADO and cartao.principal_id:
-        return cartao.principal
+        try:
+            return cartao.principal or cartao
+        except Cartao.DoesNotExist:
+            return cartao
     return cartao
 
 
 def _limite_exibido(cartao: Cartao) -> Decimal:
-    if cartao.sublimite is not None:
-        return dinheiro(cartao.sublimite)
     if cartao.limite_modo == Cartao.COMPARTILHADO and cartao.principal_id:
-        return dinheiro(cartao.principal.limite)
+        try:
+            if cartao.principal_id and cartao.principal:
+                return dinheiro(cartao.principal.limite)
+        except Cartao.DoesNotExist:
+            return dinheiro(cartao.limite)
     return dinheiro(cartao.limite)
+
+
+def _cobranca_segura(cartao: Cartao) -> Cartao:
+    if not cartao.principal_id:
+        return cartao
+    try:
+        return cartao.principal or cartao
+    except Cartao.DoesNotExist:
+        return cartao
+
+
+def _tem_vinculados(cartao: Cartao) -> bool:
+    return cartao.vinculados.exists()
+
+
+def rotulo_limite(cartao: Cartao) -> str:
+    if cartao.principal_id:
+        return "Limite compartilhado" if cartao.limite_modo == Cartao.COMPARTILHADO else "Limite individual"
+    if _tem_vinculados(cartao):
+        return "Limite do grupo"
+    return "Limite individual"
+
+
+def rotulo_fatura(cartao: Cartao) -> str:
+    if cartao.principal_id:
+        return "Compras na fatura atual"
+    if _tem_vinculados(cartao):
+        return "Fatura consolidada"
+    return "Fatura atual"
+
+
+def vinculo_incompativel(cartao: Cartao) -> bool:
+    if not cartao.principal_id:
+        return False
+    try:
+        principal = cartao.principal
+    except Cartao.DoesNotExist:
+        return True
+    if principal is None:
+        return True
+    if not _mesma_instituicao(cartao.instituicao_codigo, cartao.instituicao, principal):
+        return True
+    return cartao.bandeira != principal.bandeira
 
 
 def apresentar(cartao: Cartao, hoje: date, ver_limites: bool = True) -> dict:
     from financeiro.compra_service import fatura_atual_valor
     from financeiro.fatura_service import garantir_fatura_atual, situacao_exibida, SITUACOES
 
-    ciclo = ciclo_aberto(hoje, cartao.dia_fechamento, cartao.dia_vencimento)
+    from financeiro.compra_service import _utilizado_cartao
+
+    cobranca = _cobranca_segura(cartao)
+    ciclo = ciclo_aberto(hoje, cobranca.dia_fechamento, cobranca.dia_vencimento)
     usado = _utilizado(cartao)
     limite = _limite_exibido(cartao)
     disponivel = limite - usado
     percentual = Decimal("0.0") if limite == 0 else (usado / limite * Decimal("100")).quantize(Decimal("0.1"))
+    sublimite_usado = _utilizado_cartao(cartao) if cartao.sublimite is not None else None
     fatura_valor = fatura_atual_valor(cartao, hoje)
     fatura = garantir_fatura_atual(cartao, hoje)
     situacao_fatura = situacao_exibida(fatura, hoje)
@@ -281,8 +392,12 @@ def apresentar(cartao: Cartao, hoje: date, ver_limites: bool = True) -> dict:
         "principal_id": cartao.principal_id,
         "limite_modo": cartao.limite_modo,
         "limite_modo_rotulo": "Compartilhado" if cartao.limite_modo == Cartao.COMPARTILHADO else "Individual",
-        "dia_fechamento": cartao.dia_fechamento,
-        "dia_vencimento": cartao.dia_vencimento,
+        "limite_rotulo": rotulo_limite(cartao),
+        "tem_vinculados": _tem_vinculados(cartao),
+        "vinculo_incompativel": vinculo_incompativel(cartao),
+        "dia_fechamento": cobranca.dia_fechamento,
+        "dia_vencimento": cobranca.dia_vencimento,
+        "faturamento_proprio": cartao.principal_id is None,
         "conta_pagamento_id": cartao.conta_pagamento_id,
         "conta_pagamento": cartao.conta_pagamento.nome if cartao.conta_pagamento_id else "",
         "cor": cartao.cor,
@@ -290,6 +405,7 @@ def apresentar(cartao: Cartao, hoje: date, ver_limites: bool = True) -> dict:
         "ativo": cartao.ativo,
         "situacao": "Ativo" if cartao.ativo else "Inativo",
         "fatura_atual": f"{fatura_valor:f}",
+        "fatura_rotulo": rotulo_fatura(cartao),
         "fatura_situacao": SITUACOES.get(situacao_fatura, "Aberta"),
         "fatura_competencia": ciclo["fatura"],
         "fatura_id": fatura.id,
@@ -305,7 +421,10 @@ def apresentar(cartao: Cartao, hoje: date, ver_limites: bool = True) -> dict:
         corpo.update({
             "limite": f"{limite:f}",
             "limite_cadastrado": f"{dinheiro(cartao.limite):f}",
+            "limite_compartilhado": f"{limite:f}" if cartao.limite_modo == Cartao.COMPARTILHADO else "",
             "sublimite": f"{dinheiro(cartao.sublimite):f}" if cartao.sublimite is not None else "",
+            "sublimite_utilizado": f"{sublimite_usado:f}" if sublimite_usado is not None else "",
+            "sublimite_disponivel": f"{(dinheiro(cartao.sublimite) - sublimite_usado):f}" if sublimite_usado is not None else "",
             "limite_utilizado": f"{usado:f}",
             "limite_disponivel": f"{disponivel:f}",
             "utilizacao": f"{percentual:f}",
@@ -337,6 +456,8 @@ def _totais(cartoes: list[Cartao], hoje: date) -> dict:
         "faturas_mes": faturas["faturas_mes"],
         "faturas_aberto": faturas["faturas_aberto"],
         "faturas_vencidas": faturas["faturas_vencidas"],
+        "mes_faturas": faturas.get("mes_faturas") or f"{hoje.month:02d}/{hoje.year}",
+        "base_faturas_mes": faturas.get("base_faturas_mes") or "",
         "limite_estimado": True,
     }
 
@@ -361,7 +482,20 @@ def listar(hoje: date, loja=None, ver_limites: bool = True) -> dict:
         {"id": conta.id, "nome": conta.nome, "instituicao": conta.instituicao, "instituicao_codigo": conta.instituicao_codigo}
         for conta in Conta.objects.exclude(tipo=Conta.CARTAO).filter(ativa=True)
     ]
-    principais = [{"id": item.id, "nome": item.nome, "final": item.final} for item in cartoes if item.tipo == Cartao.PRINCIPAL and item.ativo]
+    principais = [
+        {
+            "id": item.id,
+            "nome": item.nome,
+            "final": item.final,
+            "instituicao": item.instituicao,
+            "instituicao_codigo": item.instituicao_codigo,
+            "bandeira": item.bandeira,
+            "dia_fechamento": item.dia_fechamento,
+            "dia_vencimento": item.dia_vencimento,
+            "limite": f"{dinheiro(item.limite):f}",
+        }
+        for item in cartoes if item.tipo == Cartao.PRINCIPAL and item.ativo
+    ]
     corpo = {
         "cartoes": [apresentar(item, hoje, ver_limites) for item in cartoes],
         "contas": contas,
@@ -376,6 +510,11 @@ def listar(hoje: date, loja=None, ver_limites: bool = True) -> dict:
             "faturas_mes": "0.00",
             "faturas_aberto": "0.00",
             "faturas_vencidas": "0.00",
+            "mes_faturas": f"{hoje.month:02d}/{hoje.year}",
+            "base_faturas_mes": (
+                f"Faturas do mês {hoje.month:02d}/{hoje.year}: soma das faturas com vencimento neste mês civil. "
+                "A fatura atualmente aberta pode vencer em outro mês."
+            ),
         }
     return corpo
 
@@ -415,7 +554,14 @@ def atualizar(cartao: Cartao, dados: dict, hoje: date, usuario_id: int | None) -
         "observacoes": cartao.observacoes,
         "ativo": cartao.ativo,
     }
-    limpo = ler_cartao({**base, **dados})
+    if cartao.tipo == Cartao.PRINCIPAL and cartao.vinculados.exists():
+        novo_codigo = str(dados.get("instituicao_codigo") or cartao.instituicao_codigo)
+        nova_bandeira = str(dados.get("bandeira") or cartao.bandeira)
+        if novo_codigo != cartao.instituicao_codigo or nova_bandeira != cartao.bandeira:
+            raise CartaoProtegido({
+                "detail": "Há cartões vinculados. Altere a instituição ou a bandeira depois de desfazer esses vínculos.",
+            })
+    limpo = ler_cartao({**base, **dados}, cartao)
     usado = _utilizado(cartao)
     novo_limite = limpo["sublimite"] if limpo["sublimite"] is not None else limpo["limite"]
     mudou_limite = dinheiro(cartao.limite) != limpo["limite"] or (cartao.sublimite or None) != limpo["sublimite"]
@@ -452,10 +598,11 @@ def situacao(cartao: Cartao, ativo: bool, usuario_id: int | None) -> Cartao:
 
 
 def excluir(cartao: Cartao, usuario_id: int | None):
-    if _movimentos(cartao):
+    if _tem_historico(cartao):
         raise CartaoProtegido({"detail": "Este cartão tem movimentações. Inative para preservar o histórico."})
     nome = cartao.nome
     _registrar(None, nome, "excluido", _foto(cartao), {}, usuario_id)
+    FaturaCartao.objects.filter(cartao=cartao).delete()
     cartao.delete()
 
 

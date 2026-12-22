@@ -111,21 +111,18 @@ function FaceCartao({
   acoes?: ReactNode;
 }) {
   return (
-    <div className="flex aspect-[1.586/1] flex-col justify-between rounded-2xl p-4 text-white shadow-sm" style={{ background: `linear-gradient(135deg, ${cor || "#0B1F3A"}, ${escurecer(cor || "#0B1F3A")})` }}>
+    <div className="flex aspect-[2.12/1] flex-col justify-between rounded-2xl p-3 text-white shadow-sm" style={{ background: `linear-gradient(135deg, ${cor || "#0B1F3A"}, ${escurecer(cor || "#0B1F3A")})` }}>
       <div className="flex items-start justify-between gap-2">
         <div className="flex min-w-0 items-center gap-2">
           <MarcaInstituicao codigo={instituicaoCodigo} nome={instituicao} />
-          <div className="min-w-0">
-            <p className="truncate text-sm font-semibold">{instituicao || "Instituição"}</p>
-            <p className="truncate text-xs text-white/80">{nome || "Nome de identificação"}</p>
-          </div>
+          <p className="truncate text-sm font-semibold">{nome || instituicao || "Cartão"}</p>
         </div>
         {acoes}
       </div>
       <div>
-        <div className="mb-3 h-7 w-10 rounded-md bg-gradient-to-br from-amber-200 to-amber-400/80" aria-hidden />
-        <p className="text-lg font-semibold tracking-[0.22em]">•••• {final || "••••"}</p>
-        <div className="mt-2 flex items-end justify-between gap-2">
+        <div className="mb-2 h-5 w-8 rounded-md bg-gradient-to-br from-amber-200 to-amber-400/80" aria-hidden />
+        <p className="text-base font-semibold tracking-[0.22em]">•••• {final || "••••"}</p>
+        <div className="mt-1 flex items-end justify-between gap-2">
           <p className="truncate text-sm">{titular || "Titular"} · {tipoRotulo}</p>
           <BandeiraCartao nome={bandeira} claro />
         </div>
@@ -182,6 +179,15 @@ export function CartoesFinanceiros({ slug = "", demonstracao }: { slug?: string;
   }
 
   useEffect(() => {
+    const salvo = window.localStorage.getItem("lwk-financeiro-cartoes-modo");
+    if (salvo === "tabela" || salvo === "cartoes") setModo(salvo);
+  }, []);
+
+  useEffect(() => {
+    window.localStorage.setItem("lwk-financeiro-cartoes-modo", modo);
+  }, [modo]);
+
+  useEffect(() => {
     let ativo = true;
     if (demonstracao) return;
     carregar().catch((falha: { response?: { status?: number } }) => {
@@ -231,18 +237,18 @@ export function CartoesFinanceiros({ slug = "", demonstracao }: { slug?: string;
 
   async function salvar(confirmarAjuste = false) {
     if (!formulario) return;
-    if (formulario.final.length !== 4) {
-      setErros({ final: "Informe somente os quatro últimos dígitos." });
+    if (!/^\d{4}$/.test(formulario.final)) {
+      setErros({ final: "Informe exatamente quatro dígitos numéricos." });
       return;
     }
     setSalvando(true);
     setErros({});
     const corpo = {
       ...formulario,
-      limite: reaisParaApi(formulario.limite) || formulario.limite,
-      sublimite: formulario.sublimite ? (reaisParaApi(formulario.sublimite) || formulario.sublimite) : null,
       titular_usuario_id: formulario.titular_usuario_id || null,
-      principal_id: formulario.principal_id || null,
+      principal_id: formulario.tipo === "principal" || (formulario.tipo === "virtual" && !formulario.principal_id) ? null : (formulario.principal_id || null),
+      sublimite: formulario.limite_modo === "compartilhado" && formulario.sublimite ? (reaisParaApi(formulario.sublimite) || formulario.sublimite) : null,
+      limite: formulario.limite_modo === "compartilhado" ? (resumo.principais.find((item) => String(item.id) === formulario.principal_id)?.limite || formulario.limite) : (reaisParaApi(formulario.limite) || formulario.limite),
       conta_pagamento_id: formulario.conta_pagamento_id || null,
       confirmar_limite: confirmarAjuste,
     };
@@ -302,10 +308,10 @@ export function CartoesFinanceiros({ slug = "", demonstracao }: { slug?: string;
     ["total", "Limite total", resumo.indicadores.limite_total, "text-slate-900", "bg-sky-50 text-sky-700", Wallet],
     ["utilizado", "Limite utilizado", resumo.indicadores.limite_utilizado, "text-rose-700", "bg-rose-50 text-rose-600", CreditCard],
     ["disponivel", "Limite disponível", resumo.indicadores.limite_disponivel, "text-emerald-700", "bg-emerald-50 text-emerald-600", CheckCircle2],
-    ["faturas_mes", "Faturas do mês", resumo.indicadores.faturas_mes, "text-slate-900", "bg-violet-50 text-violet-600", CalendarDays],
+    ["faturas_mes", resumo.indicadores.mes_faturas ? `Faturas do mês ${resumo.indicadores.mes_faturas}` : "Faturas do mês", resumo.indicadores.faturas_mes, "text-slate-900", "bg-violet-50 text-violet-600", CalendarDays],
     ["faturas_aberto", "Faturas em aberto", resumo.indicadores.faturas_aberto, "text-slate-900", "bg-slate-100 text-slate-600", FileText],
     ["faturas_vencidas", "Faturas vencidas", resumo.indicadores.faturas_vencidas, "text-rose-700", "bg-rose-50 text-rose-600", AlertTriangle],
-  ] as const;
+  ];
 
   const tipoRotulo = TIPOS_CARTAO.find((item) => item.id === formulario?.tipo)?.rotulo || "Principal";
 
@@ -347,6 +353,7 @@ export function CartoesFinanceiros({ slug = "", demonstracao }: { slug?: string;
           </button>
         ))}
       </section>
+      {resumo.indicadores.base_faturas_mes ? <p className="text-xs text-slate-500">{resumo.indicadores.base_faturas_mes}</p> : null}
       <section className="rounded-3xl border border-slate-200 bg-white p-4">
         <div className="flex flex-col gap-3 lg:flex-row lg:items-center">
           <h2 className="text-lg font-semibold">Meus cartões</h2>
@@ -395,14 +402,9 @@ export function CartoesFinanceiros({ slug = "", demonstracao }: { slug?: string;
           <div className="mt-4 grid gap-4 [grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr))]">
             {visiveis.map((cartao) => {
               const uso = Math.min(100, Math.max(0, Number(cartao.utilizacao || 0)));
-              const modoLimite = cartao.limite_modo_rotulo || (cartao.limite_modo === "compartilhado" ? "Compartilhado" : "Individual");
               return (
-                <article key={cartao.id} className="rounded-3xl border border-slate-200 p-4">
-                  <div className="mb-3 flex items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      <p className="truncate font-semibold">{cartao.nome}</p>
-                      <p className="truncate text-xs text-slate-500">{cartao.instituicao}</p>
-                    </div>
+                <article key={cartao.id} className="rounded-3xl border border-slate-200 p-3">
+                  <div className="mb-2 flex justify-end">
                     <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${cartao.ativo ? "bg-emerald-50 text-emerald-800" : "bg-slate-100 text-slate-600"}`}>{cartao.situacao}</span>
                   </div>
                   <FaceCartao
@@ -418,21 +420,27 @@ export function CartoesFinanceiros({ slug = "", demonstracao }: { slug?: string;
                   />
                   <div className="mt-3 flex items-start justify-between gap-2">
                     <div>
-                      <p className="text-xs text-slate-500">Fatura atual · {cartao.fatura_competencia}</p>
+                      <p className="text-xs text-slate-500">{cartao.fatura_rotulo || "Fatura atual"} · {cartao.fatura_competencia}</p>
                       <p className="whitespace-nowrap text-2xl font-bold">{dinheiro(cartao.fatura_atual)}</p>
                     </div>
                     <span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${cartao.fatura_situacao === "Vencida" ? "bg-rose-50 text-rose-800" : cartao.fatura_situacao === "Fechada" ? "bg-violet-50 text-violet-800" : cartao.fatura_situacao === "Paga" ? "bg-emerald-50 text-emerald-800" : cartao.fatura_situacao === "Parcialmente paga" ? "bg-orange-50 text-orange-800" : "bg-sky-50 text-sky-800"}`}>{cartao.fatura_situacao}</span>
                   </div>
                   {cartao.limite && (
                     <>
-                      <p className="mt-3 text-xs font-semibold text-slate-500">{cartao.sublimite ? "Sublimite" : `Limite ${modoLimite.toLowerCase()}`}</p>
+                      <p className="mt-3 text-xs font-semibold text-slate-500">{cartao.limite_rotulo || (cartao.limite_modo === "compartilhado" ? "Limite compartilhado" : "Limite individual")}</p>
                       <div className="mt-2 h-2.5 overflow-hidden rounded-full bg-slate-100">
                         <div className="h-full rounded-full" style={{ width: `${uso}%`, background: cartao.cor }} />
                       </div>
-                      <div className="mt-3 space-y-2.5 text-sm sm:space-y-3">
-                        <div className="flex items-baseline justify-between gap-3"><p className="text-xs text-slate-500">{cartao.sublimite ? "Sublimite" : "Total"}</p><p className="whitespace-nowrap font-semibold">{dinheiro(cartao.limite)}</p></div>
+                      <div className="mt-3 space-y-2 text-sm">
+                        <div className="flex items-baseline justify-between gap-3"><p className="text-xs text-slate-500">{cartao.limite_rotulo === "Limite compartilhado" || cartao.limite_rotulo === "Limite do grupo" ? "Limite do grupo" : "Total"}</p><p className="whitespace-nowrap font-semibold">{dinheiro(cartao.limite)}</p></div>
                         <div className="flex items-baseline justify-between gap-3"><p className="text-xs text-slate-500">Utilizado</p><p className="whitespace-nowrap font-semibold">{dinheiro(cartao.limite_utilizado)}</p></div>
                         <div className="flex items-baseline justify-between gap-3"><p className="text-xs text-slate-500">Disponível</p><p className="whitespace-nowrap font-semibold">{dinheiro(cartao.limite_disponivel)}</p></div>
+                        {cartao.sublimite ? (
+                          <>
+                            <div className="flex items-baseline justify-between gap-3"><p className="text-xs text-slate-500">Sublimite</p><p className="whitespace-nowrap font-semibold">{dinheiro(cartao.sublimite)}</p></div>
+                            <div className="flex items-baseline justify-between gap-3"><p className="text-xs text-slate-500">Sublimite disponível</p><p className="whitespace-nowrap font-semibold">{dinheiro(cartao.sublimite_disponivel)}</p></div>
+                          </>
+                        ) : null}
                       </div>
                     </>
                   )}
@@ -454,44 +462,45 @@ export function CartoesFinanceiros({ slug = "", demonstracao }: { slug?: string;
           </div>
         ) : (
           <div className="mt-4 w-full max-w-full overflow-x-auto">
-            <table data-col-ajuste="conteudo" className="w-full min-w-[1280px] text-sm">
+            <table className="w-full text-sm">
               <thead className="text-left text-xs text-slate-500">
                 <tr>
-                  <th className="cartoes-col-fixa px-3 py-2 shadow-[6px_0_8px_-6px_rgba(15,23,42,0.18)]" data-col-min="150">Cartão</th>
-                  <th className="px-3 py-2" data-col-min="150">Instituição</th>
-                  <th className="px-3 py-2" data-col-min="120">Bandeira</th>
-                  <th className="px-3 py-2" data-col-min="110">Titular</th>
-                  <th className="px-3 py-2" data-col-min="100">Tipo</th>
-                  <th className="px-3 py-2" data-col-min="100">Final</th>
-                  <th className="col-valor-completo whitespace-nowrap px-3 py-2" data-col-min="132" data-col-ajuste="conteudo">Limite</th>
-                  <th className="col-valor-completo whitespace-nowrap px-3 py-2" data-col-min="132" data-col-ajuste="conteudo">Utilizado</th>
-                  <th className="col-valor-completo whitespace-nowrap px-3 py-2" data-col-min="132" data-col-ajuste="conteudo">Disponível</th>
-                  <th className="col-valor-completo whitespace-nowrap px-3 py-2" data-col-min="132" data-col-ajuste="conteudo">Fatura atual</th>
-                  <th className="px-3 py-2" data-col-min="112">Fechamento</th>
-                  <th className="px-3 py-2" data-col-min="112">Vencimento</th>
-                  <th className="px-3 py-2" data-col-min="120">Melhor dia</th>
-                  <th className="px-3 py-2" data-col-min="88">Situação</th>
-                  <th className="cartoes-col-acoes px-3 py-2 shadow-[-6px_0_8px_-6px_rgba(15,23,42,0.18)]" data-col-min="72" />
+                  <th className="cartoes-col-fixa px-2 py-2">Cartão</th>
+                  <th className="px-2 py-2">Titular</th>
+                  <th className="px-2 py-2">Limite</th>
+                  <th className="px-2 py-2">Fatura</th>
+                  <th className="hidden px-2 py-2 lg:table-cell">Fechamento</th>
+                  <th className="hidden px-2 py-2 xl:table-cell">Vencimento</th>
+                  <th className="px-2 py-2">Situação</th>
+                  <th className="cartoes-col-acoes px-2 py-2" />
                 </tr>
               </thead>
               <tbody>
                 {visiveis.map((cartao) => (
                   <tr key={cartao.id} className="border-t border-slate-100">
-                    <td className="cartoes-col-fixa px-3 py-2 font-medium shadow-[6px_0_8px_-6px_rgba(15,23,42,0.18)]">{cartao.nome}</td>
-                    <td className="px-3 py-2"><span className="inline-flex items-center gap-2 whitespace-nowrap"><MarcaInstituicao codigo={cartao.instituicao_codigo} nome={cartao.instituicao} />{cartao.instituicao}</span></td>
-                    <td className="px-3 py-2"><span className="inline-flex items-center gap-2 whitespace-nowrap"><BandeiraCartao nome={cartao.bandeira} />{cartao.bandeira_rotulo || cartao.bandeira}</span></td>
-                    <td className="px-3 py-2">{cartao.titular}</td>
-                    <td className="px-3 py-2">{cartao.tipo_rotulo}</td>
-                    <td className="whitespace-nowrap px-3 py-2">•••• {cartao.final}</td>
-                    <td className="col-valor-completo whitespace-nowrap px-3 py-2">{cartao.limite ? `${cartao.sublimite ? "Sublimite " : ""}${dinheiro(cartao.limite)}` : "—"}</td>
-                    <td className="col-valor-completo whitespace-nowrap px-3 py-2">{cartao.limite_utilizado ? dinheiro(cartao.limite_utilizado) : "—"}</td>
-                    <td className="col-valor-completo whitespace-nowrap px-3 py-2">{cartao.limite_disponivel ? dinheiro(cartao.limite_disponivel) : "—"}</td>
-                    <td className="col-valor-completo whitespace-nowrap px-3 py-2">{dinheiro(cartao.fatura_atual)}</td>
-                    <td className="whitespace-nowrap px-3 py-2">{dataBr(cartao.fechamento)}</td>
-                    <td className="whitespace-nowrap px-3 py-2">{dataBr(cartao.vencimento)}</td>
-                    <td className="whitespace-nowrap px-3 py-2">{dataBr(cartao.melhor_dia)}</td>
-                    <td className="px-3 py-2">{cartao.situacao}</td>
-                    <td className="cartoes-col-acoes px-3 py-2 shadow-[-6px_0_8px_-6px_rgba(15,23,42,0.18)]">{menuAcoes(cartao)}</td>
+                    <td className="cartoes-col-fixa px-2 py-2">
+                      <span className="inline-flex items-center gap-2">
+                        <MarcaInstituicao codigo={cartao.instituicao_codigo} nome={cartao.instituicao} />
+                        <span>
+                          <span className="block font-medium">{cartao.nome} · {cartao.final}</span>
+                          <span className="block text-xs text-slate-500">{cartao.tipo_rotulo} · {cartao.bandeira_rotulo || cartao.bandeira}</span>
+                        </span>
+                      </span>
+                    </td>
+                    <td className="px-2 py-2">{cartao.titular}</td>
+                    <td className="px-2 py-2">
+                      <span className="block whitespace-nowrap">{cartao.limite ? dinheiro(cartao.limite) : "—"}</span>
+                      <span className="block text-xs text-slate-500">{cartao.limite_rotulo || ""}</span>
+                      {cartao.sublimite ? <span className="block text-xs text-slate-500">Sublimite {dinheiro(cartao.sublimite)} · disponível {dinheiro(cartao.sublimite_disponivel || cartao.sublimite)}</span> : null}
+                    </td>
+                    <td className="whitespace-nowrap px-2 py-2">
+                      <span className="block">{dinheiro(cartao.fatura_atual)}</span>
+                      <span className="block text-xs text-slate-500">{cartao.fatura_rotulo || "Fatura atual"}</span>
+                    </td>
+                    <td className="hidden whitespace-nowrap px-2 py-2 lg:table-cell">{dataBr(cartao.fechamento)}</td>
+                    <td className="hidden whitespace-nowrap px-2 py-2 xl:table-cell">{dataBr(cartao.vencimento)}</td>
+                    <td className="px-2 py-2">{cartao.situacao}</td>
+                    <td className="cartoes-col-acoes px-2 py-2">{menuAcoes(cartao)}</td>
                   </tr>
                 ))}
               </tbody>
@@ -619,7 +628,15 @@ export function CartoesFinanceiros({ slug = "", demonstracao }: { slug?: string;
               opcoes={INSTITUICOES.map((item) => ({ valor: item.codigo, rotulo: item.nome, icone: <MarcaInstituicao codigo={item.codigo} nome={item.nome} /> }))}
               onChange={(codigo) => {
                 const marca = buscarInstituicao(codigo);
-                setFormulario({ ...formulario, instituicao_codigo: codigo, instituicao: codigo === "outros" ? formulario.instituicao : (marca?.nome || ""), cor: marca?.cor || formulario.cor });
+                const principal = resumo.principais.find((item) => String(item.id) === formulario.principal_id);
+                const mesma = principal && ((codigo !== "outros" && principal.instituicao_codigo === codigo) || (codigo === "outros" && (principal.instituicao || "") === formulario.instituicao));
+                setFormulario({
+                  ...formulario,
+                  instituicao_codigo: codigo,
+                  instituicao: codigo === "outros" ? formulario.instituicao : (marca?.nome || ""),
+                  cor: marca?.cor || formulario.cor,
+                  principal_id: mesma ? formulario.principal_id : "",
+                });
               }}
             />
             {formulario.instituicao_codigo === "outros" && (
@@ -649,51 +666,103 @@ export function CartoesFinanceiros({ slug = "", demonstracao }: { slug?: string;
               {erros.titular && <span className="text-xs text-rose-600">{erros.titular}</span>}
             </label>
             <label className="text-sm">Últimos quatro dígitos
-              <input value={formulario.final} onChange={(e) => setFormulario({ ...formulario, final: e.target.value.replace(/\D/g, "").slice(0, 4) })} className="mt-1 w-full rounded-xl border px-3 py-2" inputMode="numeric" maxLength={4} />
-              {erros.final && <span className="text-xs text-rose-600">{erros.final}</span>}
+              <input
+                value={formulario.final}
+                onChange={(e) => {
+                  const final = e.target.value.replace(/\D/g, "").slice(0, 4);
+                  setFormulario({ ...formulario, final });
+                  if (/^\d{4}$/.test(final)) setErros((atual) => ({ ...atual, final: "" }));
+                }}
+                className="mt-1 w-full rounded-xl border px-3 py-2"
+                inputMode="numeric"
+                autoComplete="off"
+                maxLength={4}
+              />
+              <span className={`text-xs ${erros.final ? "text-rose-600" : "text-slate-500"}`}>{erros.final || "Informe exatamente quatro dígitos, inclusive zeros à esquerda."}</span>
             </label>
             <SeletorLista
               rotulo="Tipo"
               valor={formulario.tipo}
               opcoes={TIPOS_CARTAO.map((item) => ({ valor: item.id, rotulo: item.rotulo }))}
-              onChange={(tipo) => setFormulario({ ...formulario, tipo: tipo as FormularioCartao["tipo"], limite_modo: tipo === "principal" ? "individual" : formulario.limite_modo })}
+              onChange={(tipo) => setFormulario({
+                ...formulario,
+                tipo: tipo as FormularioCartao["tipo"],
+                principal_id: tipo === "principal" ? "" : formulario.principal_id,
+                limite_modo: tipo === "principal" || (tipo === "virtual" && !formulario.principal_id) ? "individual" : formulario.limite_modo,
+              })}
             />
             {formulario.tipo !== "principal" && (
               <SeletorLista
-                rotulo="Cartão principal"
+                rotulo={formulario.tipo === "virtual" ? "Cartão principal (opcional)" : "Cartão principal"}
                 valor={formulario.principal_id}
-                placeholder="Selecione"
-                opcoes={resumo.principais.map((item) => ({ valor: String(item.id), rotulo: `${item.nome} · ${item.final}` }))}
-                onChange={(principal_id) => setFormulario({ ...formulario, principal_id })}
+                placeholder={formulario.tipo === "virtual" ? "Independente, com fatura própria" : "Selecione"}
+                opcoes={[
+                  ...(formulario.tipo === "virtual" ? [{ valor: "", rotulo: "Sem vínculo · faturamento próprio" }] : []),
+                  ...resumo.principais.filter((item) => {
+                    const mesmaInstituicao = formulario.instituicao_codigo && item.instituicao_codigo
+                      ? (formulario.instituicao_codigo === "outros" || item.instituicao_codigo === "outros"
+                        ? (item.instituicao || "") === (formulario.instituicao || "")
+                        : item.instituicao_codigo === formulario.instituicao_codigo)
+                      : true;
+                    return mesmaInstituicao && (!item.bandeira || item.bandeira === formulario.bandeira);
+                  }).map((item) => ({ valor: String(item.id), rotulo: `${item.nome} · ${item.final}` })),
+                ]}
+                onChange={(principal_id) => {
+                  const principal = resumo.principais.find((item) => String(item.id) === principal_id);
+                  setFormulario({
+                    ...formulario,
+                    principal_id,
+                    bandeira: principal?.bandeira || formulario.bandeira,
+                    limite_modo: principal_id ? formulario.limite_modo : "individual",
+                    dia_fechamento: principal?.dia_fechamento ? String(principal.dia_fechamento) : formulario.dia_fechamento,
+                    dia_vencimento: principal?.dia_vencimento ? String(principal.dia_vencimento) : formulario.dia_vencimento,
+                    limite: principal?.limite && formulario.limite_modo === "compartilhado" ? dinheiro(principal.limite) : formulario.limite,
+                  });
+                }}
               />
             )}
-            <SeletorLista
-              rotulo="Limite"
-              valor={formulario.limite_modo}
-              desabilitado={formulario.tipo === "principal"}
-              opcoes={[{ valor: "individual", rotulo: "Individual" }, { valor: "compartilhado", rotulo: "Compartilhado" }]}
-              onChange={(limite_modo) => setFormulario({ ...formulario, limite_modo: limite_modo as FormularioCartao["limite_modo"] })}
-            />
-            <label className="text-sm">Valor do limite
-              <input value={formulario.limite} onChange={(e) => setFormulario({ ...formulario, limite: mascaraReais(e.target.value) })} className="mt-1 w-full rounded-xl border px-3 py-2" inputMode="numeric" placeholder="R$ 0,00" />
-            </label>
-            {formulario.tipo !== "principal" && (
-              <label className="text-sm">Sublimite
-                <input value={formulario.sublimite} onChange={(e) => setFormulario({ ...formulario, sublimite: mascaraReais(e.target.value) })} className="mt-1 w-full rounded-xl border px-3 py-2" inputMode="numeric" placeholder="R$ 0,00" />
-              </label>
+            <div className="rounded-2xl border border-slate-200 p-3 sm:col-span-2">
+              <p className="text-sm font-semibold text-slate-700">Limite</p>
+              <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                {(formulario.tipo === "principal" || formulario.principal_id) && formulario.tipo !== "principal" ? (
+                  <SeletorLista
+                    rotulo="Tipo de limite"
+                    valor={formulario.limite_modo}
+                    opcoes={[{ valor: "individual", rotulo: "Individual" }, { valor: "compartilhado", rotulo: "Compartilhado" }]}
+                    onChange={(limite_modo) => setFormulario({ ...formulario, limite_modo: limite_modo as FormularioCartao["limite_modo"] })}
+                  />
+                ) : (
+                  <p className="self-center text-sm text-slate-600">Limite individual</p>
+                )}
+                {formulario.limite_modo !== "compartilhado" && (
+                  <label className="text-sm">Valor do limite
+                    <input value={formulario.limite} onChange={(e) => setFormulario({ ...formulario, limite: mascaraReais(e.target.value) })} className="mt-1 w-full rounded-xl border px-3 py-2" inputMode="numeric" placeholder="R$ 0,00" />
+                  </label>
+                )}
+                {formulario.limite_modo === "compartilhado" && (
+                  <label className="text-sm">Sublimite opcional
+                    <input value={formulario.sublimite} onChange={(e) => setFormulario({ ...formulario, sublimite: mascaraReais(e.target.value) })} className="mt-1 w-full rounded-xl border px-3 py-2" inputMode="numeric" placeholder="R$ 0,00" />
+                  </label>
+                )}
+              </div>
+            </div>
+            {!formulario.principal_id && (
+              <>
+                <SeletorLista
+                  rotulo="Dia de fechamento"
+                  valor={formulario.dia_fechamento}
+                  opcoes={DIAS_MES.map((dia) => ({ valor: dia, rotulo: `Dia ${dia}` }))}
+                  onChange={(dia_fechamento) => setFormulario({ ...formulario, dia_fechamento })}
+                />
+                <SeletorLista
+                  rotulo="Dia de vencimento"
+                  valor={formulario.dia_vencimento}
+                  opcoes={DIAS_MES.map((dia) => ({ valor: dia, rotulo: `Dia ${dia}` }))}
+                  onChange={(dia_vencimento) => setFormulario({ ...formulario, dia_vencimento })}
+                />
+              </>
             )}
-            <SeletorLista
-              rotulo="Dia de fechamento"
-              valor={formulario.dia_fechamento}
-              opcoes={DIAS_MES.map((dia) => ({ valor: dia, rotulo: `Dia ${dia}` }))}
-              onChange={(dia_fechamento) => setFormulario({ ...formulario, dia_fechamento })}
-            />
-            <SeletorLista
-              rotulo="Dia de vencimento"
-              valor={formulario.dia_vencimento}
-              opcoes={DIAS_MES.map((dia) => ({ valor: dia, rotulo: `Dia ${dia}` }))}
-              onChange={(dia_vencimento) => setFormulario({ ...formulario, dia_vencimento })}
-            />
+            {formulario.principal_id ? <p className="text-sm text-slate-500 sm:col-span-2">O faturamento segue o cartão principal: fechamento no dia {formulario.dia_fechamento} e vencimento no dia {formulario.dia_vencimento}.</p> : null}
             <SeletorLista
               rotulo="Conta para pagamento"
               valor={formulario.conta_pagamento_id}

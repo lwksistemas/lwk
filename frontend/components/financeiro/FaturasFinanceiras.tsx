@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
+import { Info } from "lucide-react";
 import apiClient from "@/lib/api-client";
 import { dinheiro } from "@/lib/financeiro-tipos";
 import { dataBr } from "@/lib/cartao-financeiro";
@@ -33,6 +34,11 @@ type Fatura = {
   limite_utilizado?: string;
   limite_disponivel?: string;
   limite_modo_rotulo?: string;
+  sublimite?: string;
+  sublimite_disponivel?: string;
+  consolidada?: boolean;
+  obrigacao_rotulo?: string;
+  limite_rotulo?: string;
   compras?: CompraFatura[];
 };
 
@@ -53,10 +59,23 @@ type CompraFatura = {
   instituicao_codigo: string;
 };
 
+type Indicadores = {
+  faturas_mes: string;
+  faturas_abertas: string;
+  faturas_fechadas: string;
+  faturas_vencidas: string;
+  pago_periodo: string;
+  total_aberto: string;
+  base_periodo: string;
+  base_obrigacoes: string;
+  mes_referencia?: string;
+};
+
 type Resumo = {
   faturas: Fatura[];
   cartoes: { id: number; nome: string; final: string; titular: string; titular_usuario_id: number | null }[];
   titulares: { id: number | string; nome: string }[];
+  indicadores?: Indicadores;
 };
 
 const CORES: Record<string, string> = {
@@ -72,6 +91,17 @@ const FAIXAS = [
   ["anterior", "Faturas anteriores"],
   ["futura", "Faturas futuras"],
 ] as const;
+
+const VAZIO_INDICADORES: Indicadores = {
+  faturas_mes: "0.00",
+  faturas_abertas: "0.00",
+  faturas_fechadas: "0.00",
+  faturas_vencidas: "0.00",
+  pago_periodo: "0.00",
+  total_aberto: "0.00",
+  base_periodo: "Faturas do mês e pago no período respeitam a competência ou o mês selecionado.",
+  base_obrigacoes: "Abertas, fechadas, vencidas e total em aberto consideram todas as obrigações, sem repetir a mesma fatura.",
+};
 
 export function FaturasFinanceiras({ demonstracao }: { demonstracao: boolean }) {
   const consulta = useSearchParams();
@@ -108,6 +138,10 @@ export function FaturasFinanceiras({ demonstracao }: { demonstracao: boolean }) 
     itens: resumo.faturas.filter((item) => item.faixa === id),
   })), [resumo.faturas]);
 
+  const indicadores = resumo.indicadores || VAZIO_INDICADORES;
+  const hojeIso = new Date().toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" });
+  const antecipado = Boolean(fechar && fechar.fechamento > hojeIso);
+
   async function abrir(fatura: Fatura) {
     const resposta = await apiClient.get<Fatura>(`/financeiro/faturas/${fatura.id}/`);
     setDetalhe(resposta.data);
@@ -116,7 +150,10 @@ export function FaturasFinanceiras({ demonstracao }: { demonstracao: boolean }) 
   async function confirmarFechamento() {
     if (!fechar) return;
     try {
-      const resposta = await apiClient.post<Fatura>(`/financeiro/faturas/${fechar.id}/fechar/`, { confirmar: true });
+      const resposta = await apiClient.post<Fatura>(`/financeiro/faturas/${fechar.id}/fechar/`, {
+        confirmar: true,
+        confirmar_antecipado: antecipado,
+      });
       setFechar(null);
       setDetalhe(resposta.data);
       await carregar();
@@ -126,14 +163,35 @@ export function FaturasFinanceiras({ demonstracao }: { demonstracao: boolean }) 
     }
   }
 
+  const cards = [
+    [indicadores.mes_referencia ? `Faturas do mês ${indicadores.mes_referencia}` : "Faturas do mês", indicadores.faturas_mes, "Mês civil do vencimento", indicadores.base_periodo],
+    ["Faturas abertas", indicadores.faturas_abertas, "Obrigações", indicadores.base_obrigacoes],
+    ["Faturas fechadas", indicadores.faturas_fechadas, "Obrigações", indicadores.base_obrigacoes],
+    ["Faturas vencidas", indicadores.faturas_vencidas, "Obrigações", indicadores.base_obrigacoes],
+    ["Pago no período", indicadores.pago_periodo, "No período", indicadores.base_periodo],
+    ["Total em aberto", indicadores.total_aberto, "Obrigações", indicadores.base_obrigacoes],
+  ] as const;
+
   return (
-    <section className="space-y-4">
+    <section className="space-y-4 pb-24 lg:pb-0">
       <section className="relative overflow-hidden rounded-3xl bg-[#0B1F3A] px-5 py-5 text-white">
         <h1 className="text-2xl font-bold">Faturas e limites</h1>
         <p className="mt-1 max-w-xl text-sm text-slate-200">Acompanhe faturas, vencimentos e o limite de cada cartão.</p>
         <div className="pointer-events-none absolute -right-4 top-3 hidden h-24 w-40 rotate-12 rounded-2xl bg-gradient-to-br from-sky-400/40 to-indigo-500/20 sm:block" aria-hidden />
       </section>
       {erro && <p className="rounded-xl bg-rose-50 px-3 py-2 text-sm text-rose-800">{erro}</p>}
+      <section className="grid grid-cols-2 gap-2 lg:grid-cols-6">
+        {cards.map(([titulo, valor, curto, base]) => (
+          <article key={titulo} className="rounded-2xl border border-slate-200 bg-white p-3">
+            <p className="flex items-center gap-1 text-xs font-semibold text-slate-500">
+              {titulo}
+              <span title={base} aria-label={base} className="inline-flex text-slate-400"><Info className="h-3.5 w-3.5" /></span>
+            </p>
+            <p className="text-lg font-bold">{dinheiro(valor)}</p>
+            <p className="text-[10px] text-slate-400">{curto}</p>
+          </article>
+        ))}
+      </section>
       <div className="grid gap-3 rounded-2xl border border-slate-200 bg-white p-3 sm:grid-cols-3">
         <SeletorLista rotulo="Cartão" valor={cartao} opcoes={[{ valor: "", rotulo: "Todos" }, ...resumo.cartoes.map((item) => ({ valor: String(item.id), rotulo: `${item.nome} · ${item.final}` }))]} onChange={setCartao} />
         <SeletorLista rotulo="Titular" valor={titular} opcoes={[{ valor: "", rotulo: "Todos" }, ...resumo.titulares.map((item) => ({ valor: String(item.id), rotulo: item.nome }))]} onChange={setTitular} />
@@ -153,7 +211,7 @@ export function FaturasFinanceiras({ demonstracao }: { demonstracao: boolean }) 
                       <MarcaInstituicao codigo={fatura.instituicao_codigo} nome={fatura.instituicao} />
                       <div>
                         <p className="font-semibold">{fatura.cartao} · {fatura.final}</p>
-                        <p className="text-xs text-slate-500">{fatura.titular} · {fatura.competencia}</p>
+                        <p className="text-xs text-slate-500">{fatura.titular} · {fatura.competencia}{fatura.obrigacao_rotulo ? ` · ${fatura.obrigacao_rotulo}` : ""}</p>
                       </div>
                     </div>
                     <span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${CORES[fatura.situacao] || "bg-slate-100 text-slate-700"}`}>{fatura.situacao_rotulo}</span>
@@ -164,12 +222,13 @@ export function FaturasFinanceiras({ demonstracao }: { demonstracao: boolean }) 
                     <div><dt className="text-xs text-slate-500">Valor total</dt><dd className="font-semibold">{dinheiro(fatura.valor_total)}</dd></div>
                     <div><dt className="text-xs text-slate-500">Valor pago</dt><dd>{dinheiro(fatura.valor_pago)}</dd></div>
                     <div><dt className="text-xs text-slate-500">Saldo em aberto</dt><dd className="font-semibold">{dinheiro(fatura.saldo_aberto)}</dd></div>
-                    {fatura.limite_total && <div><dt className="text-xs text-slate-500">Limite {fatura.limite_modo_rotulo?.toLowerCase()}</dt><dd>{dinheiro(fatura.limite_total)}</dd></div>}
+                    {fatura.limite_total && <div><dt className="text-xs text-slate-500">{fatura.limite_rotulo || `Limite ${fatura.limite_modo_rotulo?.toLowerCase()}`}</dt><dd>{dinheiro(fatura.limite_total)}</dd></div>}
+                    {fatura.sublimite && <div><dt className="text-xs text-slate-500">Sublimite {dinheiro(fatura.sublimite)}</dt><dd>Disponível {dinheiro(fatura.sublimite_disponivel || fatura.sublimite)}</dd></div>}
                     {fatura.limite_utilizado && <div><dt className="text-xs text-slate-500">Limite utilizado</dt><dd>{dinheiro(fatura.limite_utilizado)}</dd></div>}
                     {fatura.limite_disponivel && <div><dt className="text-xs text-slate-500">Limite disponível</dt><dd>{dinheiro(fatura.limite_disponivel)}</dd></div>}
                   </dl>
                   <div className="mt-3 flex flex-wrap gap-2">
-                    <button type="button" className="rounded-xl border border-slate-200 px-3 py-2 text-sm font-semibold" onClick={() => void abrir(fatura)}>Abrir fatura</button>
+                    <button type="button" className="rounded-xl border border-slate-200 px-3 py-2 text-sm font-semibold" onClick={() => void abrir(fatura)}>Visualizar fatura</button>
                     {eu.fechar_faturas === true && fatura.situacao === "aberta" && (
                       <button type="button" className="rounded-xl bg-violet-700 px-3 py-2 text-sm font-semibold text-white" onClick={() => setFechar(fatura)}>Fechar fatura</button>
                     )}
@@ -186,7 +245,7 @@ export function FaturasFinanceiras({ demonstracao }: { demonstracao: boolean }) 
             <MarcaInstituicao codigo={detalhe.instituicao_codigo} nome={detalhe.instituicao} />
             <div>
               <p className="font-semibold">{detalhe.cartao} · {detalhe.final}</p>
-              <p className="text-sm text-slate-500">{detalhe.bandeira_rotulo || detalhe.bandeira} · {detalhe.titular}</p>
+              <p className="text-sm text-slate-500">{detalhe.bandeira_rotulo || detalhe.bandeira} · {detalhe.titular}{detalhe.obrigacao_rotulo ? ` · ${detalhe.obrigacao_rotulo}` : ""}</p>
             </div>
             <span className={`ml-auto rounded-full px-2.5 py-1 text-xs font-semibold ${CORES[detalhe.situacao] || ""}`}>{detalhe.situacao_rotulo}</span>
           </div>
@@ -205,7 +264,7 @@ export function FaturasFinanceiras({ demonstracao }: { demonstracao: boolean }) 
                   <p className="font-semibold">{compra.descricao}</p>
                   <p className="font-semibold">{dinheiro(compra.valor)}</p>
                 </div>
-                <p className="text-xs text-slate-500">{compra.cartao} · {compra.cartao_tipo_rotulo || compra.cartao_tipo} · {compra.cartao_final} · {compra.titular}</p>
+                <p className="text-xs text-slate-500">Origem: {compra.cartao} · {compra.cartao_tipo_rotulo || compra.cartao_tipo} · {compra.cartao_final} · {compra.titular}</p>
                 <p className="text-xs text-slate-500">{dataBr(compra.data_compra)} · {compra.categoria || "Sem categoria"}{compra.subcategoria ? ` · ${compra.subcategoria}` : ""} · Parcela {compra.parcela}</p>
               </article>
             ))}
@@ -220,6 +279,7 @@ export function FaturasFinanceiras({ demonstracao }: { demonstracao: boolean }) 
           </div>
         )}>
           <p className="text-sm text-slate-600">A fatura {fechar.competencia} de {fechar.cartao} será fechada. Novas compras não entram automaticamente nesta fatura.</p>
+          {antecipado && <p className="mt-2 rounded-xl bg-amber-50 px-3 py-2 text-sm text-amber-900">O fechamento está sendo feito antes da data prevista ({dataBr(fechar.fechamento)}).</p>}
         </JanelaFinanceira>
       )}
     </section>

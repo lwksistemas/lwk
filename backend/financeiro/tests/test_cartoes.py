@@ -87,19 +87,32 @@ class CartaoCadastroTests(TestCase):
             criar(base(final="123"), HOJE, self.dono.id)
         with self.assertRaises(CartaoInvalido):
             criar(base(final="12345"), HOJE, self.dono.id)
+        zeros = criar(base(nome="Zeros", final="0123"), HOJE, self.dono.id)
+        self.assertEqual(zeros.final, "0123")
+        with self.assertRaises(CartaoInvalido):
+            criar(base(nome="Numero", final=123), HOJE, self.dono.id)
 
     def test_limite_compartilhado_nao_duplica_o_total(self):
         principal = criar(base(), HOJE, self.dono.id)
+        with self.assertRaises(CartaoInvalido) as cruzado:
+            criar(base(
+                nome="Nubank adicional", instituicao_codigo="nubank", titular="Ana Silva", final="7821",
+                tipo="adicional", principal_id=principal.id, limite_modo="compartilhado", sublimite="3000,00",
+                cor="#820AD1",
+            ), HOJE, self.dono.id)
+        self.assertIn("principal_id", cruzado.exception.erros)
         criar(base(
-            nome="Nubank adicional", instituicao_codigo="nubank", titular="Ana Silva", final="7821",
+            nome="Itaú adicional", titular="Ana Silva", final="7821",
             tipo="adicional", principal_id=principal.id, limite_modo="compartilhado", sublimite="3000,00",
-            cor="#820AD1",
         ), HOJE, self.dono.id)
         resumo = listar(HOJE, self.loja, True)
         self.assertEqual(resumo["indicadores"]["limite_total"], "10000.00")
         adicional = next(item for item in resumo["cartoes"] if item["tipo"] == "adicional")
-        self.assertEqual(adicional["limite"], "3000.00")
-        self.assertEqual(adicional["limite_disponivel"], "3000.00")
+        self.assertEqual(adicional["limite"], "10000.00")
+        self.assertEqual(adicional["limite_compartilhado"], "10000.00")
+        self.assertEqual(adicional["sublimite"], "3000.00")
+        self.assertEqual(adicional["sublimite_disponivel"], "3000.00")
+        self.assertEqual(adicional["limite_disponivel"], "10000.00")
 
     def test_adicional_exige_principal_ativo(self):
         with self.assertRaises(CartaoInvalido) as erro:
@@ -147,21 +160,51 @@ class CartaoCadastroTests(TestCase):
         set_current_loja_id(self.vizinha.id)
         self.assertEqual(Cartao.objects.count(), 0)
 
-    def test_virtual_exige_principal_e_sublimite_nao_aumenta_o_total(self):
+    def test_virtual_vinculado_e_independente(self):
         principal = criar(base(), HOJE, self.dono.id)
         virtual = criar(base(
             nome="Virtual", tipo="virtual", principal_id=principal.id, limite_modo="compartilhado",
             sublimite="2500,00", final="1111",
         ), HOJE, self.dono.id)
         self.assertEqual(virtual.principal_id, principal.id)
+        independente = criar(base(
+            nome="Virtual próprio", tipo="virtual", limite_modo="individual",
+            limite="1500,00", final="2222", dia_fechamento=10, dia_vencimento=20,
+        ), HOJE, self.dono.id)
+        self.assertIsNone(independente.principal_id)
+        self.assertEqual(independente.limite, Decimal("1500.00"))
         resumo = listar(HOJE, self.loja, True)
-        self.assertEqual(resumo["indicadores"]["limite_total"], "10000.00")
-        linha = next(item for item in resumo["cartoes"] if item["tipo"] == "virtual")
-        self.assertEqual(linha["limite"], "2500.00")
+        self.assertEqual(resumo["indicadores"]["limite_total"], "11500.00")
+        linha = next(item for item in resumo["cartoes"] if item["nome"] == "Virtual")
+        self.assertEqual(linha["limite"], "10000.00")
+        self.assertEqual(linha["sublimite"], "2500.00")
         self.assertEqual(linha["limite_modo_rotulo"], "Compartilhado")
         with self.assertRaises(CartaoInvalido) as erro:
-            criar(base(nome="Virtual solto", tipo="virtual", limite_modo="compartilhado", final="2222"), HOJE, self.dono.id)
-        self.assertIn("principal_id", erro.exception.erros)
+            criar(base(nome="Virtual compartilhado solto", tipo="virtual", limite_modo="compartilhado", final="3333"), HOJE, self.dono.id)
+        self.assertIn("limite_modo", erro.exception.erros)
+
+    def test_vinculo_recusa_bandeira_diferente_e_loja_alheia(self):
+        principal = criar(base(), HOJE, self.dono.id)
+        with self.assertRaises(CartaoInvalido) as bandeira:
+            criar(base(
+                nome="Visa adicional", bandeira="visa", tipo="adicional",
+                principal_id=principal.id, final="4444",
+            ), HOJE, self.dono.id)
+        self.assertIn("bandeira", bandeira.exception.erros)
+        set_current_loja_id(self.vizinha.id)
+        with self.assertRaises(CartaoInvalido) as loja:
+            criar(base(
+                nome="Outra loja", tipo="adicional", principal_id=principal.id, final="5555",
+            ), HOJE, self.dono.id)
+        self.assertIn("principal_id", loja.exception.erros)
+        set_current_loja_id(self.loja.id)
+
+    def test_cartao_sem_movimento_pode_ser_excluido(self):
+        cartao = criar(base(nome="Temporário", final="9999"), HOJE, self.dono.id)
+        from financeiro.fatura_service import garantir_fatura_atual
+        garantir_fatura_atual(cartao, HOJE)
+        excluir(cartao, self.dono.id)
+        self.assertFalse(Cartao.objects.filter(nome="Temporário").exists())
 
     def test_historico_registra_alteracao_de_limite(self):
         cartao = criar(base(), HOJE, self.dono.id)
@@ -192,6 +235,67 @@ class CartaoCadastroTests(TestCase):
         self.assertEqual(antes["saldo_disponivel"], depois["saldo_disponivel"])
         self.assertEqual(antes["patrimonio"], depois["patrimonio"])
         self.assertEqual(Lancamento.objects.count(), 0)
+
+    def test_rotulos_de_limite_e_fatura_compartilhada(self):
+        from financeiro.categoria_service import criar as criar_categoria
+        from financeiro.compra_service import criar as criar_compra
+
+        principal = criar(base(), HOJE, self.dono.id)
+        sozinho = criar(base(nome="Sozinho", final="7777"), HOJE, self.dono.id)
+        virtual = criar(base(
+            nome="Virtual", tipo="virtual", principal_id=principal.id, limite_modo="compartilhado",
+            sublimite="2500,00", final="0123",
+        ), HOJE, self.dono.id)
+        independente = criar(base(
+            nome="Virtual próprio", tipo="virtual", limite_modo="individual",
+            limite="1500,00", final="2222", dia_fechamento=10, dia_vencimento=20,
+        ), HOJE, self.dono.id)
+        categoria = criar_categoria({"nome": "Mercado", "tipo": "despesa", "cor": "#0B1F3A", "icone": "doc"}, self.dono.id)
+        criar_compra({
+            "cartao_id": principal.id, "descricao": "Principal", "valor_total": "60,00",
+            "data_compra": "2026-12-10", "competencia": "12/2026", "primeira_fatura": "01/2027",
+            "categoria_id": categoria.id, "chave_idempotencia": "rotulo-p",
+        }, HOJE, self.dono.id)
+        criar_compra({
+            "cartao_id": virtual.id, "descricao": "Virtual", "valor_total": "20,00",
+            "data_compra": "2026-12-11", "competencia": "12/2026", "primeira_fatura": "01/2027",
+            "categoria_id": categoria.id, "chave_idempotencia": "rotulo-v",
+        }, HOJE, self.dono.id)
+        resumo = listar(HOJE, self.loja, True)
+        por_nome = {item["nome"]: item for item in resumo["cartoes"]}
+        self.assertEqual(por_nome["Itaú titular"]["limite_rotulo"], "Limite do grupo")
+        self.assertEqual(por_nome["Itaú titular"]["fatura_rotulo"], "Fatura consolidada")
+        self.assertEqual(por_nome["Itaú titular"]["fatura_atual"], "80.00")
+        self.assertEqual(por_nome["Virtual"]["limite_rotulo"], "Limite compartilhado")
+        self.assertEqual(por_nome["Virtual"]["fatura_rotulo"], "Compras na fatura atual")
+        self.assertEqual(por_nome["Virtual"]["fatura_atual"], "20.00")
+        self.assertEqual(por_nome["Virtual"]["sublimite"], "2500.00")
+        self.assertEqual(por_nome["Virtual"]["sublimite_disponivel"], "2480.00")
+        self.assertEqual(por_nome["Sozinho"]["limite_rotulo"], "Limite individual")
+        self.assertEqual(por_nome["Virtual próprio"]["limite_rotulo"], "Limite individual")
+        self.assertEqual(resumo["indicadores"]["faturas_aberto"], "80.00")
+        self.assertEqual(resumo["indicadores"]["mes_faturas"], "12/2026")
+        self.assertIn("mês civil", resumo["indicadores"]["base_faturas_mes"])
+
+    def test_vinculo_antigo_incompativel_nao_quebra_listagem(self):
+        principal = criar(base(), HOJE, self.dono.id)
+        antigo = Cartao.objects.create(
+            nome="TESTE 2", instituicao="Nubank", instituicao_codigo="nubank", bandeira="visa",
+            titular="Felix", final="3662", tipo=Cartao.VIRTUAL, principal=principal,
+            limite_modo=Cartao.COMPARTILHADO, limite=principal.limite, dia_fechamento=principal.dia_fechamento,
+            dia_vencimento=principal.dia_vencimento, cor="#820AD1", ativo=True,
+        )
+        resumo = listar(HOJE, self.loja, True)
+        linha = next(item for item in resumo["cartoes"] if item["id"] == antigo.id)
+        self.assertTrue(linha["vinculo_incompativel"])
+        self.assertEqual(linha["limite_rotulo"], "Limite compartilhado")
+        self.assertEqual(linha["fatura_rotulo"], "Compras na fatura atual")
+        with self.assertRaises(CartaoInvalido) as erro:
+            criar(base(
+                nome="Novo incompatível", instituicao_codigo="nubank", bandeira="visa",
+                tipo="virtual", principal_id=principal.id, limite_modo="compartilhado", final="3663",
+            ), HOJE, self.dono.id)
+        self.assertTrue("principal_id" in erro.exception.erros or "bandeira" in erro.exception.erros)
 
     def test_recusa_numero_completo_cvv_e_senha(self):
         with self.assertRaises(CartaoInvalido) as erro:

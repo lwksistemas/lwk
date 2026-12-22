@@ -99,8 +99,8 @@ export function RecorrenciasFinanceiras({ onAtualizado }: { onAtualizado?: () =>
         ))}
       </section>
       <section className="w-full max-w-full overflow-x-auto rounded-3xl border border-slate-200 bg-white">
-        <table className="w-full min-w-[1320px] text-sm">
-          <thead className="text-left text-xs text-slate-500"><tr><th className="px-4 py-3">Descrição</th><th className="px-4 py-3">Tipo</th><th className="px-4 py-3">Categoria</th><th className="min-w-[13rem] px-4 py-3">Conta</th><th className="min-w-[8.5rem] px-4 py-3">Frequência</th><th className="px-4 py-3">Valor</th><th className="px-4 py-3">Próximo</th><th className="px-4 py-3">Situação</th><th className="min-w-[16rem] px-4 py-3" /></tr></thead>
+        <table data-col-ajuste="conteudo" className="w-full min-w-[1360px] text-sm">
+          <thead className="text-left text-xs text-slate-500"><tr><th className="px-4 py-3">Descrição</th><th className="px-4 py-3">Tipo</th><th className="px-4 py-3">Categoria</th><th className="min-w-[13rem] px-4 py-3">Conta</th><th className="min-w-[8.5rem] px-4 py-3">Frequência</th><th className="col-valor-completo min-w-[11rem] whitespace-nowrap px-4 py-3" data-col-min="168">Valor</th><th className="px-4 py-3">Próximo</th><th className="px-4 py-3">Situação</th><th className="min-w-[16rem] px-4 py-3" /></tr></thead>
           <tbody>
             {resumo?.series.map((serie) => (
               <tr key={serie.id} className="border-t border-slate-100">
@@ -109,7 +109,7 @@ export function RecorrenciasFinanceiras({ onAtualizado }: { onAtualizado?: () =>
                 <td className="px-4 py-3">{serie.categoria || "—"}{serie.subcategoria ? ` · ${serie.subcategoria}` : ""}</td>
                 <td className="min-w-[12rem] px-4 py-3"><span className="inline-flex items-center gap-2 whitespace-nowrap"><MarcaInstituicao codigo={serie.instituicao_codigo} nome={serie.instituicao || serie.conta} />{serie.conta}</span></td>
                 <td className="min-w-[8rem] whitespace-nowrap px-4 py-3">{FREQUENCIA[serie.frequencia] || serie.frequencia}</td>
-                <td className="px-4 py-3">{dinheiro(serie.valor)}<br /><span className="text-xs text-slate-500">{serie.valor_modo === "variavel" ? "Variável" : "Fixo"}</span></td>
+                <td className="col-valor-completo min-w-[11rem] whitespace-nowrap px-4 py-3">{dinheiro(serie.valor)}<br /><span className="text-xs text-slate-500">{serie.valor_modo === "variavel" ? "Variável" : "Fixo"}</span></td>
                 <td className="whitespace-nowrap px-4 py-3">{serie.proximo_vencimento ? serie.proximo_vencimento.split("-").reverse().join("/") : "—"}</td>
                 <td className="px-4 py-3">{serie.situacao}</td>
                 <td className="min-w-[16rem] space-x-3 whitespace-nowrap px-4 py-3">

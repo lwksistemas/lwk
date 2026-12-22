@@ -41,6 +41,17 @@ describe("applyIntendedColumnWidths", () => {
     expect(table.style.tableLayout).toBe("auto");
     expect(cols[0].style.width).toBe("");
   });
+
+  it("quando a tabela pede o conteúdo inteiro, mantém a largura e deixa a lista rolar", () => {
+    const { table, cols } = tableWithParent(800);
+    table.dataset.colAjuste = "conteudo";
+    applyIntendedColumnWidths(table, cols, [400, 300, 280]);
+    expect(table.style.width).toBe("980px");
+    expect(table.style.minWidth).toBe("980px");
+    expect(cols[0].style.width).toBe("400px");
+    expect(cols[1].style.width).toBe("300px");
+    expect(cols[2].style.width).toBe("280px");
+  });
 });
 
 describe("splitPairWidths", () => {
@@ -55,5 +66,11 @@ describe("splitPairWidths", () => {
     const next = splitPairWidths([80, 200], 0, -50);
     expect(next[0]).toBe(72);
     expect(next[1]).toBe(208);
+  });
+
+  it("respeita o mínimo informado para a coluna de valor", () => {
+    const next = splitPairWidths([180, 200], 0, -50, [168, 72]);
+    expect(next[0]).toBe(168);
+    expect(next[1]).toBe(212);
   });
 });

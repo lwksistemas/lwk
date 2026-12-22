@@ -10,12 +10,24 @@ const STORAGE_PREFIX = 'lwk-table-cols-v4:';
 /** Abaixo disso a tabela não é espremida: o texto fica inteiro e a lista rola para o lado. */
 const NARROW_LIST_WIDTH = 768;
 
-export function splitPairWidths(widths: number[], index: number, delta: number): number[] {
+function minsDaTabela(table: HTMLTableElement, count: number): number[] {
+  const ths = typeof table.querySelectorAll === "function"
+    ? Array.from(table.querySelectorAll("thead tr:first-child th")) as HTMLTableCellElement[]
+    : [];
+  return Array.from({ length: count }, (_, i) => {
+    const bruto = Number(ths[i]?.dataset?.colMin);
+    return Number.isFinite(bruto) && bruto > MIN_COL_WIDTH ? bruto : MIN_COL_WIDTH;
+  });
+}
+
+export function splitPairWidths(widths: number[], index: number, delta: number, mins?: number[]): number[] {
   if (index < 0 || index >= widths.length - 1) return widths.slice();
-  const left = Math.max(MIN_COL_WIDTH, widths[index] ?? MIN_COL_WIDTH);
-  const right = Math.max(MIN_COL_WIDTH, widths[index + 1] ?? MIN_COL_WIDTH);
+  const minLeft = mins?.[index] ?? MIN_COL_WIDTH;
+  const minRight = mins?.[index + 1] ?? MIN_COL_WIDTH;
+  const left = Math.max(minLeft, widths[index] ?? minLeft);
+  const right = Math.max(minRight, widths[index + 1] ?? minRight);
   const pair = left + right;
-  const nextLeft = Math.min(pair - MIN_COL_WIDTH, Math.max(MIN_COL_WIDTH, left + delta));
+  const nextLeft = Math.min(pair - minRight, Math.max(minLeft, left + delta));
   const next = widths.slice();
   next[index] = nextLeft;
   next[index + 1] = pair - nextLeft;
@@ -27,9 +39,11 @@ export function applyIntendedColumnWidths(
   cols: HTMLElement[],
   intended: number[],
 ): void {
-  const clamped = intended.map((w) => Math.max(MIN_COL_WIDTH, w || MIN_COL_WIDTH));
+  const mins = minsDaTabela(table, intended.length);
+  const clamped = intended.map((w, i) => Math.max(mins[i], w || mins[i]));
   const total = clamped.reduce((sum, w) => sum + w, 0);
   const available = table.parentElement?.clientWidth ?? 0;
+  const preservarConteudo = table.dataset?.colAjuste === "conteudo";
 
   let applied = clamped;
   table.style.tableLayout = 'fixed';
@@ -49,10 +63,10 @@ export function applyIntendedColumnWidths(
 
   table.classList?.remove('table-cols-mobile');
 
-  if (available > 0 && total > 0) {
-    applied = clamped.map((w) => Math.max(MIN_COL_WIDTH, (w / total) * available));
+  if (available > 0 && total > 0 && !(preservarConteudo && total > available)) {
+    applied = clamped.map((w, i) => Math.max(mins[i], (w / total) * available));
     const drift = available - applied.reduce((sum, w) => sum + w, 0);
-    applied[applied.length - 1] = Math.max(MIN_COL_WIDTH, applied[applied.length - 1] + drift);
+    applied[applied.length - 1] = Math.max(mins[applied.length - 1], applied[applied.length - 1] + drift);
     table.style.width = '100%';
     table.style.minWidth = '0';
   } else {
@@ -147,10 +161,11 @@ function measureDefaultWidths(table: HTMLTableElement, ths: HTMLTableCellElement
   table.style.tableLayout = 'auto';
   table.style.width = 'max-content';
   table.style.minWidth = '0';
-  const widths = ths.map((th) => {
+  const mins = minsDaTabela(table, ths.length);
+  const widths = ths.map((th, i) => {
     const rect = Math.round(th.getBoundingClientRect().width);
     const scroll = Math.round(th.scrollWidth);
-    return Math.max(MIN_COL_WIDTH, rect, scroll + HEADER_PAD);
+    return Math.max(mins[i], rect, scroll + HEADER_PAD);
   });
   table.style.tableLayout = prevLayout;
   table.style.width = prevWidth;
@@ -221,7 +236,7 @@ export function attachResizableTableColumns(table: HTMLTableElement, storageKey:
       const startIntended = (stored.length ? stored : intended).slice();
 
       const onMove = (e: MouseEvent) => {
-        const next = splitPairWidths(startIntended, index, e.clientX - startX);
+        const next = splitPairWidths(startIntended, index, e.clientX - startX, minsDaTabela(table, startIntended.length));
         applyIntendedColumnWidths(table, cols, next);
       };
 

@@ -143,6 +143,9 @@ class SerieRegrasTests(TestCase):
             "competencia_inicial": "2026-12-01", "primeiro_vencimento": "2026-12-25", "conta_id": self.conta.id,
         }, HOJE, self.user.id)
         serie = Serie.objects.get(pk=criada["id"])
+        primeira = Lancamento.objects.get(serie=serie, ocorrencia=1)
+        editar(primeira, {"alcance": "serie", "descricao": "Internet", "valor": "110,00"}, HOJE, self.user.id)
+        serie.refresh_from_db()
         pausar(serie, HOJE, self.user.id)
         self.assertEqual(Lancamento.objects.filter(serie=serie).count(), 4)
         self.assertTrue(Lancamento.objects.filter(serie=serie, suspensa=True).exists())
@@ -155,8 +158,8 @@ class SerieRegrasTests(TestCase):
         self.assertEqual(Lancamento.objects.filter(serie=serie).count(), 4)
         historico = historico_serie(serie)
         operacoes = [item["operacao"] for item in historico]
-        self.assertEqual(operacoes[:3], ["Encerramento", "Reativação", "Pausa"])
-        self.assertEqual(operacoes[-1], "Criação")
+        self.assertEqual(operacoes, ["Encerramento", "Reativação", "Pausa", "Alteração", "Criação"])
+        self.assertEqual(len(historico), serie.auditorias.count())
         self.assertTrue(all(item["usuario"] for item in historico))
         serie.auditorias.filter(acao="criada").delete()
         self.assertNotIn("Criação", [item["operacao"] for item in historico_serie(serie)])

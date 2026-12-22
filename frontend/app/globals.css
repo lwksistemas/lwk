@@ -1036,6 +1036,14 @@ html.dark {
   max-width: none;
 }
 
+.table-cols-resizable th.col-valor-completo,
+.table-cols-resizable td.col-valor-completo {
+  overflow: visible;
+  text-overflow: clip;
+  white-space: nowrap;
+  max-width: none;
+}
+
 /* No celular o nome e os demais campos aparecem por inteiro; a lista rola para o lado. */
 .table-cols-resizable.table-cols-mobile {
   table-layout: auto !important;

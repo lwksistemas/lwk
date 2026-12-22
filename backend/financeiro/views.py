@@ -1461,11 +1461,14 @@ class FaturaImportacaoArquivoView(GetObjectMixin, APIView):
         return Response(excluir_arquivo(importacao))
 
 
+ADEQUACAO_ADMIN = ("gerenciar_adequacao",)
+
+
 class AdequacaoView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
-        loja, erro = _acesso(request, ("gerenciar_usuarios", "acessar_configuracoes"))
+        loja, erro = _acesso(request, ADEQUACAO_ADMIN)
         if erro is not None:
             return erro
         from financeiro.adequacao_service import listar
@@ -1473,7 +1476,7 @@ class AdequacaoView(APIView):
         return Response(listar())
 
     def post(self, request):
-        loja, erro = _acesso(request, ("gerenciar_usuarios", "acessar_configuracoes", "editar_outros"))
+        loja, erro = _acesso(request, ADEQUACAO_ADMIN)
         if erro is not None:
             return erro
         from financeiro.adequacao_service import aplicar
@@ -1482,3 +1485,15 @@ class AdequacaoView(APIView):
             return Response(aplicar(request.user, loja, request.data, bool(request.data.get("confirmar"))))
         except VisaoNegada as exc:
             return Response(exc.detalhe, status=exc.codigo)
+
+
+class AdequacaoHistoricoView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        loja, erro = _acesso(request, ADEQUACAO_ADMIN)
+        if erro is not None:
+            return erro
+        from financeiro.adequacao_service import historico
+
+        return Response(historico())

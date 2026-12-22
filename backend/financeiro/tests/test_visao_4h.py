@@ -12,12 +12,12 @@ from financeiro.cartao_service import criar as criar_cartao, listar as listar_ca
 from financeiro.compra_service import criar as criar_compra
 from financeiro.conta_service import criar as criar_conta, listar as listar_contas
 from financeiro.lancamento_service import confirmar, criar as criar_lancamento, listar as listar_lancamentos
-from financeiro.models import Conta, Lancamento, PermissaoUsuario
+from financeiro.models import AuditoriaAcesso, Conta, Lancamento, PermissaoUsuario
 from financeiro.painel_service import montar_painel
 from financeiro.permissao import marcas_do_perfil, pode
 from financeiro.sessao_service import criar_sessao
 from financeiro.tests.schema_teste import garantir_schema_financeiro
-from financeiro.views import CartoesView, ContasView, LancamentoView, LancamentosView, PainelView
+from financeiro.views import AdequacaoHistoricoView, AdequacaoView, CartoesView, ContasView, LancamentoView, LancamentosView, PainelView
 from financeiro.visao_service import resolver
 from superadmin.models import Loja, PlanoAssinatura, ProfissionalUsuario, TipoLoja
 from tenants.middleware import set_current_loja_id, set_current_tenant_db
@@ -269,3 +269,192 @@ class VisaoFinanceira4HTests(TestCase):
         nomes = {item["nome"] for item in resposta.data["cartoes"]}
         self.assertIn("Marina adicional", nomes)
         self.assertNotIn("Felix titular", nomes)
+
+    def test_global_soma_individuais_e_compartilhados_e_inclui_conta_da_casa(self):
+        criar_lancamento({
+            "tipo": "receita", "descricao": "Receita Felix", "valor": "4200,00", "situacao": "recebido",
+            "data_competencia": "2026-12-05", "data_vencimento": "2026-12-05", "data_pagamento": "2026-12-05",
+            "conta_id": self.conta_felix.id, "forma": "pix",
+        }, HOJE, self.felix.id)
+        criar_lancamento({
+            "tipo": "receita", "descricao": "Receita Marina", "valor": "2100,00", "situacao": "recebido",
+            "data_competencia": "2026-12-06", "data_vencimento": "2026-12-06", "data_pagamento": "2026-12-06",
+            "conta_id": self.conta_marina.id, "forma": "pix", "responsavel_usuario_id": self.marina.id,
+        }, HOJE, self.felix.id)
+        criar_lancamento({
+            "tipo": "receita", "descricao": "Receita da casa", "valor": "2100,00", "situacao": "recebido",
+            "data_competencia": "2026-12-07", "data_vencimento": "2026-12-07", "data_pagamento": "2026-12-07",
+            "conta_id": self.conta_casa.id, "forma": "pix", "compartilhado": True,
+        }, HOJE, self.felix.id)
+        minha = PainelView.as_view()(self._pedido(self.felix, "get", "/api/financeiro/painel/?visao=minha&hoje=2026-12-22"))
+        compartilhada = PainelView.as_view()(self._pedido(self.felix, "get", "/api/financeiro/painel/?visao=compartilhada&hoje=2026-12-22"))
+        global_ = PainelView.as_view()(self._pedido(self.felix, "get", "/api/financeiro/painel/?visao=global&hoje=2026-12-22"))
+        self.assertEqual(minha.status_code, 200)
+        self.assertEqual(compartilhada.status_code, 200)
+        self.assertEqual(global_.status_code, 200)
+        self.assertEqual(minha.data["receitas"], "4200.00")
+        self.assertEqual(compartilhada.data["receitas"], "2100.00")
+        self.assertEqual(global_.data["receitas"], "8400.00")
+        self.assertEqual(minha.data["saldo"], "5200.00")
+        self.assertEqual(compartilhada.data["saldo"], "2300.00")
+        self.assertEqual(global_.data["saldo"], "10000.00")
+        nomes = {item["nome"] for item in global_.data["saldos"]}
+        self.assertEqual(nomes, {"Felix corrente", "Marina corrente", "Casa compartilhada"})
+        casa = next(item for item in global_.data["saldos"] if item["nome"] == "Casa compartilhada")
+        self.assertEqual(casa["saldo"], "2300.00")
+        self.assertEqual(global_.data["contas"], 3)
+
+    def test_gestor_opera_financas_alheias_e_nao_abre_adequacao(self):
+        marcas = marcas_do_perfil("gestor")
+        for codigo in (
+            "cadastrar_receitas", "cadastrar_despesas", "editar_lancamentos", "editar_outros",
+            "confirmar_pagamentos", "confirmar_recebimentos", "gerenciar_contas", "gerenciar_cartoes",
+            "transferir", "transferir_responsaveis", "ver_compartilhados", "ver_global",
+        ):
+            self.assertTrue(marcas[codigo], codigo)
+        self.assertFalse(marcas["gerenciar_usuarios"])
+        self.assertFalse(marcas["acessar_configuracoes"])
+        self.assertFalse(marcas["gerenciar_adequacao"])
+        criado = LancamentosView.as_view()(self._pedido(self.marina, "post", "/api/financeiro/lancamentos/", {
+            "tipo": "despesa", "descricao": "Conta do Felix", "valor": "25,00", "situacao": "previsto",
+            "data_vencimento": "2026-12-22", "conta_id": self.conta_felix.id, "responsavel_usuario_id": self.felix.id,
+        }))
+        self.assertEqual(criado.status_code, 201)
+        self.assertEqual(criado.data["responsavel_usuario_id"], self.felix.id)
+        adequacao = AdequacaoView.as_view()(self._pedido(self.marina, "get", "/api/financeiro/adequacao/"))
+        self.assertEqual(adequacao.status_code, 403)
+
+    def _conta_sem_responsavel(self, nome="Conta antiga"):
+        return Conta.objects.create(
+            nome=nome, tipo="corrente", instituicao="Itaú", instituicao_codigo="itau",
+            saldo_inicial=Decimal("10.00"), data_saldo=date(2026, 12, 1),
+        )
+
+    def _adequar(self, user, dados):
+        return AdequacaoView.as_view()(self._pedido(user, "post", "/api/financeiro/adequacao/", dados))
+
+    def test_proprietario_executa_adequacao_individual_lote_previa_e_historico(self):
+        primeira = self._conta_sem_responsavel("Conta antiga A")
+        segunda = self._conta_sem_responsavel("Conta antiga B")
+        lista = AdequacaoView.as_view()(self._pedido(self.felix, "get", "/api/financeiro/adequacao/"))
+        self.assertEqual(lista.status_code, 200)
+        self.assertGreaterEqual(lista.data["total"], 2)
+        previa = self._adequar(self.felix, {
+            "contas": [primeira.id], "responsavel_usuario_id": self.marina.id, "confirmar": False,
+        })
+        self.assertEqual(previa.status_code, 200)
+        self.assertTrue(previa.data["exige_confirmacao"])
+        primeira.refresh_from_db()
+        self.assertIsNone(primeira.responsavel_usuario_id)
+        individual = self._adequar(self.felix, {
+            "tipo": "conta", "id": primeira.id, "responsavel_usuario_id": self.marina.id, "confirmar": True,
+        })
+        self.assertEqual(individual.status_code, 200)
+        primeira.refresh_from_db()
+        self.assertEqual(primeira.responsavel_usuario_id, self.marina.id)
+        lote = self._adequar(self.felix, {
+            "contas": [segunda.id], "compartilhado": True, "confirmar": True,
+        })
+        self.assertEqual(lote.status_code, 200)
+        segunda.refresh_from_db()
+        self.assertTrue(segunda.compartilhada)
+        historico = AdequacaoHistoricoView.as_view()(self._pedido(self.felix, "get", "/api/financeiro/adequacao/historico/"))
+        self.assertEqual(historico.status_code, 200)
+        self.assertGreaterEqual(historico.data["total"], 2)
+
+    def test_gestor_recebe_403_na_adequacao_direta_pela_api(self):
+        antiga = self._conta_sem_responsavel()
+        saldo = antiga.saldo_inicial
+        for dados in (
+            {"contas": [antiga.id], "responsavel_usuario_id": self.marina.id, "confirmar": False},
+            {"tipo": "conta", "id": antiga.id, "responsavel_usuario_id": self.marina.id, "confirmar": True},
+            {"contas": [antiga.id], "responsavel_usuario_id": self.felix.id, "confirmar": True},
+        ):
+            resposta = self._adequar(self.marina, dados)
+            self.assertEqual(resposta.status_code, 403)
+        historico = AdequacaoHistoricoView.as_view()(self._pedido(self.marina, "get", "/api/financeiro/adequacao/historico/"))
+        self.assertEqual(historico.status_code, 403)
+        antiga.refresh_from_db()
+        self.assertIsNone(antiga.responsavel_usuario_id)
+        self.assertEqual(antiga.saldo_inicial, saldo)
+        self.assertFalse(AuditoriaAcesso.objects.filter(acao="adequacao_responsavel").exists())
+
+    def test_operador_nao_consulta_nem_executa_adequacao(self):
+        antiga = self._conta_sem_responsavel()
+        operador = User.objects.create_user("operador-adequacao-4h", password="senha-inicial")
+        ProfissionalUsuario.objects.create(user=operador, loja=self.loja, professional_id=1, perfil="caixa", precisa_trocar_senha=False)
+        marcas = marcas_do_perfil("operador")
+        PermissaoUsuario.objects.create(user_id=operador.id, perfil="operador", ativo=True, **{
+            campo: marcas[campo] for campo in marcas if hasattr(PermissaoUsuario, campo)
+        })
+        self.assertEqual(AdequacaoView.as_view()(self._pedido(operador, "get", "/api/financeiro/adequacao/")).status_code, 403)
+        self.assertEqual(self._adequar(operador, {
+            "contas": [antiga.id], "responsavel_usuario_id": self.felix.id, "confirmar": True,
+        }).status_code, 403)
+        self.assertEqual(AdequacaoHistoricoView.as_view()(self._pedido(operador, "get", "/api/financeiro/adequacao/historico/")).status_code, 403)
+        antiga.refresh_from_db()
+        self.assertIsNone(antiga.responsavel_usuario_id)
+
+    def test_url_manual_da_adequacao_nao_libera_gestor(self):
+        antiga = self._conta_sem_responsavel()
+        pedido = self._pedido(self.marina, "post", "/api/financeiro/adequacao/?confirmar=true", {
+            "contas": [antiga.id], "responsavel_usuario_id": self.felix.id, "confirmar": True,
+        })
+        self.assertEqual(AdequacaoView.as_view()(pedido).status_code, 403)
+        antiga.refresh_from_db()
+        self.assertIsNone(antiga.responsavel_usuario_id)
+        self.assertEqual(antiga.saldo_inicial, Decimal("10.00"))
+
+    def test_adequacao_nao_alcanca_registro_de_outra_loja(self):
+        antiga = self._conta_sem_responsavel("Conta da loja atual")
+        set_current_loja_id(self.vizinha.id)
+        alheia = Conta.objects.create(
+            nome="Conta da outra loja", tipo="corrente", instituicao="Itaú", instituicao_codigo="itau",
+            saldo_inicial=Decimal("33.00"), data_saldo=date(2026, 12, 1),
+        )
+        set_current_loja_id(self.loja.id)
+        resposta = self._adequar(self.felix, {
+            "contas": [alheia.id], "responsavel_usuario_id": self.felix.id, "confirmar": True,
+        })
+        self.assertEqual(resposta.status_code, 404)
+        antiga.refresh_from_db()
+        self.assertIsNone(antiga.responsavel_usuario_id)
+        set_current_loja_id(self.vizinha.id)
+        alheia.refresh_from_db()
+        self.assertIsNone(alheia.responsavel_usuario_id)
+        self.assertEqual(alheia.saldo_inicial, Decimal("33.00"))
+        set_current_loja_id(self.loja.id)
+
+    def test_configuracoes_genericas_nao_liberam_adequacao(self):
+        antiga = self._conta_sem_responsavel()
+        leitor = User.objects.create_user("config-sem-adequacao-4h", password="senha-inicial")
+        ProfissionalUsuario.objects.create(user=leitor, loja=self.loja, professional_id=1, perfil="caixa", precisa_trocar_senha=False)
+        marcas = marcas_do_perfil("personalizado")
+        marcas["acessar_configuracoes"] = True
+        marcas["gerenciar_usuarios"] = True
+        marcas["editar_outros"] = True
+        PermissaoUsuario.objects.create(user_id=leitor.id, perfil="personalizado", ativo=True, **{
+            campo: marcas[campo] for campo in marcas if hasattr(PermissaoUsuario, campo)
+        })
+        self.assertEqual(AdequacaoView.as_view()(self._pedido(leitor, "get", "/api/financeiro/adequacao/")).status_code, 403)
+        self.assertEqual(self._adequar(leitor, {
+            "contas": [antiga.id], "responsavel_usuario_id": self.felix.id, "confirmar": True,
+        }).status_code, 403)
+        antiga.refresh_from_db()
+        self.assertIsNone(antiga.responsavel_usuario_id)
+
+    def test_administrador_com_permissao_especifica_executa_adequacao(self):
+        antiga = self._conta_sem_responsavel()
+        admin = User.objects.create_user("admin-adequacao-4h", password="senha-inicial")
+        ProfissionalUsuario.objects.create(user=admin, loja=self.loja, professional_id=1, perfil="caixa", precisa_trocar_senha=False)
+        marcas = marcas_do_perfil("administrador")
+        self.assertTrue(marcas["gerenciar_adequacao"])
+        PermissaoUsuario.objects.create(user_id=admin.id, perfil="administrador", ativo=True, **{
+            campo: marcas[campo] for campo in marcas if hasattr(PermissaoUsuario, campo)
+        })
+        resposta = self._adequar(admin, {
+            "contas": [antiga.id], "responsavel_usuario_id": self.felix.id, "confirmar": True,
+        })
+        self.assertEqual(resposta.status_code, 200)
+        antiga.refresh_from_db()
+        self.assertEqual(antiga.responsavel_usuario_id, self.felix.id)

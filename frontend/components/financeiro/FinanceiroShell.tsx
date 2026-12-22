@@ -36,7 +36,9 @@ export function FinanceiroShell({
     return () => window.removeEventListener(EVENTO_VISAO, atualizar);
   }, []);
   const itens = menuFinanceiro(slug).filter((item) => {
-    if (item.id === "configuracoes") return podeUsuarios !== false;
+    if (item.id === "configuracoes") {
+      return Boolean(permissoes?.gerenciar_usuarios || permissoes?.acessar_configuracoes || permissoes?.gerenciar_adequacao || podeUsuarios);
+    }
     if (!permissoes) return true;
     if (item.id === "dashboard") return permissoes.ver_dashboard !== false;
     if (item.id === "contas") return permissoes.ver_saldos !== false;
@@ -61,7 +63,6 @@ export function FinanceiroShell({
         {!recolhido && (
           <div className="min-w-0">
             <p className="truncate text-sm font-bold">LWK Financeiro</p>
-            <p className="truncate text-[11px] text-emerald-200">Controle financeiro inteligente</p>
           </div>
         )}
       </div>
@@ -86,7 +87,11 @@ export function FinanceiroShell({
                 </button>
                 {grupos[item.id] && !recolhido && (
                   <div className="ml-9 space-y-1 py-1">
-                    {item.filhos.map((filho) => (
+                    {item.filhos.filter((filho) => {
+                      if (filho.id === "adequacao") return Boolean(permissoes?.gerenciar_adequacao);
+                      if (filho.id === "usuarios") return Boolean(permissoes?.gerenciar_usuarios || podeUsuarios);
+                      return true;
+                    }).map((filho) => (
                       <Link key={filho.id} href={filho.href} onClick={() => setAberto(false)} className={`block rounded-lg px-2 py-1.5 text-xs ${filho.id === secao || (filho.id === "usuarios" && secao === "configuracoes") ? "bg-emerald-500 text-white" : "text-slate-200 hover:bg-white/10"}`}>
                         {filho.rotulo}
                       </Link>
@@ -122,12 +127,12 @@ export function FinanceiroShell({
             <aside className="relative h-full w-72 max-w-[85vw] shadow-2xl">{menu}</aside>
           </div>
         )}
-        <div className={`min-w-0 flex-1 pb-[max(7.5rem,calc(6rem+env(safe-area-inset-bottom)))] lg:pb-6 ${recolhido ? "lg:pl-[76px]" : "lg:pl-64"}`}>
-          <header className="sticky top-0 z-20 flex items-center gap-2 border-b border-slate-200 bg-white/95 px-3 py-2 backdrop-blur sm:px-5" style={{ paddingTop: "max(0.5rem, env(safe-area-inset-top))" }}>
-            <button type="button" className="rounded-xl p-2 hover:bg-slate-100 lg:hidden" aria-label="Abrir menu" onClick={() => setAberto(true)}>
+        <div className={`min-w-0 flex-1 pb-[max(5.5rem,calc(4.5rem+env(safe-area-inset-bottom)))] lg:pb-6 ${recolhido ? "lg:pl-[76px]" : "lg:pl-64"}`}>
+          <header className="sticky top-0 z-20 flex flex-wrap items-center gap-2 border-b border-slate-200 bg-white/95 px-3 py-2 backdrop-blur sm:px-5" style={{ paddingTop: "max(0.5rem, env(safe-area-inset-top))" }}>
+            <button type="button" className="order-1 rounded-xl p-2 hover:bg-slate-100 lg:hidden" aria-label="Abrir menu" onClick={() => setAberto(true)}>
               {aberto ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
             </button>
-            <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+            <div className="order-3 flex w-full min-w-0 flex-wrap items-center gap-2 sm:order-2 sm:w-auto sm:flex-1">
               <p className="truncate rounded-full border border-slate-200 bg-slate-50 px-3 py-1.5 text-sm font-semibold">{ambiente}</p>
               {secao === "dashboard" && (
                 <label className="inline-flex items-center gap-2 rounded-full border border-slate-200 bg-white px-3 py-1.5 text-sm">
@@ -146,25 +151,29 @@ export function FinanceiroShell({
                   </select>
                 </label>
               )}
-              <select
-                aria-label="Visão financeira"
-                className="max-w-[14rem] truncate rounded-full border border-slate-200 bg-white px-3 py-1.5 text-sm font-semibold"
-                value={visaoId}
-                onChange={(evento) => {
-                  const proximo = evento.target.value;
-                  if (proximo.startsWith("outro:")) gravarVisao({ visao: "outro", responsavel_id: proximo.split(":")[1] });
-                  else gravarVisao({ visao: proximo });
-                  setVisaoId(proximo);
-                }}
-              >
-                {(opcoesVisao?.opcoes || [{ id: "minha", rotulo: "Minha visão" }]).map((opcao) => (
-                  <option key={opcao.id} value={opcao.id}>{opcao.rotulo}</option>
-                ))}
-              </select>
+              <div className="min-w-0 basis-full sm:basis-auto">
+                <select
+                  aria-label="Visão financeira"
+                  className="w-full min-w-0 max-w-full rounded-full border border-slate-200 bg-white px-3 py-1.5 text-sm font-semibold sm:w-auto sm:min-w-[13.5rem] sm:max-w-[22rem]"
+                  value={visaoId}
+                  onChange={(evento) => {
+                    const proximo = evento.target.value;
+                    if (proximo.startsWith("outro:")) gravarVisao({ visao: "outro", responsavel_id: proximo.split(":")[1] });
+                    else gravarVisao({ visao: proximo });
+                    setVisaoId(proximo);
+                  }}
+                >
+                  {(opcoesVisao?.opcoes || [{ id: "minha", rotulo: "Minha visão" }]).map((opcao) => (
+                    <option key={opcao.id} value={opcao.id}>{opcao.rotulo}</option>
+                  ))}
+                </select>
+              </div>
             </div>
-            <AvisosSino slug={slug} />
-            <a href={`/loja/${slug}/suporte`} className="rounded-full p-2 text-slate-500 hover:bg-slate-100" aria-label="Ajuda"><HelpCircle className="h-5 w-5" /></a>
-            <FinanceiroUsuario slug={slug} titulo={tituloFinanceiro(ambiente)} onEu={(eu) => { setPodeUsuarios(eu ? Boolean(eu.gerenciar_usuarios) : null); setPermissoes(eu?.permissoes || null); setOpcoesVisao(eu?.visao || null); }} />
+            <div className="order-2 ml-auto flex items-center gap-2 sm:order-3 sm:ml-0">
+              <AvisosSino slug={slug} />
+              <a href={`/loja/${slug}/suporte`} className="rounded-full p-2 text-slate-500 hover:bg-slate-100" aria-label="Ajuda"><HelpCircle className="h-5 w-5" /></a>
+              <FinanceiroUsuario slug={slug} titulo={tituloFinanceiro(ambiente)} onEu={(eu) => { setPodeUsuarios(eu ? Boolean(eu.gerenciar_usuarios) : null); setPermissoes(eu?.permissoes || null); setOpcoesVisao(eu?.visao || null); }} />
+            </div>
           </header>
           {demonstracao && (
             <p className="bg-amber-100 px-4 py-2 text-center text-xs font-medium text-amber-900">

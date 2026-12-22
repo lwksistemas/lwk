@@ -24,6 +24,7 @@ PERMISSOES = (
     ("anexar_comprovantes", "Anexar comprovantes"),
     ("gerenciar_usuarios", "Gerenciar usuários"),
     ("acessar_configuracoes", "Acessar configurações"),
+    ("gerenciar_adequacao", "Gerenciar adequação de responsáveis"),
     ("ver_cartoes", "Visualizar cartões"),
     ("ver_limites", "Visualizar limites"),
     ("gerenciar_cartoes", "Cadastrar e editar cartões"),
@@ -69,7 +70,7 @@ GRUPOS_PERMISSAO = (
         "ver_contas_outros", "ver_cartoes_outros", "transferir_responsaveis", "importar_faturas", "ver_consolidado",
     )),
     ("admin", "Administração e segurança", (
-        "gerenciar_usuarios", "acessar_configuracoes",
+        "gerenciar_usuarios", "acessar_configuracoes", "gerenciar_adequacao",
     )),
 )
 
@@ -105,7 +106,7 @@ OPERADOR = (
     "editar_lancamentos", "confirmar_pagamentos", "confirmar_recebimentos", "baixas_parciais",
     "ver_calendario", "ver_comprovantes", "anexar_comprovantes",
 ) + CARTOES_OPERADOR + VISAO_PROPRIA
-ADMIN = FINANCEIRO + ("gerenciar_usuarios", "acessar_configuracoes")
+ADMIN = FINANCEIRO + ("gerenciar_usuarios", "acessar_configuracoes", "gerenciar_adequacao")
 
 PERFIS = {
     "administrador": ADMIN,

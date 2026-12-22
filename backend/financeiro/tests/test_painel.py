@@ -207,3 +207,50 @@ class PainelTests(SimpleTestCase):
         self.assertEqual(painel["vencimentos"][1]["dias"], 9)
         self.assertEqual(painel["vencimentos"][1]["subcategoria"], "Casa")
         self.assertIsNone(painel["receitas_variacao"])
+
+    def test_fluxo_sem_movimentacao_mantem_o_saldo_ate_o_fim(self):
+        hoje = date(2026, 12, 22)
+        contas = [{"id": 1, "nome": "Caixa", "tipo": "caixa", "saldo_inicial": Decimal("12980.00"), "ativa": True}]
+        for dias, fim in (("7", "2026-12-29"), ("15", "2027-01-06"), ("30", "2027-01-21"), ("60", "2027-02-20"), ("90", "2027-03-22"), ("180", "2027-06-20")):
+            painel = montar_painel(hoje, "mes_atual", [], contas, fluxo_dias=dias)
+            pontos = painel["fluxo"]["pontos"]
+            self.assertEqual(pontos[0]["data"], "2026-12-22")
+            self.assertEqual(pontos[-1]["data"], fim)
+            self.assertTrue(all(ponto["saldo"] == "12980.00" for ponto in pontos))
+            self.assertEqual(painel["fluxo"]["saldo_projetado"], "12980.00")
+        custom = montar_painel(hoje, "mes_atual", [], contas, fluxo_inicio=hoje, fluxo_fim=date(2027, 1, 5))
+        self.assertEqual(custom["fluxo"]["pontos"][-1]["data"], "2027-01-05")
+        self.assertTrue(all(ponto["saldo"] == "12980.00" for ponto in custom["fluxo"]["pontos"]))
+
+    def test_fluxo_degrau_intermediario_negativo_e_ultimo_dia(self):
+        hoje = date(2026, 12, 22)
+        contas = [{"id": 1, "nome": "Caixa", "tipo": "caixa", "saldo_inicial": Decimal("100.00"), "ativa": True}]
+        lancamentos = [
+            {"id": 1, "tipo": "despesa", "status": "previsto", "valor": Decimal("40.00"), "valor_pago": Decimal("0"), "pagamento": None, "vencimento": date(2026, 12, 25), "descricao": "Meio", "conta_id": 1},
+            {"id": 2, "tipo": "despesa", "status": "previsto", "valor": Decimal("80.00"), "valor_pago": Decimal("0"), "pagamento": None, "vencimento": date(2026, 12, 29), "descricao": "Fim", "conta_id": 1},
+        ]
+        painel = montar_painel(hoje, "mes_atual", lancamentos, contas, fluxo_dias=7)
+        pontos = {ponto["data"]: ponto["saldo"] for ponto in painel["fluxo"]["pontos"]}
+        self.assertEqual(pontos["2026-12-22"], "100.00")
+        self.assertEqual(pontos["2026-12-24"], "100.00")
+        self.assertEqual(pontos["2026-12-25"], "60.00")
+        self.assertEqual(pontos["2026-12-28"], "60.00")
+        self.assertEqual(pontos["2026-12-29"], "-20.00")
+        self.assertEqual(painel["fluxo"]["menor_saldo"], "-20.00")
+        self.assertEqual(painel["fluxo"]["saldo_projetado"], "-20.00")
+
+    def test_evolucao_do_mes_fecha_com_os_indicadores(self):
+        hoje = date(2026, 12, 22)
+        contas = [{"id": 1, "nome": "Caixa", "tipo": "caixa", "saldo_inicial": Decimal("100.00"), "ativa": True}]
+        lancamentos = [
+            {"id": 1, "tipo": "receita", "status": "realizado", "valor": Decimal("8400.00"), "valor_pago": Decimal("8400.00"), "pagamento": date(2026, 12, 5), "vencimento": date(2026, 12, 5), "descricao": "Receitas", "conta_id": 1},
+            {"id": 2, "tipo": "despesa", "status": "realizado", "valor": Decimal("2100.00"), "valor_pago": Decimal("2100.00"), "pagamento": date(2026, 12, 8), "vencimento": date(2026, 12, 8), "descricao": "Despesas", "conta_id": 1},
+        ]
+        painel = montar_painel(hoje, "mes_atual", lancamentos, contas)
+        dezembro = next(ponto for ponto in painel["evolucao"] if ponto["mes"] == "2026-12")
+        self.assertEqual(painel["receitas"], "8400.00")
+        self.assertEqual(painel["despesas"], "2100.00")
+        self.assertEqual(painel["resultado"], "6300.00")
+        self.assertEqual(dezembro["receitas"], painel["receitas"])
+        self.assertEqual(dezembro["despesas"], painel["despesas"])
+        self.assertEqual(dezembro["resultado"], painel["resultado"])

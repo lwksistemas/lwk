@@ -4,6 +4,8 @@ from __future__ import annotations
 from datetime import date, timedelta
 from decimal import Decimal, ROUND_HALF_UP
 
+from financeiro.visao_service import rotulo_responsavel
+
 PERIODOS = (
     "mes_atual",
     "mes_anterior",
@@ -177,6 +179,7 @@ def saldo_contas(contas: list[dict], lancamentos: list[dict]) -> list[dict]:
     for conta in contas:
         if not entra_no_disponivel(conta):
             continue
+        compartilhada = bool(conta.get("compartilhada"))
         linhas.append({
             "id": conta["id"],
             "nome": conta.get("nome") or "",
@@ -184,6 +187,9 @@ def saldo_contas(contas: list[dict], lancamentos: list[dict]) -> list[dict]:
             "instituicao_codigo": conta.get("instituicao_codigo") or "",
             "tipo": conta.get("tipo") or "banco",
             "saldo": saldo_calculado(conta, entradas, saidas),
+            "responsavel_usuario_id": conta.get("responsavel_usuario_id"),
+            "compartilhada": compartilhada,
+            "responsavel": "Família" if compartilhada else rotulo_responsavel(conta.get("responsavel_usuario_id"), False),
         })
     return linhas
 

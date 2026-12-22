@@ -142,3 +142,18 @@ def aplicar(user, loja, dados, confirmar: bool) -> dict:
             depois={"tipo": linha["tipo"], "id": linha["id"], "responsavel": linha["responsavel"]},
         )
     return {"aplicados": previa, "total": len(previa), "restantes": listar()["total"]}
+
+
+def historico() -> dict:
+    itens = [
+        {
+            "id": item.id,
+            "acao": item.acao,
+            "antes": item.antes,
+            "depois": item.depois,
+            "usuario_id": item.usuario_id,
+            "criado_em": item.criado_em.isoformat() if item.criado_em else "",
+        }
+        for item in AuditoriaAcesso.objects.filter(acao="adequacao_responsavel")
+    ]
+    return {"itens": itens, "total": len(itens)}

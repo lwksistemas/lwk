@@ -809,6 +809,7 @@ class PermissaoUsuario(LojaIsolationMixin, models.Model):
     anexar_comprovantes = models.BooleanField(default=False)
     gerenciar_usuarios = models.BooleanField(default=False)
     acessar_configuracoes = models.BooleanField(default=False)
+    gerenciar_adequacao = models.BooleanField(default=False)
     cartoes = models.BooleanField(default=False)
     investimentos = models.BooleanField(default=False)
     relatorios = models.BooleanField(default=False)

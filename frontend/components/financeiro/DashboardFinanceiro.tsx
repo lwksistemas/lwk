@@ -20,6 +20,7 @@ import {
   variacaoTexto,
 } from "@/lib/financeiro-tipos";
 import { classeSaldo } from "@/lib/saldo-financeiro";
+import { completarFluxo, dominioEvolucao, tetoEixo } from "@/lib/financeiro-graficos";
 
 const CORES = ["#F59E0B", "#3B82F6", "#22C55E", "#A855F7", "#94A3B8", "#0EA5E9", "#F97316", "#14B8A6"];
 const FLUXOS: { id: PeriodoFluxo; rotulo: string }[] = [
@@ -31,15 +32,6 @@ const FLUXOS: { id: PeriodoFluxo; rotulo: string }[] = [
   { id: "180", rotulo: "180 dias" },
   { id: "personalizado", rotulo: "Personalizado" },
 ];
-
-function tetoEixo(valores: number[]): number {
-  const maximo = Math.max(0, ...valores.map((valor) => Math.abs(valor)));
-  if (maximo <= 0) return 1;
-  const bruto = maximo * 1.05;
-  const potencia = 10 ** Math.floor(Math.log10(bruto));
-  const passo = bruto / potencia <= 2 ? potencia / 2 : bruto / potencia <= 5 ? potencia : potencia * 2;
-  return Math.ceil(bruto / passo) * passo;
-}
 
 function eixoReais(valor: number): string {
   return new Intl.NumberFormat("pt-BR", {
@@ -171,16 +163,25 @@ export function DashboardFinanceiro({
     despesasN: Number(ponto.despesas),
     resultadoN: Number(ponto.resultado),
   }));
-  const fluxo = painel.fluxo.pontos.map((ponto) => ({ ...ponto, nome: dataCurta(ponto.data), saldoN: Number(ponto.saldo) }));
+  const fluxoCompleto = completarFluxo(
+    painel.fluxo.pontos,
+    painel.fluxo.inicio || painel.referencia,
+    painel.fluxo.fim || painel.referencia,
+    painel.fluxo.saldo_atual || painel.saldo,
+  );
+  const fluxo = fluxoCompleto.map((ponto) => {
+    const saldoN = Number(ponto.saldo);
+    return { ...ponto, nome: dataCurta(ponto.data), saldoN, saldoNegN: Math.min(0, saldoN) };
+  });
   const fluxoGrafico = fluxo.length > 0 ? fluxo : [
     { data: painel.referencia, nome: dataCurta(painel.referencia), saldoN: Number(painel.fluxo.saldo_atual || 0), itens: [] },
   ];
-  const evolucaoZerada = evolucao.every((ponto) => ponto.receitasN === 0 && ponto.despesasN === 0 && ponto.resultadoN === 0);
-  const tetoEvolucao = tetoEixo(evolucao.flatMap((ponto) => [ponto.receitasN, ponto.despesasN, ponto.resultadoN]));
+  const dominioVertical = dominioEvolucao(evolucao.flatMap((ponto) => [ponto.receitasN, ponto.despesasN, ponto.resultadoN]));
   const saldosFluxo = fluxoGrafico.map((ponto) => ponto.saldoN);
   const fluxoMin = Math.min(0, ...saldosFluxo);
   const fluxoMax = Math.max(0, ...saldosFluxo);
   const tetoFluxo = tetoEixo([fluxoMax, Math.abs(fluxoMin)]);
+  const visaoGlobal = painel.visao?.modo === "global";
   const fatias = painel.composicao.map((item) => ({ ...item, valorN: Number(item.valor), neutro: false }));
   const semMovimento = evolucao.every((ponto) => ponto.receitasN === 0 && ponto.despesasN === 0);
   const fatiasGrafico = fatias.length > 0 ? fatias : [{ categoria: "Sem despesas", valorN: 1, percentual: "0", neutro: true }];
@@ -213,7 +214,7 @@ export function DashboardFinanceiro({
   }, [fluxoMax, fluxoMin]);
 
   return (
-    <div className="min-w-0 space-y-3 overflow-x-hidden pb-28 lg:pb-0">
+    <div className="min-w-0 space-y-3 overflow-x-hidden pb-4 lg:pb-0">
       {periodo === "personalizado" && (
         <div className="flex flex-wrap gap-2">
           <CampoDataFinanceira rotulo="Início" valor={inicio} onChange={setInicio} className="rounded-lg px-2 py-1 text-sm" />
@@ -241,11 +242,11 @@ export function DashboardFinanceiro({
               <ComposedChart data={evolucao} onClick={(estado) => { const mes = estado?.activePayload?.[0]?.payload?.mes; if (mes) abrirMes(String(mes)); }}>
                 <CartesianGrid strokeDasharray="3 3" vertical={false} />
                 <XAxis dataKey="nome" fontSize={12} />
-                <YAxis fontSize={11} width={64} domain={[0, evolucaoZerada ? 1 : tetoEvolucao]} tickFormatter={(valor) => eixoReais(Number(valor))} />
+                <YAxis fontSize={11} width={64} domain={dominioVertical} tickFormatter={(valor) => eixoReais(Number(valor))} />
                 <Tooltip content={<TooltipEvolucao />} />
-                <Bar dataKey="receitasN" name="Receitas" fill="#22C55E" radius={[6, 6, 0, 0]} cursor="pointer" />
-                <Bar dataKey="despesasN" name="Despesas" fill="#F43F5E" radius={[6, 6, 0, 0]} cursor="pointer" />
-                <Line dataKey="resultadoN" name="Resultado" stroke="#2563EB" strokeWidth={2} dot={{ r: 3 }} />
+                <Bar dataKey="receitasN" name="Receitas" fill="#22C55E" radius={[6, 6, 0, 0]} cursor="pointer" isAnimationActive={false} />
+                <Bar dataKey="despesasN" name="Despesas" fill="#F43F5E" radius={[6, 6, 0, 0]} cursor="pointer" isAnimationActive={false} />
+                <Line dataKey="resultadoN" name="Resultado" stroke="#2563EB" strokeWidth={2} dot={{ r: 3 }} connectNulls isAnimationActive={false} />
               </ComposedChart>
             </ResponsiveContainer>
           </div>
@@ -263,16 +264,16 @@ export function DashboardFinanceiro({
           {fatias.length === 0 ? (
             <p className="py-10 text-center text-sm text-slate-500">Nenhuma despesa realizada neste período.</p>
           ) : (
-            <div className="grid items-center gap-3 sm:grid-cols-[auto_1fr]">
+            <div className="flex flex-col items-center gap-3 lg:flex-row lg:items-center">
               <DonutDespesas fatias={fatiasGrafico} total={painel.despesas} onFatia={abrirCategoria} />
-              <ul className="max-h-44 space-y-1 overflow-y-auto text-sm">
+              <ul className="w-full max-h-52 space-y-1 overflow-y-auto text-sm">
                 {fatias.map((fatia, indice) => (
                   <li key={`${fatia.categoria}-${indice}`}>
-                    <button type="button" className="flex w-full items-center gap-2 text-left hover:underline" onClick={() => abrirCategoria(fatia)}>
-                      <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: CORES[indice % CORES.length] }} />
-                      <span className="min-w-0 flex-1 truncate">{fatia.categoria}</span>
-                      <span className="shrink-0 text-slate-500">{fatia.percentual.replace(".", ",")}%</span>
-                      <span className="hidden shrink-0 font-medium text-slate-700 md:inline">{dinheiro(fatia.valor)}</span>
+                    <button type="button" className="flex w-full items-start gap-2 text-left hover:underline" onClick={() => abrirCategoria(fatia)}>
+                      <span className="mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: CORES[indice % CORES.length] }} />
+                      <span className="min-w-0 flex-1 text-sm leading-5">{fatia.categoria}</span>
+                      <span className="shrink-0 text-sm text-slate-500">{fatia.percentual.replace(".", ",")}%</span>
+                      <span className="shrink-0 text-sm font-medium text-slate-700">{dinheiro(fatia.valor)}</span>
                     </button>
                   </li>
                 ))}
@@ -317,7 +318,10 @@ export function DashboardFinanceiro({
                   <MarcaInstituicao codigo={conta.instituicao_codigo || ""} nome={conta.instituicao || conta.nome} />
                   <span className="min-w-0 flex-1">
                     <span className="block truncate font-medium">{conta.nome}</span>
-                    <span className="block truncate text-xs text-slate-500">{conta.instituicao || "Instituição não informada"}</span>
+                    <span className="block text-xs leading-4 text-slate-500">
+                      {conta.instituicao || "Instituição não informada"}
+                      {visaoGlobal && conta.responsavel ? ` · ${conta.responsavel}` : ""}
+                    </span>
                   </span>
                   <span className={`font-semibold ${classeSaldo(conta.saldo)}`}>{dinheiro(conta.saldo)}</span>
                 </button>
@@ -405,7 +409,10 @@ export function DashboardFinanceiro({
               <XAxis dataKey="nome" fontSize={11} interval="preserveStartEnd" minTickGap={16} />
               <YAxis fontSize={11} width={64} domain={[fluxoMin < 0 ? -tetoFluxo : 0, tetoFluxo]} tickFormatter={(valor) => eixoReais(Number(valor))} />
               <Tooltip content={<TooltipFluxo />} />
-              <Area type="stepAfter" dataKey="saldoN" name="Saldo projetado" stroke={fluxoMin < 0 ? "#E11D48" : "#16A34A"} fill="url(#fluxoSaldo)" />
+              <Area type="stepAfter" dataKey="saldoN" name="Saldo projetado" stroke="#16A34A" fill="url(#fluxoSaldo)" isAnimationActive={false} />
+              {fluxoMin < 0 && (
+                <Area type="stepAfter" dataKey="saldoNegN" name="Saldo negativo" stroke="#E11D48" fill="#E11D48" fillOpacity={0.28} isAnimationActive={false} legendType="none" />
+              )}
             </AreaChart>
           </ResponsiveContainer>
         </div>

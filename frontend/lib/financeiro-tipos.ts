@@ -38,6 +38,8 @@ export interface SaldoConta {
   instituicao_codigo?: string;
   tipo: string;
   saldo: string;
+  responsavel?: string;
+  compartilhada?: boolean;
 }
 
 export interface Vencimento {
@@ -89,6 +91,7 @@ export interface PainelFinanceiro {
   aberto: { pagar: string; receber: string; cartao: string; vencido: string; faturas_vencidas?: string; base?: string };
   vencimentos: Vencimento[];
   vencimentos_horizonte?: string;
+  visao?: { modo?: string; rotulo?: string };
   fluxo: {
     periodo?: string;
     dias?: number;

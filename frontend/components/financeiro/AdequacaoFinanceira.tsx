@@ -79,7 +79,7 @@ export function AdequacaoFinanceira() {
       </div>
       {erro && <p className="rounded-xl bg-rose-50 px-3 py-2 text-sm text-rose-800">{erro}</p>}
       {aviso && <p className="rounded-xl bg-emerald-50 px-3 py-2 text-sm text-emerald-800">{aviso}</p>}
-      <p className="text-sm text-slate-600">{resumo ? `${resumo.total} registro${resumo.total === 1 ? "" : "s"} sem responsável.` : "Carregando…"}</p>
+      {!erro && <p className="text-sm text-slate-600">{resumo ? `${resumo.total} registro${resumo.total === 1 ? "" : "s"} sem responsável.` : "Carregando…"}</p>}
       {GRUPOS.map((grupo) => {
         const itens = (resumo?.[grupo.chave] as Item[]) || [];
         if (!itens.length) return null;
@@ -104,11 +104,15 @@ export function AdequacaoFinanceira() {
           </article>
         );
       })}
-      <CampoResponsavel valor={responsavel} compartilhado={compartilhado} onChange={(proximo) => { setResponsavel(proximo.responsavel_usuario_id); setCompartilhado(proximo.compartilhado); }} />
-      <div className="flex flex-wrap gap-2">
-        <button type="button" className="rounded-xl border border-slate-300 px-4 py-2 text-sm font-semibold" onClick={() => void enviar(false)}>Prévia</button>
-        <button type="button" className="rounded-xl bg-emerald-600 px-4 py-2 text-sm font-semibold text-white" onClick={() => void enviar(true)} disabled={!previa}>Confirmar atribuição</button>
-      </div>
+      {resumo && !erro && (
+        <>
+          <CampoResponsavel valor={responsavel} compartilhado={compartilhado} onChange={(proximo) => { setResponsavel(proximo.responsavel_usuario_id); setCompartilhado(proximo.compartilhado); }} />
+          <div className="flex flex-wrap gap-2">
+            <button type="button" className="rounded-xl border border-slate-300 px-4 py-2 text-sm font-semibold" onClick={() => void enviar(false)}>Prévia</button>
+            <button type="button" className="rounded-xl bg-emerald-600 px-4 py-2 text-sm font-semibold text-white" onClick={() => void enviar(true)} disabled={!previa}>Confirmar atribuição</button>
+          </div>
+        </>
+      )}
       {previa && (
         <article className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm">
           <p className="font-semibold">Prévia da atribuição</p>

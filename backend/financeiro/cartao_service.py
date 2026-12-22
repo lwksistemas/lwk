@@ -256,6 +256,7 @@ def _limite_exibido(cartao: Cartao) -> Decimal:
 
 def apresentar(cartao: Cartao, hoje: date, ver_limites: bool = True) -> dict:
     from financeiro.compra_service import fatura_atual_valor
+    from financeiro.fatura_service import garantir_fatura_atual, situacao_exibida, SITUACOES
 
     ciclo = ciclo_aberto(hoje, cartao.dia_fechamento, cartao.dia_vencimento)
     usado = _utilizado(cartao)
@@ -263,6 +264,8 @@ def apresentar(cartao: Cartao, hoje: date, ver_limites: bool = True) -> dict:
     disponivel = limite - usado
     percentual = Decimal("0.0") if limite == 0 else (usado / limite * Decimal("100")).quantize(Decimal("0.1"))
     fatura_valor = fatura_atual_valor(cartao, hoje)
+    fatura = garantir_fatura_atual(cartao, hoje)
+    situacao_fatura = situacao_exibida(fatura, hoje)
     corpo = {
         "id": cartao.id,
         "nome": cartao.nome,
@@ -287,15 +290,16 @@ def apresentar(cartao: Cartao, hoje: date, ver_limites: bool = True) -> dict:
         "ativo": cartao.ativo,
         "situacao": "Ativo" if cartao.ativo else "Inativo",
         "fatura_atual": f"{fatura_valor:f}",
-        "fatura_situacao": "Aberta",
+        "fatura_situacao": SITUACOES.get(situacao_fatura, "Aberta"),
         "fatura_competencia": ciclo["fatura"],
+        "fatura_id": fatura.id,
         "fechamento": ciclo["fechamento"].isoformat(),
         "vencimento": ciclo["vencimento"].isoformat(),
         "melhor_dia": ciclo["melhor_dia"].isoformat(),
         "movimentos": _movimentos(cartao),
         "pode_excluir": _movimentos(cartao) == 0,
         "versao": cartao.atualizado_em.isoformat() if cartao.atualizado_em else "",
-        "acoes_futuras": ["faturas", "pagamentos"],
+        "acoes_futuras": ["pagamentos"],
     }
     if ver_limites:
         corpo.update({
@@ -349,6 +353,9 @@ def _titulares(loja) -> list[dict]:
 
 
 def listar(hoje: date, loja=None, ver_limites: bool = True) -> dict:
+    from financeiro.fatura_service import fechar_vencidas
+
+    fechar_vencidas(hoje)
     cartoes = list(Cartao.objects.select_related("principal", "conta_pagamento").all())
     contas = [
         {"id": conta.id, "nome": conta.nome, "instituicao": conta.instituicao, "instituicao_codigo": conta.instituicao_codigo}
@@ -425,6 +432,9 @@ def atualizar(cartao: Cartao, dados: dict, hoje: date, usuario_id: int | None) -
     for campo, valor in limpo.items():
         setattr(cartao, campo, valor)
     cartao.save()
+    from financeiro.fatura_service import atualizar_abertas_do_cartao
+
+    atualizar_abertas_do_cartao(cartao)
     _registrar(cartao, cartao.nome, "alterado", antes, _foto(cartao), usuario_id)
     if mudou_limite:
         _registrar(cartao, cartao.nome, "limite", antes, _foto(cartao), usuario_id)

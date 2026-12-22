@@ -5,8 +5,9 @@ import { Search } from "lucide-react";
 import apiClient from "@/lib/api-client";
 import { JanelaFinanceira } from "./JanelaFinanceira";
 import { ItemMenu, MenuFlutuante } from "./MenuFlutuante";
+import { SeletorLista } from "./SeletorLista";
 
-type Permissao = { id: string; rotulo: string };
+type Permissao = { id: string; rotulo: string; grupo?: string; grupo_rotulo?: string };
 type Usuario = {
   id: number;
   nome: string;
@@ -26,6 +27,7 @@ type Resposta = {
   usuarios: Usuario[];
   perfis: { id: string; rotulo: string; permissoes?: Record<string, boolean> }[];
   permissoes: Permissao[];
+  grupos_permissoes?: { id: string; rotulo: string }[];
   conectados_criterio?: string;
 };
 
@@ -264,27 +266,39 @@ export function UsuariosFinanceiros() {
             <label className="text-sm">Celular
               <input value={formulario.celular} onChange={(evento) => setFormulario({ ...formulario, celular: evento.target.value })} className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2" />
             </label>
-            <label className="text-sm">Perfil de acesso
-              <select value={formulario.perfil} onChange={(evento) => setFormulario({ ...formulario, perfil: evento.target.value, permissoes: permissoesDoPerfil(evento.target.value, formulario.permissoes) })} className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2">
-                {dados?.perfis.map((item) => <option key={item.id} value={item.id}>{item.rotulo}</option>)}
-              </select>
-            </label>
-            <label className="text-sm">Situação
-              <select value={formulario.ativo ? "ativo" : "inativo"} onChange={(evento) => setFormulario({ ...formulario, ativo: evento.target.value === "ativo" })} className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2">
-                <option value="ativo">Ativo</option>
-                <option value="inativo">Inativo</option>
-              </select>
-            </label>
+            <SeletorLista
+              rotulo="Perfil de acesso"
+              valor={formulario.perfil}
+              opcoes={(dados?.perfis || []).map((item) => ({ valor: item.id, rotulo: item.rotulo }))}
+              onChange={(perfil) => setFormulario({ ...formulario, perfil, permissoes: permissoesDoPerfil(perfil, formulario.permissoes) })}
+            />
+            <SeletorLista
+              rotulo="Situação"
+              valor={formulario.ativo ? "ativo" : "inativo"}
+              opcoes={[{ valor: "ativo", rotulo: "Ativo" }, { valor: "inativo", rotulo: "Inativo" }]}
+              onChange={(situacao) => setFormulario({ ...formulario, ativo: situacao === "ativo" })}
+            />
           </div>
           <fieldset className="mt-4" disabled={formulario.perfil !== "personalizado"}>
             <legend className="text-sm font-semibold">Permissões</legend>
-            <div className="mt-2 grid gap-2 sm:grid-cols-2">
-              {dados?.permissoes.map((item) => (
-                <label key={item.id} className="flex items-start gap-2 text-sm">
-                  <input type="checkbox" className="mt-1 accent-emerald-600" checked={Boolean(formulario.permissoes[item.id])} onChange={(evento) => setFormulario({ ...formulario, permissoes: { ...formulario.permissoes, [item.id]: evento.target.checked } })} />
-                  {item.rotulo}
-                </label>
-              ))}
+            <div className="mt-2 space-y-3">
+              {(dados?.grupos_permissoes || [{ id: "todas", rotulo: "Permissões" }]).map((grupo) => {
+                const itens = (dados?.permissoes || []).filter((item) => !item.grupo || item.grupo === grupo.id || grupo.id === "todas");
+                if (itens.length === 0) return null;
+                return (
+                  <div key={grupo.id}>
+                    <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">{grupo.rotulo}</p>
+                    <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                      {itens.map((item) => (
+                        <label key={item.id} className="flex items-start gap-2 text-sm">
+                          <input type="checkbox" className="mt-1 accent-emerald-600" checked={Boolean(formulario.permissoes[item.id])} onChange={(evento) => setFormulario({ ...formulario, permissoes: { ...formulario.permissoes, [item.id]: evento.target.checked } })} />
+                          {item.rotulo}
+                        </label>
+                      ))}
+                    </div>
+                  </div>
+                );
+              })}
             </div>
             {formulario.perfil !== "personalizado" && <p className="mt-2 text-xs text-slate-500">Este perfil já define as permissões. Escolha Personalizado para marcar uma a uma.</p>}
           </fieldset>

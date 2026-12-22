@@ -67,12 +67,13 @@ export interface PainelFinanceiro {
   saldos: SaldoConta[];
   evolucao: PontoEvolucao[];
   composicao: FatiaDespesa[];
-  aberto: { pagar: string; receber: string; cartao: string; vencido: string; base?: string };
+  aberto: { pagar: string; receber: string; cartao: string; vencido: string; faturas_vencidas?: string; base?: string };
   vencimentos: Vencimento[];
   fluxo: {
     saldo_atual: string;
     recebimentos: string;
     pagamentos: string;
+    faturas_vencidas?: string;
     saldo_projetado: string;
     pontos: { data: string; saldo: string }[];
   };

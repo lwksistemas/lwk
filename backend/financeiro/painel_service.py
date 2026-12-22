@@ -233,6 +233,7 @@ def montar_painel(
     contas: list[dict],
     inicio: date | None = None,
     fim: date | None = None,
+    faturas: list[dict] | None = None,
 ) -> dict:
     if codigo not in PERIODOS:
         codigo = "mes_atual"
@@ -318,6 +319,15 @@ def montar_painel(
     projetado = saldo
     recebimentos = Decimal("0")
     pagamentos = Decimal("0")
+    faturas_vencidas = Decimal("0")
+    horizonte = hoje + timedelta(days=30)
+    for fatura in faturas or []:
+        vencimento = fatura.get("vencimento")
+        saldo_fatura = dinheiro(fatura.get("saldo"))
+        if saldo_fatura <= 0 or vencimento is None:
+            continue
+        if vencimento < hoje:
+            faturas_vencidas += saldo_fatura
     for dia in range(31):
         data = hoje + timedelta(days=dia)
         entra = Decimal("0")
@@ -330,6 +340,10 @@ def montar_painel(
                 entra += falta
             elif item.get("tipo") == "despesa" and not _divida_cartao(item, contas_tipo):
                 sai += falta
+        if data <= horizonte:
+            for fatura in faturas or []:
+                if fatura.get("vencimento") == data:
+                    sai += dinheiro(fatura.get("saldo"))
         recebimentos += entra
         pagamentos += sai
         projetado = projetado + entra - sai
@@ -370,6 +384,7 @@ def montar_painel(
             "receber": num(receber),
             "cartao": num(cartao),
             "vencido": num(vencido),
+            "faturas_vencidas": num(faturas_vencidas),
             "base": "Todas as obrigações em aberto, sem o recorte do período.",
         },
         "vencimentos": [
@@ -380,6 +395,7 @@ def montar_painel(
             "saldo_atual": num(saldo),
             "recebimentos": num(recebimentos),
             "pagamentos": num(pagamentos),
+            "faturas_vencidas": num(faturas_vencidas),
             "saldo_projetado": num(projetado),
             "pontos": [{**ponto, "saldo": num(ponto["saldo"]), "data": ponto["data"].isoformat()} for ponto in fluxo],
         },

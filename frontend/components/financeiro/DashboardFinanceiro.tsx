@@ -158,7 +158,7 @@ export function DashboardFinanceiro({ slug, painel, periodo, onPeriodo, vazio, p
           {[
             [CreditCard, "A pagar", painel.aberto.pagar, `${base}/pagar`, "text-rose-600"],
             [ArrowDownRight, "A receber", painel.aberto.receber, `${base}/receber`, "text-emerald-600"],
-            [CreditCard, "Fatura do cartão", painel.aberto.cartao, `${base}/cartoes`, "text-violet-600"],
+            [CreditCard, "Fatura do cartão", painel.aberto.cartao, `${base}/faturas`, "text-violet-600"],
           ].map(([Icone, rotulo, valor, href, cor]) => {
             const Icon = Icone as typeof CreditCard;
             return (
@@ -203,7 +203,10 @@ export function DashboardFinanceiro({ slug, painel, periodo, onPeriodo, vazio, p
 
       <article className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
         <h2 className="font-semibold">Fluxo de caixa (próximos 30 dias)</h2>
-        <p className="text-xs text-slate-500">Próximos 30 dias, a partir de {dataCurta(painel.referencia)}. O saldo fica constante até a data de cada vencimento.</p>
+        <p className="text-xs text-slate-500">Próximos 30 dias, a partir de {dataCurta(painel.referencia)}. O saldo fica constante até a data de cada vencimento. Faturas do cartão entram pelo saldo em aberto na data de vencimento.</p>
+        {Number(painel.fluxo.faturas_vencidas || painel.aberto.faturas_vencidas || 0) > 0 && (
+          <p className="mt-2 rounded-lg bg-rose-50 px-2 py-1 text-xs text-rose-700">Faturas vencidas, fora dos próximos 30 dias: {dinheiro(painel.fluxo.faturas_vencidas || painel.aberto.faturas_vencidas || "0")}</p>
+        )}
         {fluxo.length === 0 && <p className="text-xs text-slate-500">Sem projeção: não há lançamentos previstos. A linha mostra o saldo atual, sem valores inventados.</p>}
         <div className="h-36 min-w-0 overflow-hidden sm:h-44">
             <ResponsiveContainer width="100%" height="100%">

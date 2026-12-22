@@ -36,6 +36,29 @@ PERMISSOES = (
     ("ver_historico_cartoes", "Visualizar histórico"),
 )
 
+GRUPOS_PERMISSAO = (
+    ("dashboard", "Dashboard e consultas", (
+        "ver_dashboard", "ver_saldos", "ver_lancamentos", "ver_calendario", "ver_comprovantes",
+    )),
+    ("lancamentos", "Lançamentos financeiros", (
+        "cadastrar_receitas", "cadastrar_despesas", "editar_lancamentos", "transferir",
+        "gerenciar_series", "anexar_comprovantes", "cancelar",
+    )),
+    ("pagamentos", "Pagamentos e recebimentos", (
+        "confirmar_pagamentos", "confirmar_recebimentos", "baixas_parciais", "estornar",
+    )),
+    ("cadastros", "Cadastros financeiros", (
+        "gerenciar_contas", "gerenciar_categorias",
+    )),
+    ("cartoes", "Cartões de crédito e faturas", (
+        "ver_cartoes", "ver_limites", "gerenciar_cartoes", "registrar_compras", "editar_compras",
+        "ver_faturas", "fechar_faturas", "pagar_faturas", "estornar_cartoes", "ver_historico_cartoes",
+    )),
+    ("admin", "Administração e segurança", (
+        "gerenciar_usuarios", "acessar_configuracoes",
+    )),
+)
+
 FUTURAS = (
     ("investimentos", "Investimentos"),
     ("relatorios", "Relatórios"),

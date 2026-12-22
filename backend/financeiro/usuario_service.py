@@ -8,6 +8,7 @@ from core.password_validation import generate_provisional_password
 from financeiro.models import AuditoriaAcesso, PermissaoUsuario
 from financeiro.permissao import (
     FUTURAS,
+    GRUPOS_PERMISSAO,
     PERFIS,
     PERMISSOES,
     marcas_do_perfil,
@@ -168,7 +169,16 @@ def listar(loja) -> dict:
             for chave, rotulo in PermissaoUsuario.PERFIS if chave != "proprietario"
         ],
         "conectados_criterio": "Sessão válida com atividade nos últimos 60 minutos. Não indica presença em tempo real.",
-        "permissoes": [{"id": codigo, "rotulo": rotulo} for codigo, rotulo in PERMISSOES],
+        "permissoes": [
+            {
+                "id": codigo,
+                "rotulo": rotulo,
+                "grupo": next((grupo for grupo, _nome, codigos in GRUPOS_PERMISSAO if codigo in codigos), "admin"),
+                "grupo_rotulo": next((nome for _grupo, nome, codigos in GRUPOS_PERMISSAO if codigo in codigos), "Administração e segurança"),
+            }
+            for codigo, rotulo in PERMISSOES
+        ],
+        "grupos_permissoes": [{"id": grupo, "rotulo": nome} for grupo, nome, _codigos in GRUPOS_PERMISSAO],
         "futuras": [{"id": codigo, "rotulo": rotulo} for codigo, rotulo in FUTURAS],
     }
 

@@ -885,8 +885,30 @@ def detalhar(item: Lancamento) -> dict:
     return linha
 
 
-def resumo_obrigacoes(hoje: date, tipo: str, sem_cartao: bool = False) -> dict:
-    ini, fim_p = _intervalo(hoje, "mes_atual", None, None)
+def _realizado_no_periodo(item: Lancamento, ini: date, fim_p: date):
+    """Soma o que foi pago no período. Baixa e pagamento integral não entram duas vezes."""
+    baixas = list(item.baixas.all())
+    if baixas:
+        total = dinheiro(0)
+        for baixa in baixas:
+            if not baixa.estornada and _no_periodo(baixa.data_efetiva, ini, fim_p):
+                total += dinheiro(baixa.valor)
+        return total
+    pago = dinheiro(item.valor_pago)
+    if pago > 0 and _no_periodo(item.data_pagamento, ini, fim_p):
+        return pago
+    return dinheiro(0)
+
+
+def resumo_obrigacoes(
+    hoje: date,
+    tipo: str,
+    sem_cartao: bool = False,
+    codigo: str = "mes_atual",
+    inicio: date | None = None,
+    fim: date | None = None,
+) -> dict:
+    ini, fim_p = _intervalo(hoje, codigo, inicio, fim)
     a_vencer = vence_hoje = vencido = parcial = realizado = dinheiro(0)
     for item in Lancamento.objects.filter(tipo=tipo).prefetch_related("baixas"):
         if item.suspensa or item.status == Lancamento.CANCELADO:
@@ -903,17 +925,15 @@ def resumo_obrigacoes(hoje: date, tipo: str, sem_cartao: bool = False) -> dict:
                 vencido += falta
             else:
                 a_vencer += falta
-        for baixa in item.baixas.all():
-            if not baixa.estornada and _no_periodo(baixa.data_efetiva, ini, fim_p):
-                realizado += dinheiro(baixa.valor)
+        realizado += _realizado_no_periodo(item, ini, fim_p)
     return {
         "a_vencer": f"{a_vencer:f}",
         "vence_hoje": f"{vence_hoje:f}",
         "vencido": f"{vencido:f}",
         "parcial": f"{parcial:f}",
         "realizado_periodo": f"{realizado:f}",
-        "base_aberto": "Obrigações em aberto, sem recorte de período.",
-        "base_realizado": "Baixas com data efetiva no mês atual.",
+        "base_aberto": "Todas as obrigações em aberto, sem o recorte do período.",
+        "base_realizado": "Pagamentos integrais e parciais com data efetiva no período selecionado, sem estornos.",
     }
 
 
@@ -997,7 +1017,7 @@ def listar(hoje: date, params) -> dict:
     return {
         "periodo": {"codigo": codigo, "inicio": ini.isoformat(), "fim": fim_p.isoformat()},
         "indicadores": indicadores(hoje, codigo, inicio, fim, sem_cartao),
-        "obrigacoes": resumo_obrigacoes(hoje, tipo, sem_cartao) if tipo in {Lancamento.RECEITA, Lancamento.DESPESA} else None,
+        "obrigacoes": resumo_obrigacoes(hoje, tipo, sem_cartao, codigo, inicio, fim) if tipo in {Lancamento.RECEITA, Lancamento.DESPESA} else None,
         "lancamentos": linhas,
         "contas": contas,
         "categorias": categorias,

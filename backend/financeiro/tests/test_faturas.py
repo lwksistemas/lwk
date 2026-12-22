@@ -1,0 +1,140 @@
+from datetime import date
+from decimal import Decimal
+
+from django.contrib.auth.models import User
+from django.test import TestCase
+
+from financeiro.cartao_service import atualizar, criar as criar_cartao, listar as listar_cartoes
+from financeiro.compra_service import CompraProtegida, criar as criar_compra
+from financeiro.conta_service import criar as criar_conta
+from financeiro.fatura_service import detalhar, fechar, fechar_vencidas, listar
+from financeiro.models import FaturaCartao
+from financeiro.painel_service import montar_painel
+from financeiro.tests.schema_teste import garantir_schema_financeiro
+from financeiro.views import _lancamentos_painel
+from superadmin.models import Loja, PlanoAssinatura, TipoLoja
+from tenants.middleware import set_current_loja_id, set_current_tenant_db
+
+HOJE = date(2026, 12, 22)
+
+
+def setUpModule():
+    garantir_schema_financeiro()
+
+
+class FaturaCartaoTests(TestCase):
+    def setUp(self):
+        self.dono = User.objects.create_user("dono-fatura", password="senha-inicial")
+        tipo = TipoLoja.objects.create(nome="Financeiro faturas", slug="financeiro-fat", codigo="FINFAT")
+        plano = PlanoAssinatura.objects.create(nome="Plano faturas", slug="plano-faturas", descricao="Teste", preco_mensal="0")
+        self.loja = Loja.objects.create(
+            nome="Familia faturas", slug="fin-fat", atalho="finfat", database_name="loja_teste_fat",
+            tipo_loja=tipo, plano=plano, owner=self.dono, is_active=True, is_blocked=False,
+            senha_foi_alterada=True, database_created=True,
+        )
+        set_current_tenant_db("default")
+        set_current_loja_id(self.loja.id)
+        self.conta = criar_conta({
+            "nome": "Conta corrente", "tipo": "corrente", "instituicao_codigo": "itau",
+            "saldo_inicial": "1000,00", "data_saldo": "2026-12-01", "cor": "#0B1F3A", "icone": "banco",
+            "considerar_disponivel": True,
+        }, HOJE, self.dono.id)
+        self.cartao = criar_cartao({
+            "nome": "Itaú titular", "instituicao_codigo": "itau", "bandeira": "mastercard",
+            "titular": "Felix", "final": "4582", "tipo": "principal", "limite_modo": "individual",
+            "limite": "10000,00", "dia_fechamento": 25, "dia_vencimento": 5, "cor": "#EC7000",
+            "conta_pagamento_id": self.conta.id, "ativo": True,
+        }, HOJE, self.dono.id)
+
+    def tearDown(self):
+        set_current_loja_id(None)
+        set_current_tenant_db("default")
+
+    def test_parcelas_ficam_nas_faturas_e_limite_usa_o_total(self):
+        criar_compra({
+            "cartao_id": self.cartao.id, "descricao": "Notebook", "valor_total": "1200,00",
+            "tipo_compra": "parcelada", "parcelas": 6, "data_compra": "2026-12-22",
+            "competencia": "12/2026", "primeira_fatura": "01/2027", "chave_idempotencia": "seis",
+        }, HOJE, self.dono.id)
+        resumo = listar_cartoes(HOJE, self.loja, True)
+        self.assertEqual(resumo["indicadores"]["limite_utilizado"], "1200.00")
+        janeiro = FaturaCartao.objects.get(competencia=date(2027, 1, 1))
+        fevereiro = FaturaCartao.objects.get(competencia=date(2027, 2, 1))
+        self.assertEqual(detalhar(janeiro, HOJE)["valor_total"], "200.00")
+        self.assertEqual(detalhar(fevereiro, HOJE)["valor_total"], "200.00")
+        self.assertEqual(detalhar(janeiro, HOJE)["compras"][0]["parcela"], "1/6")
+
+    def test_fechamento_automatico_e_manual_sao_idempotentes(self):
+        criar_compra({
+            "cartao_id": self.cartao.id, "descricao": "Mercado", "valor_total": "80,00",
+            "data_compra": "2026-12-10", "competencia": "12/2026", "primeira_fatura": "01/2027",
+            "chave_idempotencia": "mercado",
+        }, HOJE, self.dono.id)
+        fatura = FaturaCartao.objects.get(competencia=date(2027, 1, 1))
+        self.assertEqual(fechar_vencidas(date(2026, 12, 25)), 1)
+        fatura.refresh_from_db()
+        self.assertEqual(fatura.situacao, FaturaCartao.FECHADA)
+        self.assertEqual(fechar_vencidas(date(2026, 12, 26)), 0)
+        self.assertFalse(fechar(fatura, date(2026, 12, 26), self.dono.id, automatico=True))
+        with self.assertRaises(CompraProtegida):
+            criar_compra({
+                "cartao_id": self.cartao.id, "descricao": "Outra", "valor_total": "10,00",
+                "data_compra": "2026-12-10", "competencia": "12/2026", "primeira_fatura": "01/2027",
+                "chave_idempotencia": "depois",
+            }, HOJE, self.dono.id)
+
+    def test_alterar_datas_nao_mexe_fatura_fechada(self):
+        criar_compra({
+            "cartao_id": self.cartao.id, "descricao": "Mercado", "valor_total": "80,00",
+            "data_compra": "2026-12-10", "competencia": "12/2026", "primeira_fatura": "01/2027",
+            "chave_idempotencia": "fecha",
+        }, HOJE, self.dono.id)
+        fatura = FaturaCartao.objects.get(competencia=date(2027, 1, 1))
+        fechar(fatura, HOJE, self.dono.id, confirmar=True)
+        fechamento = fatura.fechamento
+        atualizar(self.cartao, {"dia_fechamento": 20, "dia_vencimento": 8, "versao": self.cartao.atualizado_em.isoformat(), "confirmar_limite": True}, HOJE, self.dono.id)
+        fatura.refresh_from_db()
+        self.assertEqual(fatura.fechamento, fechamento)
+        self.assertEqual(fatura.situacao, FaturaCartao.FECHADA)
+
+    def test_fluxo_usa_fatura_e_nao_duplica_compra(self):
+        criar_compra({
+            "cartao_id": self.cartao.id, "descricao": "Notebook", "valor_total": "1200,00",
+            "tipo_compra": "parcelada", "parcelas": 6, "data_compra": "2026-12-22",
+            "competencia": "12/2026", "primeira_fatura": "01/2027", "chave_idempotencia": "fluxo",
+        }, HOJE, self.dono.id)
+        from financeiro.fatura_service import faturas_fluxo
+
+        painel = montar_painel(HOJE, "mes_atual", _lancamentos_painel(), [{
+            "id": self.conta.id, "nome": "Conta corrente", "tipo": "corrente",
+            "saldo_inicial": "1000.00", "data_saldo": HOJE, "ativa": True, "considerar_disponivel": True,
+        }], faturas=faturas_fluxo(HOJE))
+        self.assertEqual(painel["aberto"]["pagar"], "0.00")
+        self.assertEqual(painel["aberto"]["cartao"], "1200.00")
+        self.assertEqual(painel["fluxo"]["pagamentos"], "200.00")
+        self.assertEqual(painel["saldo"], "1000.00")
+        lista = listar(HOJE, {"cartao_id": self.cartao.id})
+        self.assertTrue(any(item["competencia"] == "01/2027" for item in lista["faturas"]))
+        self.assertEqual(lista["faturas"][0]["bandeira_rotulo"], "Mastercard")
+
+    def test_mes_curto_e_fatura_vencida_ficam_separados_no_fluxo(self):
+        from financeiro.cartao_service import ciclo_aberto
+        from financeiro.fatura_service import faturas_fluxo
+
+        ciclo = ciclo_aberto(date(2027, 2, 10), 31, 10)
+        self.assertEqual(ciclo["fechamento"], date(2027, 2, 28))
+        criar_compra({
+            "cartao_id": self.cartao.id, "descricao": "Mercado", "valor_total": "90,00",
+            "data_compra": "2026-12-10", "competencia": "12/2026", "primeira_fatura": "01/2027",
+            "chave_idempotencia": "vencida",
+        }, HOJE, self.dono.id)
+        janeiro = FaturaCartao.objects.get(competencia=date(2027, 1, 1))
+        janeiro.vencimento = date(2026, 12, 10)
+        janeiro.save(update_fields=["vencimento"])
+        painel = montar_painel(HOJE, "mes_atual", _lancamentos_painel(), [{
+            "id": self.conta.id, "nome": "Conta corrente", "tipo": "corrente",
+            "saldo_inicial": "1000.00", "data_saldo": HOJE, "ativa": True, "considerar_disponivel": True,
+        }], faturas=faturas_fluxo(HOJE))
+        self.assertEqual(painel["fluxo"]["faturas_vencidas"], "90.00")
+        self.assertEqual(painel["fluxo"]["pagamentos"], "0.00")
+        self.assertEqual(painel["saldo"], "1000.00")

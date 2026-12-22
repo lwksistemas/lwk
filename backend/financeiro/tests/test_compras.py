@@ -121,6 +121,14 @@ class CompraCartaoTests(TestCase):
         self.assertEqual(painel["aberto"]["pagar"], "0.00")
         self.assertEqual(painel["aberto"]["cartao"], "150.00")
         self.assertEqual(painel["fluxo"]["pagamentos"], "0.00")
+        from financeiro.fatura_service import faturas_fluxo
+        com_fatura = montar_painel(HOJE, "mes_atual", _lancamentos_painel(), [{
+            "id": self.conta.id, "nome": "Conta corrente", "tipo": "corrente",
+            "saldo_inicial": "1000.00", "data_saldo": HOJE, "ativa": True, "considerar_disponivel": True,
+        }], faturas=faturas_fluxo(HOJE))
+        self.assertEqual(com_fatura["aberto"]["pagar"], "0.00")
+        self.assertEqual(com_fatura["fluxo"]["pagamentos"], "150.00")
+        self.assertEqual(com_fatura["saldo"], "1000.00")
         pagar = listar_lancamentos(HOJE, {"tipo": "despesa", "sem_cartao": "1", "periodo": "mes_atual"})
         self.assertEqual(pagar["lancamentos"], [])
         self.assertEqual(pagar["obrigacoes"]["a_vencer"], "0.00")

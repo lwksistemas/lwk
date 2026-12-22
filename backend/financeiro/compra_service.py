@@ -487,11 +487,11 @@ def totais_faturas(hoje: date) -> dict:
     mes = Decimal("0.00")
     aberto = Decimal("0.00")
     vencido = Decimal("0.00")
+    from financeiro.fatura_service import _saldo, fechar_vencidas
+
+    fechar_vencidas(hoje)
     for fatura in FaturaCartao.objects.exclude(situacao=FaturaCartao.PAGA):
-        total = Decimal("0.00")
-        for parcela in fatura.parcelas.select_related("compra"):
-            if parcela.compra.realizada:
-                total += dinheiro(parcela.valor)
+        total = _saldo(fatura)
         if total == 0:
             continue
         aberto += total

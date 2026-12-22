@@ -11,6 +11,7 @@ import { LancamentosFinanceiros } from "./LancamentosFinanceiros";
 import { RecorrenciasFinanceiras } from "./RecorrenciasFinanceiras";
 import { ContasFinanceiras } from "./ContasFinanceiras";
 import { CartoesFinanceiros } from "./CartoesFinanceiros";
+import { FaturasFinanceiras } from "./FaturasFinanceiras";
 import { UsuariosFinanceiros } from "./UsuariosFinanceiros";
 import { DashboardFinanceiro } from "./DashboardFinanceiro";
 import { FinanceiroShell } from "./FinanceiroShell";
@@ -90,7 +91,9 @@ export default function FinanceiroPainel({
       ) : secao === "contas" ? (
         <ContasFinanceiras perfil={perfil} demonstracao={demonstracao} />
       ) : secao === "cartoes" ? (
-        <CartoesFinanceiros demonstracao={demonstracao} />
+        <CartoesFinanceiros slug={slug} demonstracao={demonstracao} />
+      ) : secao === "faturas" ? (
+        <FaturasFinanceiras demonstracao={demonstracao} />
       ) : secao === "categorias" ? (
         <CategoriasFinanceiras perfil={perfil} demonstracao={demonstracao} />
       ) : secao === "lancamentos" ? (

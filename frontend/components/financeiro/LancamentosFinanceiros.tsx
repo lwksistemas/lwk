@@ -394,7 +394,7 @@ export function LancamentosFinanceiros({ perfil, demonstracao, onAtualizado, rec
         </div>
         <div className="relative z-10 sm:w-[60%] sm:p-6">
           <h1 className="text-2xl font-bold text-slate-900 sm:text-3xl sm:text-white">{recorte === "pagar" ? "Contas a pagar" : recorte === "receber" ? "Contas a receber" : "Lançamentos"}</h1>
-          <p className="mt-1 text-sm text-slate-500 sm:text-cyan-50">{fraseLancamentos(perfil)}</p>
+          <p className="mt-1 text-sm text-slate-500 sm:text-cyan-50">{recorte === "pagar" ? "Gerencie suas despesas, pagamentos e vencimentos." : recorte === "receber" ? "Gerencie suas receitas, recebimentos e vencimentos." : fraseLancamentos(perfil)}</p>
         </div>
       </section>
       <div className="grid grid-cols-1 gap-2 sm:flex sm:justify-end">
@@ -403,6 +403,7 @@ export function LancamentosFinanceiros({ perfil, demonstracao, onAtualizado, rec
         {!recorte && <button type="button" className="rounded-xl bg-blue-700 px-4 py-3 text-sm font-semibold text-white" onClick={() => { const aberto = novo("transferencia"); setErro(""); setFormulario(aberto); setFormularioBase(JSON.stringify(aberto)); setConflito(false); }}>Nova transferência</button>}
       </div>
       {(aviso || erro) && !formulario && <p className={`rounded-xl px-3 py-2 text-sm ${erro ? "bg-rose-50 text-rose-800" : "bg-emerald-50 text-emerald-900"}`}>{erro || aviso}</p>}
+      {!recorte && (
       <section className="grid grid-cols-2 gap-2 lg:grid-cols-3">
         {cartoes.map(([titulo, curto, dados, classe, icone]) => (
           <article key={titulo} className={`rounded-2xl border p-2 sm:p-3 ${classe}`}>
@@ -413,13 +414,14 @@ export function LancamentosFinanceiros({ perfil, demonstracao, onAtualizado, rec
           </article>
         ))}
       </section>
+      )}
       {recorte && resumo.obrigacoes && (
-        <section className="grid grid-cols-2 gap-2 lg:grid-cols-5">
+        <section className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
           {[
             ["A vencer", resumo.obrigacoes.a_vencer, resumo.obrigacoes.base_aberto],
             ["Vence hoje", resumo.obrigacoes.vence_hoje, resumo.obrigacoes.base_aberto],
             ["Vencido", resumo.obrigacoes.vencido, resumo.obrigacoes.base_aberto],
-            ["Parcial", resumo.obrigacoes.parcial, "Saldo ainda em aberto"],
+            ["Parcial", resumo.obrigacoes.parcial, "Saldo ainda em aberto, sem o recorte do período."],
             [recorte === "pagar" ? "Pago no período" : "Recebido no período", resumo.obrigacoes.realizado_periodo, resumo.obrigacoes.base_realizado],
           ].map(([titulo, valor, base]) => (
             <article key={titulo} className="rounded-2xl border border-slate-200 bg-white p-3">

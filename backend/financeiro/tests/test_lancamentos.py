@@ -500,6 +500,34 @@ class LancamentoRegrasTests(TestCase):
         self.assertEqual(recorte["saldo_atual"], "1000.00")
         self.assertEqual(extrato(self.origem)["saldo_periodo_final"], extrato(self.origem)["saldo_atual"])
 
+    def test_pago_no_periodo_considera_pagamento_integral_sem_baixa(self):
+        criar({
+            "tipo": "despesa", "descricao": "Carro Combustível", "valor": "167,40", "situacao": "pago",
+            "data_competencia": "2026-12-01", "data_vencimento": "2026-12-22", "data_pagamento": "2026-12-22",
+            "conta_id": self.origem.id, "forma": "pix",
+        }, date(2026, 12, 22), self.user.id)
+        pagina = listar(date(2026, 12, 22), {"tipo": "despesa", "periodo": "mes_atual"})
+        self.assertEqual(pagina["indicadores"]["despesas_realizadas"]["valor"], "167.40")
+        self.assertEqual(pagina["obrigacoes"]["realizado_periodo"], "167.40")
+        fora = listar(date(2026, 12, 22), {"tipo": "despesa", "periodo": "mes_passado"})
+        self.assertEqual(fora["obrigacoes"]["realizado_periodo"], "0.00")
+
+    def test_recebido_no_periodo_considera_parcial_e_estorno_sem_duplicar(self):
+        item, _ = criar({
+            "tipo": "receita", "descricao": "Serviço", "valor": "100,00", "situacao": "previsto",
+            "data_vencimento": "2026-12-20", "conta_id": self.origem.id, "forma": "pix",
+        }, HOJE, self.user.id)
+        confirmar(item, {"data_pagamento": "2026-12-21", "valor_efetivo": "40,00", "conta_id": self.origem.id}, HOJE, self.user.id)
+        pagina = listar(HOJE, {"tipo": "receita", "periodo": "mes_atual"})
+        self.assertEqual(pagina["obrigacoes"]["parcial"], "60.00")
+        self.assertEqual(pagina["obrigacoes"]["realizado_periodo"], "40.00")
+        confirmar(item, {"data_pagamento": "2026-12-21", "conta_id": self.origem.id}, HOJE, self.user.id)
+        integral = listar(HOJE, {"tipo": "receita", "periodo": "mes_atual"})
+        self.assertEqual(integral["obrigacoes"]["realizado_periodo"], "100.00")
+        estornar(item, {"motivo": "Recebimento indevido", "data_efetiva": "2026-12-21"}, HOJE, self.user.id)
+        depois = listar(HOJE, {"tipo": "receita", "periodo": "mes_atual"})
+        self.assertEqual(depois["obrigacoes"]["realizado_periodo"], "0.00")
+
 
 def totais_partes(contas, lancamentos):
     from financeiro.painel_service import _partes, _referencias

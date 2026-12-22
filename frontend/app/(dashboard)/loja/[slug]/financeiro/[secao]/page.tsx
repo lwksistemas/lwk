@@ -5,7 +5,7 @@ import { useParams } from "next/navigation";
 import { RefreshCw } from "lucide-react";
 import FinanceiroPorta from "@/components/financeiro/FinanceiroPorta";
 
-const SECOES = new Set(["lancamentos", "pagar", "receber", "contas", "cartoes", "fluxo", "orcamento", "relatorios", "cadastros", "configuracoes"]);
+const SECOES = new Set(["lancamentos", "pagar", "receber", "contas", "cartoes", "faturas", "fluxo", "orcamento", "relatorios", "cadastros", "configuracoes"]);
 
 export default function FinanceiroSecaoPage() {
   const params = useParams();

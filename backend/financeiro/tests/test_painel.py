@@ -98,3 +98,9 @@ class PainelTests(SimpleTestCase):
         self.assertEqual(painel["aberto"]["cartao"], "150.00")
         self.assertEqual(painel["fluxo"]["pagamentos"], "0.00")
         self.assertEqual(painel["despesas"], "0.00")
+        com_fatura = montar_painel(hoje, "mes_atual", [compra], contas, faturas=[{
+            "vencimento": date(2027, 1, 5), "saldo": Decimal("150.00"),
+        }])
+        self.assertEqual(com_fatura["aberto"]["pagar"], "0.00")
+        self.assertEqual(com_fatura["fluxo"]["pagamentos"], "150.00")
+        self.assertEqual(com_fatura["saldo"], "100.00")

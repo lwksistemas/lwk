@@ -476,6 +476,8 @@ class FaturaCartao(LojaIsolationMixin, models.Model):
     fechamento = models.DateField()
     vencimento = models.DateField()
     situacao = models.CharField(max_length=20, choices=SITUACOES, default=ABERTA)
+    valor_pago = models.DecimalField(max_digits=14, decimal_places=2, default=0)
+    fechada_em = models.DateTimeField(null=True, blank=True)
     criado_em = models.DateTimeField(auto_now_add=True)
     atualizado_em = models.DateTimeField(auto_now=True)
     objects = LojaIsolationManager()
@@ -605,6 +607,21 @@ class ParcelaCompra(LojaIsolationMixin, models.Model):
         constraints = [
             models.UniqueConstraint(fields=["loja_id", "compra", "numero"], name="financeiro_parcela_compra_unica"),
         ]
+
+
+class AuditoriaFatura(LojaIsolationMixin, models.Model):
+    fatura = models.ForeignKey(FaturaCartao, null=True, blank=True, on_delete=models.SET_NULL, related_name="auditorias")
+    fatura_rotulo = models.CharField(max_length=80, blank=True, default="")
+    acao = models.CharField(max_length=40)
+    antes = models.JSONField(default=dict, blank=True)
+    depois = models.JSONField(default=dict, blank=True)
+    usuario_id = models.IntegerField(null=True, blank=True)
+    criado_em = models.DateTimeField(auto_now_add=True)
+    objects = LojaIsolationManager()
+
+    class Meta:
+        db_table = "financeiro_auditoria_fatura"
+        ordering = ["-criado_em", "-id"]
 
 
 class AuditoriaCompra(LojaIsolationMixin, models.Model):

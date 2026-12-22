@@ -134,7 +134,7 @@ function FaceCartao({
   );
 }
 
-export function CartoesFinanceiros({ demonstracao }: { demonstracao: boolean }) {
+export function CartoesFinanceiros({ slug = "", demonstracao }: { slug?: string; demonstracao: boolean }) {
   const [resumo, setResumo] = useState<ResumoCartoes>(VAZIO);
   const [erro, setErro] = useState("");
   const [busca, setBusca] = useState("");
@@ -209,7 +209,7 @@ export function CartoesFinanceiros({ demonstracao }: { demonstracao: boolean }) 
   const comprasFiltradas = compras.filter((item) => !filtroCompra || String(item.cartao_id) === filtroCompra);
   const comprasVisiveis = listaCompras || filtroCompra ? comprasFiltradas : comprasFiltradas.slice(0, 5);
   const vazio = indicador.startsWith("faturas")
-    ? "Nenhuma fatura neste indicador. As faturas entram na próxima etapa."
+    ? "Nenhuma fatura neste indicador."
     : busca || instituicao || situacao !== "ativas" || indicador
       ? "Nenhum cartão encontrado com estes filtros."
       : "Nenhum cartão cadastrado.";
@@ -330,7 +330,13 @@ export function CartoesFinanceiros({ demonstracao }: { demonstracao: boolean }) 
           <button
             key={id}
             type="button"
-            onClick={() => setIndicador(indicador === id ? "" : id)}
+            onClick={() => {
+              if (id === "faturas_mes" || id === "faturas_aberto" || id === "faturas_vencidas") {
+                window.location.href = `/loja/${slug}/financeiro/faturas`;
+                return;
+              }
+              setIndicador(indicador === id ? "" : id);
+            }}
             className={`rounded-2xl border bg-white p-3 text-left ${indicador === id ? "border-emerald-500" : "border-slate-200"}`}
           >
             <span className="flex items-center gap-2">
@@ -415,7 +421,7 @@ export function CartoesFinanceiros({ demonstracao }: { demonstracao: boolean }) 
                       <p className="text-xs text-slate-500">Fatura atual · {cartao.fatura_competencia}</p>
                       <p className="whitespace-nowrap text-2xl font-bold">{dinheiro(cartao.fatura_atual)}</p>
                     </div>
-                    <span className="rounded-full bg-sky-50 px-2.5 py-1 text-xs font-semibold text-sky-800">{cartao.fatura_situacao}</span>
+                    <span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${cartao.fatura_situacao === "Vencida" ? "bg-rose-50 text-rose-800" : cartao.fatura_situacao === "Fechada" ? "bg-violet-50 text-violet-800" : cartao.fatura_situacao === "Paga" ? "bg-emerald-50 text-emerald-800" : cartao.fatura_situacao === "Parcialmente paga" ? "bg-orange-50 text-orange-800" : "bg-sky-50 text-sky-800"}`}>{cartao.fatura_situacao}</span>
                   </div>
                   {cartao.limite && (
                     <>
@@ -437,11 +443,11 @@ export function CartoesFinanceiros({ demonstracao }: { demonstracao: boolean }) 
                   </dl>
                   <div className="mt-4 grid grid-cols-2 gap-2">
                     <button type="button" disabled={!podeComprar || !cartao.ativo} onClick={() => setCompraCartao(String(cartao.id))} className="inline-flex items-center justify-center gap-1 whitespace-nowrap rounded-xl border border-slate-200 px-1.5 py-2 text-[11px] font-semibold text-slate-700 disabled:text-slate-400 sm:text-xs"><ShoppingCart className="h-3.5 w-3.5 shrink-0" />Nova compra</button>
-                    <button type="button" disabled title="Disponível na próxima etapa" className="inline-flex items-center justify-center gap-1 whitespace-nowrap rounded-xl border border-slate-200 px-1.5 py-2 text-[11px] font-semibold text-slate-400 sm:text-xs"><FileText className="h-3.5 w-3.5 shrink-0" />Faturas</button>
+                    <button type="button" onClick={() => { window.location.href = `/loja/${slug}/financeiro/faturas?cartao=${cartao.id}`; }} className="inline-flex items-center justify-center gap-1 whitespace-nowrap rounded-xl border border-slate-200 px-1.5 py-2 text-[11px] font-semibold text-slate-700 sm:text-xs"><FileText className="h-3.5 w-3.5 shrink-0" />Faturas</button>
                     <button type="button" onClick={() => { setFiltroCompra(String(cartao.id)); setListaCompras(true); }} className="inline-flex items-center justify-center gap-1 whitespace-nowrap rounded-xl border border-slate-200 px-1.5 py-2 text-[11px] font-semibold text-slate-700 sm:text-xs"><List className="h-3.5 w-3.5 shrink-0" />Compras</button>
                     <button type="button" onClick={() => abrirEdicao(cartao)} className="inline-flex items-center justify-center gap-1 whitespace-nowrap rounded-xl border border-slate-200 px-1.5 py-2 text-[11px] font-semibold text-slate-700 sm:text-xs"><Pencil className="h-3.5 w-3.5 shrink-0" />Editar</button>
                   </div>
-                  <p className="mt-2 text-center text-[11px] text-slate-400">Faturas e pagamentos ficam disponíveis nas próximas etapas.</p>
+                  <p className="mt-2 text-center text-[11px] text-slate-400">Pagamentos e estornos da fatura ficam disponíveis na próxima etapa.</p>
                 </article>
               );
             })}

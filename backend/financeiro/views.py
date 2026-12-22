@@ -229,6 +229,8 @@ class PainelView(APIView):
             }
             for conta in Conta.objects.all()
         ]
+        from financeiro.fatura_service import faturas_fluxo
+
         corpo = montar_painel(
             hoje,
             (request.query_params.get("periodo") or "mes_atual").strip(),
@@ -236,6 +238,7 @@ class PainelView(APIView):
             contas,
             _data(request.query_params.get("inicio")),
             _data(request.query_params.get("fim")),
+            faturas_fluxo(hoje),
         )
         if not pode(request.user, loja, "ver_saldos"):
             corpo["saldo"] = None
@@ -1094,3 +1097,74 @@ class CartaoSituacaoView(GetObjectMixin, APIView):
         if bloqueio is not None:
             return bloqueio
         return _tratar_cartao(lambda: Response(apresentar(situacao(cartao, bool(request.data.get("ativo")), request.user.id), date.today())))
+
+
+def _tratar_fatura(acao):
+    from financeiro.fatura_service import FaturaInvalida, FaturaProtegida
+
+    try:
+        return acao()
+    except FaturaInvalida as exc:
+        return Response(exc.erros, status=400)
+    except FaturaProtegida as exc:
+        return Response(exc.detalhe, status=exc.codigo)
+
+
+class FaturasView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        loja, erro = _acesso(request, ("ver_faturas", "ver_cartoes"))
+        if erro is not None:
+            return erro
+        from financeiro.fatura_service import listar
+
+        return _tratar_fatura(lambda: Response(listar(date.today(), request.query_params, pode(request.user, loja, "ver_limites"))))
+
+
+class FaturaView(GetObjectMixin, APIView):
+    permission_classes = [IsAuthenticated]
+    not_found_message = "Fatura não encontrada."
+
+    @property
+    def model_class(self):
+        from financeiro.models import FaturaCartao
+        return FaturaCartao
+
+    def get(self, request, pk):
+        loja, erro = _acesso(request, ("ver_faturas", "ver_cartoes"))
+        if erro is not None:
+            return erro
+        from financeiro.fatura_service import detalhar
+
+        fatura, bloqueio = self.object_or_404(pk)
+        if bloqueio is not None:
+            return bloqueio
+        return _tratar_fatura(lambda: Response(detalhar(fatura, date.today(), pode(request.user, loja, "ver_limites"))))
+
+
+class FaturaFecharView(GetObjectMixin, APIView):
+    permission_classes = [IsAuthenticated]
+    not_found_message = "Fatura não encontrada."
+
+    @property
+    def model_class(self):
+        from financeiro.models import FaturaCartao
+        return FaturaCartao
+
+    def post(self, request, pk):
+        _, erro = _acesso(request, ("fechar_faturas",))
+        if erro is not None:
+            return erro
+        from financeiro.fatura_service import detalhar, fechar
+
+        fatura, bloqueio = self.object_or_404(pk)
+        if bloqueio is not None:
+            return bloqueio
+
+        def gravar():
+            fechar(fatura, date.today(), request.user.id, automatico=False, confirmar=bool(request.data.get("confirmar")))
+            fatura.refresh_from_db()
+            return Response(detalhar(fatura, date.today()))
+
+        return _tratar_fatura(gravar)

@@ -1,5 +1,7 @@
-"""Até três aparelhos no LWK Financeiro.
+"""Uma sessão ativa por usuário no LWK Financeiro.
 
+O login novo encerra a sessão anterior do mesmo usuário, como nos outros apps.
+Usuários diferentes da mesma loja continuam com sessões independentes.
 A sessão única dos outros aplicativos continua em UserSession.
 """
 from __future__ import annotations
@@ -13,7 +15,8 @@ from django.utils import timezone
 
 from superadmin.session_manager import SESSION_TIMEOUT_MINUTES
 
-LIMITE_APARELHOS = 3
+LIMITE_APARELHOS = 1
+MENSAGEM_OUTRO_APARELHO = "Sessão encerrada — login realizado em outro dispositivo. Faça login novamente."
 
 
 def _hash_token(token: str) -> str:
@@ -39,9 +42,7 @@ def criar_sessao(user_id: int, token: str, loja_id: int, aparelho: dict | None =
 
     user = User.objects.select_for_update().get(id=user_id)
     _expiradas(user_id)
-    ativas = list(SessaoFinanceiro.objects.filter(user_id=user_id).order_by("last_activity", "id"))
-    while len(ativas) >= LIMITE_APARELHOS:
-        ativas.pop(0).delete()
+    SessaoFinanceiro.objects.filter(user_id=user_id).delete()
     dados = aparelho or {}
     sessao = SessaoFinanceiro.objects.create(
         user=user,
@@ -64,7 +65,28 @@ def validar_sessao(user_id: int, session_id: str, loja_id: int | None = None) ->
         return {"encontrada": False, "valid": False, "reason": "NO_SESSION", "message": "Sessão ausente."}
     sessao = SessaoFinanceiro.objects.filter(user_id=user_id, session_id=session_id).first()
     if sessao is None:
+        if SessaoFinanceiro.objects.filter(user_id=user_id).exists():
+            return {
+                "encontrada": True,
+                "valid": False,
+                "reason": "DIFFERENT_SESSION",
+                "message": MENSAGEM_OUTRO_APARELHO,
+            }
         return {"encontrada": False, "valid": False, "reason": "NO_SESSION", "message": "Sessão financeira não encontrada."}
+    mais_recente = (
+        SessaoFinanceiro.objects.filter(user_id=user_id)
+        .order_by("-last_activity", "-id")
+        .first()
+    )
+    if mais_recente is not None and mais_recente.session_id != session_id:
+        sessao.delete()
+        return {
+            "encontrada": True,
+            "valid": False,
+            "reason": "DIFFERENT_SESSION",
+            "message": MENSAGEM_OUTRO_APARELHO,
+        }
+    SessaoFinanceiro.objects.filter(user_id=user_id).exclude(pk=sessao.pk).delete()
     user = User.objects.filter(pk=user_id).first()
     if user is None or not user.is_active:
         sessao.delete()

@@ -149,6 +149,7 @@ class SessionAwareJWTAuthentication(JWTAuthentication):
         eh_financeira = SessaoFinanceiro.objects.filter(
             user_id=user.id, session_id=client_session_id,
         ).exists()
+        tem_sessao_financeira = SessaoFinanceiro.objects.filter(user_id=user.id).exists()
         eh_logout = request.path.rstrip("/").endswith("/auth/logout")
         aceita_financeira = rota_aceita_sessao_financeira(request.path)
         if eh_financeira and eh_logout:
@@ -162,6 +163,14 @@ class SessionAwareJWTAuthentication(JWTAuthentication):
                     "message": financeira.get("message") or "Sessão financeira inválida.",
                 })
             return user, token
+        if aceita_financeira and not eh_logout and tem_sessao_financeira and not eh_financeira:
+            from financeiro.sessao_service import MENSAGEM_OUTRO_APARELHO
+
+            raise AuthenticationFailed({
+                "detail": MENSAGEM_OUTRO_APARELHO,
+                "code": "DIFFERENT_SESSION",
+                "message": MENSAGEM_OUTRO_APARELHO,
+            })
         if eh_financeira or (aceita_financeira and not eh_logout):
             raise AuthenticationFailed({
                 "detail": "Esta sessão não vale neste aplicativo.",

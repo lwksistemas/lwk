@@ -12,8 +12,15 @@ from financeiro.sessao_service import (
     rota_aceita_sessao_financeira,
     validar_sessao,
 )
-from superadmin.models import Loja, PlanoAssinatura, SessaoFinanceiro, TipoLoja, UserSession
+from financeiro.models import PermissaoUsuario
+from financeiro.tests.schema_teste import garantir_schema_financeiro
+from superadmin.models import Loja, PlanoAssinatura, ProfissionalUsuario, SessaoFinanceiro, TipoLoja, UserSession
+from tenants.middleware import set_current_loja_id, set_current_tenant_db
 from superadmin.session_manager import SessionManager
+
+
+def setUpModule():
+    garantir_schema_financeiro()
 
 
 class SessaoFinanceiroTests(TestCase):
@@ -33,13 +40,32 @@ class SessaoFinanceiroTests(TestCase):
             is_blocked=False,
             senha_foi_alterada=True,
         )
+        set_current_tenant_db("default")
+        set_current_loja_id(self.loja.id)
 
-    def test_limite_de_tres_aparelhos_encerra_o_mais_antigo(self):
-        identificadores = [criar_sessao(self.user.id, f"token-{indice}", self.loja.id) for indice in range(LIMITE_APARELHOS + 1)]
+    def tearDown(self):
+        set_current_loja_id(None)
+        set_current_tenant_db("default")
+
+    def test_login_novo_encerra_a_sessao_anterior_do_mesmo_usuario(self):
+        computador = criar_sessao(self.user.id, "token-computador", self.loja.id)
+        celular = criar_sessao(self.user.id, "token-celular", self.loja.id)
         ativos = set(SessaoFinanceiro.objects.filter(user=self.user).values_list("session_id", flat=True))
-        self.assertEqual(len(ativos), LIMITE_APARELHOS)
-        self.assertNotIn(identificadores[0], ativos)
-        self.assertTrue(validar_sessao(self.user.id, identificadores[-1], self.loja.id)["valid"])
+        self.assertEqual(LIMITE_APARELHOS, 1)
+        self.assertEqual(ativos, {celular})
+        self.assertFalse(validar_sessao(self.user.id, computador, self.loja.id)["valid"])
+        self.assertEqual(validar_sessao(self.user.id, computador, self.loja.id)["reason"], "DIFFERENT_SESSION")
+        self.assertTrue(validar_sessao(self.user.id, celular, self.loja.id)["valid"])
+
+    def test_usuarios_diferentes_da_mesma_loja_permanecem_conectados(self):
+        outro = User.objects.create_user("financeiro-sessao-2", password="senha-inicial")
+        ProfissionalUsuario.objects.create(user=outro, loja=self.loja, professional_id=0, perfil="caixa", precisa_trocar_senha=False)
+        PermissaoUsuario.objects.create(user_id=outro.id, perfil="operador", ativo=True, ver_lancamentos=True)
+        sessao_a = criar_sessao(self.user.id, "token-a", self.loja.id)
+        sessao_b = criar_sessao(outro.id, "token-b", self.loja.id)
+        criar_sessao(self.user.id, "token-a2", self.loja.id)
+        self.assertFalse(validar_sessao(self.user.id, sessao_a, self.loja.id)["valid"])
+        self.assertTrue(validar_sessao(outro.id, sessao_b, self.loja.id)["valid"])
 
     def test_senha_alterada_ou_bloqueio_encerra_as_sessoes(self):
         sessao = criar_sessao(self.user.id, "token-a", self.loja.id)
@@ -90,25 +116,21 @@ class SessaoFinanceiroTests(TestCase):
         self.assertFalse(rota_aceita_sessao_financeira("/api/clinica-beleza/me/"))
         self.assertFalse(rota_aceita_sessao_financeira("/api/superadmin/lojas/"))
 
-    def test_lista_marca_a_sessao_atual_e_encerra_so_as_outras(self):
+    def test_lista_mostra_somente_a_sessao_atual(self):
+        criar_sessao(self.user.id, "token-anterior", self.loja.id)
         atual = criar_sessao(
             self.user.id,
             "token-atual",
             self.loja.id,
             {"dispositivo": "Computador", "sistema": "Linux", "navegador": "Firefox"},
         )
-        outra = criar_sessao(self.user.id, "token-outra", self.loja.id)
         lista = listar_sessoes(self.user.id, self.loja.id, atual)
-        self.assertEqual(lista["usadas"], 2)
-        self.assertEqual(lista["limite"], 3)
-        por_id = {item["id"]: item for item in lista["sessoes"]}
-        self.assertTrue(por_id[atual]["atual"])
-        self.assertEqual(por_id[atual]["navegador"], "Firefox")
-        self.assertEqual(por_id[outra]["dispositivo"], "")
-        self.assertFalse(por_id[outra]["atual"])
-        self.assertEqual(encerrar_outras(self.user.id, self.loja.id, atual), 1)
-        self.assertTrue(SessaoFinanceiro.objects.filter(session_id=atual).exists())
-        self.assertFalse(SessaoFinanceiro.objects.filter(session_id=outra).exists())
+        self.assertEqual(lista["usadas"], 1)
+        self.assertEqual(lista["limite"], 1)
+        self.assertEqual(lista["sessoes"][0]["id"], atual)
+        self.assertTrue(lista["sessoes"][0]["atual"])
+        self.assertEqual(lista["sessoes"][0]["navegador"], "Firefox")
+        self.assertEqual(encerrar_outras(self.user.id, self.loja.id, atual), 0)
         self.assertTrue(encerrar_sessao(self.user.id, self.loja.id, atual))
         self.assertEqual(SessaoFinanceiro.objects.filter(user=self.user).count(), 0)
 

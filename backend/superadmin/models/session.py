@@ -41,7 +41,7 @@ class UserSession(models.Model):
 
 
 class SessaoFinanceiro(models.Model):
-    """Até três aparelhos no LWK Financeiro. Os outros apps continuam com uma sessão."""
+    """Uma sessão ativa por usuário no LWK Financeiro, como nos outros apps."""
 
     user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="sessoes_financeiras")
     loja_id = models.PositiveIntegerField(db_index=True)

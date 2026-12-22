@@ -144,11 +144,11 @@ class UsuariosFinanceiroTests(TestCase):
                 "nome": "Felix Extra", "email": "extra-fin-u@example.com", "perfil": "operador",
             }, self.dono, self.dono.id)["id"], self.dono.id)
 
-    def test_a_mesma_pessoa_continua_limitada_a_tres_aparelhos(self):
-        identificadores = [criar_sessao(self.dono.id, f"token-{indice}", self.loja.id) for indice in range(4)]
+    def test_a_mesma_pessoa_fica_com_uma_sessao(self):
+        identificadores = [criar_sessao(self.dono.id, f"token-{indice}", self.loja.id) for indice in range(2)]
         ativos = set(SessaoFinanceiro.objects.filter(user=self.dono, loja_id=self.loja.id).values_list("session_id", flat=True))
         self.assertNotIn(identificadores[0], ativos)
-        self.assertEqual(len(ativos), 3)
+        self.assertEqual(ativos, {identificadores[-1]})
         fabrica = APIRequestFactory()
         pedido = fabrica.get("/api/financeiro/usuarios/", HTTP_X_SESSION_ID=identificadores[-1])
         force_authenticate(pedido, user=self.dono)

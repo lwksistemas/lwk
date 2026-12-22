@@ -466,7 +466,7 @@ class LoginService:
 
     @staticmethod
     def _abrir_sessao(user, access: str, loja_login, request=None) -> str:
-        """Financeiro guarda até três aparelhos. Os outros apps seguem com uma sessão."""
+        """Financeiro e os outros apps mantêm uma sessão ativa por usuário."""
         from financeiro.permissao import loja_e_financeira
 
         if loja_login is not None and loja_e_financeira(loja_login):

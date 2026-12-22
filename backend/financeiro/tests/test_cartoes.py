@@ -5,9 +5,10 @@ from django.contrib.auth.models import User
 from django.test import TestCase
 from rest_framework.test import APIRequestFactory, force_authenticate
 
-from financeiro.cartao_service import CartaoInvalido, CartaoProtegido, atualizar, ciclo_aberto, criar, excluir, listar
+from financeiro.cartao_service import CartaoInvalido, CartaoProtegido, atualizar, ciclo_aberto, criar, excluir, historico, listar
 from financeiro.conta_service import criar as criar_conta
-from financeiro.models import Cartao, PermissaoUsuario
+from financeiro.conta_service import listar as listar_contas
+from financeiro.models import Cartao, Lancamento, PermissaoUsuario
 from financeiro.permissao import marcas_do_perfil, pode
 from financeiro.sessao_service import criar_sessao
 from financeiro.tests.schema_teste import garantir_schema_financeiro
@@ -144,4 +145,58 @@ class CartaoCadastroTests(TestCase):
         force_authenticate(criar_pedido, user=consulta)
         self.assertEqual(CartoesView.as_view()(criar_pedido).status_code, 403)
         set_current_loja_id(self.vizinha.id)
+        self.assertEqual(Cartao.objects.count(), 0)
+
+    def test_virtual_exige_principal_e_sublimite_nao_aumenta_o_total(self):
+        principal = criar(base(), HOJE, self.dono.id)
+        virtual = criar(base(
+            nome="Virtual", tipo="virtual", principal_id=principal.id, limite_modo="compartilhado",
+            sublimite="2500,00", final="1111",
+        ), HOJE, self.dono.id)
+        self.assertEqual(virtual.principal_id, principal.id)
+        resumo = listar(HOJE, self.loja, True)
+        self.assertEqual(resumo["indicadores"]["limite_total"], "10000.00")
+        linha = next(item for item in resumo["cartoes"] if item["tipo"] == "virtual")
+        self.assertEqual(linha["limite"], "2500.00")
+        self.assertEqual(linha["limite_modo_rotulo"], "Compartilhado")
+        with self.assertRaises(CartaoInvalido) as erro:
+            criar(base(nome="Virtual solto", tipo="virtual", limite_modo="compartilhado", final="2222"), HOJE, self.dono.id)
+        self.assertIn("principal_id", erro.exception.erros)
+
+    def test_historico_registra_alteracao_de_limite(self):
+        cartao = criar(base(), HOJE, self.dono.id)
+        atualizar(
+            cartao, {"limite": "8000,00", "confirmar_limite": True, "versao": cartao.atualizado_em.isoformat()},
+            HOJE, self.dono.id,
+        )
+        acoes = [item["acao"] for item in historico(cartao)]
+        self.assertIn("limite", acoes)
+        self.assertIn("criado", acoes)
+
+    def test_fechamento_e_vencimento_em_mes_curto(self):
+        fevereiro = ciclo_aberto(date(2027, 2, 10), 31, 10)
+        self.assertEqual(fevereiro["fechamento"], date(2027, 2, 28))
+        self.assertEqual(fevereiro["vencimento"], date(2027, 3, 10))
+        self.assertEqual(fevereiro["melhor_dia"], date(2027, 3, 1))
+        self.assertEqual(fevereiro["fatura"], "03/2027")
+        abril = ciclo_aberto(date(2027, 4, 10), 31, 5)
+        self.assertEqual(abril["fechamento"], date(2027, 4, 30))
+        self.assertEqual(abril["vencimento"], date(2027, 5, 5))
+        self.assertEqual(abril["fatura"], "05/2027")
+
+    def test_cadastro_nao_altera_saldo_receita_despesa_nem_patrimonio(self):
+        antes = listar_contas()
+        criar(base(conta_pagamento_id=self.conta.id), HOJE, self.dono.id)
+        depois = listar_contas()
+        self.assertEqual(antes["contas"][0]["saldo_atual"], depois["contas"][0]["saldo_atual"])
+        self.assertEqual(antes["saldo_disponivel"], depois["saldo_disponivel"])
+        self.assertEqual(antes["patrimonio"], depois["patrimonio"])
+        self.assertEqual(Lancamento.objects.count(), 0)
+
+    def test_recusa_numero_completo_cvv_e_senha(self):
+        with self.assertRaises(CartaoInvalido) as erro:
+            criar(base(numero="4111111111111111", cvv="123", senha="9999"), HOJE, self.dono.id)
+        self.assertIn("numero", erro.exception.erros)
+        self.assertIn("cvv", erro.exception.erros)
+        self.assertIn("senha", erro.exception.erros)
         self.assertEqual(Cartao.objects.count(), 0)

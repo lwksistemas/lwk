@@ -123,6 +123,9 @@ def _registrar(cartao: Cartao | None, nome: str, acao: str, antes: dict, depois:
 
 def ler_cartao(dados: dict) -> dict:
     erros = {}
+    for campo in ("numero", "numero_completo", "cvv", "cvc", "senha", "password"):
+        if dados.get(campo) not in (None, ""):
+            erros[campo] = "Não informe número completo, CVV ou senha do cartão."
     nome = _texto(dados.get("nome"), 120)
     if not nome:
         erros["nome"] = "Informe o nome de identificação do cartão."
@@ -267,6 +270,7 @@ def apresentar(cartao: Cartao, hoje: date, ver_limites: bool = True) -> dict:
         "tipo_rotulo": TIPOS.get(cartao.tipo, cartao.tipo),
         "principal_id": cartao.principal_id,
         "limite_modo": cartao.limite_modo,
+        "limite_modo_rotulo": "Compartilhado" if cartao.limite_modo == Cartao.COMPARTILHADO else "Individual",
         "dia_fechamento": cartao.dia_fechamento,
         "dia_vencimento": cartao.dia_vencimento,
         "conta_pagamento_id": cartao.conta_pagamento_id,

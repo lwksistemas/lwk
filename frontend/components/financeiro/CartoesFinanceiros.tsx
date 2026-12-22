@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import {
   AlertTriangle,
   CalendarDays,
@@ -18,10 +18,13 @@ import {
 } from "lucide-react";
 import apiClient from "@/lib/api-client";
 import { dinheiro } from "@/lib/financeiro-tipos";
-import { INSTITUICOES } from "@/lib/instituicoes-financeiras";
+import { INSTITUICOES, buscarInstituicao } from "@/lib/instituicoes-financeiras";
+import { mascaraReais, reaisParaApi } from "@/lib/lancamento-financeiro";
 import {
   BANDEIRAS_CARTAO,
   CORES_CARTAO,
+  DIAS_MES,
+  ROTULO_HISTORICO,
   TIPOS_CARTAO,
   cartaoParaFormulario,
   dataBr,
@@ -33,6 +36,7 @@ import {
 import { JanelaFinanceira } from "./JanelaFinanceira";
 import { MarcaInstituicao } from "./ContaFormulario";
 import { ItemMenu, MenuFlutuante } from "./MenuFlutuante";
+import { SeletorLista } from "./SeletorLista";
 
 const VAZIO: ResumoCartoes = {
   indicadores: { faturas_mes: "0.00", faturas_aberto: "0.00", faturas_vencidas: "0.00" },
@@ -43,7 +47,7 @@ const VAZIO: ResumoCartoes = {
   bandeiras: BANDEIRAS_CARTAO,
 };
 
-function Bandeira({ nome }: { nome: string }) {
+function BandeiraCartao({ nome, claro = false }: { nome: string; claro?: boolean }) {
   if (nome === "mastercard") {
     return (
       <span className="inline-flex items-center" aria-label="Mastercard">
@@ -53,9 +57,24 @@ function Bandeira({ nome }: { nome: string }) {
     );
   }
   if (nome === "visa") {
-    return <span className="text-sm font-black italic tracking-wide">VISA</span>;
+    return <span className={`text-sm font-black italic tracking-wide ${claro ? "text-white" : "text-[#1A1F71]"}`}>VISA</span>;
   }
-  return <span className="rounded bg-white/20 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide">{nome}</span>;
+  if (nome === "elo") {
+    return <span className={`rounded px-1.5 py-0.5 text-[10px] font-black ${claro ? "bg-white text-slate-900" : "bg-slate-900 text-white"}`}>elo</span>;
+  }
+  if (nome === "amex") {
+    return <span className={`text-[10px] font-black tracking-wide ${claro ? "text-white" : "text-[#2E77BC]"}`}>AMEX</span>;
+  }
+  if (nome === "hipercard") {
+    return <span className={`text-[10px] font-black ${claro ? "text-white" : "text-[#B3131B]"}`}>Hipercard</span>;
+  }
+  return <span className={`rounded px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide ${claro ? "bg-white/20" : "bg-slate-100"}`}>{nome || "Outras"}</span>;
+}
+
+function quandoBr(iso: string): string {
+  const data = new Date(iso);
+  if (Number.isNaN(data.getTime())) return iso || "—";
+  return data.toLocaleString("pt-BR");
 }
 
 function escurecer(cor: string): string {
@@ -66,6 +85,51 @@ function escurecer(cor: string): string {
   const g = Math.max(0, ((n >> 8) & 255) - 36);
   const b = Math.max(0, (n & 255) - 36);
   return `#${[r, g, b].map((v) => v.toString(16).padStart(2, "0")).join("")}`;
+}
+
+function FaceCartao({
+  nome,
+  instituicao,
+  instituicaoCodigo,
+  bandeira,
+  titular,
+  final,
+  tipoRotulo,
+  cor,
+  acoes,
+}: {
+  nome: string;
+  instituicao: string;
+  instituicaoCodigo: string;
+  bandeira: string;
+  titular: string;
+  final: string;
+  tipoRotulo: string;
+  cor: string;
+  acoes?: ReactNode;
+}) {
+  return (
+    <div className="flex aspect-[1.586/1] flex-col justify-between rounded-2xl p-4 text-white shadow-sm" style={{ background: `linear-gradient(135deg, ${cor || "#0B1F3A"}, ${escurecer(cor || "#0B1F3A")})` }}>
+      <div className="flex items-start justify-between gap-2">
+        <div className="flex min-w-0 items-center gap-2">
+          <MarcaInstituicao codigo={instituicaoCodigo} nome={instituicao} />
+          <div className="min-w-0">
+            <p className="truncate text-sm font-semibold">{instituicao || "Instituição"}</p>
+            <p className="truncate text-xs text-white/80">{nome || "Nome de identificação"}</p>
+          </div>
+        </div>
+        {acoes}
+      </div>
+      <div>
+        <div className="mb-3 h-7 w-10 rounded-md bg-gradient-to-br from-amber-200 to-amber-400/80" aria-hidden />
+        <p className="text-lg font-semibold tracking-[0.22em]">•••• {final || "••••"}</p>
+        <div className="mt-2 flex items-end justify-between gap-2">
+          <p className="truncate text-sm">{titular || "Titular"} · {tipoRotulo}</p>
+          <BandeiraCartao nome={bandeira} claro />
+        </div>
+      </div>
+    </div>
+  );
 }
 
 export function CartoesFinanceiros({ demonstracao }: { demonstracao: boolean }) {
@@ -120,6 +184,7 @@ export function CartoesFinanceiros({ demonstracao }: { demonstracao: boolean }) 
   }), [busca, indicador, instituicao, resumo.cartoes, situacao]);
 
   const podeGerenciar = eu.gerenciar_cartoes !== false;
+  const podeHistorico = eu.ver_historico_cartoes !== false;
   const vazio = indicador.startsWith("faturas")
     ? "Nenhuma fatura neste indicador. As faturas entram na próxima etapa."
     : busca || instituicao || situacao !== "ativas" || indicador
@@ -143,14 +208,19 @@ export function CartoesFinanceiros({ demonstracao }: { demonstracao: boolean }) 
 
   async function salvar(confirmarAjuste = false) {
     if (!formulario) return;
+    if (formulario.final.length !== 4) {
+      setErros({ final: "Informe somente os quatro últimos dígitos." });
+      return;
+    }
     setSalvando(true);
     setErros({});
     const corpo = {
       ...formulario,
+      limite: reaisParaApi(formulario.limite) || formulario.limite,
+      sublimite: formulario.sublimite ? (reaisParaApi(formulario.sublimite) || formulario.sublimite) : null,
       titular_usuario_id: formulario.titular_usuario_id || null,
       principal_id: formulario.principal_id || null,
       conta_pagamento_id: formulario.conta_pagamento_id || null,
-      sublimite: formulario.sublimite || null,
       confirmar_limite: confirmarAjuste,
     };
     try {
@@ -188,6 +258,23 @@ export function CartoesFinanceiros({ demonstracao }: { demonstracao: boolean }) 
     }
   }
 
+  function menuAcoes(cartao: CartaoFinanceiro, claro = false) {
+    return (
+      <span className={claro ? "[&_button]:text-white [&_button]:hover:bg-white/15" : ""}>
+        <MenuFlutuante aberto={menu === cartao.id} onAbrir={() => setMenu(cartao.id)} onFechar={() => setMenu(null)} rotulo={`Ações de ${cartao.nome}`}>
+          {podeGerenciar && <ItemMenu onClick={() => abrirEdicao(cartao)}>Editar cartão</ItemMenu>}
+          {podeHistorico && <ItemMenu onClick={() => void abrirHistorico(cartao)}>Consultar histórico</ItemMenu>}
+          {podeGerenciar && <ItemMenu onClick={() => { setMenu(null); setConfirmar({ cartao, acao: "situacao" }); }}>{cartao.ativo ? "Inativar cartão" : "Reativar cartão"}</ItemMenu>}
+          {podeGerenciar && (
+            <ItemMenu perigo disabled={!cartao.pode_excluir} title={cartao.pode_excluir ? "" : "Cartão com movimentações. Inative para preservar o histórico."} onClick={() => { setMenu(null); setConfirmar({ cartao, acao: "excluir" }); }}>
+              Excluir
+            </ItemMenu>
+          )}
+        </MenuFlutuante>
+      </span>
+    );
+  }
+
   const indicadores = [
     ["total", "Limite total", resumo.indicadores.limite_total, "text-slate-900", "bg-sky-50 text-sky-700", Wallet],
     ["utilizado", "Limite utilizado", resumo.indicadores.limite_utilizado, "text-rose-700", "bg-rose-50 text-rose-600", CreditCard],
@@ -196,6 +283,8 @@ export function CartoesFinanceiros({ demonstracao }: { demonstracao: boolean }) 
     ["faturas_aberto", "Faturas em aberto", resumo.indicadores.faturas_aberto, "text-slate-900", "bg-slate-100 text-slate-600", FileText],
     ["faturas_vencidas", "Faturas vencidas", resumo.indicadores.faturas_vencidas, "text-rose-700", "bg-rose-50 text-rose-600", AlertTriangle],
   ] as const;
+
+  const tipoRotulo = TIPOS_CARTAO.find((item) => item.id === formulario?.tipo)?.rotulo || "Principal";
 
   return (
     <div className="min-w-0 space-y-4 pb-24 lg:pb-0">
@@ -229,40 +318,39 @@ export function CartoesFinanceiros({ demonstracao }: { demonstracao: boolean }) 
         ))}
       </section>
       <section className="rounded-3xl border border-slate-200 bg-white p-4">
-        <div className="flex flex-col gap-3">
-          <div className="flex flex-col gap-3 lg:flex-row lg:items-center">
-            <h2 className="text-lg font-semibold">Meus cartões</h2>
-            <div className="flex flex-1 flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center lg:justify-end">
-              <label className="relative min-w-0 flex-1 sm:max-w-xs">
-                <span className="sr-only">Buscar cartão</span>
-                <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-                <input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar cartão..." className="w-full rounded-xl border border-slate-200 py-2 pl-9 pr-3 text-sm" />
-              </label>
-              <div className="flex flex-wrap items-center gap-2">
-                <button type="button" className="rounded-xl border border-slate-200 px-3 py-2 text-sm font-semibold" onClick={() => setFiltros((v) => !v)}>Filtros</button>
-                <div className="flex rounded-xl border border-slate-200 p-1">
-                  <button type="button" aria-label="Visualizar em cartões" aria-pressed={modo === "cartoes"} onClick={() => setModo("cartoes")} className={`rounded-lg px-3 py-2 text-sm font-semibold ${modo === "cartoes" ? "bg-emerald-600 text-white" : "text-slate-500"}`}><LayoutGrid className="mr-1 inline h-4 w-4" />Cartões</button>
-                  <button type="button" aria-label="Visualizar em tabela" aria-pressed={modo === "tabela"} onClick={() => setModo("tabela")} className={`rounded-lg px-3 py-2 text-sm font-semibold ${modo === "tabela" ? "bg-emerald-600 text-white" : "text-slate-500"}`}><LayoutList className="mr-1 inline h-4 w-4" />Tabela</button>
-                </div>
+        <div className="flex flex-col gap-3 lg:flex-row lg:items-center">
+          <h2 className="text-lg font-semibold">Meus cartões</h2>
+          <div className="flex flex-1 flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center lg:justify-end">
+            <label className="relative min-w-0 flex-1 sm:max-w-xs">
+              <span className="sr-only">Buscar cartão</span>
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+              <input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar cartão..." className="w-full rounded-xl border border-slate-200 py-2 pl-9 pr-3 text-sm" />
+            </label>
+            <div className="flex flex-wrap items-center gap-2">
+              <button type="button" className="rounded-xl border border-slate-200 px-3 py-2 text-sm font-semibold" onClick={() => setFiltros((v) => !v)}>Filtros</button>
+              <div className="flex rounded-xl border border-slate-200 p-1">
+                <button type="button" aria-label="Visualizar em cartões" aria-pressed={modo === "cartoes"} onClick={() => setModo("cartoes")} className={`rounded-lg px-3 py-2 text-sm font-semibold ${modo === "cartoes" ? "bg-emerald-600 text-white" : "text-slate-500"}`}><LayoutGrid className="mr-1 inline h-4 w-4" />Cartões</button>
+                <button type="button" aria-label="Visualizar em tabela" aria-pressed={modo === "tabela"} onClick={() => setModo("tabela")} className={`rounded-lg px-3 py-2 text-sm font-semibold ${modo === "tabela" ? "bg-emerald-600 text-white" : "text-slate-500"}`}><LayoutList className="mr-1 inline h-4 w-4" />Tabela</button>
               </div>
             </div>
           </div>
         </div>
         {filtros && (
           <div className="mt-3 grid gap-2 sm:grid-cols-2">
-            <label className="text-xs font-medium text-slate-600">Instituição
-              <select value={instituicao} onChange={(e) => setInstituicao(e.target.value)} className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm font-normal">
-                <option value="">Todas</option>
-                {INSTITUICOES.map((item) => <option key={item.codigo} value={item.codigo}>{item.nome}</option>)}
-              </select>
-            </label>
-            <label className="text-xs font-medium text-slate-600">Situação
-              <select value={situacao} onChange={(e) => setSituacao(e.target.value)} className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm font-normal">
-                <option value="todas">Todas</option>
-                <option value="ativas">Ativas</option>
-                <option value="inativas">Inativas</option>
-              </select>
-            </label>
+            <SeletorLista
+              rotulo="Instituição"
+              valor={instituicao}
+              pesquisar
+              rotuloBusca="Buscar instituição"
+              opcoes={[{ valor: "", rotulo: "Todas" }, ...INSTITUICOES.map((item) => ({ valor: item.codigo, rotulo: item.nome, icone: <MarcaInstituicao codigo={item.codigo} nome={item.nome} /> }))]}
+              onChange={setInstituicao}
+            />
+            <SeletorLista
+              rotulo="Situação"
+              valor={situacao}
+              opcoes={[{ valor: "todas", rotulo: "Todas" }, { valor: "ativas", rotulo: "Ativas" }, { valor: "inativas", rotulo: "Inativas" }]}
+              onChange={setSituacao}
+            />
           </div>
         )}
         {(busca || instituicao || situacao !== "ativas" || indicador) && (
@@ -274,33 +362,30 @@ export function CartoesFinanceiros({ demonstracao }: { demonstracao: boolean }) 
             <p className="text-lg font-bold">{vazio}</p>
           </div>
         ) : modo === "cartoes" ? (
-          <div className="mt-4 grid gap-4 lg:grid-cols-2">
+          <div className="mt-4 grid gap-4 [grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr))]">
             {visiveis.map((cartao) => {
               const uso = Math.min(100, Math.max(0, Number(cartao.utilizacao || 0)));
+              const modoLimite = cartao.limite_modo_rotulo || (cartao.limite_modo === "compartilhado" ? "Compartilhado" : "Individual");
               return (
                 <article key={cartao.id} className="rounded-3xl border border-slate-200 p-4">
-                  <div className="rounded-2xl p-4 text-white" style={{ background: `linear-gradient(135deg, ${cartao.cor}, ${escurecer(cartao.cor)})` }}>
-                    <div className="flex items-start justify-between gap-2">
-                      <MarcaInstituicao codigo={cartao.instituicao_codigo} nome={cartao.instituicao} />
-                      <span className="[&_button]:text-white [&_button]:hover:bg-white/15">
-                      <MenuFlutuante aberto={menu === cartao.id} onAbrir={() => setMenu(cartao.id)} onFechar={() => setMenu(null)} rotulo={`Ações de ${cartao.nome}`}>
-                        {podeGerenciar && <ItemMenu onClick={() => abrirEdicao(cartao)}>Editar cartão</ItemMenu>}
-                        <ItemMenu onClick={() => void abrirHistorico(cartao)}>Consultar histórico</ItemMenu>
-                        {podeGerenciar && <ItemMenu onClick={() => { setMenu(null); setConfirmar({ cartao, acao: "situacao" }); }}>{cartao.ativo ? "Inativar cartão" : "Reativar cartão"}</ItemMenu>}
-                        {podeGerenciar && (
-                          <ItemMenu perigo disabled={!cartao.pode_excluir} title={cartao.pode_excluir ? "" : "Cartão com movimentações. Inative para preservar o histórico."} onClick={() => { setMenu(null); setConfirmar({ cartao, acao: "excluir" }); }}>
-                            Excluir
-                          </ItemMenu>
-                        )}
-                      </MenuFlutuante>
-                      </span>
+                  <div className="mb-3 flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="truncate font-semibold">{cartao.nome}</p>
+                      <p className="truncate text-xs text-slate-500">{cartao.instituicao}</p>
                     </div>
-                    <p className="mt-5 text-lg font-semibold tracking-[0.22em]">•••• {cartao.final}</p>
-                    <div className="mt-3 flex items-end justify-between gap-2">
-                      <p className="text-sm">{cartao.titular} · {cartao.tipo_rotulo}</p>
-                      <Bandeira nome={cartao.bandeira} />
-                    </div>
+                    <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${cartao.ativo ? "bg-emerald-50 text-emerald-800" : "bg-slate-100 text-slate-600"}`}>{cartao.situacao}</span>
                   </div>
+                  <FaceCartao
+                    nome={cartao.nome}
+                    instituicao={cartao.instituicao}
+                    instituicaoCodigo={cartao.instituicao_codigo}
+                    bandeira={cartao.bandeira}
+                    titular={cartao.titular}
+                    final={cartao.final}
+                    tipoRotulo={cartao.tipo_rotulo}
+                    cor={cartao.cor}
+                    acoes={menuAcoes(cartao, true)}
+                  />
                   <div className="mt-3 flex items-start justify-between gap-2">
                     <div>
                       <p className="text-xs text-slate-500">Fatura atual · {cartao.fatura_competencia}</p>
@@ -310,14 +395,15 @@ export function CartoesFinanceiros({ demonstracao }: { demonstracao: boolean }) 
                   </div>
                   {cartao.limite && (
                     <>
-                      <div className="mt-3 h-2.5 overflow-hidden rounded-full bg-slate-100">
+                      <p className="mt-3 text-xs font-semibold text-slate-500">Limite {modoLimite.toLowerCase()}</p>
+                      <div className="mt-2 h-2.5 overflow-hidden rounded-full bg-slate-100">
                         <div className="h-full rounded-full" style={{ width: `${uso}%`, background: cartao.cor }} />
                       </div>
-                      <div className="mt-2 flex items-start justify-between gap-2 text-sm text-slate-600">
-                        <p>Utilizado: <span className="whitespace-nowrap">{dinheiro(cartao.limite_utilizado)}</span> de <span className="whitespace-nowrap">{dinheiro(cartao.limite)}</span></p>
-                        <p className="whitespace-nowrap font-semibold">{String(cartao.utilizacao || "0").replace(".", ",")}%</p>
+                      <div className="mt-2 grid grid-cols-3 gap-2 text-sm">
+                        <div><p className="text-xs text-slate-500">Total</p><p className="whitespace-nowrap font-semibold">{dinheiro(cartao.limite)}</p></div>
+                        <div><p className="text-xs text-slate-500">Utilizado</p><p className="whitespace-nowrap font-semibold">{dinheiro(cartao.limite_utilizado)}</p></div>
+                        <div><p className="text-xs text-slate-500">Disponível</p><p className="whitespace-nowrap font-semibold">{dinheiro(cartao.limite_disponivel)}</p></div>
                       </div>
-                      <p className="text-sm text-slate-600">Disponível: <span className="whitespace-nowrap font-semibold">{dinheiro(cartao.limite_disponivel)}</span></p>
                     </>
                   )}
                   <dl className="mt-3 space-y-1.5 text-sm">
@@ -325,7 +411,7 @@ export function CartoesFinanceiros({ demonstracao }: { demonstracao: boolean }) 
                     <div className="flex items-center justify-between gap-2"><dt className="inline-flex items-center gap-2 text-slate-600"><CalendarDays className="h-4 w-4" />Vencimento</dt><dd>{dataBr(cartao.vencimento)}</dd></div>
                     <div className="flex items-center justify-between gap-2"><dt className="inline-flex items-center gap-2 text-slate-600"><CheckCircle2 className="h-4 w-4 text-emerald-600" />Melhor dia de compra (estimado)</dt><dd className="font-semibold text-emerald-700">{dataBr(cartao.melhor_dia)}</dd></div>
                   </dl>
-                  <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
+                  <div className="mt-4 grid grid-cols-2 gap-2">
                     <button type="button" disabled title="Disponível na próxima etapa" className="inline-flex items-center justify-center gap-1 whitespace-nowrap rounded-xl border border-slate-200 px-1.5 py-2 text-[11px] font-semibold text-slate-400 sm:text-xs"><ShoppingCart className="h-3.5 w-3.5 shrink-0" />Nova compra</button>
                     <button type="button" disabled title="Disponível na próxima etapa" className="inline-flex items-center justify-center gap-1 whitespace-nowrap rounded-xl border border-slate-200 px-1.5 py-2 text-[11px] font-semibold text-slate-400 sm:text-xs"><FileText className="h-3.5 w-3.5 shrink-0" />Faturas</button>
                     <button type="button" disabled title="Disponível na próxima etapa" className="inline-flex items-center justify-center gap-1 whitespace-nowrap rounded-xl border border-slate-200 px-1.5 py-2 text-[11px] font-semibold text-slate-400 sm:text-xs"><List className="h-3.5 w-3.5 shrink-0" />Compras</button>
@@ -338,34 +424,44 @@ export function CartoesFinanceiros({ demonstracao }: { demonstracao: boolean }) 
           </div>
         ) : (
           <div className="mt-4 w-full max-w-full overflow-x-auto">
-            <table data-col-ajuste="conteudo" className="w-full min-w-[980px] text-sm">
+            <table data-col-ajuste="conteudo" className="w-full min-w-[1280px] text-sm">
               <thead className="text-left text-xs text-slate-500">
                 <tr>
-                  <th className="px-3 py-2" data-col-min="140">Cartão</th>
+                  <th className="px-3 py-2" data-col-min="150">Cartão</th>
+                  <th className="px-3 py-2" data-col-min="150">Instituição</th>
+                  <th className="px-3 py-2" data-col-min="120">Bandeira</th>
                   <th className="px-3 py-2" data-col-min="110">Titular</th>
+                  <th className="px-3 py-2" data-col-min="100">Tipo</th>
                   <th className="px-3 py-2" data-col-min="100">Final</th>
                   <th className="col-valor-completo whitespace-nowrap px-3 py-2" data-col-min="132" data-col-ajuste="conteudo">Limite</th>
                   <th className="col-valor-completo whitespace-nowrap px-3 py-2" data-col-min="132" data-col-ajuste="conteudo">Utilizado</th>
                   <th className="col-valor-completo whitespace-nowrap px-3 py-2" data-col-min="132" data-col-ajuste="conteudo">Disponível</th>
                   <th className="col-valor-completo whitespace-nowrap px-3 py-2" data-col-min="132" data-col-ajuste="conteudo">Fatura atual</th>
+                  <th className="px-3 py-2" data-col-min="112">Fechamento</th>
                   <th className="px-3 py-2" data-col-min="112">Vencimento</th>
+                  <th className="px-3 py-2" data-col-min="120">Melhor dia</th>
                   <th className="px-3 py-2" data-col-min="88">Situação</th>
-                  <th className="px-3 py-2" data-col-min="80" />
+                  <th className="px-3 py-2" data-col-min="72" />
                 </tr>
               </thead>
               <tbody>
                 {visiveis.map((cartao) => (
                   <tr key={cartao.id} className="border-t border-slate-100">
                     <td className="px-3 py-2 font-medium">{cartao.nome}</td>
+                    <td className="px-3 py-2"><span className="inline-flex items-center gap-2 whitespace-nowrap"><MarcaInstituicao codigo={cartao.instituicao_codigo} nome={cartao.instituicao} />{cartao.instituicao}</span></td>
+                    <td className="px-3 py-2"><span className="inline-flex items-center gap-2 whitespace-nowrap"><BandeiraCartao nome={cartao.bandeira} />{cartao.bandeira_rotulo || cartao.bandeira}</span></td>
                     <td className="px-3 py-2">{cartao.titular}</td>
+                    <td className="px-3 py-2">{cartao.tipo_rotulo}</td>
                     <td className="whitespace-nowrap px-3 py-2">•••• {cartao.final}</td>
                     <td className="col-valor-completo whitespace-nowrap px-3 py-2">{cartao.limite ? dinheiro(cartao.limite) : "—"}</td>
                     <td className="col-valor-completo whitespace-nowrap px-3 py-2">{cartao.limite_utilizado ? dinheiro(cartao.limite_utilizado) : "—"}</td>
                     <td className="col-valor-completo whitespace-nowrap px-3 py-2">{cartao.limite_disponivel ? dinheiro(cartao.limite_disponivel) : "—"}</td>
                     <td className="col-valor-completo whitespace-nowrap px-3 py-2">{dinheiro(cartao.fatura_atual)}</td>
+                    <td className="whitespace-nowrap px-3 py-2">{dataBr(cartao.fechamento)}</td>
                     <td className="whitespace-nowrap px-3 py-2">{dataBr(cartao.vencimento)}</td>
+                    <td className="whitespace-nowrap px-3 py-2">{dataBr(cartao.melhor_dia)}</td>
                     <td className="px-3 py-2">{cartao.situacao}</td>
-                    <td className="px-3 py-2"><button type="button" className="font-semibold text-emerald-700" onClick={() => abrirEdicao(cartao)}>Editar</button></td>
+                    <td className="px-3 py-2">{menuAcoes(cartao)}</td>
                   </tr>
                 ))}
               </tbody>
@@ -386,39 +482,58 @@ export function CartoesFinanceiros({ demonstracao }: { demonstracao: boolean }) 
           )}
         >
           {confirmarLimite && <p className="mb-3 rounded-xl bg-amber-50 px-3 py-2 text-sm text-amber-900">{confirmarLimite}</p>}
+          <div className="mb-4 max-w-sm">
+            <p className="mb-2 text-sm font-medium text-slate-600">Prévia do cartão</p>
+            <FaceCartao
+              nome={formulario.nome}
+              instituicao={formulario.instituicao || buscarInstituicao(formulario.instituicao_codigo)?.nome || ""}
+              instituicaoCodigo={formulario.instituicao_codigo}
+              bandeira={formulario.bandeira}
+              titular={formulario.titular}
+              final={formulario.final}
+              tipoRotulo={tipoRotulo}
+              cor={formulario.cor}
+            />
+          </div>
           <div className="grid gap-3 sm:grid-cols-2">
             <label className="text-sm">Nome de identificação
               <input value={formulario.nome} onChange={(e) => setFormulario({ ...formulario, nome: e.target.value })} className="mt-1 w-full rounded-xl border px-3 py-2" />
               {erros.nome && <span className="text-xs text-rose-600">{erros.nome}</span>}
             </label>
-            <label className="text-sm">Instituição financeira
-              <select value={formulario.instituicao_codigo} onChange={(e) => {
-                const marca = INSTITUICOES.find((item) => item.codigo === e.target.value);
-                setFormulario({ ...formulario, instituicao_codigo: e.target.value, instituicao: marca?.nome || formulario.instituicao, cor: marca?.cor || formulario.cor });
-              }} className="mt-1 w-full rounded-xl border px-3 py-2">
-                <option value="">Selecione</option>
-                {INSTITUICOES.map((item) => <option key={item.codigo} value={item.codigo}>{item.nome}</option>)}
-              </select>
-            </label>
+            <SeletorLista
+              rotulo="Instituição financeira"
+              valor={formulario.instituicao_codigo}
+              pesquisar
+              rotuloBusca="Buscar instituição"
+              placeholder="Selecione ou pesquise"
+              opcoes={INSTITUICOES.map((item) => ({ valor: item.codigo, rotulo: item.nome, icone: <MarcaInstituicao codigo={item.codigo} nome={item.nome} /> }))}
+              onChange={(codigo) => {
+                const marca = buscarInstituicao(codigo);
+                setFormulario({ ...formulario, instituicao_codigo: codigo, instituicao: codigo === "outros" ? formulario.instituicao : (marca?.nome || ""), cor: marca?.cor || formulario.cor });
+              }}
+            />
             {formulario.instituicao_codigo === "outros" && (
               <label className="text-sm sm:col-span-2">Nome da instituição
                 <input value={formulario.instituicao} onChange={(e) => setFormulario({ ...formulario, instituicao: e.target.value })} className="mt-1 w-full rounded-xl border px-3 py-2" />
               </label>
             )}
-            <label className="text-sm">Bandeira
-              <select value={formulario.bandeira} onChange={(e) => setFormulario({ ...formulario, bandeira: e.target.value })} className="mt-1 w-full rounded-xl border px-3 py-2">
-                {BANDEIRAS_CARTAO.map((item) => <option key={item.id} value={item.id}>{item.rotulo}</option>)}
-              </select>
-            </label>
-            <label className="text-sm">Titular na loja
-              <select value={formulario.titular_usuario_id} onChange={(e) => {
-                const pessoa = resumo.titulares.find((item) => String(item.id) === e.target.value);
-                setFormulario({ ...formulario, titular_usuario_id: e.target.value, titular: pessoa?.nome || formulario.titular });
-              }} className="mt-1 w-full rounded-xl border px-3 py-2">
-                <option value="">Pessoa sem acesso</option>
-                {resumo.titulares.map((item) => <option key={item.id} value={item.id}>{item.nome}</option>)}
-              </select>
-            </label>
+            <SeletorLista
+              rotulo="Bandeira"
+              valor={formulario.bandeira}
+              opcoes={BANDEIRAS_CARTAO.map((item) => ({ valor: item.id, rotulo: item.rotulo, icone: <BandeiraCartao nome={item.id} /> }))}
+              onChange={(bandeira) => setFormulario({ ...formulario, bandeira })}
+            />
+            <SeletorLista
+              rotulo="Titular na loja"
+              valor={formulario.titular_usuario_id}
+              pesquisar
+              rotuloBusca="Buscar usuário"
+              opcoes={[{ valor: "", rotulo: "Pessoa sem acesso" }, ...resumo.titulares.map((item) => ({ valor: String(item.id), rotulo: item.nome }))]}
+              onChange={(id) => {
+                const pessoa = resumo.titulares.find((item) => String(item.id) === id);
+                setFormulario({ ...formulario, titular_usuario_id: id, titular: pessoa?.nome || formulario.titular });
+              }}
+            />
             <label className="text-sm">Nome do titular
               <input value={formulario.titular} onChange={(e) => setFormulario({ ...formulario, titular: e.target.value })} className="mt-1 w-full rounded-xl border px-3 py-2" />
               {erros.titular && <span className="text-xs text-rose-600">{erros.titular}</span>}
@@ -427,58 +542,79 @@ export function CartoesFinanceiros({ demonstracao }: { demonstracao: boolean }) 
               <input value={formulario.final} onChange={(e) => setFormulario({ ...formulario, final: e.target.value.replace(/\D/g, "").slice(0, 4) })} className="mt-1 w-full rounded-xl border px-3 py-2" inputMode="numeric" maxLength={4} />
               {erros.final && <span className="text-xs text-rose-600">{erros.final}</span>}
             </label>
-            <label className="text-sm">Tipo
-              <select value={formulario.tipo} onChange={(e) => setFormulario({ ...formulario, tipo: e.target.value as FormularioCartao["tipo"], limite_modo: e.target.value === "principal" ? "individual" : formulario.limite_modo })} className="mt-1 w-full rounded-xl border px-3 py-2">
-                {TIPOS_CARTAO.map((item) => <option key={item.id} value={item.id}>{item.rotulo}</option>)}
-              </select>
-            </label>
+            <SeletorLista
+              rotulo="Tipo"
+              valor={formulario.tipo}
+              opcoes={TIPOS_CARTAO.map((item) => ({ valor: item.id, rotulo: item.rotulo }))}
+              onChange={(tipo) => setFormulario({ ...formulario, tipo: tipo as FormularioCartao["tipo"], limite_modo: tipo === "principal" ? "individual" : formulario.limite_modo })}
+            />
             {formulario.tipo !== "principal" && (
-              <label className="text-sm">Cartão principal
-                <select value={formulario.principal_id} onChange={(e) => setFormulario({ ...formulario, principal_id: e.target.value })} className="mt-1 w-full rounded-xl border px-3 py-2">
-                  <option value="">Selecione</option>
-                  {resumo.principais.map((item) => <option key={item.id} value={item.id}>{item.nome} · {item.final}</option>)}
-                </select>
-                {erros.principal_id && <span className="text-xs text-rose-600">{erros.principal_id}</span>}
-              </label>
+              <SeletorLista
+                rotulo="Cartão principal"
+                valor={formulario.principal_id}
+                placeholder="Selecione"
+                opcoes={resumo.principais.map((item) => ({ valor: String(item.id), rotulo: `${item.nome} · ${item.final}` }))}
+                onChange={(principal_id) => setFormulario({ ...formulario, principal_id })}
+              />
             )}
-            <label className="text-sm">Limite
-              <select value={formulario.limite_modo} disabled={formulario.tipo === "principal"} onChange={(e) => setFormulario({ ...formulario, limite_modo: e.target.value as FormularioCartao["limite_modo"] })} className="mt-1 w-full rounded-xl border px-3 py-2">
-                <option value="individual">Individual</option>
-                <option value="compartilhado">Compartilhado</option>
-              </select>
-            </label>
+            <SeletorLista
+              rotulo="Limite"
+              valor={formulario.limite_modo}
+              desabilitado={formulario.tipo === "principal"}
+              opcoes={[{ valor: "individual", rotulo: "Individual" }, { valor: "compartilhado", rotulo: "Compartilhado" }]}
+              onChange={(limite_modo) => setFormulario({ ...formulario, limite_modo: limite_modo as FormularioCartao["limite_modo"] })}
+            />
             <label className="text-sm">Valor do limite
-              <input value={formulario.limite} onChange={(e) => setFormulario({ ...formulario, limite: e.target.value })} className="mt-1 w-full rounded-xl border px-3 py-2" />
+              <input value={formulario.limite} onChange={(e) => setFormulario({ ...formulario, limite: mascaraReais(e.target.value) })} className="mt-1 w-full rounded-xl border px-3 py-2" inputMode="numeric" placeholder="R$ 0,00" />
             </label>
             {formulario.tipo !== "principal" && (
               <label className="text-sm">Sublimite
-                <input value={formulario.sublimite} onChange={(e) => setFormulario({ ...formulario, sublimite: e.target.value })} className="mt-1 w-full rounded-xl border px-3 py-2" />
+                <input value={formulario.sublimite} onChange={(e) => setFormulario({ ...formulario, sublimite: mascaraReais(e.target.value) })} className="mt-1 w-full rounded-xl border px-3 py-2" inputMode="numeric" placeholder="R$ 0,00" />
               </label>
             )}
-            <label className="text-sm">Dia de fechamento
-              <input value={formulario.dia_fechamento} onChange={(e) => setFormulario({ ...formulario, dia_fechamento: e.target.value })} className="mt-1 w-full rounded-xl border px-3 py-2" inputMode="numeric" />
-            </label>
-            <label className="text-sm">Dia de vencimento
-              <input value={formulario.dia_vencimento} onChange={(e) => setFormulario({ ...formulario, dia_vencimento: e.target.value })} className="mt-1 w-full rounded-xl border px-3 py-2" inputMode="numeric" />
-            </label>
-            <label className="text-sm">Conta para pagamento
-              <select value={formulario.conta_pagamento_id} onChange={(e) => setFormulario({ ...formulario, conta_pagamento_id: e.target.value })} className="mt-1 w-full rounded-xl border px-3 py-2">
-                <option value="">A definir</option>
-                {resumo.contas.map((item) => <option key={item.id} value={item.id}>{item.nome}</option>)}
-              </select>
-            </label>
-            <label className="text-sm">Situação
-              <select value={formulario.ativo ? "ativo" : "inativo"} onChange={(e) => setFormulario({ ...formulario, ativo: e.target.value === "ativo" })} className="mt-1 w-full rounded-xl border px-3 py-2">
-                <option value="ativo">Ativo</option>
-                <option value="inativo">Inativo</option>
-              </select>
-            </label>
+            <SeletorLista
+              rotulo="Dia de fechamento"
+              valor={formulario.dia_fechamento}
+              opcoes={DIAS_MES.map((dia) => ({ valor: dia, rotulo: `Dia ${dia}` }))}
+              onChange={(dia_fechamento) => setFormulario({ ...formulario, dia_fechamento })}
+            />
+            <SeletorLista
+              rotulo="Dia de vencimento"
+              valor={formulario.dia_vencimento}
+              opcoes={DIAS_MES.map((dia) => ({ valor: dia, rotulo: `Dia ${dia}` }))}
+              onChange={(dia_vencimento) => setFormulario({ ...formulario, dia_vencimento })}
+            />
+            <SeletorLista
+              rotulo="Conta para pagamento"
+              valor={formulario.conta_pagamento_id}
+              pesquisar
+              rotuloBusca="Buscar conta ou instituição"
+              placeholder="A definir"
+              opcoes={[{ valor: "", rotulo: "A definir" }, ...resumo.contas.map((item) => ({
+                valor: String(item.id),
+                rotulo: item.nome,
+                detalhe: item.instituicao,
+                busca: `${item.nome} ${item.instituicao}`,
+                icone: <MarcaInstituicao codigo={item.instituicao_codigo} nome={item.instituicao || item.nome} />,
+              }))]}
+              onChange={(conta_pagamento_id) => setFormulario({ ...formulario, conta_pagamento_id })}
+            />
+            <SeletorLista
+              rotulo="Situação"
+              valor={formulario.ativo ? "ativo" : "inativo"}
+              opcoes={[{ valor: "ativo", rotulo: "Ativo" }, { valor: "inativo", rotulo: "Inativo" }]}
+              onChange={(valor) => setFormulario({ ...formulario, ativo: valor === "ativo" })}
+            />
             <div className="sm:col-span-2">
               <p className="text-sm">Cor do cartão</p>
-              <div className="mt-2 flex flex-wrap gap-2">
+              <div className="mt-2 flex flex-wrap items-center gap-2">
                 {CORES_CARTAO.map((cor) => (
-                  <button key={cor} type="button" aria-label={`Cor ${cor}`} onClick={() => setFormulario({ ...formulario, cor })} className={`h-8 w-8 rounded-full ${formulario.cor === cor ? "ring-2 ring-slate-900 ring-offset-2" : ""}`} style={{ background: cor }} />
+                  <button key={cor} type="button" aria-label={`Cor ${cor}`} onClick={() => setFormulario({ ...formulario, cor })} className={`h-8 w-8 rounded-full ${formulario.cor.toUpperCase() === cor ? "ring-2 ring-slate-900 ring-offset-2" : ""}`} style={{ background: cor }} />
                 ))}
+                <label className="inline-flex items-center gap-2 text-sm text-slate-600">
+                  Personalizada
+                  <input type="color" value={/^#[0-9A-Fa-f]{6}$/.test(formulario.cor) ? formulario.cor : "#0B1F3A"} onChange={(e) => setFormulario({ ...formulario, cor: e.target.value.toUpperCase() })} className="h-8 w-10 cursor-pointer rounded border border-slate-200 bg-white" />
+                </label>
               </div>
             </div>
             <label className="text-sm sm:col-span-2">Observações
@@ -493,8 +629,8 @@ export function CartoesFinanceiros({ demonstracao }: { demonstracao: boolean }) 
             <ol className="space-y-2 text-sm">
               {(historico.historico || []).map((item) => (
                 <li key={item.id} className="rounded-xl border border-slate-200 p-3">
-                  <p className="font-semibold">{item.acao}</p>
-                  <p className="text-slate-500">{item.quando} · {item.usuario || "Sistema"}</p>
+                  <p className="font-semibold">{ROTULO_HISTORICO[item.acao] || item.acao}</p>
+                  <p className="text-slate-500">{quandoBr(item.quando)} · {item.usuario || "Sistema"}</p>
                 </li>
               ))}
             </ol>

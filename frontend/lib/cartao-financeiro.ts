@@ -18,7 +18,21 @@ export const BANDEIRAS_CARTAO: { id: string; rotulo: string }[] = [
   { id: "outras", rotulo: "Outras" },
 ];
 
-export const CORES_CARTAO = ["#EC7000", "#820AD1", "#0B1F3A", "#16A34A", "#0E7490", "#7C3AED"] as const;
+export const CORES_CARTAO = [
+  "#EC7000", "#820AD1", "#0B1F3A", "#16A34A", "#0E7490", "#7C3AED",
+  "#CC092F", "#EC0000", "#0070AF", "#003882", "#111111", "#BE123C",
+] as const;
+
+export const DIAS_MES = Array.from({ length: 31 }, (_, indice) => String(indice + 1));
+
+export const ROTULO_HISTORICO: Record<string, string> = {
+  criado: "Cartão cadastrado",
+  alterado: "Cartão alterado",
+  limite: "Limite alterado",
+  inativado: "Cartão inativado",
+  reativado: "Cartão reativado",
+  excluido: "Cartão excluído",
+};
 
 export type CartaoFinanceiro = {
   id: number;
@@ -34,6 +48,7 @@ export type CartaoFinanceiro = {
   tipo_rotulo: string;
   principal_id: number | null;
   limite_modo: ModoLimite | string;
+  limite_modo_rotulo?: string;
   limite?: string;
   limite_cadastrado?: string;
   sublimite?: string;

@@ -484,6 +484,8 @@ def extrato(conta: Conta, inicio: date | None = None, fim: date | None = None) -
         linha.pop("ordem")
         itens.append(linha)
     fechamento = dinheiro(itens[-1]["saldo"]) if itens else abertura
+    entradas = sum((dinheiro(item["valor"]) for item in itens if item["entra_no_saldo"] and item["sentido"] == "entrada"), dinheiro(0))
+    saidas = sum((dinheiro(item["valor"]) for item in itens if item["entra_no_saldo"] and item["sentido"] == "saida"), dinheiro(0))
     return {
         "conta_id": conta.id,
         "saldo_inicial": f"{dinheiro(conta.saldo_inicial):f}",
@@ -493,6 +495,8 @@ def extrato(conta: Conta, inicio: date | None = None, fim: date | None = None) -
         "fim": fim.isoformat() if fim else "",
         "saldo_periodo_inicial": f"{abertura:f}",
         "saldo_periodo_final": f"{fechamento:f}",
+        "total_entradas": f"{entradas:f}",
+        "total_saidas": f"{saidas:f}",
         "mensagem": "Cada pagamento, recebimento, transferência ou estorno realizado aparece como uma movimentação. O saldo inicial não é receita.",
         "itens": itens,
     }

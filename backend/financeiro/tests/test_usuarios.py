@@ -11,7 +11,7 @@ from financeiro.models import AuditoriaAcesso, Lancamento, PermissaoUsuario
 from financeiro.permissao import pode
 from financeiro.sessao_service import criar_sessao, validar_sessao
 from financeiro.tests.schema_teste import garantir_schema_financeiro
-from financeiro.usuario_service import UsuarioProtegido, criar as criar_usuario, redefinir_senha, situacao
+from financeiro.usuario_service import UsuarioProtegido, criar as criar_usuario, listar, redefinir_senha, situacao
 from financeiro.views import LancamentoConfirmarView, LancamentosView, UsuariosView
 from superadmin.models import Loja, PlanoAssinatura, ProfissionalUsuario, SessaoFinanceiro, TipoLoja
 from tenants.middleware import set_current_loja_id, set_current_tenant_db
@@ -163,3 +163,13 @@ class UsuariosFinanceiroTests(TestCase):
         pedido = fabrica.post("/api/financeiro/lancamentos/1/confirmar/", {"valor_efetivo": "1,00"}, format="json", HTTP_X_SESSION_ID=sessao)
         force_authenticate(pedido, user=consulta)
         self.assertEqual(LancamentoConfirmarView.as_view()(pedido, pk=1).status_code, 403)
+
+    def test_lista_traz_permissoes_do_perfil_e_criterio_de_conectados(self):
+        dados = listar(self.loja)
+        operador = next(item for item in dados["perfis"] if item["id"] == "operador")
+        self.assertTrue(operador["permissoes"]["ver_lancamentos"])
+        self.assertTrue(operador["permissoes"]["cadastrar_despesas"])
+        self.assertFalse(operador["permissoes"]["transferir"])
+        self.assertFalse(operador["permissoes"]["gerenciar_usuarios"])
+        self.assertIn("60 minutos", dados["conectados_criterio"])
+        self.assertIn("Não indica presença em tempo real", dados["conectados_criterio"])

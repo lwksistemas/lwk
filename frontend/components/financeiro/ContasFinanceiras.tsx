@@ -22,6 +22,7 @@ import {
 } from "@/lib/conta-financeira";
 import { INSTITUICOES } from "@/lib/instituicoes-financeiras";
 import { ContaFormulario, IconeContaVisual, MarcaInstituicao } from "./ContaFormulario";
+import { CampoDataFinanceira } from "./CampoDataFinanceira";
 
 function dataBr(iso: string): string {
   const [ano, mes, dia] = (iso || "").slice(0, 10).split("-");
@@ -65,14 +66,22 @@ export function ContasFinanceiras({ perfil, demonstracao }: { perfil: string; de
   useEffect(() => {
     let ativo = true;
     if (demonstracao) return;
-    apiClient.get<ResumoContas>("/financeiro/contas/").then((resposta) => {
-      if (ativo) setResumo(resposta.data);
-    }).catch((falha: { response?: { status?: number } }) => {
-      if (!ativo) return;
-      setErro(falha.response?.status === 403 ? "Seu usuário não tem permissão para ver as contas." : "Não foi possível carregar as contas.");
-    });
+    const atualizar = () => {
+      apiClient.get<ResumoContas>("/financeiro/contas/").then((resposta) => {
+        if (ativo) setResumo(resposta.data);
+      }).catch((falha: { response?: { status?: number } }) => {
+        if (!ativo) return;
+        setErro(falha.response?.status === 403 ? "Seu usuário não tem permissão para ver as contas." : "Não foi possível carregar as contas.");
+      });
+    };
+    atualizar();
+    const aoVoltar = () => { if (document.visibilityState === "visible") atualizar(); };
+    document.addEventListener("visibilitychange", aoVoltar);
+    window.addEventListener("focus", atualizar);
     return () => {
       ativo = false;
+      document.removeEventListener("visibilitychange", aoVoltar);
+      window.removeEventListener("focus", atualizar);
     };
   }, [demonstracao]);
 
@@ -139,7 +148,8 @@ export function ContasFinanceiras({ perfil, demonstracao }: { perfil: string; de
     if (fim) parametros.set("fim", fim);
     const consulta = parametros.toString();
     const resposta = await apiClient.get<ExtratoConta>(`/financeiro/contas/${conta.id}/extrato/${consulta ? `?${consulta}` : ""}`);
-    setExtrato({ conta, dados: resposta.data });
+    await carregar();
+    setExtrato({ conta: { ...conta, saldo_atual: resposta.data.saldo_atual }, dados: resposta.data });
   }
 
   async function executarConfirmacao() {
@@ -387,14 +397,19 @@ export function ContasFinanceiras({ perfil, demonstracao }: { perfil: string; de
           <p className="text-sm text-slate-600">Saldo inicial em {dataBr(extrato.dados.data_saldo)}: {dinheiro(extrato.dados.saldo_inicial)}. Este valor não é receita.</p>
           <div className="mt-3 grid gap-2 sm:grid-cols-[1fr_1fr_auto]">
             <label className="text-xs text-slate-500">Data inicial
-              <input type="date" aria-label="Data inicial do extrato" value={extratoInicio} onChange={(evento) => setExtratoInicio(evento.target.value)} className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm text-slate-900" />
+              <CampoDataFinanceira rotulo="Data inicial do extrato" valor={extratoInicio} onChange={setExtratoInicio} />
             </label>
             <label className="text-xs text-slate-500">Data final
-              <input type="date" aria-label="Data final do extrato" value={extratoFim} onChange={(evento) => setExtratoFim(evento.target.value)} className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm text-slate-900" />
+              <CampoDataFinanceira rotulo="Data final do extrato" valor={extratoFim} onChange={setExtratoFim} />
             </label>
             <button type="button" className="self-end rounded-xl border border-slate-300 px-3 py-2 text-sm font-semibold" onClick={() => void abrirExtrato(extrato.conta, extratoInicio, extratoFim)}>Filtrar</button>
           </div>
-          <p className="mt-3 text-sm text-slate-600">Saldo inicial do período: {dinheiro(extrato.dados.saldo_periodo_inicial || extrato.dados.saldo_inicial)}. Saldo final do período: {dinheiro(extrato.dados.saldo_periodo_final || extrato.dados.saldo_atual)}.</p>
+          <div className="mt-3 grid grid-cols-2 gap-2">
+            <article className="rounded-xl bg-slate-50 px-3 py-2"><p className="text-xs text-slate-500">Saldo inicial do período</p><p className="font-semibold">{dinheiro(extrato.dados.saldo_periodo_inicial || extrato.dados.saldo_inicial)}</p></article>
+            <article className="rounded-xl bg-slate-50 px-3 py-2"><p className="text-xs text-slate-500">Total de entradas</p><p className="font-semibold text-emerald-700">{dinheiro(extrato.dados.total_entradas || "0")}</p></article>
+            <article className="rounded-xl bg-slate-50 px-3 py-2"><p className="text-xs text-slate-500">Total de saídas</p><p className="font-semibold text-rose-700">{dinheiro(extrato.dados.total_saidas || "0")}</p></article>
+            <article className="rounded-xl bg-slate-50 px-3 py-2"><p className="text-xs text-slate-500">Saldo final do período</p><p className="font-semibold">{dinheiro(extrato.dados.saldo_periodo_final || extrato.dados.saldo_atual)}</p></article>
+          </div>
           {extrato.dados.itens.length === 0 ? (
             <p className="mt-4 text-sm text-slate-500">Nenhuma movimentação vinculada a esta conta.</p>
           ) : (
@@ -417,7 +432,10 @@ export function ContasFinanceiras({ perfil, demonstracao }: { perfil: string; de
               ))}
             </ul>
           )}
-          <p className="mt-3 text-sm font-semibold">Saldo da conta {dinheiro(extrato.dados.saldo_atual)}</p>
+          <p className="mt-3 text-sm font-semibold">Saldo atual da conta {dinheiro(extrato.dados.saldo_atual)}</p>
+          {(extrato.dados.inicio || extrato.dados.fim) && extrato.dados.saldo_periodo_final !== extrato.dados.saldo_atual ? (
+            <p className="mt-1 text-xs text-slate-500">O saldo final do período filtrado pode diferir do saldo atual da conta.</p>
+          ) : null}
           <p className="mt-2 text-xs text-slate-500">{extrato.dados.mensagem}</p>
         </Janela>
       )}

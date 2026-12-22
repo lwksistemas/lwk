@@ -153,9 +153,13 @@ class SerieRegrasTests(TestCase):
         self.assertEqual(Serie.objects.get(pk=serie.id).situacao, "encerrada")
         self.assertTrue(Lancamento.objects.filter(serie=serie, status="cancelado").exists())
         self.assertEqual(Lancamento.objects.filter(serie=serie).count(), 4)
-        operacoes = [item["operacao"] for item in historico_serie(serie)]
+        historico = historico_serie(serie)
+        operacoes = [item["operacao"] for item in historico]
         self.assertEqual(operacoes[:3], ["Encerramento", "Reativação", "Pausa"])
-        self.assertTrue(all(item["usuario"] for item in historico_serie(serie)))
+        self.assertEqual(operacoes[-1], "Criação")
+        self.assertTrue(all(item["usuario"] for item in historico))
+        serie.auditorias.filter(acao="criada").delete()
+        self.assertNotIn("Criação", [item["operacao"] for item in historico_serie(serie)])
 
     def test_baixa_parcial_estorno_e_quitacao(self):
         from financeiro.lancamento_service import criar

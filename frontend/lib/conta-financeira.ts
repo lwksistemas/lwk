@@ -84,6 +84,8 @@ export interface ExtratoConta {
   fim?: string;
   saldo_periodo_inicial?: string;
   saldo_periodo_final?: string;
+  total_entradas?: string;
+  total_saidas?: string;
   mensagem: string;
   itens: {
     id: number;

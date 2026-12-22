@@ -163,7 +163,11 @@ def listar(loja) -> dict:
             "conectados": sum(1 for linha in linhas if linha["sessao_ativa"]),
         },
         "usuarios": linhas,
-        "perfis": [{"id": chave, "rotulo": rotulo} for chave, rotulo in PermissaoUsuario.PERFIS if chave != "proprietario"],
+        "perfis": [
+            {"id": chave, "rotulo": rotulo, "permissoes": marcas_do_perfil(chave)}
+            for chave, rotulo in PermissaoUsuario.PERFIS if chave != "proprietario"
+        ],
+        "conectados_criterio": "Sessão válida com atividade nos últimos 60 minutos. Não indica presença em tempo real.",
         "permissoes": [{"id": codigo, "rotulo": rotulo} for codigo, rotulo in PERMISSOES],
         "futuras": [{"id": codigo, "rotulo": rotulo} for codigo, rotulo in FUTURAS],
     }

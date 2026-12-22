@@ -495,6 +495,8 @@ class LancamentoRegrasTests(TestCase):
         self.assertEqual([item["descricao"] for item in recorte["itens"]], ["Reserva"])
         self.assertEqual(recorte["saldo_periodo_inicial"], "1000.00")
         self.assertEqual(recorte["saldo_periodo_final"], "900.00")
+        self.assertEqual(recorte["total_entradas"], "0.00")
+        self.assertEqual(recorte["total_saidas"], "100.00")
         self.assertEqual(recorte["saldo_atual"], "1000.00")
         self.assertEqual(extrato(self.origem)["saldo_periodo_final"], extrato(self.origem)["saldo_atual"])
 

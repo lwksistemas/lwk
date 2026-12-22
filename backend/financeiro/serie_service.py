@@ -326,6 +326,10 @@ def criar_serie(dados, hoje: date, usuario_id: int | None) -> dict:
             ate = date(2099, 12, 31) if serie.modalidade == Serie.PARCELADO or serie.termino == Serie.QUANTIDADE else _ate(hoje)
             for linha in ocorrencias(serie, ate, 560):
                 _gravar_ocorrencia(serie, linha, usuario_id)
+            _auditar_serie(
+                serie, "criada", "serie", {}, _foto_serie(serie),
+                list(serie.ocorrencias.values_list("id", flat=True)), [], usuario_id,
+            )
     except IntegrityError:
         existente = _por_chave(chave)
         if existente is None:
@@ -395,7 +399,7 @@ def historico_serie(serie: Serie) -> list[dict]:
         usuario.id: (usuario.get_full_name() or usuario.username)
         for usuario in User.objects.filter(id__in=ids)
     } if ids else {}
-    operacoes = {"alterada": "Alteração", "pausada": "Pausa", "reativada": "Reativação", "encerrada": "Encerramento"}
+    operacoes = {"criada": "Criação", "alterada": "Alteração", "pausada": "Pausa", "reativada": "Reativação", "encerrada": "Encerramento"}
     alcances = {"somente": "Somente esta ocorrência", "proximas": "Esta e as próximas", "serie": "Toda a série"}
     linhas = []
     for registro in registros:

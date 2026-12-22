@@ -5,6 +5,7 @@ import apiClient from "@/lib/api-client";
 import { dinheiro } from "@/lib/financeiro-tipos";
 import { MarcaInstituicao } from "./ContaFormulario";
 import { JanelaFinanceira } from "./JanelaFinanceira";
+import { CampoDataFinanceira } from "./CampoDataFinanceira";
 
 type Serie = {
   id: number; modalidade: string; tipo: string; descricao: string; valor: string; valor_modo: string;
@@ -18,15 +19,28 @@ type Resumo = {
 type Afetada = { id: number; numero: number; descricao: string; vencimento: string; valor: string };
 type Historico = {
   id: number; quando: string; usuario: string; operacao: string; alcance: string;
-  mudancas: { campo: string; antes: string; depois: string }[];
+  mudancas: { campo: string; antes: unknown; depois: unknown }[];
   alteradas: number[]; preservadas: { id: number; motivo: string }[];
 };
+
+function rotuloCampo(campo: string) {
+  const nomes: Record<string, string> = { descricao: "Descrição", valor: "Valor", valor_modo: "Modo do valor", frequencia: "Frequência", intervalo: "Intervalo", unidade: "Unidade", termino: "Término", quantidade: "Quantidade", data_fim: "Data final", situacao: "Situação" };
+  return nomes[campo] || campo;
+}
+
+function valorHistorico(campo: string, valor: unknown) {
+  if (valor == null || valor === "") return "—";
+  const texto = String(valor);
+  if (campo === "valor") return dinheiro(texto);
+  if (campo === "data_fim" && texto.includes("-")) return texto.split("-").reverse().join("/");
+  return texto;
+}
 
 const FREQUENCIA: Record<string, string> = {
   diaria: "Diária", semanal: "Semanal", quinzenal: "Quinzenal", mensal: "Mensal", anual: "Anual", personalizada: "Personalizada",
 };
 
-export function RecorrenciasFinanceiras() {
+export function RecorrenciasFinanceiras({ onAtualizado }: { onAtualizado?: () => void }) {
   const [resumo, setResumo] = useState<Resumo | null>(null);
   const [erro, setErro] = useState("");
   const [afetadas, setAfetadas] = useState<{ serie: Serie; acao: "pausar" | "encerrar"; itens: Afetada[] } | null>(null);
@@ -55,6 +69,7 @@ export function RecorrenciasFinanceiras() {
     await apiClient.post(`/financeiro/series/${afetadas.serie.id}/${afetadas.acao}/`, { confirmar: true });
     setAfetadas(null);
     carregar();
+    onAtualizado?.();
   }
 
   async function reativar(serie: Serie) {
@@ -62,6 +77,7 @@ export function RecorrenciasFinanceiras() {
     await apiClient.post(`/financeiro/series/${serie.id}/reativar/`, { data_retomada: retomada });
     setRetomada("");
     carregar();
+    onAtualizado?.();
   }
 
   return (
@@ -100,7 +116,7 @@ export function RecorrenciasFinanceiras() {
                   {serie.situacao === "ativa" && <button type="button" className="font-semibold text-amber-800" onClick={() => void preparar(serie, "pausar")}>Pausar</button>}
                   {serie.situacao === "pausada" && (
                     <span className="inline-flex items-center gap-1">
-                      <input type="date" aria-label={`Retomada de ${serie.descricao}`} value={retomada} onChange={(evento) => setRetomada(evento.target.value)} className="rounded border px-1 py-0.5 text-xs" />
+                      <CampoDataFinanceira rotulo={`Retomada de ${serie.descricao}`} valor={retomada} onChange={setRetomada} className="rounded border px-1 py-0.5 text-xs" />
                       <button type="button" className="font-semibold text-emerald-700" onClick={() => void reativar(serie)}>Reativar</button>
                     </span>
                   )}
@@ -123,7 +139,7 @@ export function RecorrenciasFinanceiras() {
                   <p className="text-slate-500">{quando(item.quando)} · {item.usuario || "Sistema"} · {item.alcance}</p>
                   {item.mudancas.length > 0 && (
                     <ul className="mt-2 space-y-1">
-                      {item.mudancas.map((mudanca) => <li key={mudanca.campo}>{mudanca.campo}: {String(mudanca.antes ?? "—")} → {String(mudanca.depois ?? "—")}</li>)}
+                      {item.mudancas.map((mudanca) => <li key={mudanca.campo}>{rotuloCampo(mudanca.campo)}: {valorHistorico(mudanca.campo, mudanca.antes)} → {valorHistorico(mudanca.campo, mudanca.depois)}</li>)}
                     </ul>
                   )}
                   {item.alteradas.length > 0 && <p className="mt-2">Ocorrências alteradas: {item.alteradas.map((id) => `nº ${id}`).join(", ")}</p>}

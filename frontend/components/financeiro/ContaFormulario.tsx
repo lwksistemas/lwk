@@ -13,6 +13,7 @@ import {
   aoMudarTipo,
   hojeLocal,
 } from "@/lib/conta-financeira";
+import { CampoDataFinanceira } from "./CampoDataFinanceira";
 import { CODIGOS_COM_LOGO, buscarInstituicao, filtrarInstituicoes } from "@/lib/instituicoes-financeiras";
 import { useTravarFundo } from "./JanelaFinanceira";
 
@@ -262,7 +263,7 @@ export function ContaFormulario({
                 </label>
                 <label className="block text-sm">
                   Data de referência
-                  <input type="date" value={formulario.data_saldo} max={hojeLocal()} onChange={(e) => campo("data_saldo", e.target.value)} className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2" />
+                  <CampoDataFinanceira rotulo="Data de referência" valor={formulario.data_saldo} onChange={(valor) => campo("data_saldo", valor)} className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2" />
                   {erros.data_saldo && <span className="text-xs text-rose-600">{erros.data_saldo}</span>}
                 </label>
               </div>

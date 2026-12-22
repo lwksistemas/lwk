@@ -24,8 +24,9 @@ type Usuario = {
 type Resposta = {
   indicadores: { total: number; ativos: number; inativos: number; conectados: number };
   usuarios: Usuario[];
-  perfis: { id: string; rotulo: string }[];
+  perfis: { id: string; rotulo: string; permissoes?: Record<string, boolean> }[];
   permissoes: Permissao[];
+  conectados_criterio?: string;
 };
 
 const VAZIO = { nome: "", email: "", celular: "", perfil: "operador", ativo: true, permissoes: {} as Record<string, boolean> };
@@ -69,11 +70,17 @@ export function UsuariosFinanceiros() {
     });
   }, [busca, dados, perfil, situacao]);
 
-  function abrirNovo() {
+  function permissoesDoPerfil(perfilEscolhido: string, atuais: Record<string, boolean> = {}) {
+    if (perfilEscolhido === "personalizado") return { ...atuais };
+    const perfil = dados?.perfis.find((item) => item.id === perfilEscolhido);
     const base: Record<string, boolean> = {};
-    dados?.permissoes.forEach((item) => { base[item.id] = false; });
+    dados?.permissoes.forEach((item) => { base[item.id] = Boolean(perfil?.permissoes?.[item.id]); });
+    return base;
+  }
+
+  function abrirNovo() {
     setEditando(null);
-    setFormulario({ ...VAZIO, permissoes: base });
+    setFormulario({ ...VAZIO, permissoes: permissoesDoPerfil("operador") });
     setErro("");
   }
 
@@ -85,7 +92,7 @@ export function UsuariosFinanceiros() {
       celular: usuario.celular,
       perfil: usuario.perfil === "proprietario" ? "administrador" : usuario.perfil,
       ativo: usuario.ativo,
-      permissoes: { ...usuario.permissoes },
+      permissoes: usuario.perfil === "personalizado" ? { ...usuario.permissoes } : permissoesDoPerfil(usuario.perfil, usuario.permissoes),
     });
   }
 
@@ -130,6 +137,15 @@ export function UsuariosFinanceiros() {
     );
   }
 
+  function selos(usuario: Usuario) {
+    return (
+      <>
+        <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${usuario.ativo ? "bg-emerald-50 text-emerald-800" : "bg-slate-100 text-slate-600"}`}>{usuario.situacao}</span>
+        {usuario.sessao_ativa ? <span className="rounded-full bg-sky-50 px-2 py-0.5 text-xs font-semibold text-sky-800">Sessão ativa</span> : null}
+      </>
+    );
+  }
+
   const indicadores = dados?.indicadores;
   const vazio = perfil !== "todos" || situacao !== "todos" || busca.trim()
     ? "Nenhum usuário encontrado com esse filtro."
@@ -142,7 +158,7 @@ export function UsuariosFinanceiros() {
           <h1 className="text-xl font-bold">Usuários e permissões</h1>
           <p className="text-sm text-slate-500">Cada pessoa entra com o próprio acesso, na mesma loja.</p>
         </div>
-        <button type="button" className="rounded-xl bg-emerald-600 px-4 py-2 text-sm font-semibold text-white" onClick={abrirNovo}>Novo usuário</button>
+        <button type="button" disabled={!dados} className="rounded-xl bg-emerald-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-60" onClick={abrirNovo}>Novo usuário</button>
       </div>
       {aviso && <p className="rounded-xl bg-emerald-50 px-3 py-2 text-sm text-emerald-900">{aviso}</p>}
       {erro && !formulario && <p className="rounded-xl bg-rose-50 px-3 py-2 text-sm text-rose-800">{erro}</p>}
@@ -159,6 +175,7 @@ export function UsuariosFinanceiros() {
           </button>
         ))}
       </div>
+      <p className="text-xs text-slate-500">{dados?.conectados_criterio || "Conectados conta sessões válidas com atividade nos últimos 60 minutos. Não indica presença em tempo real."}</p>
       <div className="flex flex-wrap gap-2">
         <label className="relative min-w-[16rem] flex-1">
           <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
@@ -189,7 +206,7 @@ export function UsuariosFinanceiros() {
       )}
       {lista.length === 0 ? <p className="rounded-2xl border border-dashed border-slate-300 px-4 py-8 text-center text-sm text-slate-500">{vazio}</p> : (
         <>
-          <div className="space-y-2 md:hidden">
+          <div className="space-y-2 lg:hidden">
             {lista.map((usuario) => (
               <article key={usuario.id} className="rounded-2xl border border-slate-200 bg-white p-3 text-sm">
                 <div className="flex items-start justify-between gap-2">
@@ -199,12 +216,12 @@ export function UsuariosFinanceiros() {
                   </div>
                   {acoes(usuario)}
                 </div>
-                <p className="mt-2 text-slate-600">{usuario.perfil_rotulo} · {usuario.situacao}</p>
-                <p className="text-xs text-slate-500">Último acesso {quando(usuario.ultimo_acesso)} · Sessão {usuario.sessao_ativa ? "ativa" : "—"}</p>
+                <div className="mt-2 flex flex-wrap gap-1">{selos(usuario)}</div>
+                <p className="mt-1 text-xs text-slate-500">Último acesso {quando(usuario.ultimo_acesso)}</p>
               </article>
             ))}
           </div>
-          <div className="hidden overflow-x-auto rounded-2xl border border-slate-200 bg-white md:block">
+          <div className="hidden overflow-x-auto rounded-2xl border border-slate-200 bg-white lg:block">
             <table className="w-full min-w-[720px] text-sm">
               <thead className="text-left text-xs text-slate-500"><tr><th className="p-3">Nome</th><th>E-mail</th><th>Perfil</th><th>Situação</th><th>Último acesso</th><th>Sessão</th><th /></tr></thead>
               <tbody>
@@ -213,9 +230,9 @@ export function UsuariosFinanceiros() {
                     <td className="p-3 font-medium">{usuario.nome}</td>
                     <td>{usuario.email}</td>
                     <td>{usuario.perfil_rotulo}</td>
-                    <td>{usuario.situacao}</td>
+                    <td><span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${usuario.ativo ? "bg-emerald-50 text-emerald-800" : "bg-slate-100 text-slate-600"}`}>{usuario.situacao}</span></td>
                     <td>{quando(usuario.ultimo_acesso)}</td>
-                    <td>{usuario.sessao_ativa ? "Ativa" : "—"}</td>
+                    <td>{usuario.sessao_ativa ? <span className="rounded-full bg-sky-50 px-2 py-0.5 text-xs font-semibold text-sky-800">Sessão ativa</span> : "—"}</td>
                     <td className="p-3 text-right">{acoes(usuario)}</td>
                   </tr>
                 ))}
@@ -247,7 +264,7 @@ export function UsuariosFinanceiros() {
               <input value={formulario.celular} onChange={(evento) => setFormulario({ ...formulario, celular: evento.target.value })} className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2" />
             </label>
             <label className="text-sm">Perfil de acesso
-              <select value={formulario.perfil} onChange={(evento) => setFormulario({ ...formulario, perfil: evento.target.value })} className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2">
+              <select value={formulario.perfil} onChange={(evento) => setFormulario({ ...formulario, perfil: evento.target.value, permissoes: permissoesDoPerfil(evento.target.value, formulario.permissoes) })} className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2">
                 {dados?.perfis.map((item) => <option key={item.id} value={item.id}>{item.rotulo}</option>)}
               </select>
             </label>
@@ -263,7 +280,7 @@ export function UsuariosFinanceiros() {
             <div className="mt-2 grid gap-2 sm:grid-cols-2">
               {dados?.permissoes.map((item) => (
                 <label key={item.id} className="flex items-start gap-2 text-sm">
-                  <input type="checkbox" className="mt-1" checked={Boolean(formulario.permissoes[item.id])} onChange={(evento) => setFormulario({ ...formulario, permissoes: { ...formulario.permissoes, [item.id]: evento.target.checked } })} />
+                  <input type="checkbox" className="mt-1 accent-emerald-600" checked={Boolean(formulario.permissoes[item.id])} onChange={(evento) => setFormulario({ ...formulario, permissoes: { ...formulario.permissoes, [item.id]: evento.target.checked } })} />
                   {item.rotulo}
                 </label>
               ))}

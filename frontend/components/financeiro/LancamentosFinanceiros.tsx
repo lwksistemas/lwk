@@ -12,6 +12,7 @@ import {
   saldoDepois, subcategoriasDa, PERIODOS_LANCAMENTO,
 } from "@/lib/lancamento-financeiro";
 import { JanelaFinanceira } from "./JanelaFinanceira";
+import { CampoCompetenciaFinanceira, CampoDataFinanceira } from "./CampoDataFinanceira";
 import { MarcaInstituicao } from "./ContaFormulario";
 import { IconeCategoria } from "./CategoriasFinanceiras";
 import { ItemMenu, MenuFlutuante } from "./MenuFlutuante";
@@ -161,6 +162,9 @@ export function LancamentosFinanceiros({ perfil, demonstracao, onAtualizado, rec
   const consulta = useSearchParams();
   const [menu, setMenu] = useState<number | null>(null);
   const [formulario, setFormulario] = useState<Formulario | null>(null);
+  const [formularioBase, setFormularioBase] = useState("");
+  const [conflito, setConflito] = useState(false);
+  const [descartar, setDescartar] = useState(false);
   const [detalhe, setDetalhe] = useState<LancamentoLinha | null>(null);
   const [confirmando, setConfirmando] = useState<Baixa | null>(null);
   const [estornando, setEstornando] = useState<LancamentoLinha | null>(null);
@@ -273,14 +277,18 @@ export function LancamentosFinanceiros({ perfil, demonstracao, onAtualizado, rec
       } else if (formulario.id) await apiClient.patch(`/financeiro/lancamentos/${formulario.id}/`, corpo);
       else await apiClient.post("/financeiro/lancamentos/", corpo);
       setFormulario(null);
+      setConflito(false);
       if (await carregar()) {
         onAtualizado?.();
         setAviso("Lançamento gravado.");
       }
     } catch (falha: unknown) {
-      const resposta = (falha as { response?: { status?: number; data?: { detail?: string; exige_confirmacao?: boolean; valor?: string } } }).response;
+      const resposta = (falha as { response?: { status?: number; data?: { detail?: string; exige_confirmacao?: boolean; conflito?: boolean; valor?: string } } }).response;
       if (resposta?.status === 409 && resposta.data?.exige_confirmacao) setFormulario({ ...formulario, confirmarNegativo: true });
-      else setErro(textoErro(resposta?.data) || "Não foi possível gravar o lançamento.");
+      else if (resposta?.status === 409 && resposta.data?.conflito) {
+        setConflito(true);
+        setErro(resposta.data.detail || "Este lançamento foi atualizado por outro usuário. Atualize os dados e tente de novo.");
+      } else setErro(textoErro(resposta?.data) || "Não foi possível gravar o lançamento.");
     } finally {
       gravacao.current = false;
       setSalvando(false);
@@ -291,10 +299,31 @@ export function LancamentosFinanceiros({ perfil, demonstracao, onAtualizado, rec
     setMenu(null);
     try {
       const resposta = await apiClient.get<LancamentoLinha>(`/financeiro/lancamentos/${item.id}/`);
-      prepararEdicao(resposta.data, setFormulario, setMenu);
+      prepararEdicao(resposta.data, (valor) => { setFormulario(valor); setFormularioBase(JSON.stringify(valor)); setConflito(false); }, setMenu);
     } catch {
-      prepararEdicao(item, setFormulario, setMenu);
+      prepararEdicao(item, (valor) => { setFormulario(valor); setFormularioBase(JSON.stringify(valor)); setConflito(false); }, setMenu);
     }
+  }
+
+  function formularioAlterado() {
+    return Boolean(formulario && formularioBase && JSON.stringify(formulario) !== formularioBase);
+  }
+
+  function pedirFecharFormulario() {
+    if (formularioAlterado()) {
+      setDescartar(true);
+      return;
+    }
+    setFormulario(null);
+    setConflito(false);
+  }
+
+  async function atualizarDadosConflito() {
+    if (!formulario?.id) return;
+    const resposta = await apiClient.get<LancamentoLinha>(`/financeiro/lancamentos/${formulario.id}/`);
+    prepararEdicao(resposta.data, (valor) => { setFormulario(valor); setFormularioBase(JSON.stringify(valor)); }, setMenu);
+    setConflito(false);
+    setErro("");
   }
 
   async function abrirDetalhe(id: number) {
@@ -364,9 +393,9 @@ export function LancamentosFinanceiros({ perfil, demonstracao, onAtualizado, rec
         </div>
       </section>
       <div className="grid grid-cols-1 gap-2 sm:flex sm:justify-end">
-        {recorte !== "pagar" && <button type="button" className="rounded-xl bg-emerald-600 px-4 py-3 text-sm font-semibold text-white" onClick={() => { setErro(""); setPrevia(null); setMarcaPrevia(""); setFormulario(novo("receita")); }}>Nova receita</button>}
-        {recorte !== "receber" && <button type="button" className="rounded-xl bg-rose-600 px-4 py-3 text-sm font-semibold text-white" onClick={() => { setErro(""); setPrevia(null); setMarcaPrevia(""); setFormulario(novo("despesa")); }}>Nova despesa</button>}
-        {!recorte && <button type="button" className="rounded-xl bg-blue-700 px-4 py-3 text-sm font-semibold text-white" onClick={() => { setErro(""); setFormulario(novo("transferencia")); }}>Nova transferência</button>}
+        {recorte !== "pagar" && <button type="button" className="rounded-xl bg-emerald-600 px-4 py-3 text-sm font-semibold text-white" onClick={() => { const aberto = novo("receita"); setErro(""); setPrevia(null); setMarcaPrevia(""); setFormulario(aberto); setFormularioBase(JSON.stringify(aberto)); setConflito(false); }}>Nova receita</button>}
+        {recorte !== "receber" && <button type="button" className="rounded-xl bg-rose-600 px-4 py-3 text-sm font-semibold text-white" onClick={() => { const aberto = novo("despesa"); setErro(""); setPrevia(null); setMarcaPrevia(""); setFormulario(aberto); setFormularioBase(JSON.stringify(aberto)); setConflito(false); }}>Nova despesa</button>}
+        {!recorte && <button type="button" className="rounded-xl bg-blue-700 px-4 py-3 text-sm font-semibold text-white" onClick={() => { const aberto = novo("transferencia"); setErro(""); setFormulario(aberto); setFormularioBase(JSON.stringify(aberto)); setConflito(false); }}>Nova transferência</button>}
       </div>
       {(aviso || erro) && !formulario && <p className={`rounded-xl px-3 py-2 text-sm ${erro ? "bg-rose-50 text-rose-800" : "bg-emerald-50 text-emerald-900"}`}>{erro || aviso}</p>}
       <section className="grid grid-cols-2 gap-2 lg:grid-cols-3">
@@ -401,8 +430,8 @@ export function LancamentosFinanceiros({ perfil, demonstracao, onAtualizado, rec
             <SeletorLista rotulo="Período" valor={periodo} opcoes={PERIODOS_LANCAMENTO.map(([valor, nome]) => ({ valor, rotulo: nome }))} onChange={setPeriodo} />
           {periodo === "personalizado" && (
             <>
-              <Campo rotulo="Data inicial"><input type="date" aria-label="Data inicial" value={inicio} onChange={(evento) => setInicio(evento.target.value)} className={seletor} /></Campo>
-              <Campo rotulo="Data final"><input type="date" aria-label="Data final" value={fim} onChange={(evento) => setFim(evento.target.value)} className={seletor} /></Campo>
+              <Campo rotulo="Data inicial"><CampoDataFinanceira rotulo="Data inicial" valor={inicio} onChange={setInicio} className={seletor} /></Campo>
+              <Campo rotulo="Data final"><CampoDataFinanceira rotulo="Data final" valor={fim} onChange={setFim} className={seletor} /></Campo>
             </>
           )}
           <label className="relative block sm:ml-auto sm:w-72">
@@ -446,7 +475,7 @@ export function LancamentosFinanceiros({ perfil, demonstracao, onAtualizado, rec
                   <td><ContaResumo item={item} /></td>
                   <td><Selo item={item} situacao /></td>
                   <td className={classeValor(item.status, item.tipo)}>{dinheiro(item.valor)}</td>
-                  <td><MenuAcoes item={item} aberto={menu === item.id} onAbrir={() => setMenu(menu === item.id ? null : item.id)} onFechar={() => setMenu(null)} onDetalhe={() => void abrirDetalhe(item.id)} onEditar={() => void editar(item)} onConfirmar={() => abrirConfirmacao(item, setConfirmando, setMenu)} onDuplicar={() => prepararDuplicacao(item, setFormulario, setMenu)} onCancelar={() => abrirCancelamento(item, setCancelando, setMotivoCancelamento, setMenu, setErro)} onEstornar={() => { setMenu(null); setEstornando(item); setMotivo(""); }} /></td>
+                  <td><MenuAcoes item={item} aberto={menu === item.id} onAbrir={() => setMenu(menu === item.id ? null : item.id)} onFechar={() => setMenu(null)} onDetalhe={() => void abrirDetalhe(item.id)} onEditar={() => void editar(item)} onConfirmar={() => abrirConfirmacao(item, setConfirmando, setMenu)} onDuplicar={() => prepararDuplicacao(item, (valor) => { setFormulario(valor); setFormularioBase(JSON.stringify(valor)); setConflito(false); }, setMenu)} onCancelar={() => abrirCancelamento(item, setCancelando, setMotivoCancelamento, setMenu, setErro)} onEstornar={() => { setMenu(null); setEstornando(item); setMotivo(""); }} /></td>
                 </tr>
               ))}
             </tbody>
@@ -464,7 +493,7 @@ export function LancamentosFinanceiros({ perfil, demonstracao, onAtualizado, rec
               </div>
               <div className="text-right">
                 <p className={`whitespace-nowrap font-bold ${classeValor(item.status, item.tipo)}`}>{dinheiro(item.valor)}</p>
-                <MenuAcoes item={item} aberto={menu === item.id} onAbrir={() => setMenu(menu === item.id ? null : item.id)} onFechar={() => setMenu(null)} onDetalhe={() => void abrirDetalhe(item.id)} onEditar={() => void editar(item)} onConfirmar={() => abrirConfirmacao(item, setConfirmando, setMenu)} onDuplicar={() => prepararDuplicacao(item, setFormulario, setMenu)} onCancelar={() => abrirCancelamento(item, setCancelando, setMotivoCancelamento, setMenu, setErro)} onEstornar={() => { setMenu(null); setEstornando(item); setMotivo(""); }} />
+                <MenuAcoes item={item} aberto={menu === item.id} onAbrir={() => setMenu(menu === item.id ? null : item.id)} onFechar={() => setMenu(null)} onDetalhe={() => void abrirDetalhe(item.id)} onEditar={() => void editar(item)} onConfirmar={() => abrirConfirmacao(item, setConfirmando, setMenu)} onDuplicar={() => prepararDuplicacao(item, (valor) => { setFormulario(valor); setFormularioBase(JSON.stringify(valor)); setConflito(false); }, setMenu)} onCancelar={() => abrirCancelamento(item, setCancelando, setMotivoCancelamento, setMenu, setErro)} onEstornar={() => { setMenu(null); setEstornando(item); setMotivo(""); }} />
               </div>
             </article>
           ))}
@@ -473,7 +502,7 @@ export function LancamentosFinanceiros({ perfil, demonstracao, onAtualizado, rec
       </section>
 
       {formulario && (
-        <Janela titulo={formulario.id ? (formulario.tipo === "transferencia" ? "Editar transferência" : "Editar lançamento") : formulario.tipo === "receita" ? "Nova receita" : formulario.tipo === "despesa" ? "Nova despesa" : "Nova transferência"} onFechar={() => setFormulario(null)} rodape={<div className="flex justify-end gap-2"><button type="button" className="rounded-xl border border-slate-300 px-4 py-2.5 text-sm font-semibold" onClick={() => setFormulario(null)}>Cancelar</button><button type="button" disabled={salvando || (serieNova && !previaValida)} className={`rounded-xl px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-60 ${formulario.tipo === "receita" ? "bg-emerald-600" : formulario.tipo === "despesa" ? "bg-rose-600" : "bg-blue-700"}`} onClick={() => void salvar(formulario.confirmarNegativo || negativo)}>{textoGravar}</button></div>}>
+        <Janela titulo={formulario.id ? (formulario.tipo === "transferencia" ? "Editar transferência" : "Editar lançamento") : formulario.tipo === "receita" ? "Nova receita" : formulario.tipo === "despesa" ? "Nova despesa" : "Nova transferência"} onFechar={pedirFecharFormulario} rodape={<div className="flex justify-end gap-2"><button type="button" className="rounded-xl border border-slate-300 px-4 py-2.5 text-sm font-semibold" onClick={pedirFecharFormulario}>Cancelar</button><button type="button" disabled={salvando || conflito || (serieNova && !previaValida)} className={`rounded-xl px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-60 ${formulario.tipo === "receita" ? "bg-emerald-600" : formulario.tipo === "despesa" ? "bg-rose-600" : "bg-blue-700"}`} onClick={() => void salvar(formulario.confirmarNegativo || negativo)}>{textoGravar}</button></div>}>
           {formulario.origemId ? <p className="mb-3 rounded-xl bg-slate-50 px-3 py-2 text-sm text-slate-600">Cópia do lançamento nº {formulario.origemId}. Nada é gravado até salvar, e o novo registro nasce {formulario.tipo === "transferencia" ? "programado" : "previsto"}.</p> : null}
           <div className="grid gap-3 sm:grid-cols-2">
             <Campo rotulo="Descrição"><input value={formulario.descricao} onChange={(evento) => setFormulario({ ...formulario, descricao: evento.target.value })} className={seletor} /></Campo>
@@ -484,8 +513,8 @@ export function LancamentosFinanceiros({ perfil, demonstracao, onAtualizado, rec
                   <SeletorLista rotulo="Tipo de lançamento" valor={formulario.modalidade} opcoes={[{ valor: "unico", rotulo: "Único" }, { valor: "recorrente", rotulo: "Recorrente" }, { valor: "parcelado", rotulo: "Parcelado" }]} onChange={(valor) => { setPrevia(null); setFormulario({ ...formulario, modalidade: valor as Formulario["modalidade"] }); }} />
                 )}
                 {formulario.serieId ? <SeletorLista rotulo="Alcance da alteração" valor={formulario.alcance} opcoes={[{ valor: "somente", rotulo: "Somente esta ocorrência" }, { valor: "proximas", rotulo: "Esta e as próximas" }, { valor: "serie", rotulo: "Toda a série" }]} onChange={(valor) => setFormulario({ ...formulario, alcance: valor })} /> : null}
-                <Campo rotulo={formulario.modalidade === "unico" ? "Competência" : "Competência inicial"}><input type="month" aria-label="Competência" value={formulario.competencia.slice(0, 7)} disabled={formulario.travado} onChange={(evento) => setFormulario({ ...formulario, competencia: evento.target.value, competenciaManual: true })} className={seletor} /></Campo>
-                <Campo rotulo={formulario.modalidade === "unico" ? "Vencimento" : "Primeiro vencimento"}><input type="date" value={formulario.vencimento} disabled={formulario.travado} onChange={(evento) => setFormulario({ ...formulario, vencimento: evento.target.value, competencia: formulario.competenciaManual ? formulario.competencia : evento.target.value.slice(0, 7) })} className={seletor} /></Campo>
+                <Campo rotulo={formulario.modalidade === "unico" ? "Competência" : "Competência inicial"}><CampoCompetenciaFinanceira rotulo="Competência" valor={formulario.competencia.slice(0, 7)} desabilitado={formulario.travado} onChange={(valor) => setFormulario({ ...formulario, competencia: valor, competenciaManual: true })} className={seletor} /></Campo>
+                <Campo rotulo={formulario.modalidade === "unico" ? "Vencimento" : "Primeiro vencimento"}><CampoDataFinanceira rotulo="Vencimento" valor={formulario.vencimento} desabilitado={formulario.travado} onChange={(valor) => setFormulario({ ...formulario, vencimento: valor, competencia: formulario.competenciaManual ? formulario.competencia : valor.slice(0, 7) })} className={seletor} /></Campo>
                 {formulario.modalidade !== "unico" && !formulario.id && (
                   <>
                     <SeletorLista rotulo="Frequência" valor={formulario.frequencia} opcoes={[{ valor: "diaria", rotulo: "Diária" }, { valor: "semanal", rotulo: "Semanal" }, { valor: "quinzenal", rotulo: "Quinzenal" }, { valor: "mensal", rotulo: "Mensal" }, { valor: "anual", rotulo: "Anual" }, { valor: "personalizada", rotulo: "Personalizada" }]} onChange={(valor) => setFormulario({ ...formulario, frequencia: valor })} />
@@ -503,7 +532,7 @@ export function LancamentosFinanceiros({ perfil, demonstracao, onAtualizado, rec
                       <SeletorLista rotulo="Término" valor={formulario.termino} opcoes={[{ valor: "sem_fim", rotulo: "Sem data de término" }, { valor: "quantidade", rotulo: "Após uma quantidade" }, { valor: "data", rotulo: "Em uma data" }]} onChange={(valor) => setFormulario({ ...formulario, termino: valor })} />
                     )}
                     {formulario.modalidade === "recorrente" && formulario.termino === "quantidade" && <Campo rotulo="Quantidade"><input inputMode="numeric" aria-label="Quantidade de lançamentos" value={formulario.quantidade} onChange={(evento) => setFormulario({ ...formulario, quantidade: evento.target.value.replace(/\D/g, "") })} className={seletor} /></Campo>}
-                    {formulario.termino === "data" && formulario.modalidade === "recorrente" && <Campo rotulo="Encerra em"><input type="date" aria-label="Data de término" value={formulario.dataFim} onChange={(evento) => setFormulario({ ...formulario, dataFim: evento.target.value })} className={seletor} /></Campo>}
+                    {formulario.termino === "data" && formulario.modalidade === "recorrente" && <Campo rotulo="Encerra em"><CampoDataFinanceira rotulo="Data de término" valor={formulario.dataFim} onChange={(valor) => setFormulario({ ...formulario, dataFim: valor })} className={seletor} /></Campo>}
                     <button type="button" className="rounded-xl border border-slate-300 px-3 py-2 text-sm font-semibold sm:col-span-2" onClick={() => void mostrarPrevia()}>{previaValida ? "Prévia conferida" : "Ver prévia"}</button>
                     {serieNova && previa && !previaValida ? <p className="text-sm text-amber-800 sm:col-span-2">A prévia ficou desatualizada. Confira de novo antes de gravar.</p> : null}
                     {previa && previaValida && (
@@ -527,7 +556,7 @@ export function LancamentosFinanceiros({ perfil, demonstracao, onAtualizado, rec
                   </>
                 )}
                 <SeletorLista rotulo="Situação" valor={formulario.situacao} desabilitado={formulario.travado || Boolean(formulario.origemId)} opcoes={opcoesSituacao(formulario.tipo)} onChange={(valor) => setFormulario({ ...formulario, situacao: valor, efetiva: valor === "previsto" ? formulario.efetiva : (formulario.efetiva || hoje()) })} />
-                {realizado(formulario) && <Campo rotulo={formulario.tipo === "receita" ? "Recebido em" : "Pago em"}><input type="date" aria-label="Data efetiva" value={formulario.efetiva} disabled={formulario.travado} onChange={(evento) => setFormulario({ ...formulario, efetiva: evento.target.value })} className={seletor} /></Campo>}
+                {realizado(formulario) && <Campo rotulo={formulario.tipo === "receita" ? "Recebido em" : "Pago em"}><CampoDataFinanceira rotulo="Data efetiva" valor={formulario.efetiva} desabilitado={formulario.travado} onChange={(valor) => setFormulario({ ...formulario, efetiva: valor })} className={seletor} /></Campo>}
                 <SeletorConta rotulo="Conta bancária" contas={resumo.contas} valor={formulario.contaId} desabilitado={formulario.travado} onChange={(valor) => setFormulario({ ...formulario, contaId: valor })} />
                 <SeletorLista rotulo="Categoria" valor={formulario.categoriaId} placeholder="Sem classificação" pesquisar rotuloBusca="Buscar categoria" opcoes={opcoesCategoria(categoriasDoTipo, "Sem classificação")} onChange={(valor) => setFormulario({ ...formulario, categoriaId: valor, subcategoriaId: "" })} />
                 <SeletorLista rotulo="Subcategoria" valor={formulario.subcategoriaId} placeholder={formulario.categoriaId ? "Opcional" : "Selecione a categoria"} pesquisar rotuloBusca="Buscar subcategoria" desabilitado={!formulario.categoriaId} opcoes={opcoesSubcategoria(subsFormulario, categoriasDoTipo.find((item) => String(item.id) === formulario.categoriaId)?.cor || "", "Opcional")} onChange={(valor) => setFormulario({ ...formulario, subcategoriaId: valor })} />
@@ -539,7 +568,7 @@ export function LancamentosFinanceiros({ perfil, demonstracao, onAtualizado, rec
             ) : (
               <>
                 <SeletorLista rotulo="Situação" valor={formulario.situacao} desabilitado={formulario.travado || Boolean(formulario.origemId)} opcoes={opcoesSituacao("transferencia")} onChange={(valor) => setFormulario({ ...formulario, situacao: valor, efetiva: valor === "realizada" ? (formulario.efetiva || formulario.vencimento || hoje()) : formulario.efetiva })} />
-                <Campo rotulo={realizado(formulario) ? "Data efetiva" : "Data prevista"}><input type="date" disabled={formulario.travado} value={realizado(formulario) ? formulario.efetiva : formulario.vencimento} onChange={(evento) => setFormulario(realizado(formulario) ? { ...formulario, efetiva: evento.target.value } : { ...formulario, vencimento: evento.target.value })} className={seletor} /></Campo>
+                <Campo rotulo={realizado(formulario) ? "Data efetiva" : "Data prevista"}><CampoDataFinanceira rotulo={realizado(formulario) ? "Data efetiva" : "Data prevista"} valor={realizado(formulario) ? formulario.efetiva : formulario.vencimento} desabilitado={formulario.travado} onChange={(valor) => setFormulario(realizado(formulario) ? { ...formulario, efetiva: valor } : { ...formulario, vencimento: valor })} className={seletor} /></Campo>
                 <SeletorConta rotulo="Conta de origem" contas={resumo.contas} valor={formulario.contaId} desabilitado={formulario.travado} onChange={(valor) => setFormulario({ ...formulario, contaId: valor, destinoId: formulario.destinoId === valor ? "" : formulario.destinoId })} />
                 <SeletorConta rotulo="Conta de destino" contas={resumo.contas.filter((conta) => String(conta.id) !== formulario.contaId)} valor={formulario.destinoId} desabilitado={formulario.travado} onChange={(valor) => setFormulario({ ...formulario, destinoId: valor })} />
                 {formulario.contaId && formulario.destinoId && formulario.contaId === formulario.destinoId && <p className="text-sm text-rose-700 sm:col-span-2">A origem e o destino precisam ser contas diferentes.</p>}
@@ -557,6 +586,13 @@ export function LancamentosFinanceiros({ perfil, demonstracao, onAtualizado, rec
           {formulario.travado && <p className="mt-3 rounded-xl bg-slate-50 px-3 py-2 text-sm text-slate-600">Valor, conta e datas de um lançamento realizado permanecem. A correção do dinheiro é feita pelo estorno.</p>}
           <p className={`mt-3 rounded-xl px-3 py-2 text-sm ${negativo ? "bg-amber-50 text-amber-900" : "text-slate-600"}`}>{textoSaldo}</p>
           {erro && <p className="mt-2 text-sm text-rose-700">{erro}</p>}
+          {conflito && <button type="button" className="mt-2 rounded-xl bg-slate-900 px-3 py-2 text-sm font-semibold text-white" onClick={() => void atualizarDadosConflito()}>Atualizar dados</button>}
+        </Janela>
+      )}
+
+      {descartar && (
+        <Janela titulo="Descartar alterações?" onFechar={() => setDescartar(false)} estreita rodape={<div className="flex justify-end gap-2"><button type="button" className="rounded-xl border border-slate-300 px-4 py-2.5 text-sm font-semibold" onClick={() => setDescartar(false)}>Continuar editando</button><button type="button" className="rounded-xl bg-rose-600 px-4 py-2.5 text-sm font-semibold text-white" onClick={() => { setDescartar(false); setFormulario(null); setConflito(false); }}>Descartar</button></div>}>
+          <p className="text-sm text-slate-600">Há alterações não salvas. Se sair agora, elas serão perdidas.</p>
         </Janela>
       )}
 
@@ -625,7 +661,7 @@ export function LancamentosFinanceiros({ perfil, demonstracao, onAtualizado, rec
           <p className="font-semibold">{confirmando.item.descricao}</p>
           <p className="mt-2 text-sm">Valor previsto {dinheiro(confirmando.item.valor)}. Nesta etapa a baixa é integral: o valor realizado permanece igual ao previsto e o histórico do valor original é preservado.</p>
           <div className="mt-3 grid gap-3 sm:grid-cols-2">
-            <Campo rotulo="Data efetiva"><input type="date" aria-label="Data da confirmação" value={confirmando.data} onChange={(evento) => setConfirmando({ ...confirmando, data: evento.target.value })} className={seletor} /></Campo>
+            <Campo rotulo="Data efetiva"><CampoDataFinanceira rotulo="Data da confirmação" valor={confirmando.data} onChange={(valor) => setConfirmando({ ...confirmando, data: valor })} className={seletor} /></Campo>
             {confirmando.item.tipo !== "transferencia" && <Campo rotulo="Valor desta baixa"><input inputMode="numeric" aria-label="Valor da baixa" value={confirmando.valor} onChange={(evento) => setConfirmando({ ...confirmando, valor: mascaraReais(evento.target.value) })} className={seletor} /></Campo>}
             <Campo rotulo="Valor efetivo"><input aria-label="Valor efetivo" value={dinheiro(confirmando.item.valor)} readOnly className={seletor} /></Campo>
             {confirmando.item.tipo === "transferencia" ? (
@@ -664,7 +700,7 @@ export function LancamentosFinanceiros({ perfil, demonstracao, onAtualizado, rec
         <Janela titulo={estornando.tipo === "transferencia" ? "Estornar transferência" : "Estornar lançamento"} onFechar={() => setEstornando(null)} estreita rodape={<div className="flex justify-end gap-2"><button type="button" className="rounded-xl border border-slate-300 px-4 py-2.5 text-sm font-semibold" onClick={() => setEstornando(null)}>Cancelar</button><button type="button" disabled={salvando || !motivo.trim()} className="rounded-xl bg-red-600 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-60" onClick={() => void acao(`/financeiro/lancamentos/${estornando.id}/estornar/`, { motivo, data_efetiva: dataEstorno }, () => setEstornando(null))}>Confirmar estorno</button></div>}>
           <p className="text-sm">{estornando.descricao} · {dinheiro(estornando.valor)}. O lançamento original permanece e a obrigação volta a ficar em aberto. Não é criado outro lançamento.</p>
           {estornando.tipo === "transferencia" && <p className="mt-2 text-sm">As duas contas são revertidas juntas.</p>}
-          <Campo rotulo="Data efetiva do estorno"><input type="date" value={dataEstorno} onChange={(evento) => setDataEstorno(evento.target.value)} className={seletor} /></Campo>
+          <Campo rotulo="Data efetiva do estorno"><CampoDataFinanceira rotulo="Data efetiva do estorno" valor={dataEstorno} onChange={setDataEstorno} className={seletor} /></Campo>
           <Campo rotulo="Motivo"><textarea aria-label="Motivo do estorno" value={motivo} onChange={(evento) => setMotivo(evento.target.value)} rows={2} className={`${seletor} mt-1`} /></Campo>
           <p className="mt-2 text-sm text-slate-600">O valor sai dos indicadores realizados e volta para os previstos em aberto, se o vencimento estiver no período.</p>
           {erro && <p className="mt-2 text-sm text-rose-700">{erro}</p>}

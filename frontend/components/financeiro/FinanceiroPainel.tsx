@@ -67,8 +67,15 @@ export default function FinanceiroPainel({
         else setAviso("Não foi possível carregar o painel. Os valores abaixo estão zerados.");
         setPainel(painelVazio(hojeIso()));
       });
+    const aoVoltar = () => {
+      if (document.visibilityState === "visible") setRevisao((valor) => valor + 1);
+    };
+    document.addEventListener("visibilitychange", aoVoltar);
+    window.addEventListener("focus", aoVoltar);
     return () => {
       ativo = false;
+      document.removeEventListener("visibilitychange", aoVoltar);
+      window.removeEventListener("focus", aoVoltar);
     };
   }, [demonstracao, periodo, revisao, router, secao, slug]);
 
@@ -90,7 +97,7 @@ export default function FinanceiroPainel({
       ) : secao === "receber" ? (
         <LancamentosFinanceiros perfil={perfil} demonstracao={demonstracao} recorte="receber" onAtualizado={() => setRevisao((valor) => valor + 1)} />
       ) : secao === "recorrencias" ? (
-        <RecorrenciasFinanceiras />
+        <RecorrenciasFinanceiras onAtualizado={() => setRevisao((valor) => valor + 1)} />
       ) : secao === "configuracoes" ? (
         <UsuariosFinanceiros />
       ) : (

@@ -5,6 +5,7 @@ import { useState } from "react";
 import { Area, AreaChart, Bar, CartesianGrid, Cell, ComposedChart, Legend, Line, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { ArrowDownRight, ArrowUpRight, CalendarDays, CreditCard, Sparkles, Wallet } from "lucide-react";
 import { MarcaInstituicao } from "./ContaFormulario";
+import { CampoDataFinanceira } from "./CampoDataFinanceira";
 import { dataCurta, dinheiro, mesCurto, PERIODOS, type PainelFinanceiro, type PeriodoFinanceiro, saudacao, variacaoTexto } from "@/lib/financeiro-tipos";
 import { frasePerfilFinanceiro } from "@/lib/loja-tipo";
 
@@ -85,8 +86,8 @@ export function DashboardFinanceiro({ slug, painel, periodo, onPeriodo, vazio, p
         </label>
         {periodo === "personalizado" && (
           <div className="relative z-10 mt-3 flex flex-wrap gap-2 text-slate-800">
-            <input type="date" value={inicio} onChange={(e) => setInicio(e.target.value)} className="rounded-lg px-2 py-1 text-sm" aria-label="Início" />
-            <input type="date" value={fim} onChange={(e) => setFim(e.target.value)} className="rounded-lg px-2 py-1 text-sm" aria-label="Fim" />
+            <CampoDataFinanceira rotulo="Início" valor={inicio} onChange={setInicio} className="rounded-lg px-2 py-1 text-sm" />
+            <CampoDataFinanceira rotulo="Fim" valor={fim} onChange={setFim} className="rounded-lg px-2 py-1 text-sm" />
           </div>
         )}
         </div>

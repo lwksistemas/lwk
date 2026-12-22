@@ -1,0 +1,153 @@
+import { dinheiro } from "@/lib/financeiro-tipos";
+
+export type TipoCartao = "principal" | "adicional" | "virtual";
+export type ModoLimite = "individual" | "compartilhado";
+
+export const TIPOS_CARTAO: { id: TipoCartao; rotulo: string }[] = [
+  { id: "principal", rotulo: "Principal" },
+  { id: "adicional", rotulo: "Adicional" },
+  { id: "virtual", rotulo: "Virtual" },
+];
+
+export const BANDEIRAS_CARTAO: { id: string; rotulo: string }[] = [
+  { id: "visa", rotulo: "Visa" },
+  { id: "mastercard", rotulo: "Mastercard" },
+  { id: "elo", rotulo: "Elo" },
+  { id: "amex", rotulo: "American Express" },
+  { id: "hipercard", rotulo: "Hipercard" },
+  { id: "outras", rotulo: "Outras" },
+];
+
+export const CORES_CARTAO = ["#EC7000", "#820AD1", "#0B1F3A", "#16A34A", "#0E7490", "#7C3AED"] as const;
+
+export type CartaoFinanceiro = {
+  id: number;
+  nome: string;
+  instituicao: string;
+  instituicao_codigo: string;
+  bandeira: string;
+  bandeira_rotulo: string;
+  titular: string;
+  titular_usuario_id: number | null;
+  final: string;
+  tipo: TipoCartao | string;
+  tipo_rotulo: string;
+  principal_id: number | null;
+  limite_modo: ModoLimite | string;
+  limite?: string;
+  limite_cadastrado?: string;
+  sublimite?: string;
+  limite_utilizado?: string;
+  limite_disponivel?: string;
+  utilizacao?: string;
+  dia_fechamento: number;
+  dia_vencimento: number;
+  conta_pagamento_id: number | null;
+  conta_pagamento: string;
+  cor: string;
+  observacoes: string;
+  ativo: boolean;
+  situacao: string;
+  fatura_atual: string;
+  fatura_situacao: string;
+  fatura_competencia: string;
+  fechamento: string;
+  vencimento: string;
+  melhor_dia: string;
+  movimentos: number;
+  pode_excluir: boolean;
+  versao: string;
+  historico?: { id: number; acao: string; quando: string; usuario: string }[];
+};
+
+export type ResumoCartoes = {
+  indicadores: {
+    limite_total?: string;
+    limite_utilizado?: string;
+    limite_disponivel?: string;
+    faturas_mes: string;
+    faturas_aberto: string;
+    faturas_vencidas: string;
+  };
+  cartoes: CartaoFinanceiro[];
+  contas: { id: number; nome: string; instituicao: string; instituicao_codigo: string }[];
+  principais: { id: number; nome: string; final: string }[];
+  titulares: { id: number; nome: string }[];
+  bandeiras: { id: string; rotulo: string }[];
+};
+
+export type FormularioCartao = {
+  nome: string;
+  instituicao: string;
+  instituicao_codigo: string;
+  bandeira: string;
+  titular: string;
+  titular_usuario_id: string;
+  final: string;
+  tipo: TipoCartao;
+  principal_id: string;
+  limite_modo: ModoLimite;
+  limite: string;
+  sublimite: string;
+  dia_fechamento: string;
+  dia_vencimento: string;
+  conta_pagamento_id: string;
+  cor: string;
+  observacoes: string;
+  ativo: boolean;
+  versao: string;
+};
+
+export function formularioCartaoVazio(): FormularioCartao {
+  return {
+    nome: "",
+    instituicao: "",
+    instituicao_codigo: "",
+    bandeira: "mastercard",
+    titular: "",
+    titular_usuario_id: "",
+    final: "",
+    tipo: "principal",
+    principal_id: "",
+    limite_modo: "individual",
+    limite: "",
+    sublimite: "",
+    dia_fechamento: "25",
+    dia_vencimento: "5",
+    conta_pagamento_id: "",
+    cor: "#EC7000",
+    observacoes: "",
+    ativo: true,
+    versao: "",
+  };
+}
+
+export function cartaoParaFormulario(cartao: CartaoFinanceiro): FormularioCartao {
+  return {
+    nome: cartao.nome,
+    instituicao: cartao.instituicao,
+    instituicao_codigo: cartao.instituicao_codigo,
+    bandeira: cartao.bandeira,
+    titular: cartao.titular,
+    titular_usuario_id: cartao.titular_usuario_id ? String(cartao.titular_usuario_id) : "",
+    final: cartao.final,
+    tipo: (cartao.tipo as TipoCartao) || "principal",
+    principal_id: cartao.principal_id ? String(cartao.principal_id) : "",
+    limite_modo: (cartao.limite_modo as ModoLimite) || "individual",
+    limite: dinheiro(cartao.limite_cadastrado || cartao.limite || "0"),
+    sublimite: cartao.sublimite ? dinheiro(cartao.sublimite) : "",
+    dia_fechamento: String(cartao.dia_fechamento),
+    dia_vencimento: String(cartao.dia_vencimento),
+    conta_pagamento_id: cartao.conta_pagamento_id ? String(cartao.conta_pagamento_id) : "",
+    cor: cartao.cor,
+    observacoes: cartao.observacoes,
+    ativo: cartao.ativo,
+    versao: cartao.versao,
+  };
+}
+
+export function dataBr(iso: string): string {
+  const [ano, mes, dia] = (iso || "").slice(0, 10).split("-");
+  if (!dia) return "—";
+  return `${dia}/${mes}/${ano}`;
+}

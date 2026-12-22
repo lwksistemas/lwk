@@ -29,6 +29,7 @@ export function FinanceiroShell({
     if (!permissoes) return true;
     if (item.id === "dashboard") return permissoes.ver_dashboard !== false;
     if (item.id === "contas") return permissoes.ver_saldos !== false;
+    if (item.id === "cartoes") return permissoes.ver_cartoes !== false;
     if (["lancamentos", "pagar", "receber"].includes(item.id)) return permissoes.ver_lancamentos !== false || permissoes.ver_calendario !== false;
     if (item.id === "cadastros") return permissoes.gerenciar_categorias !== false || permissoes.ver_lancamentos !== false || permissoes.gerenciar_series !== false;
     return true;

@@ -10,6 +10,7 @@ import { CategoriasFinanceiras } from "./CategoriasFinanceiras";
 import { LancamentosFinanceiros } from "./LancamentosFinanceiros";
 import { RecorrenciasFinanceiras } from "./RecorrenciasFinanceiras";
 import { ContasFinanceiras } from "./ContasFinanceiras";
+import { CartoesFinanceiros } from "./CartoesFinanceiros";
 import { UsuariosFinanceiros } from "./UsuariosFinanceiros";
 import { DashboardFinanceiro } from "./DashboardFinanceiro";
 import { FinanceiroShell } from "./FinanceiroShell";
@@ -88,6 +89,8 @@ export default function FinanceiroPainel({
         <DashboardFinanceiro slug={slug} painel={painel} periodo={periodo} onPeriodo={setPeriodo} vazio={semMovimento && !demonstracao} perfil={perfil} />
       ) : secao === "contas" ? (
         <ContasFinanceiras perfil={perfil} demonstracao={demonstracao} />
+      ) : secao === "cartoes" ? (
+        <CartoesFinanceiros demonstracao={demonstracao} />
       ) : secao === "categorias" ? (
         <CategoriasFinanceiras perfil={perfil} demonstracao={demonstracao} />
       ) : secao === "lancamentos" ? (

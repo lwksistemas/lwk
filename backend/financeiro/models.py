@@ -399,6 +399,79 @@ class Comprovante(LojaIsolationMixin, models.Model):
         ordering = ["id"]
 
 
+class Cartao(LojaIsolationMixin, models.Model):
+    """Cartão de crédito da loja. Não guarda número completo, CVV nem senha."""
+
+    PRINCIPAL = "principal"
+    ADICIONAL = "adicional"
+    VIRTUAL = "virtual"
+    TIPOS = (
+        (PRINCIPAL, "Principal"),
+        (ADICIONAL, "Adicional"),
+        (VIRTUAL, "Virtual"),
+    )
+    INDIVIDUAL = "individual"
+    COMPARTILHADO = "compartilhado"
+    LIMITES = (
+        (INDIVIDUAL, "Individual"),
+        (COMPARTILHADO, "Compartilhado"),
+    )
+    BANDEIRAS = (
+        ("visa", "Visa"),
+        ("mastercard", "Mastercard"),
+        ("elo", "Elo"),
+        ("amex", "American Express"),
+        ("hipercard", "Hipercard"),
+        ("outras", "Outras"),
+    )
+
+    nome = models.CharField(max_length=120)
+    instituicao = models.CharField(max_length=120, blank=True, default="")
+    instituicao_codigo = models.CharField(max_length=40, blank=True, default="")
+    bandeira = models.CharField(max_length=20, default="mastercard")
+    titular = models.CharField(max_length=120)
+    titular_usuario_id = models.IntegerField(null=True, blank=True)
+    final = models.CharField(max_length=4)
+    tipo = models.CharField(max_length=20, choices=TIPOS, default=PRINCIPAL)
+    principal = models.ForeignKey(
+        "self", null=True, blank=True, on_delete=models.PROTECT, related_name="vinculados",
+    )
+    limite_modo = models.CharField(max_length=20, choices=LIMITES, default=INDIVIDUAL)
+    limite = models.DecimalField(max_digits=14, decimal_places=2, default=0)
+    sublimite = models.DecimalField(max_digits=14, decimal_places=2, null=True, blank=True)
+    dia_fechamento = models.PositiveSmallIntegerField()
+    dia_vencimento = models.PositiveSmallIntegerField()
+    conta_pagamento = models.ForeignKey(
+        Conta, null=True, blank=True, on_delete=models.PROTECT, related_name="cartoes_pagamento",
+    )
+    cor = models.CharField(max_length=7, default="#0B1F3A")
+    observacoes = models.TextField(blank=True, default="")
+    ativo = models.BooleanField(default=True)
+    usuario_id = models.IntegerField(null=True, blank=True)
+    criado_em = models.DateTimeField(auto_now_add=True)
+    atualizado_em = models.DateTimeField(auto_now=True)
+    objects = LojaIsolationManager()
+
+    class Meta:
+        db_table = "financeiro_cartao"
+        ordering = ["nome", "id"]
+
+
+class AuditoriaCartao(LojaIsolationMixin, models.Model):
+    cartao = models.ForeignKey(Cartao, null=True, blank=True, on_delete=models.SET_NULL, related_name="auditorias")
+    cartao_nome = models.CharField(max_length=120)
+    acao = models.CharField(max_length=40)
+    antes = models.JSONField(default=dict, blank=True)
+    depois = models.JSONField(default=dict, blank=True)
+    usuario_id = models.IntegerField(null=True, blank=True)
+    criado_em = models.DateTimeField(auto_now_add=True)
+    objects = LojaIsolationManager()
+
+    class Meta:
+        db_table = "financeiro_auditoria_cartao"
+        ordering = ["-criado_em", "-id"]
+
+
 class PermissaoUsuario(LojaIsolationMixin, models.Model):
     """Quem não é dono entra com um perfil desta loja. A loja continua sendo a mesma."""
 
@@ -442,6 +515,16 @@ class PermissaoUsuario(LojaIsolationMixin, models.Model):
     cartoes = models.BooleanField(default=False)
     investimentos = models.BooleanField(default=False)
     relatorios = models.BooleanField(default=False)
+    ver_cartoes = models.BooleanField(default=False)
+    ver_limites = models.BooleanField(default=False)
+    gerenciar_cartoes = models.BooleanField(default=False)
+    registrar_compras = models.BooleanField(default=False)
+    editar_compras = models.BooleanField(default=False)
+    ver_faturas = models.BooleanField(default=False)
+    fechar_faturas = models.BooleanField(default=False)
+    pagar_faturas = models.BooleanField(default=False)
+    estornar_cartoes = models.BooleanField(default=False)
+    ver_historico_cartoes = models.BooleanField(default=False)
     objects = LojaIsolationManager()
 
     class Meta:

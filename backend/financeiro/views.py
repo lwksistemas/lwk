@@ -912,3 +912,100 @@ class UsuarioSessoesView(APIView):
             return Response(encerrar_sessoes(loja, int(pk), request.user.id))
         except UsuarioProtegido as exc:
             return Response(exc.detalhe, status=exc.codigo)
+
+
+def _tratar_cartao(acao):
+    from financeiro.cartao_service import CartaoInvalido, CartaoProtegido
+
+    try:
+        return acao()
+    except CartaoInvalido as exc:
+        return Response(exc.erros, status=400)
+    except CartaoProtegido as exc:
+        return Response(exc.detalhe, status=exc.codigo)
+
+
+class CartoesView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        loja, erro = _acesso(request, ("ver_cartoes",))
+        if erro is not None:
+            return erro
+        from financeiro.cartao_service import listar
+
+        return Response(listar(date.today(), loja, pode(request.user, loja, "ver_limites")))
+
+    def post(self, request):
+        _, erro = _acesso(request, ("gerenciar_cartoes",))
+        if erro is not None:
+            return erro
+        from financeiro.cartao_service import apresentar, criar
+
+        return _tratar_cartao(lambda: Response(apresentar(criar(request.data, date.today(), request.user.id), date.today()), status=201))
+
+
+class CartaoView(GetObjectMixin, APIView):
+    permission_classes = [IsAuthenticated]
+    not_found_message = "Cartão não encontrado."
+
+    @property
+    def model_class(self):
+        from financeiro.models import Cartao
+        return Cartao
+
+    def get(self, request, pk):
+        loja, erro = _acesso(request, ("ver_cartoes",))
+        if erro is not None:
+            return erro
+        from financeiro.cartao_service import apresentar, historico
+        cartao, bloqueio = self.object_or_404(pk)
+        if bloqueio is not None:
+            return bloqueio
+        corpo = apresentar(cartao, date.today(), pode(request.user, loja, "ver_limites"))
+        if pode(request.user, loja, "ver_historico_cartoes"):
+            corpo["historico"] = historico(cartao)
+        return Response(corpo)
+
+    def patch(self, request, pk):
+        loja, erro = _acesso(request, ("gerenciar_cartoes",))
+        if erro is not None:
+            return erro
+        from financeiro.cartao_service import apresentar, atualizar
+
+        cartao, bloqueio = self.object_or_404(pk)
+        if bloqueio is not None:
+            return bloqueio
+        return _tratar_cartao(lambda: Response(apresentar(atualizar(cartao, request.data, date.today(), request.user.id), date.today(), pode(request.user, loja, "ver_limites"))))
+
+    def delete(self, request, pk):
+        _, erro = _acesso(request, ("gerenciar_cartoes",))
+        if erro is not None:
+            return erro
+        from financeiro.cartao_service import excluir
+
+        cartao, bloqueio = self.object_or_404(pk)
+        if bloqueio is not None:
+            return bloqueio
+        return _tratar_cartao(lambda: (excluir(cartao, request.user.id), Response(status=204))[1])
+
+
+class CartaoSituacaoView(GetObjectMixin, APIView):
+    permission_classes = [IsAuthenticated]
+    not_found_message = "Cartão não encontrado."
+
+    @property
+    def model_class(self):
+        from financeiro.models import Cartao
+        return Cartao
+
+    def post(self, request, pk):
+        _, erro = _acesso(request, ("gerenciar_cartoes",))
+        if erro is not None:
+            return erro
+        from financeiro.cartao_service import apresentar, situacao
+
+        cartao, bloqueio = self.object_or_404(pk)
+        if bloqueio is not None:
+            return bloqueio
+        return _tratar_cartao(lambda: Response(apresentar(situacao(cartao, bool(request.data.get("ativo")), request.user.id), date.today())))

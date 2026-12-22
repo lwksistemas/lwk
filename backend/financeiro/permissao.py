@@ -24,10 +24,19 @@ PERMISSOES = (
     ("anexar_comprovantes", "Anexar comprovantes"),
     ("gerenciar_usuarios", "Gerenciar usuários"),
     ("acessar_configuracoes", "Acessar configurações"),
+    ("ver_cartoes", "Visualizar cartões"),
+    ("ver_limites", "Visualizar limites"),
+    ("gerenciar_cartoes", "Cadastrar e editar cartões"),
+    ("registrar_compras", "Registrar compras"),
+    ("editar_compras", "Editar compras"),
+    ("ver_faturas", "Visualizar faturas"),
+    ("fechar_faturas", "Fechar faturas"),
+    ("pagar_faturas", "Confirmar pagamentos de faturas"),
+    ("estornar_cartoes", "Registrar estornos de cartões"),
+    ("ver_historico_cartoes", "Visualizar histórico"),
 )
 
 FUTURAS = (
-    ("cartoes", "Cartões de crédito"),
     ("investimentos", "Investimentos"),
     ("relatorios", "Relatórios"),
 )
@@ -35,24 +44,32 @@ FUTURAS = (
 CODIGOS = CODIGOS_ANTIGOS + tuple(codigo for codigo, _rotulo in PERMISSOES) + tuple(codigo for codigo, _rotulo in FUTURAS)
 
 VER = ("ver_dashboard", "ver_saldos", "ver_lancamentos", "ver_calendario", "ver_comprovantes")
+CARTOES_GESTOR = (
+    "ver_cartoes", "ver_limites", "gerenciar_cartoes", "registrar_compras", "editar_compras",
+    "ver_faturas", "fechar_faturas", "pagar_faturas", "estornar_cartoes", "ver_historico_cartoes",
+)
+CARTOES_OPERADOR = (
+    "ver_cartoes", "ver_limites", "registrar_compras", "editar_compras", "ver_faturas", "ver_historico_cartoes",
+)
+CARTOES_CONSULTA = ("ver_cartoes", "ver_limites", "ver_faturas", "ver_historico_cartoes")
 FINANCEIRO = (
     "ver_dashboard", "ver_saldos", "ver_lancamentos", "cadastrar_receitas", "cadastrar_despesas",
     "editar_lancamentos", "transferir", "confirmar_pagamentos", "confirmar_recebimentos",
     "baixas_parciais", "cancelar", "estornar", "gerenciar_series", "gerenciar_contas",
     "gerenciar_categorias", "ver_calendario", "ver_comprovantes", "anexar_comprovantes",
-)
+) + CARTOES_GESTOR
 OPERADOR = (
     "ver_dashboard", "ver_saldos", "ver_lancamentos", "cadastrar_receitas", "cadastrar_despesas",
     "editar_lancamentos", "confirmar_pagamentos", "confirmar_recebimentos", "baixas_parciais",
     "ver_calendario", "ver_comprovantes", "anexar_comprovantes",
-)
+) + CARTOES_OPERADOR
 ADMIN = FINANCEIRO + ("gerenciar_usuarios", "acessar_configuracoes")
 
 PERFIS = {
     "administrador": ADMIN,
     "gestor": FINANCEIRO,
     "operador": OPERADOR,
-    "consulta": VER,
+    "consulta": VER + CARTOES_CONSULTA,
     "personalizado": (),
 }
 

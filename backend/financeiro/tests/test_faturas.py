@@ -63,6 +63,13 @@ class FaturaCartaoTests(TestCase):
         self.assertEqual(detalhar(janeiro, HOJE)["valor_total"], "200.00")
         self.assertEqual(detalhar(fevereiro, HOJE)["valor_total"], "200.00")
         self.assertEqual(detalhar(janeiro, HOJE)["compras"][0]["parcela"], "1/6")
+        linha = detalhar(janeiro, HOJE)["compras"][0]
+        self.assertEqual(linha["descricao"], "Notebook")
+        self.assertEqual(linha["data_compra"], "2026-12-22")
+        self.assertEqual(linha["cartao"], "Itaú titular")
+        self.assertEqual(linha["valor"], "200.00")
+        self.assertEqual(detalhar(janeiro, HOJE)["valor_pago"], "0.00")
+        self.assertEqual(detalhar(janeiro, HOJE)["saldo_aberto"], "200.00")
 
     def test_fechamento_automatico_e_manual_sao_idempotentes(self):
         criar_compra({
@@ -154,6 +161,12 @@ class FaturaCartaoTests(TestCase):
         self.assertFalse(fechar(vazia, HOJE, self.dono.id, confirmar=True, confirmar_antecipado=True))
         from financeiro.fatura_service import faturas_fluxo
         self.assertEqual(faturas_fluxo(HOJE), [])
+        from financeiro.lancamento_service import listar as listar_lancamentos
+        from financeiro.models import Lancamento
+        pagar = listar_lancamentos(HOJE, {"tipo": "despesa", "sem_cartao": "1", "periodo": "mes_atual"})
+        self.assertEqual(pagar["lancamentos"], [])
+        self.assertEqual(pagar["obrigacoes"]["a_vencer"], "0.00")
+        self.assertEqual(Lancamento.objects.filter(valor=0).count(), 0)
         criar_compra({
             "cartao_id": self.cartao.id, "descricao": "Mercado", "valor_total": "80,00",
             "data_compra": "2026-12-10", "competencia": "12/2026", "primeira_fatura": "01/2027",
@@ -213,6 +226,18 @@ class FaturaCartaoTests(TestCase):
         self.assertEqual(painel["vencimentos"][0]["valor"], "80.00")
         self.assertIn("Itaú", painel["vencimentos"][0]["descricao"])
         self.assertIn("01/2027", painel["vencimentos"][0]["categoria"])
+        from financeiro.cartao_service import listar as listar_cartoes
+        from financeiro.compra_service import listar as listar_compras
+        cartoes = {item["final"]: item for item in listar_cartoes(HOJE, self.loja, True)["cartoes"]}
+        self.assertEqual(cartoes["4582"]["fatura_atual"], "80.00")
+        self.assertEqual(cartoes["0123"]["fatura_atual"], "20.00")
+        self.assertEqual(cartoes["0123"]["limite_utilizado"], "20.00")
+        self.assertEqual(cartoes["4582"]["limite_utilizado"], "80.00")
+        self.assertEqual(cartoes["0123"]["principal_nome"], "Itaú titular")
+        proprias = listar_compras(virtual.id)["compras"]
+        grupo = [item for item in listar_compras()["compras"] if item["cartao_id"] in {self.cartao.id, virtual.id}]
+        self.assertEqual([item["descricao"] for item in proprias], ["Virtual"])
+        self.assertEqual({item["descricao"] for item in grupo}, {"Principal", "Virtual"})
 
     def test_fechamento_automatico_registra_recupera_e_nao_duplica(self):
         from financeiro.fatura_service import fechar_loja, fechar_vencidas
@@ -236,3 +261,87 @@ class FaturaCartaoTests(TestCase):
         self.assertEqual(GeracaoFechamento.objects.filter(situacao="ok").count(), 1)
         self.assertEqual(fechar_loja(date(2026, 12, 27))["fechadas"], 0)
         self.assertEqual(GeracaoFechamento.objects.filter(situacao="ok").count(), 2)
+
+    def test_fechamento_automatico_de_fatura_zerada_nao_cria_obrigacao(self):
+        from financeiro.fatura_service import faturas_fluxo, garantir_fatura_atual
+        from financeiro.lancamento_service import listar as listar_lancamentos
+        from financeiro.models import Lancamento
+
+        vazia = garantir_fatura_atual(self.cartao, HOJE)
+        self.assertEqual(fechar_vencidas(date(2026, 12, 26)), 1)
+        vazia.refresh_from_db()
+        self.assertEqual(vazia.situacao, FaturaCartao.FECHADA)
+        self.assertEqual(faturas_fluxo(date(2026, 12, 26)), [])
+        pagar = listar_lancamentos(date(2026, 12, 26), {"tipo": "despesa", "sem_cartao": "1", "periodo": "todos"})
+        self.assertEqual(pagar["lancamentos"], [])
+        self.assertEqual(Lancamento.objects.count(), 0)
+
+    def test_limite_utilizado_separa_fatura_atual_e_parcelas_futuras(self):
+        from financeiro.cartao_service import listar as listar_cartoes
+
+        criar_compra({
+            "cartao_id": self.cartao.id, "descricao": "Notebook", "valor_total": "1200,00",
+            "tipo_compra": "parcelada", "parcelas": 6, "data_compra": "2026-12-22",
+            "competencia": "12/2026", "primeira_fatura": "01/2027", "chave_idempotencia": "comp-1200",
+        }, HOJE, self.dono.id)
+        cartao = listar_cartoes(HOJE, self.loja, True)["cartoes"][0]
+        self.assertEqual(cartao["limite_utilizado"], "1200.00")
+        self.assertEqual(cartao["fatura_atual"], "200.00")
+        self.assertEqual(cartao["limite_composicao"]["fatura_atual"], "200.00")
+        self.assertEqual(cartao["limite_composicao"]["parcelas_futuras"], "1000.00")
+        self.assertEqual(cartao["limite_composicao"]["faturas_anteriores"], "0.00")
+
+    def test_composicao_separa_fatura_atual_de_faturas_anteriores(self):
+        from financeiro.cartao_service import listar as listar_cartoes
+
+        criar_compra({
+            "cartao_id": self.cartao.id, "descricao": "Anterior", "valor_total": "1120,00",
+            "data_compra": "2026-11-10", "competencia": "11/2026", "primeira_fatura": "12/2026",
+            "chave_idempotencia": "ant-1120",
+        }, HOJE, self.dono.id)
+        criar_compra({
+            "cartao_id": self.cartao.id, "descricao": "Atual", "valor_total": "80,00",
+            "data_compra": "2026-12-10", "competencia": "12/2026", "primeira_fatura": "01/2027",
+            "chave_idempotencia": "atu-80",
+        }, HOJE, self.dono.id)
+        cartao = listar_cartoes(HOJE, self.loja, True)["cartoes"][0]
+        self.assertEqual(cartao["limite_utilizado"], "1200.00")
+        self.assertEqual(cartao["fatura_atual"], "80.00")
+        self.assertEqual(cartao["limite_composicao"]["fatura_atual"], "80.00")
+        self.assertEqual(cartao["limite_composicao"]["parcelas_futuras"], "0.00")
+        self.assertEqual(cartao["limite_composicao"]["faturas_anteriores"], "1120.00")
+
+    def test_fatura_aberta_entra_na_previsao_junto_com_aluguel_sem_duplicar_compra(self):
+        from financeiro.fatura_service import faturas_fluxo, fechar
+        from financeiro.lancamento_service import criar as criar_lancamento
+        from financeiro.models import Lancamento
+
+        criar_lancamento({
+            "tipo": "despesa", "descricao": "Aluguel", "valor": "2047,70", "situacao": "previsto",
+            "data_competencia": "2027-01-05", "data_vencimento": "2027-01-10",
+            "conta_id": self.conta.id, "forma": "boleto",
+        }, HOJE, self.dono.id)
+        criar_compra({
+            "cartao_id": self.cartao.id, "descricao": "Farmácia", "valor_total": "80,00",
+            "data_compra": "2026-12-10", "competencia": "12/2026", "primeira_fatura": "01/2027",
+            "chave_idempotencia": "prev-80",
+        }, HOJE, self.dono.id)
+        fluxo = faturas_fluxo(HOJE)
+        painel = montar_painel(HOJE, "mes_atual", _lancamentos_painel(), [{
+            "id": self.conta.id, "nome": "Conta corrente", "tipo": "corrente",
+            "saldo_inicial": "1000.00", "data_saldo": HOJE, "ativa": True, "considerar_disponivel": True,
+        }], faturas=fluxo)
+        self.assertEqual(painel["aberto"]["pagar"], "2047.70")
+        self.assertEqual(painel["aberto"]["cartao"], "80.00")
+        self.assertEqual(painel["fluxo"]["pagamentos"], "2127.70")
+        self.assertEqual(painel["saldo"], "1000.00")
+        fatura = FaturaCartao.objects.get(competencia=date(2027, 1, 1))
+        fechar(fatura, HOJE, self.dono.id, confirmar=True, confirmar_antecipado=True)
+        depois = montar_painel(HOJE, "mes_atual", _lancamentos_painel(), [{
+            "id": self.conta.id, "nome": "Conta corrente", "tipo": "corrente",
+            "saldo_inicial": "1000.00", "data_saldo": HOJE, "ativa": True, "considerar_disponivel": True,
+        }], faturas=faturas_fluxo(HOJE))
+        self.assertEqual(depois["aberto"]["cartao"], "80.00")
+        self.assertEqual(depois["fluxo"]["pagamentos"], "2127.70")
+        self.assertEqual(Lancamento.objects.filter(forma="cartao_credito").count(), 1)
+        self.assertEqual(depois["saldo"], "1000.00")

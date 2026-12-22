@@ -47,6 +47,8 @@ export type CartaoFinanceiro = {
   tipo: TipoCartao | string;
   tipo_rotulo: string;
   principal_id: number | null;
+  principal_nome?: string;
+  principal_final?: string;
   limite_modo: ModoLimite | string;
   limite_modo_rotulo?: string;
   limite_rotulo?: string;
@@ -59,7 +61,16 @@ export type CartaoFinanceiro = {
   sublimite_disponivel?: string;
   limite_compartilhado?: string;
   limite_utilizado?: string;
+  limite_utilizado_grupo?: string;
   limite_disponivel?: string;
+  limite_disponivel_grupo?: string;
+  limite_composicao?: {
+    fatura_atual: string;
+    parcelas_futuras: string;
+    faturas_anteriores: string;
+    saldo_inicial: string;
+    base: string;
+  };
   utilizacao?: string;
   faturamento_proprio?: boolean;
   dia_fechamento: number;
@@ -74,6 +85,7 @@ export type CartaoFinanceiro = {
   fatura_rotulo?: string;
   fatura_situacao: string;
   fatura_competencia: string;
+  fatura_id?: number;
   fechamento: string;
   vencimento: string;
   melhor_dia: string;

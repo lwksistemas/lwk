@@ -528,6 +528,25 @@ class LancamentoRegrasTests(TestCase):
         depois = listar(HOJE, {"tipo": "receita", "periodo": "mes_atual"})
         self.assertEqual(depois["obrigacoes"]["realizado_periodo"], "0.00")
 
+    def test_indicador_a_vencer_lista_obrigacoes_fora_do_mes(self):
+        criar({
+            "tipo": "despesa", "descricao": "Aluguel janeiro", "valor": "2047,70", "situacao": "previsto",
+            "data_competencia": "2027-01-05", "data_vencimento": "2027-01-10", "conta_id": self.origem.id, "forma": "boleto",
+        }, HOJE, self.user.id)
+        criar({
+            "tipo": "despesa", "descricao": "Mercado pago", "valor": "80,00", "situacao": "pago",
+            "data_competencia": "2026-12-10", "data_vencimento": "2026-12-10", "data_pagamento": "2026-12-10",
+            "conta_id": self.origem.id, "forma": "pix",
+        }, HOJE, self.user.id)
+        mes = listar(HOJE, {"tipo": "despesa", "periodo": "mes_atual", "sem_cartao": "1"})
+        self.assertEqual(mes["obrigacoes"]["a_vencer"], "2047.70")
+        self.assertEqual([item["descricao"] for item in mes["lancamentos"]], ["Mercado pago"])
+        aberto = listar(HOJE, {"tipo": "despesa", "periodo": "mes_atual", "sem_cartao": "1", "obrigacao": "a_vencer"})
+        self.assertEqual([item["descricao"] for item in aberto["lancamentos"]], ["Aluguel janeiro"])
+        self.assertEqual(aberto["obrigacoes"]["a_vencer"], "2047.70")
+        pago = listar(HOJE, {"tipo": "despesa", "periodo": "mes_atual", "sem_cartao": "1", "obrigacao": "realizado"})
+        self.assertEqual([item["descricao"] for item in pago["lancamentos"]], ["Mercado pago"])
+
 
 def totais_partes(contas, lancamentos):
     from financeiro.painel_service import _partes, _referencias

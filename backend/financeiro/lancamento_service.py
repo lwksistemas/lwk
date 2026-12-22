@@ -608,6 +608,8 @@ def _intervalo(hoje: date, codigo: str, inicio: date | None, fim: date | None):
     mapa = {"mes_passado": "mes_anterior", "anual": "ano_atual"}
     if codigo == "hoje":
         return hoje, hoje
+    if codigo == "todos":
+        return date(2000, 1, 1), date(2100, 12, 31)
     ini, fim_p = intervalo_periodo(hoje, mapa.get(codigo, codigo), inicio, fim)
     if codigo == "mes_atual":
         return ini, _fim_mes(hoje)
@@ -715,6 +717,30 @@ def _rotulo_situacao(item: Lancamento, hoje: date | None = None) -> str:
     if item.tipo == Lancamento.TRANSFERENCIA:
         return "Programada"
     return "Previsto"
+
+
+def _obrigacao_pedida(item: Lancamento, hoje: date, pedido: str, ini: date, fim: date) -> bool:
+    if not pedido:
+        return True
+    if item.suspensa or item.status == Lancamento.CANCELADO:
+        return False
+    falta = dinheiro(item.valor) - dinheiro(item.valor_pago)
+    if pedido == "realizado":
+        return _realizado_no_periodo(item, ini, fim) > 0
+    if item.status != Lancamento.PREVISTO or falta <= 0:
+        return False
+    pago = dinheiro(item.valor_pago)
+    if pedido == "parcial":
+        return pago > 0
+    if pago > 0:
+        return False
+    if pedido == "vence_hoje":
+        return item.data_vencimento == hoje
+    if pedido == "vencido":
+        return bool(item.data_vencimento and item.data_vencimento < hoje)
+    if pedido == "a_vencer":
+        return bool(item.data_vencimento and item.data_vencimento > hoje)
+    return False
 
 
 def _situacao_pedida(rotulo: str, status: str, pedido: str) -> bool:
@@ -956,6 +982,7 @@ def listar(hoje: date, params) -> dict:
     categoria_id = str(params.get("categoria_id") or "")
     sub_id = str(params.get("subcategoria_id") or "")
     situacao = str(params.get("situacao") or "")
+    obrigacao = str(params.get("obrigacao") or "").strip()
     origem = str(params.get("origem") or "")
     sem_cartao = str(params.get("sem_cartao") or "").lower() in {"1", "true", "sim", "on"}
     exibir_cancelados = str(params.get("exibir_cancelados") or "").lower() in {"1", "true", "sim", "on"}
@@ -964,7 +991,13 @@ def listar(hoje: date, params) -> dict:
     for item in consulta:
         if sem_cartao and item.forma == "cartao_credito":
             continue
-        if not _no_periodo(_dia_lista(item, tipo_data), ini, fim_p):
+        if obrigacao in {"a_vencer", "vence_hoje", "vencido", "parcial"}:
+            if not _obrigacao_pedida(item, hoje, obrigacao, ini, fim_p):
+                continue
+        elif obrigacao == "realizado":
+            if not _obrigacao_pedida(item, hoje, obrigacao, ini, fim_p):
+                continue
+        elif not _no_periodo(_dia_lista(item, tipo_data), ini, fim_p):
             continue
         if item.suspensa:
             continue

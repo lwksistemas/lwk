@@ -213,6 +213,24 @@ class CompraCartaoTests(TestCase):
         resumo = listar_cartoes(HOJE, self.loja, True)
         self.assertEqual(resumo["indicadores"]["limite_utilizado"], "0.00")
 
+    def test_vinculado_individual_respeita_limite_do_grupo(self):
+        from financeiro.compra_service import limites_projetados
+
+        virtual = criar_cartao({
+            **cartao_base(), "nome": "Itaú virtual", "final": "0123", "tipo": "virtual",
+            "principal_id": self.cartao.id, "limite_modo": "individual", "limite": "1000,00",
+        }, HOJE, self.dono.id)
+        self.compra(valor_total="9500,00", chave="grupo-cheio")
+        projetado = limites_projetados(virtual, Decimal("600.00"))
+        self.assertEqual(projetado["limite_disponivel_grupo"], "500.00")
+        self.assertEqual(projetado["limite_disponivel"], "500.00")
+        self.assertEqual(projetado["limite_apos"], "-100.00")
+        resumo = listar_cartoes(HOJE, self.loja, True)
+        linha = next(item for item in resumo["cartoes"] if item["id"] == virtual.id)
+        self.assertEqual(linha["limite_utilizado"], "0.00")
+        self.assertEqual(linha["limite_disponivel"], "500.00")
+        self.assertEqual(linha["principal_nome"], "Itaú titular")
+
     def test_idempotencia_e_identificacao_externa(self):
         primeira, _ = self.compra(chave="mesma")
         segunda, repetida = self.compra(chave="mesma")

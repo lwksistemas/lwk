@@ -152,6 +152,7 @@ export function LancamentosFinanceiros({ perfil, demonstracao, onAtualizado, rec
   const [categoriaId, setCategoriaId] = useState("");
   const [subcategoriaId, setSubcategoriaId] = useState("");
   const [situacao, setSituacao] = useState("");
+  const [obrigacao, setObrigacao] = useState("");
   const [exibirCancelados, setExibirCancelados] = useState(false);
   const [origem, setOrigem] = useState("todos");
   const [visao, setVisao] = useState<"lista" | "calendario">("lista");
@@ -186,7 +187,7 @@ export function LancamentosFinanceiros({ perfil, demonstracao, onAtualizado, rec
   function carregar() {
     if (demonstracao) return Promise.resolve(true);
     return apiClient.get<Resumo>("/financeiro/lancamentos/", {
-      params: { periodo, inicio, fim, busca, tipo_data: tipoData, tipo: recorte === "pagar" ? "despesa" : recorte === "receber" ? "receita" : tipo, origem, conta_id: contaId, categoria_id: categoriaId, subcategoria_id: subcategoriaId, situacao, exibir_cancelados: exibirCancelados ? "1" : "", sem_cartao: recorte === "pagar" ? "1" : "" },
+      params: { periodo, inicio, fim, busca, tipo_data: tipoData, tipo: recorte === "pagar" ? "despesa" : recorte === "receber" ? "receita" : tipo, origem, conta_id: contaId, categoria_id: categoriaId, subcategoria_id: subcategoriaId, situacao, obrigacao, exibir_cancelados: exibirCancelados ? "1" : "", sem_cartao: recorte === "pagar" ? "1" : "" },
     }).then((resposta) => {
       setResumo(resposta.data);
       return true;
@@ -196,7 +197,7 @@ export function LancamentosFinanceiros({ perfil, demonstracao, onAtualizado, rec
     });
   }
 
-  useEffect(() => { carregar(); }, [periodo, inicio, fim, busca, tipoData, tipo, origem, contaId, categoriaId, subcategoriaId, situacao, exibirCancelados, demonstracao, recorte]);
+  useEffect(() => { carregar(); }, [periodo, inicio, fim, busca, tipoData, tipo, origem, contaId, categoriaId, subcategoriaId, situacao, obrigacao, exibirCancelados, demonstracao, recorte]);
   useEffect(() => {
     if (demonstracao) return;
     apiClient.get<{ permissoes?: Record<string, boolean> }>("/financeiro/eu/").then((resposta) => {
@@ -387,7 +388,7 @@ export function LancamentosFinanceiros({ perfil, demonstracao, onAtualizado, rec
 
   return (
     <div className="min-w-0 space-y-4" onClick={() => setMenu(null)}>
-      <section className="sm:relative sm:overflow-hidden sm:rounded-3xl sm:bg-[#0B3A4A] sm:text-white sm:shadow-sm">
+      <section className="sm:relative sm:min-h-[7.5rem] sm:overflow-hidden sm:rounded-3xl sm:bg-[#0B3A4A] sm:text-white sm:shadow-sm">
         <div className="absolute inset-y-0 right-0 hidden w-[46%] sm:block" aria-hidden>
           <img src="/financeiro/banner.jpg" alt="" className="h-full w-full object-cover object-right" />
           <div className="absolute inset-0 bg-gradient-to-r from-[#0B3A4A] via-[#0B3A4A]/50 to-transparent" />
@@ -423,16 +424,35 @@ export function LancamentosFinanceiros({ perfil, demonstracao, onAtualizado, rec
             ["Vencido", resumo.obrigacoes.vencido, "Em aberto", resumo.obrigacoes.base_aberto],
             ["Parcial", resumo.obrigacoes.parcial, "Em aberto", "Saldo ainda em aberto, sem o recorte do período."],
             [recorte === "pagar" ? "Pago no período" : "Recebido no período", resumo.obrigacoes.realizado_periodo, "No período", resumo.obrigacoes.base_realizado],
-          ].map(([titulo, valor, curto, base]) => (
-            <article key={titulo} className="rounded-2xl border border-slate-200 bg-white p-3">
+          ].map(([titulo, valor, curto, base], indice) => {
+            const codigo = ["a_vencer", "vence_hoje", "vencido", "parcial", "realizado"][indice];
+            const ativo = obrigacao === codigo;
+            return (
+            <button
+              key={titulo}
+              type="button"
+              onClick={() => {
+                if (obrigacao === codigo) {
+                  setObrigacao("");
+                  setPeriodo("mes_atual");
+                  setTipoData("movimento");
+                  return;
+                }
+                setObrigacao(codigo);
+                if (codigo === "realizado") setTipoData("realizacao");
+                else setTipoData("vencimento");
+              }}
+              className={`rounded-2xl border bg-white p-3 text-left ${ativo ? "border-emerald-500 ring-1 ring-emerald-500" : "border-slate-200"}`}
+            >
               <p className="flex items-center gap-1 text-xs font-semibold text-slate-500">
                 {titulo}
                 <span title={base} aria-label={base} className="inline-flex text-slate-400"><Info className="h-3.5 w-3.5" /></span>
               </p>
               <p className="text-lg font-bold">{dinheiro(valor)}</p>
-              <p className="text-[10px] text-slate-400">{curto}</p>
-            </article>
-          ))}
+              <p className="text-[10px] text-slate-400">{ativo ? "Filtro ativo" : curto}</p>
+            </button>
+            );
+          })}
         </section>
       )}
       <section className="rounded-3xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
@@ -469,8 +489,11 @@ export function LancamentosFinanceiros({ perfil, demonstracao, onAtualizado, rec
             </label>
           </div>
         )}
-        {(adicionais > 0 || busca || periodo !== "mes_atual") && (
-          <button type="button" className="mt-2 text-sm font-semibold text-emerald-700" onClick={() => { setBusca(""); setPeriodo("mes_atual"); setInicio(""); setFim(""); setTipoData("movimento"); setTipo(recorte === "pagar" ? "despesa" : recorte === "receber" ? "receita" : ""); setOrigem("todos"); setContaId(""); setCategoriaId(""); setSubcategoriaId(""); setSituacao(""); setExibirCancelados(false); }}>Limpar filtros</button>
+        {obrigacao ? (
+          <p className="mt-2 text-sm text-slate-600">Filtro ativo: {rotuloObrigacao(obrigacao, recorte)}{obrigacao === "realizado" ? " · período selecionado" : " · obrigações em aberto, fora do recorte do mês"}</p>
+        ) : null}
+        {(adicionais > 0 || busca || periodo !== "mes_atual" || obrigacao) && (
+          <button type="button" className="mt-2 text-sm font-semibold text-emerald-700" onClick={() => { setBusca(""); setPeriodo("mes_atual"); setInicio(""); setFim(""); setTipoData("movimento"); setTipo(recorte === "pagar" ? "despesa" : recorte === "receber" ? "receita" : ""); setOrigem("todos"); setContaId(""); setCategoriaId(""); setSubcategoriaId(""); setSituacao(""); setObrigacao(""); setExibirCancelados(false); }}>Limpar filtros</button>
         )}
         {visao === "calendario" ? <CalendarioFinanceiro referencia={resumo.periodo.inicio} itens={resumo.lancamentos} onAbrir={(id) => void abrirDetalhe(id)} /> : null}
         {visao === "lista" && <div className="mt-4 hidden md:block">
@@ -508,7 +531,7 @@ export function LancamentosFinanceiros({ perfil, demonstracao, onAtualizado, rec
             </article>
           ))}
         </div>}
-        {resumo.lancamentos.length === 0 && <p className="py-10 text-center text-sm text-slate-500">{exibirCancelados ? "Nenhum lançamento neste período." : "Nenhum lançamento em aberto neste período. Os cancelados ficam ocultos."}</p>}
+        {resumo.lancamentos.length === 0 && <p className="py-10 text-center text-sm text-slate-500">{mensagemListaVazia(obrigacao, recorte, exibirCancelados)}</p>}
       </section>
 
       {compraCartao && (
@@ -785,6 +808,24 @@ function opcoesSituacao(tipo: string): OpcaoSeletor[] {
       ? { valor: "recebido", rotulo: "Recebido", icone: ponto("#059669") }
       : { valor: "pago", rotulo: "Pago", icone: ponto("#059669") },
   ];
+}
+
+function rotuloObrigacao(codigo: string, recorte?: "pagar" | "receber"): string {
+  if (codigo === "a_vencer") return "A vencer";
+  if (codigo === "vence_hoje") return "Vence hoje";
+  if (codigo === "vencido") return "Vencido";
+  if (codigo === "parcial") return "Parcial";
+  if (codigo === "realizado") return recorte === "receber" ? "Recebido no período" : "Pago no período";
+  return codigo;
+}
+
+function mensagemListaVazia(obrigacao: string, recorte: "pagar" | "receber" | undefined, exibirCancelados: boolean): string {
+  if (obrigacao === "a_vencer") return recorte === "receber" ? "Nenhuma conta a vencer." : "Nenhuma conta a vencer.";
+  if (obrigacao === "vence_hoje") return "Nenhuma conta vence hoje.";
+  if (obrigacao === "vencido") return "Nenhuma conta vencida.";
+  if (obrigacao === "parcial") return "Nenhuma conta parcial.";
+  if (obrigacao === "realizado") return recorte === "receber" ? "Nenhum recebimento neste período." : "Nenhum pagamento neste período.";
+  return exibirCancelados ? "Nenhum lançamento neste período." : "Nenhum lançamento em aberto neste período. Os cancelados ficam ocultos.";
 }
 
 function opcoesSituacaoFiltro(): OpcaoSeletor[] {

@@ -165,7 +165,7 @@ export function ContasFinanceiras({ perfil, demonstracao }: { perfil: string; de
 
   return (
     <div className="min-w-0 space-y-4" onClick={() => setMenu(null)}>
-      <section className="sm:relative sm:overflow-hidden sm:rounded-3xl sm:bg-[#0B3A4A] sm:text-white sm:shadow-sm">
+      <section className="sm:relative sm:min-h-[7.5rem] sm:overflow-hidden sm:rounded-3xl sm:bg-[#0B3A4A] sm:text-white sm:shadow-sm">
         <div className="absolute inset-y-0 right-0 hidden w-[46%] sm:block" aria-hidden>
           <img src="/financeiro/banner.jpg" alt="" className="h-full w-full object-cover object-right" />
           <div className="absolute inset-0 bg-gradient-to-r from-[#0B3A4A] via-[#0B3A4A]/50 to-transparent" />

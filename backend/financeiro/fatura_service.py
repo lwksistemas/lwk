@@ -236,6 +236,8 @@ def apresentar(fatura: FaturaCartao, hoje: date, ver_limites: bool = True) -> di
         "bandeira": cartao.bandeira,
         "bandeira_rotulo": BANDEIRAS.get(cartao.bandeira, cartao.bandeira),
         "final": cartao.final,
+        "tipo": cartao.tipo,
+        "tipo_rotulo": TIPOS.get(cartao.tipo, cartao.tipo),
         "titular": cartao.titular,
         "titular_usuario_id": cartao.titular_usuario_id,
         "competencia": f"{fatura.competencia.month:02d}/{fatura.competencia.year}",

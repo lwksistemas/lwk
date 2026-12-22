@@ -116,7 +116,7 @@ export function DashboardFinanceiro({ slug, painel, periodo, onPeriodo, vazio, p
 
   return (
     <div className="min-w-0 space-y-4 pb-24 lg:pb-0">
-      <section className="relative overflow-hidden rounded-3xl bg-[#0B3A4A] text-white shadow-sm">
+      <section className="relative min-h-[7.5rem] overflow-hidden rounded-3xl bg-[#0B3A4A] text-white shadow-sm">
         <div className="absolute inset-y-0 right-0 hidden w-[48%] sm:block" aria-hidden>
           <img src="/financeiro/banner.jpg" alt="" className="h-full w-full object-cover object-right" />
           <div className="absolute inset-0 bg-gradient-to-r from-[#0B3A4A] via-[#0B3A4A]/55 to-transparent" />

@@ -5,6 +5,7 @@ export const PERIODOS_LANCAMENTO = [
   ["trimestre", "Trimestre"],
   ["semestre", "Semestre"],
   ["anual", "Anual"],
+  ["todos", "Todos os períodos"],
   ["personalizado", "Personalizado"],
 ] as const;
 

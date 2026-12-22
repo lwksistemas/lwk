@@ -140,12 +140,25 @@ def sugerir(cartao: Cartao, data_compra: date) -> dict:
     }
 
 
-def _utilizado_grupo(cartao: Cartao) -> Decimal:
-    grupo = _grupo(cartao)
+def _cartao_grupo(cartao: Cartao) -> Cartao:
+    if not cartao.principal_id:
+        return cartao
+    try:
+        return cartao.principal or cartao
+    except Cartao.DoesNotExist:
+        return cartao
+
+
+def _ids_grupo(cartao: Cartao) -> list[int]:
+    grupo = _cartao_grupo(cartao)
     ids = [grupo.id]
-    ids.extend(grupo.vinculados.filter(limite_modo=Cartao.COMPARTILHADO).values_list("id", flat=True))
+    ids.extend(grupo.vinculados.values_list("id", flat=True))
+    return ids
+
+
+def _utilizado_grupo(cartao: Cartao) -> Decimal:
     total = Decimal("0.00")
-    for compra in CompraCartao.objects.filter(cartao_id__in=ids, realizada=True):
+    for compra in CompraCartao.objects.filter(cartao_id__in=_ids_grupo(cartao), realizada=True):
         total += dinheiro(compra.valor_total)
     return total
 
@@ -158,42 +171,69 @@ def _utilizado_cartao(cartao: Cartao) -> Decimal:
 
 
 def limites_projetados(cartao: Cartao, valor: Decimal) -> dict:
-    grupo = _grupo(cartao)
-    if cartao.limite_modo == Cartao.COMPARTILHADO and cartao.principal_id:
+    grupo = _cartao_grupo(cartao)
+    usado_grupo = _utilizado_grupo(cartao)
+    usado_cartao = _utilizado_cartao(cartao)
+    if cartao.principal_id:
         limite_grupo = dinheiro(grupo.limite)
-        usado_grupo = _utilizado_grupo(cartao)
         disponivel_grupo = limite_grupo - usado_grupo
+        teto_proprio = None
         if cartao.sublimite is not None:
-            sublimite = dinheiro(cartao.sublimite)
-            usado_cartao = _utilizado_cartao(cartao)
-            disponivel_sub = sublimite - usado_cartao
-            disponivel = min(disponivel_grupo, disponivel_sub)
-            return {
-                "limite_total": f"{limite_grupo:f}",
-                "limite_utilizado": f"{usado_grupo:f}",
-                "limite_disponivel": f"{disponivel_grupo:f}",
-                "limite_apos": f"{(disponivel - valor):f}",
-                "sublimite": True,
-                "sublimite_total": f"{sublimite:f}",
-                "sublimite_utilizado": f"{usado_cartao:f}",
-                "sublimite_disponivel": f"{disponivel_sub:f}",
-            }
-        return {
+            teto_proprio = dinheiro(cartao.sublimite)
+        elif cartao.limite_modo == Cartao.INDIVIDUAL:
+            teto_proprio = dinheiro(cartao.limite)
+        disponivel_proprio = None if teto_proprio is None else teto_proprio - usado_cartao
+        disponivel = disponivel_grupo if disponivel_proprio is None else min(disponivel_grupo, disponivel_proprio)
+        corpo = {
             "limite_total": f"{limite_grupo:f}",
-            "limite_utilizado": f"{usado_grupo:f}",
-            "limite_disponivel": f"{disponivel_grupo:f}",
-            "limite_apos": f"{(disponivel_grupo - valor):f}",
-            "sublimite": False,
+            "limite_utilizado": f"{usado_cartao:f}",
+            "limite_utilizado_grupo": f"{usado_grupo:f}",
+            "limite_disponivel": f"{disponivel:f}",
+            "limite_disponivel_grupo": f"{disponivel_grupo:f}",
+            "limite_apos": f"{(disponivel - valor):f}",
+            "sublimite": teto_proprio is not None,
         }
+        if teto_proprio is not None:
+            corpo.update({
+                "sublimite_total": f"{teto_proprio:f}",
+                "sublimite_utilizado": f"{usado_cartao:f}",
+                "sublimite_disponivel": f"{disponivel_proprio:f}",
+            })
+        return corpo
     limite = dinheiro(cartao.limite)
-    usado = _utilizado_cartao(cartao)
-    disponivel = limite - usado
+    disponivel = limite - usado_grupo
     return {
         "limite_total": f"{limite:f}",
-        "limite_utilizado": f"{usado:f}",
+        "limite_utilizado": f"{usado_grupo:f}",
         "limite_disponivel": f"{disponivel:f}",
         "limite_apos": f"{(disponivel - valor):f}",
         "sublimite": False,
+    }
+
+
+def composicao_utilizado(cartao: Cartao, hoje: date) -> dict:
+    from financeiro.cartao_service import ciclo_aberto
+
+    ids = [cartao.id] if cartao.principal_id else _ids_grupo(cartao)
+    cobranca = _cartao_cobranca(cartao)
+    ciclo = ciclo_aberto(hoje, cobranca.dia_fechamento, cobranca.dia_vencimento)
+    atual = date(ciclo["vencimento"].year, ciclo["vencimento"].month, 1)
+    fatura_atual = futuras = anteriores = Decimal("0.00")
+    parcelas = ParcelaCompra.objects.filter(compra__cartao_id__in=ids, compra__realizada=True).select_related("fatura")
+    for parcela in parcelas:
+        valor = dinheiro(parcela.valor)
+        if parcela.fatura.competencia == atual:
+            fatura_atual += valor
+        elif parcela.fatura.competencia > atual:
+            futuras += valor
+        else:
+            anteriores += valor
+    return {
+        "fatura_atual": f"{fatura_atual:f}",
+        "parcelas_futuras": f"{futuras:f}",
+        "faturas_anteriores": f"{anteriores:f}",
+        "saldo_inicial": "0.00",
+        "base": "O limite utilizado soma as compras realizadas. A fatura atual é só a parcela deste ciclo; o restante fica em parcelas futuras ou faturas anteriores.",
     }
 
 
@@ -354,6 +394,7 @@ def apresentar(compra: CompraCartao) -> dict:
     return {
         "id": compra.id,
         "cartao_id": compra.cartao_id,
+        "principal_id": compra.cartao.principal_id,
         "cartao": compra.cartao.nome,
         "cartao_final": compra.cartao.final,
         "instituicao": compra.cartao.instituicao,

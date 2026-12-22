@@ -43,6 +43,7 @@ export type LimitesCompra = {
 export type CompraCartao = {
   id: number;
   cartao_id: number;
+  principal_id?: number | null;
   cartao: string;
   cartao_final: string;
   instituicao: string;

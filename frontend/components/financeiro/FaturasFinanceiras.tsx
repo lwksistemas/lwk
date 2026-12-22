@@ -20,6 +20,7 @@ type Fatura = {
   bandeira: string;
   bandeira_rotulo?: string;
   final: string;
+  tipo_rotulo?: string;
   titular: string;
   competencia: string;
   fechamento: string;
@@ -132,6 +133,12 @@ export function FaturasFinanceiras({ demonstracao }: { demonstracao: boolean }) 
     apiClient.get<{ permissoes?: Record<string, boolean> }>("/financeiro/eu/").then((resposta) => setEu(resposta.data.permissoes || {})).catch(() => setEu({}));
   }, [demonstracao]);
 
+  useEffect(() => {
+    const id = Number(consulta.get("fatura") || 0);
+    if (!id || demonstracao) return;
+    void apiClient.get<Fatura>(`/financeiro/faturas/${id}/`).then((resposta) => setDetalhe(resposta.data)).catch(() => setErro("Não foi possível abrir a fatura."));
+  }, [consulta, demonstracao]);
+
   const grupos = useMemo(() => FAIXAS.map(([id, rotulo]) => ({
     id,
     rotulo,
@@ -174,8 +181,8 @@ export function FaturasFinanceiras({ demonstracao }: { demonstracao: boolean }) 
 
   return (
     <section className="space-y-4 pb-24 lg:pb-0">
-      <section className="relative overflow-hidden rounded-3xl bg-[#0B1F3A] px-5 py-5 text-white">
-        <h1 className="text-2xl font-bold">Faturas e limites</h1>
+      <section className="relative min-h-[7.5rem] overflow-hidden rounded-3xl bg-[#0B1F3A] px-5 py-5 text-white">
+        <h1 className="text-2xl font-bold sm:text-3xl">Faturas e limites</h1>
         <p className="mt-1 max-w-xl text-sm text-slate-200">Acompanhe faturas, vencimentos e o limite de cada cartão.</p>
         <div className="pointer-events-none absolute -right-4 top-3 hidden h-24 w-40 rotate-12 rounded-2xl bg-gradient-to-br from-sky-400/40 to-indigo-500/20 sm:block" aria-hidden />
       </section>
@@ -245,7 +252,7 @@ export function FaturasFinanceiras({ demonstracao }: { demonstracao: boolean }) 
             <MarcaInstituicao codigo={detalhe.instituicao_codigo} nome={detalhe.instituicao} />
             <div>
               <p className="font-semibold">{detalhe.cartao} · {detalhe.final}</p>
-              <p className="text-sm text-slate-500">{detalhe.bandeira_rotulo || detalhe.bandeira} · {detalhe.titular}{detalhe.obrigacao_rotulo ? ` · ${detalhe.obrigacao_rotulo}` : ""}</p>
+              <p className="text-sm text-slate-500">{detalhe.instituicao} · {detalhe.bandeira_rotulo || detalhe.bandeira} · {detalhe.titular}{detalhe.tipo_rotulo ? ` · ${detalhe.tipo_rotulo}` : ""}{detalhe.obrigacao_rotulo ? ` · ${detalhe.obrigacao_rotulo}` : ""}</p>
             </div>
             <span className={`ml-auto rounded-full px-2.5 py-1 text-xs font-semibold ${CORES[detalhe.situacao] || ""}`}>{detalhe.situacao_rotulo}</span>
           </div>
@@ -258,16 +265,27 @@ export function FaturasFinanceiras({ demonstracao }: { demonstracao: boolean }) 
             <div><dt className="text-xs text-slate-500">Saldo em aberto</dt><dd>{dinheiro(detalhe.saldo_aberto)}</dd></div>
           </dl>
           <div className="mt-4 space-y-2">
-            {(detalhe.compras || []).map((compra) => (
+            {(detalhe.compras || []).length === 0 ? (
+              <p className="rounded-xl bg-slate-50 px-3 py-4 text-center text-sm text-slate-500">Nenhuma compra nesta fatura.</p>
+            ) : (detalhe.compras || []).map((compra) => (
               <article key={compra.parcela_id} className="rounded-xl border border-slate-100 p-3 text-sm">
                 <div className="flex justify-between gap-2">
                   <p className="font-semibold">{compra.descricao}</p>
                   <p className="font-semibold">{dinheiro(compra.valor)}</p>
                 </div>
-                <p className="text-xs text-slate-500">Origem: {compra.cartao} · {compra.cartao_tipo_rotulo || compra.cartao_tipo} · {compra.cartao_final} · {compra.titular}</p>
-                <p className="text-xs text-slate-500">{dataBr(compra.data_compra)} · {compra.categoria || "Sem categoria"}{compra.subcategoria ? ` · ${compra.subcategoria}` : ""} · Parcela {compra.parcela}</p>
+                <dl className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1 text-xs text-slate-600">
+                  <div><dt className="text-slate-500">Data</dt><dd>{dataBr(compra.data_compra)}</dd></div>
+                  <div><dt className="text-slate-500">Parcela</dt><dd>{compra.parcela}</dd></div>
+                  <div><dt className="text-slate-500">Categoria</dt><dd>{compra.categoria || "Sem categoria"}{compra.subcategoria ? ` · ${compra.subcategoria}` : ""}</dd></div>
+                  <div><dt className="text-slate-500">Cartão utilizado</dt><dd>{compra.cartao} · {compra.cartao_tipo_rotulo || compra.cartao_tipo} · {compra.cartao_final}</dd></div>
+                </dl>
               </article>
             ))}
+            <dl className="grid gap-2 rounded-xl bg-slate-50 p-3 text-sm sm:grid-cols-3">
+              <div><dt className="text-xs text-slate-500">Total</dt><dd className="font-semibold">{dinheiro(detalhe.valor_total)}</dd></div>
+              <div><dt className="text-xs text-slate-500">Valor pago</dt><dd>{dinheiro(detalhe.valor_pago)}</dd></div>
+              <div><dt className="text-xs text-slate-500">Saldo em aberto</dt><dd className="font-semibold">{dinheiro(detalhe.saldo_aberto)}</dd></div>
+            </dl>
           </div>
         </JanelaFinanceira>
       )}

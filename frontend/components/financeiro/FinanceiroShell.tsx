@@ -54,7 +54,7 @@ export function FinanceiroShell({
           </div>
         )}
       </div>
-      <div className="flex-1 space-y-1 overflow-y-auto px-2 pb-4">
+      <div className={`flex-1 space-y-1 px-2 pb-4 ${recolhido ? "overflow-visible" : "overflow-y-auto"}`}>
         {itens.map((item) => {
           const ativo = item.id === secao || item.filhos?.some((filho) => filho.id === secao);
           const Icone = item.icone;
@@ -64,11 +64,14 @@ export function FinanceiroShell({
                 <button
                   type="button"
                   onClick={() => setGrupos((atual) => ({ ...atual, [item.id]: !atual[item.id] }))}
-                  className={`flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm ${ativo ? "bg-white/10" : "hover:bg-white/5"}`}
+                  title={item.rotulo}
+                  aria-label={item.rotulo}
+                  className={`group relative flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm ${ativo ? "bg-white/10" : "hover:bg-white/5"}`}
                 >
                   <Icone className="h-4 w-4 shrink-0 text-emerald-300" />
                   {!recolhido && <span className="flex-1">{item.rotulo}</span>}
                   {!recolhido && <ChevronDown className={`h-4 w-4 transition ${grupos[item.id] ? "rotate-180" : ""}`} />}
+                  {recolhido && <span className="pointer-events-none absolute left-full z-40 ml-2 hidden whitespace-nowrap rounded-lg bg-slate-950 px-2 py-1 text-xs text-white shadow group-hover:block">{item.rotulo}</span>}
                 </button>
                 {grupos[item.id] && !recolhido && (
                   <div className="ml-9 space-y-1 py-1">
@@ -83,14 +86,15 @@ export function FinanceiroShell({
             );
           }
           return (
-            <Link key={item.id} href={item.href} onClick={() => setAberto(false)} title={item.rotulo} className={`flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm ${ativo ? "bg-emerald-500 font-semibold text-white" : "text-slate-100 hover:bg-white/10"}`}>
+            <Link key={item.id} href={item.href} onClick={() => setAberto(false)} title={item.rotulo} aria-label={item.rotulo} className={`group relative flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm ${ativo ? "bg-emerald-500 font-semibold text-white" : "text-slate-100 hover:bg-white/10"}`}>
               <Icone className="h-4 w-4 shrink-0" />
               {!recolhido && <span className="truncate">{item.rotulo}</span>}
+              {recolhido && <span className="pointer-events-none absolute left-full z-40 ml-2 hidden whitespace-nowrap rounded-lg bg-slate-950 px-2 py-1 text-xs text-white shadow group-hover:block">{item.rotulo}</span>}
             </Link>
           );
         })}
       </div>
-      <button type="button" onClick={() => setRecolhido((v) => !v)} className="m-3 hidden items-center gap-2 rounded-xl px-3 py-2 text-xs text-slate-300 hover:bg-white/10 lg:flex">
+      <button type="button" onClick={() => setRecolhido((v) => !v)} title={recolhido ? "Expandir menu" : "Recolher menu"} aria-label={recolhido ? "Expandir menu" : "Recolher menu"} className="m-3 hidden items-center gap-2 rounded-xl px-3 py-2 text-xs text-slate-300 hover:bg-white/10 lg:flex">
         {recolhido ? <PanelLeftOpen className="h-4 w-4" /> : <PanelLeftClose className="h-4 w-4" />}
         {!recolhido && "Recolher menu"}
       </button>

@@ -45,7 +45,7 @@ export async function GET(request: NextRequest) {
         : `LWK Financeiro — ${nomeConta}`
       : nomeCurto;
     const shortName = financeiro
-      ? "Financeiro"
+      ? "LWK Financeiro"
       : nomeCurto.length > 12
         ? `${nomeCurto.slice(0, 11)}…`
         : nomeCurto;

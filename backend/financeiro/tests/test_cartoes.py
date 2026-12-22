@@ -112,7 +112,26 @@ class CartaoCadastroTests(TestCase):
         self.assertEqual(adicional["limite_compartilhado"], "10000.00")
         self.assertEqual(adicional["sublimite"], "3000.00")
         self.assertEqual(adicional["sublimite_disponivel"], "3000.00")
-        self.assertEqual(adicional["limite_disponivel"], "10000.00")
+        self.assertEqual(adicional["limite_disponivel"], "3000.00")
+        self.assertEqual(adicional["limite_disponivel_grupo"], "10000.00")
+        self.assertEqual(adicional["principal_nome"], "Itaú titular")
+        self.assertEqual(adicional["principal_final"], "4582")
+
+    def test_vinculado_individual_nao_duplica_o_limite_consolidado(self):
+        principal = criar(base(limite="20000,00"), HOJE, self.dono.id)
+        criar(base(
+            nome="Itaú virtual", titular="Ana Silva", final="3662",
+            tipo="virtual", principal_id=principal.id, limite_modo="individual", limite="1000,00",
+        ), HOJE, self.dono.id)
+        resumo = listar(HOJE, self.loja, True)
+        self.assertEqual(resumo["indicadores"]["limite_total"], "20000.00")
+        independente = criar(base(
+            nome="Itaú virtual solto", titular="Ana Silva", final="3663",
+            tipo="virtual", limite_modo="individual", limite="1000,00",
+        ), HOJE, self.dono.id)
+        self.assertIsNone(independente.principal_id)
+        depois = listar(HOJE, self.loja, True)
+        self.assertEqual(depois["indicadores"]["limite_total"], "21000.00")
 
     def test_adicional_exige_principal_ativo(self):
         with self.assertRaises(CartaoInvalido) as erro:
@@ -269,8 +288,11 @@ class CartaoCadastroTests(TestCase):
         self.assertEqual(por_nome["Virtual"]["limite_rotulo"], "Limite compartilhado")
         self.assertEqual(por_nome["Virtual"]["fatura_rotulo"], "Compras na fatura atual")
         self.assertEqual(por_nome["Virtual"]["fatura_atual"], "20.00")
+        self.assertEqual(por_nome["Virtual"]["limite_utilizado"], "20.00")
+        self.assertEqual(por_nome["Virtual"]["principal_nome"], "Itaú titular")
         self.assertEqual(por_nome["Virtual"]["sublimite"], "2500.00")
         self.assertEqual(por_nome["Virtual"]["sublimite_disponivel"], "2480.00")
+        self.assertEqual(por_nome["Itaú titular"]["limite_utilizado"], "80.00")
         self.assertEqual(por_nome["Sozinho"]["limite_rotulo"], "Limite individual")
         self.assertEqual(por_nome["Virtual próprio"]["limite_rotulo"], "Limite individual")
         self.assertEqual(resumo["indicadores"]["faturas_aberto"], "80.00")

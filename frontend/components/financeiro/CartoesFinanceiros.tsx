@@ -3,17 +3,21 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import {
   AlertTriangle,
+  Ban,
   CalendarDays,
   CheckCircle2,
   CreditCard,
   FileText,
+  History,
   LayoutGrid,
   LayoutList,
   List,
   Pencil,
   Plus,
+  RotateCcw,
   Search,
   ShoppingCart,
+  Trash2,
   Wallet,
 } from "lucide-react";
 import apiClient from "@/lib/api-client";
@@ -212,7 +216,12 @@ export function CartoesFinanceiros({ slug = "", demonstracao }: { slug?: string;
   const podeGerenciar = eu.gerenciar_cartoes !== false;
   const podeHistorico = eu.ver_historico_cartoes !== false;
   const podeComprar = eu.registrar_compras !== false;
-  const comprasFiltradas = compras.filter((item) => !filtroCompra || String(item.cartao_id) === filtroCompra);
+  const comprasFiltradas = compras.filter((item) => {
+    if (!filtroCompra) return true;
+    if (String(item.cartao_id) === filtroCompra) return true;
+    const cartao = resumo.cartoes.find((atual) => String(atual.id) === filtroCompra);
+    return Boolean(cartao && !cartao.principal_id && cartao.tem_vinculados && String(item.principal_id || "") === filtroCompra);
+  });
   const comprasVisiveis = listaCompras || filtroCompra ? comprasFiltradas : comprasFiltradas.slice(0, 5);
   const vazio = indicador.startsWith("faturas")
     ? "Nenhuma fatura neste indicador."
@@ -291,11 +300,14 @@ export function CartoesFinanceiros({ slug = "", demonstracao }: { slug?: string;
     return (
       <span className={claro ? "[&_button]:text-white [&_button]:hover:bg-white/15" : ""}>
         <MenuFlutuante aberto={menu === cartao.id} onAbrir={() => setMenu(cartao.id)} onFechar={() => setMenu(null)} rotulo={`Ações de ${cartao.nome}`}>
-          {podeGerenciar && <ItemMenu onClick={() => abrirEdicao(cartao)}>Editar cartão</ItemMenu>}
-          {podeHistorico && <ItemMenu onClick={() => void abrirHistorico(cartao)}>Consultar histórico</ItemMenu>}
-          {podeGerenciar && <ItemMenu onClick={() => { setMenu(null); setConfirmar({ cartao, acao: "situacao" }); }}>{cartao.ativo ? "Inativar cartão" : "Reativar cartão"}</ItemMenu>}
+          {podeComprar && cartao.ativo && <ItemMenu icone={<ShoppingCart className="h-4 w-4" />} onClick={() => { setMenu(null); setCompraCartao(String(cartao.id)); }}>Nova compra</ItemMenu>}
+          <ItemMenu icone={<FileText className="h-4 w-4" />} onClick={() => { window.location.href = `/loja/${slug}/financeiro/faturas?cartao=${cartao.id}${cartao.fatura_id ? `&fatura=${cartao.fatura_id}` : ""}`; }}>Visualizar fatura</ItemMenu>
+          <ItemMenu icone={<List className="h-4 w-4" />} onClick={() => { setMenu(null); setFiltroCompra(String(cartao.id)); setListaCompras(true); document.getElementById("compras-cartao")?.scrollIntoView({ behavior: "smooth", block: "start" }); }}>Consultar compras</ItemMenu>
+          {podeGerenciar && <ItemMenu icone={<Pencil className="h-4 w-4" />} onClick={() => abrirEdicao(cartao)}>Editar cartão</ItemMenu>}
+          {podeHistorico && <ItemMenu icone={<History className="h-4 w-4" />} onClick={() => void abrirHistorico(cartao)}>Consultar histórico</ItemMenu>}
+          {podeGerenciar && <ItemMenu icone={cartao.ativo ? <Ban className="h-4 w-4" /> : <RotateCcw className="h-4 w-4" />} onClick={() => { setMenu(null); setConfirmar({ cartao, acao: "situacao" }); }}>{cartao.ativo ? "Inativar cartão" : "Reativar cartão"}</ItemMenu>}
           {podeGerenciar && (
-            <ItemMenu perigo disabled={!cartao.pode_excluir} title={cartao.pode_excluir ? "" : "Cartão com movimentações. Inative para preservar o histórico."} onClick={() => { setMenu(null); setConfirmar({ cartao, acao: "excluir" }); }}>
+            <ItemMenu perigo icone={<Trash2 className="h-4 w-4" />} disabled={!cartao.pode_excluir} title={cartao.pode_excluir ? "" : "Cartão com movimentações. Inative para preservar o histórico."} onClick={() => { setMenu(null); setConfirmar({ cartao, acao: "excluir" }); }}>
               Excluir
             </ItemMenu>
           )}
@@ -318,8 +330,8 @@ export function CartoesFinanceiros({ slug = "", demonstracao }: { slug?: string;
   return (
     <div className="min-w-0 space-y-4 pb-24 lg:pb-0">
       <style>{`.cartoes-col-fixa{position:sticky!important;left:0;z-index:20;background:#fff}.cartoes-col-acoes{position:sticky!important;right:0;z-index:20;background:#fff}`}</style>
-      <section className="relative overflow-hidden rounded-3xl bg-[#0B1F3A] px-5 py-5 text-white">
-        <h1 className="text-2xl font-bold">Cartões de crédito</h1>
+      <section className="relative min-h-[7.5rem] overflow-hidden rounded-3xl bg-[#0B1F3A] px-5 py-5 text-white">
+        <h1 className="text-2xl font-bold sm:text-3xl">Cartões de crédito</h1>
         <p className="mt-1 max-w-xl text-sm text-slate-200">Gerencie seus cartões, limites, compras e faturas.</p>
         <div className="pointer-events-none absolute -right-4 top-3 hidden h-24 w-40 rotate-12 rounded-2xl bg-gradient-to-br from-sky-400/40 to-indigo-500/20 sm:block" aria-hidden />
       </section>
@@ -418,6 +430,7 @@ export function CartoesFinanceiros({ slug = "", demonstracao }: { slug?: string;
                     cor={cartao.cor}
                     acoes={menuAcoes(cartao, true)}
                   />
+                  {cartao.principal_id ? <p className="mt-2 text-xs text-slate-500">Vinculado a {cartao.principal_nome || "cartão principal"}{cartao.principal_final ? ` · ${cartao.principal_final}` : ""}</p> : null}
                   <div className="mt-3 flex items-start justify-between gap-2">
                     <div>
                       <p className="text-xs text-slate-500">{cartao.fatura_rotulo || "Fatura atual"} · {cartao.fatura_competencia}</p>
@@ -435,6 +448,17 @@ export function CartoesFinanceiros({ slug = "", demonstracao }: { slug?: string;
                         <div className="flex items-baseline justify-between gap-3"><p className="text-xs text-slate-500">{cartao.limite_rotulo === "Limite compartilhado" || cartao.limite_rotulo === "Limite do grupo" ? "Limite do grupo" : "Total"}</p><p className="whitespace-nowrap font-semibold">{dinheiro(cartao.limite)}</p></div>
                         <div className="flex items-baseline justify-between gap-3"><p className="text-xs text-slate-500">Utilizado</p><p className="whitespace-nowrap font-semibold">{dinheiro(cartao.limite_utilizado)}</p></div>
                         <div className="flex items-baseline justify-between gap-3"><p className="text-xs text-slate-500">Disponível</p><p className="whitespace-nowrap font-semibold">{dinheiro(cartao.limite_disponivel)}</p></div>
+                        {cartao.principal_id && cartao.limite_disponivel_grupo ? (
+                          <div className="flex items-baseline justify-between gap-3"><p className="text-xs text-slate-500">Disponível do grupo</p><p className="whitespace-nowrap font-semibold">{dinheiro(cartao.limite_disponivel_grupo)}</p></div>
+                        ) : null}
+                        {cartao.limite_composicao ? (
+                          <div className="rounded-xl bg-slate-50 px-3 py-2 text-xs text-slate-600">
+                            <p>Fatura atual {dinheiro(cartao.limite_composicao.fatura_atual)}</p>
+                            <p>Parcelas futuras {dinheiro(cartao.limite_composicao.parcelas_futuras)}</p>
+                            <p>Faturas anteriores {dinheiro(cartao.limite_composicao.faturas_anteriores)}</p>
+                            {Number(cartao.limite_composicao.saldo_inicial || 0) > 0 ? <p>Saldo inicial comprometido {dinheiro(cartao.limite_composicao.saldo_inicial)}</p> : null}
+                          </div>
+                        ) : null}
                         {cartao.sublimite ? (
                           <>
                             <div className="flex items-baseline justify-between gap-3"><p className="text-xs text-slate-500">Sublimite</p><p className="whitespace-nowrap font-semibold">{dinheiro(cartao.sublimite)}</p></div>
@@ -451,8 +475,8 @@ export function CartoesFinanceiros({ slug = "", demonstracao }: { slug?: string;
                   </dl>
                   <div className="mt-4 grid grid-cols-2 gap-2">
                     <button type="button" disabled={!podeComprar || !cartao.ativo} onClick={() => setCompraCartao(String(cartao.id))} className="inline-flex items-center justify-center gap-1 whitespace-nowrap rounded-xl border border-slate-200 px-1.5 py-2 text-[11px] font-semibold text-slate-700 disabled:text-slate-400 sm:text-xs"><ShoppingCart className="h-3.5 w-3.5 shrink-0" />Nova compra</button>
-                    <button type="button" onClick={() => { window.location.href = `/loja/${slug}/financeiro/faturas?cartao=${cartao.id}`; }} className="inline-flex items-center justify-center gap-1 whitespace-nowrap rounded-xl border border-slate-200 px-1.5 py-2 text-[11px] font-semibold text-slate-700 sm:text-xs"><FileText className="h-3.5 w-3.5 shrink-0" />Faturas</button>
-                    <button type="button" onClick={() => { setFiltroCompra(String(cartao.id)); setListaCompras(true); }} className="inline-flex items-center justify-center gap-1 whitespace-nowrap rounded-xl border border-slate-200 px-1.5 py-2 text-[11px] font-semibold text-slate-700 sm:text-xs"><List className="h-3.5 w-3.5 shrink-0" />Compras</button>
+                    <button type="button" onClick={() => { window.location.href = `/loja/${slug}/financeiro/faturas?cartao=${cartao.id}${cartao.fatura_id ? `&fatura=${cartao.fatura_id}` : ""}`; }} className="inline-flex items-center justify-center gap-1 whitespace-nowrap rounded-xl border border-slate-200 px-1.5 py-2 text-[11px] font-semibold text-slate-700 sm:text-xs"><FileText className="h-3.5 w-3.5 shrink-0" />Visualizar fatura</button>
+                    <button type="button" onClick={() => { setFiltroCompra(String(cartao.id)); setListaCompras(true); document.getElementById("compras-cartao")?.scrollIntoView({ behavior: "smooth", block: "start" }); }} className="inline-flex items-center justify-center gap-1 whitespace-nowrap rounded-xl border border-slate-200 px-1.5 py-2 text-[11px] font-semibold text-slate-700 sm:text-xs"><List className="h-3.5 w-3.5 shrink-0" />Consultar compras</button>
                     <button type="button" onClick={() => abrirEdicao(cartao)} className="inline-flex items-center justify-center gap-1 whitespace-nowrap rounded-xl border border-slate-200 px-1.5 py-2 text-[11px] font-semibold text-slate-700 sm:text-xs"><Pencil className="h-3.5 w-3.5 shrink-0" />Editar</button>
                   </div>
                   <p className="mt-2 text-center text-[11px] text-slate-400">Pagamentos e estornos da fatura ficam disponíveis na próxima etapa.</p>
@@ -483,7 +507,7 @@ export function CartoesFinanceiros({ slug = "", demonstracao }: { slug?: string;
                         <MarcaInstituicao codigo={cartao.instituicao_codigo} nome={cartao.instituicao} />
                         <span>
                           <span className="block font-medium">{cartao.nome} · {cartao.final}</span>
-                          <span className="block text-xs text-slate-500">{cartao.tipo_rotulo} · {cartao.bandeira_rotulo || cartao.bandeira}</span>
+                          <span className="block text-xs text-slate-500">{cartao.tipo_rotulo} · {cartao.bandeira_rotulo || cartao.bandeira}{cartao.principal_id ? ` · vinculado a ${cartao.principal_nome || "principal"} ${cartao.principal_final || ""}` : ""}</span>
                         </span>
                       </span>
                     </td>
@@ -508,9 +532,9 @@ export function CartoesFinanceiros({ slug = "", demonstracao }: { slug?: string;
           </div>
         )}
       </section>
-      <section className="rounded-3xl border border-slate-200 bg-white p-4">
+      <section id="compras-cartao" className="rounded-3xl border border-slate-200 bg-white p-4">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <h2 className="text-lg font-semibold">Compras no cartão</h2>
+          <h2 className="text-lg font-semibold">{filtroCompra ? (resumo.cartoes.find((item) => String(item.id) === filtroCompra)?.tem_vinculados ? "Compras do grupo" : "Compras do cartão") : "Compras no cartão"}</h2>
           <div className="flex flex-wrap gap-2">
             {(comprasFiltradas.length > 5 || listaCompras || filtroCompra) && (
               <button type="button" className="rounded-xl border border-slate-200 px-3 py-2 text-sm font-semibold" onClick={() => { setFiltroCompra(""); setListaCompras(true); }}>Ver todas</button>
@@ -519,7 +543,7 @@ export function CartoesFinanceiros({ slug = "", demonstracao }: { slug?: string;
           </div>
         </div>
         {comprasVisiveis.length === 0 ? (
-          <p className="py-8 text-center text-sm text-slate-500">{filtroCompra ? "Nenhuma compra neste cartão." : "Nenhuma compra registrada."}</p>
+          <p className="py-8 text-center text-sm text-slate-500">{filtroCompra ? (resumo.cartoes.find((item) => String(item.id) === filtroCompra)?.tem_vinculados ? "Nenhuma compra neste grupo." : "Nenhuma compra neste cartão.") : "Nenhuma compra registrada."}</p>
         ) : (
           <div className="mt-4 w-full max-w-full overflow-x-auto">
             <table data-col-ajuste="conteudo" className="w-full min-w-[860px] text-sm">

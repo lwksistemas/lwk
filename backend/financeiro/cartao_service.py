@@ -89,9 +89,7 @@ def ciclo_aberto(hoje: date, dia_fechamento: int, dia_vencimento: int) -> dict:
 def _utilizado(cartao: Cartao) -> Decimal:
     from financeiro.compra_service import _utilizado_cartao, _utilizado_grupo
 
-    if cartao.limite_modo == Cartao.COMPARTILHADO and cartao.principal_id:
-        return _utilizado_grupo(cartao)
-    if cartao.sublimite is not None:
+    if cartao.principal_id:
         return _utilizado_cartao(cartao)
     return _utilizado_grupo(cartao)
 
@@ -365,15 +363,25 @@ def apresentar(cartao: Cartao, hoje: date, ver_limites: bool = True) -> dict:
     from financeiro.compra_service import fatura_atual_valor
     from financeiro.fatura_service import garantir_fatura_atual, situacao_exibida, SITUACOES
 
-    from financeiro.compra_service import _utilizado_cartao
+    from financeiro.compra_service import _utilizado_cartao, _utilizado_grupo, composicao_utilizado, limites_projetados
 
     cobranca = _cobranca_segura(cartao)
     ciclo = ciclo_aberto(hoje, cobranca.dia_fechamento, cobranca.dia_vencimento)
     usado = _utilizado(cartao)
     limite = _limite_exibido(cartao)
-    disponivel = limite - usado
+    projetado = limites_projetados(cartao, Decimal("0.00"))
+    disponivel = dinheiro(projetado["limite_disponivel"])
     percentual = Decimal("0.0") if limite == 0 else (usado / limite * Decimal("100")).quantize(Decimal("0.1"))
     sublimite_usado = _utilizado_cartao(cartao) if cartao.sublimite is not None else None
+    principal_nome = ""
+    principal_final = ""
+    if cartao.principal_id:
+        try:
+            if cartao.principal:
+                principal_nome = cartao.principal.nome
+                principal_final = cartao.principal.final
+        except Cartao.DoesNotExist:
+            principal_nome = ""
     fatura_valor = fatura_atual_valor(cartao, hoje)
     fatura = garantir_fatura_atual(cartao, hoje)
     situacao_fatura = situacao_exibida(fatura, hoje)
@@ -390,6 +398,8 @@ def apresentar(cartao: Cartao, hoje: date, ver_limites: bool = True) -> dict:
         "tipo": cartao.tipo,
         "tipo_rotulo": TIPOS.get(cartao.tipo, cartao.tipo),
         "principal_id": cartao.principal_id,
+        "principal_nome": principal_nome,
+        "principal_final": principal_final,
         "limite_modo": cartao.limite_modo,
         "limite_modo_rotulo": "Compartilhado" if cartao.limite_modo == Cartao.COMPARTILHADO else "Individual",
         "limite_rotulo": rotulo_limite(cartao),
@@ -426,9 +436,12 @@ def apresentar(cartao: Cartao, hoje: date, ver_limites: bool = True) -> dict:
             "sublimite_utilizado": f"{sublimite_usado:f}" if sublimite_usado is not None else "",
             "sublimite_disponivel": f"{(dinheiro(cartao.sublimite) - sublimite_usado):f}" if sublimite_usado is not None else "",
             "limite_utilizado": f"{usado:f}",
+            "limite_utilizado_grupo": f"{_utilizado_grupo(cartao):f}" if cartao.principal_id else f"{usado:f}",
             "limite_disponivel": f"{disponivel:f}",
+            "limite_disponivel_grupo": projetado.get("limite_disponivel_grupo") or f"{disponivel:f}",
             "utilizacao": f"{percentual:f}",
             "limite_estimado": True,
+            "limite_composicao": composicao_utilizado(cartao, hoje),
         })
     return corpo
 
@@ -440,7 +453,12 @@ def _totais(cartoes: list[Cartao], hoje: date) -> dict:
     for cartao in cartoes:
         if not cartao.ativo:
             continue
-        grupo = _grupo(cartao)
+        grupo = cartao
+        if cartao.principal_id:
+            try:
+                grupo = cartao.principal or cartao
+            except Cartao.DoesNotExist:
+                grupo = cartao
         if grupo.id in vistos:
             continue
         vistos.add(grupo.id)

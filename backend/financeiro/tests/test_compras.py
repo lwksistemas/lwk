@@ -264,7 +264,7 @@ class CompraCartaoTests(TestCase):
         force_authenticate(pedido, user=consulta)
         resposta = ComprasCartaoView.as_view()(pedido)
         self.assertEqual(resposta.status_code, 200)
-        self.assertEqual(len(resposta.data["compras"]), 1)
+        self.assertEqual(len(resposta.data["compras"]), 0)
         criar_pedido = APIRequestFactory().post("/api/financeiro/compras-cartao/", {
             "cartao_id": self.cartao.id, "descricao": "Negada", "valor_total": "10,00", "data_compra": "2026-12-22",
         }, format="json", HTTP_X_SESSION_ID=sessao)

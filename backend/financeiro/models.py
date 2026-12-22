@@ -35,6 +35,8 @@ class Conta(LojaIsolationMixin, models.Model):
     instituicao_codigo = models.CharField(max_length=40, blank=True, default="")
     tipo = models.CharField(max_length=20, choices=TIPOS, default=CORRENTE)
     titular = models.CharField(max_length=120, blank=True, default="")
+    responsavel_usuario_id = models.IntegerField(null=True, blank=True)
+    compartilhada = models.BooleanField(default=False)
     agencia = models.CharField(max_length=15, blank=True, default="")
     numero = models.CharField(max_length=20, blank=True, default="")
     saldo_inicial = models.DecimalField(max_digits=14, decimal_places=2, default=0)
@@ -160,6 +162,8 @@ class Lancamento(LojaIsolationMixin, models.Model):
     conta_destino = models.ForeignKey(
         Conta, null=True, blank=True, on_delete=models.PROTECT, related_name="entradas_transferencia",
     )
+    responsavel_usuario_id = models.IntegerField(null=True, blank=True)
+    compartilhado = models.BooleanField(default=False)
     forma = models.CharField(max_length=20, blank=True, default="")
     observacoes = models.TextField(blank=True, default="")
     chave_idempotencia = models.CharField(max_length=64, blank=True, default="")
@@ -253,6 +257,8 @@ class Serie(LojaIsolationMixin, models.Model):
     quantidade = models.PositiveIntegerField(null=True, blank=True)
     data_fim = models.DateField(null=True, blank=True)
     conta = models.ForeignKey(Conta, on_delete=models.PROTECT, related_name="series")
+    responsavel_usuario_id = models.IntegerField(null=True, blank=True)
+    compartilhado = models.BooleanField(default=False)
     categoria = models.ForeignKey(
         Categoria, null=True, blank=True, on_delete=models.PROTECT, related_name="series",
     )
@@ -302,6 +308,7 @@ class Baixa(LojaIsolationMixin, models.Model):
 
 
 class AvisoPreferencia(LojaIsolationMixin, models.Model):
+    usuario_id = models.IntegerField(null=True, blank=True)
     ativo = models.BooleanField(default=True)
     no_dia = models.BooleanField(default=True)
     um_dia = models.BooleanField(default=False)
@@ -314,6 +321,7 @@ class AvisoPreferencia(LojaIsolationMixin, models.Model):
 
 class Aviso(LojaIsolationMixin, models.Model):
     lancamento = models.ForeignKey(Lancamento, on_delete=models.CASCADE, related_name="avisos")
+    usuario_id = models.IntegerField(null=True, blank=True)
     dias_antes = models.PositiveSmallIntegerField()
     vencimento = models.DateField()
     lido = models.BooleanField(default=False)
@@ -324,7 +332,7 @@ class Aviso(LojaIsolationMixin, models.Model):
         db_table = "financeiro_aviso"
         constraints = [
             models.UniqueConstraint(
-                fields=["loja_id", "lancamento", "dias_antes", "vencimento"],
+                fields=["loja_id", "usuario_id", "lancamento", "dias_antes", "vencimento"],
                 name="financeiro_aviso_unico",
             ),
         ]
@@ -447,6 +455,8 @@ class Cartao(LojaIsolationMixin, models.Model):
     bandeira = models.CharField(max_length=20, default="mastercard")
     titular = models.CharField(max_length=120)
     titular_usuario_id = models.IntegerField(null=True, blank=True)
+    responsavel_usuario_id = models.IntegerField(null=True, blank=True)
+    compartilhado = models.BooleanField(default=False)
     final = models.CharField(max_length=4)
     tipo = models.CharField(max_length=20, choices=TIPOS, default=PRINCIPAL)
     principal = models.ForeignKey(
@@ -510,6 +520,8 @@ class CompraRecorrente(LojaIsolationMixin, models.Model):
     """Assinatura no cartão. Só a ocorrência já realizada compromete o limite atual."""
 
     cartao = models.ForeignKey(Cartao, on_delete=models.PROTECT, related_name="recorrencias")
+    responsavel_usuario_id = models.IntegerField(null=True, blank=True)
+    compartilhado = models.BooleanField(default=False)
     descricao = models.CharField(max_length=200)
     estabelecimento = models.CharField(max_length=160, blank=True, default="")
     valor = models.DecimalField(max_digits=14, decimal_places=2)
@@ -554,6 +566,8 @@ class CompraCartao(LojaIsolationMixin, models.Model):
     DIVERGENTE = "divergente"
 
     cartao = models.ForeignKey(Cartao, on_delete=models.PROTECT, related_name="compras")
+    responsavel_usuario_id = models.IntegerField(null=True, blank=True)
+    compartilhado = models.BooleanField(default=False)
     descricao = models.CharField(max_length=200)
     estabelecimento = models.CharField(max_length=160, blank=True, default="")
     data_compra = models.DateField()
@@ -808,6 +822,16 @@ class PermissaoUsuario(LojaIsolationMixin, models.Model):
     pagar_faturas = models.BooleanField(default=False)
     estornar_cartoes = models.BooleanField(default=False)
     ver_historico_cartoes = models.BooleanField(default=False)
+    ver_proprios = models.BooleanField(default=True)
+    ver_outros = models.BooleanField(default=False)
+    ver_compartilhados = models.BooleanField(default=False)
+    ver_global = models.BooleanField(default=False)
+    editar_outros = models.BooleanField(default=False)
+    ver_contas_outros = models.BooleanField(default=False)
+    ver_cartoes_outros = models.BooleanField(default=False)
+    transferir_responsaveis = models.BooleanField(default=False)
+    importar_faturas = models.BooleanField(default=False)
+    ver_consolidado = models.BooleanField(default=False)
     objects = LojaIsolationManager()
 
     class Meta:

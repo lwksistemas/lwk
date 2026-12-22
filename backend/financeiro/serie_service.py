@@ -182,6 +182,8 @@ def _serie_de(dados, hoje: date) -> dict:
         "subcategoria": sub,
         "forma": str(dados.get("forma") or "")[:20],
         "observacoes": str(dados.get("observacoes") or "")[:2000],
+        "responsavel_usuario_id": dados.get("_responsavel_usuario_id"),
+        "compartilhado": bool(dados.get("_compartilhado")),
     }
 
 
@@ -233,6 +235,8 @@ def _gravar_ocorrencia(serie: Serie, linha: dict, usuario_id: int | None):
         "serie_id": serie.id,
         "ocorrencia": linha["indice"],
         "parcelas": serie.quantidade if serie.modalidade == Serie.PARCELADO else None,
+        "responsavel_usuario_id": serie.responsavel_usuario_id,
+        "compartilhado": serie.compartilhado,
     }, date.fromisoformat(linha["vencimento"]), usuario_id)
     return item
 
@@ -315,6 +319,10 @@ def criar_serie(dados, hoje: date, usuario_id: int | None) -> dict:
     if not dados.get("previa_confirmada"):
         raise LancamentoInvalido({"detail": "Confira a prévia antes de gravar a série."})
     chave = str(dados.get("chave_idempotencia") or "").strip()[:64]
+    from financeiro.visao_service import ler_responsavel
+
+    dados = dict(dados or {})
+    dados["_responsavel_usuario_id"], dados["_compartilhado"] = ler_responsavel(dados, usuario_id)
     limpo = _serie_de(dados, hoje)
     if chave:
         existente = _por_chave(chave)
@@ -452,12 +460,23 @@ def apresentar(serie: Serie, hoje: date) -> dict:
         "subcategoria": serie.subcategoria.nome if serie.subcategoria_id else "",
         "proximo_vencimento": proxima.data_vencimento.isoformat() if proxima else "",
         "ocorrencias": serie.ocorrencias.count(),
+        "responsavel_usuario_id": serie.responsavel_usuario_id,
+        "compartilhado": serie.compartilhado,
+        "responsavel": __import__("financeiro.visao_service", fromlist=["rotulo_responsavel"]).rotulo_responsavel(
+            serie.responsavel_usuario_id, serie.compartilhado,
+        ),
     }
 
 
-def listar_series(hoje: date) -> dict:
+def listar_series(hoje: date, visao=None) -> dict:
+    from financeiro.visao_service import combina
+
     garantir(hoje)
-    series = [apresentar(serie, hoje) for serie in Serie.objects.select_related("conta", "categoria", "subcategoria")]
+    series = [
+        apresentar(serie, hoje)
+        for serie in Serie.objects.select_related("conta", "categoria", "subcategoria")
+        if combina(visao, serie.responsavel_usuario_id, serie.compartilhado)
+    ]
     ativas = [serie for serie in series if serie["situacao"] == Serie.ATIVA and serie["modalidade"] == Serie.RECORRENTE]
     return {
         "ativas": sum(1 for serie in series if serie["situacao"] == Serie.ATIVA),

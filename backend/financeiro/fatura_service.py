@@ -240,6 +240,10 @@ def apresentar(fatura: FaturaCartao, hoje: date, ver_limites: bool = True) -> di
         "tipo_rotulo": TIPOS.get(cartao.tipo, cartao.tipo),
         "titular": cartao.titular,
         "titular_usuario_id": cartao.titular_usuario_id,
+        "responsavel": __import__("financeiro.visao_service", fromlist=["rotulo_responsavel"]).rotulo_responsavel(
+            cartao.responsavel_usuario_id, cartao.compartilhado,
+        ),
+        "fatura_consolidada": cartao.principal_id is None,
         "competencia": f"{fatura.competencia.month:02d}/{fatura.competencia.year}",
         "competencia_iso": fatura.competencia.isoformat(),
         "fechamento": fatura.fechamento.isoformat(),
@@ -275,13 +279,15 @@ def _periodo_faturas(hoje: date, params) -> tuple[date, date]:
     return inicio, fim
 
 
-def _indicadores(hoje: date, params) -> dict:
+def _indicadores(hoje: date, params, visao=None) -> dict:
     inicio, fim = _periodo_faturas(hoje, params)
     vistos = set()
     mes = aberto = fechado = vencido = pago = total_aberto = Decimal("0.00")
     qtd = {"mes": 0, "abertas": 0, "fechadas": 0, "vencidas": 0}
     for fatura in FaturaCartao.objects.select_related("cartao").all():
         if fatura.id in vistos:
+            continue
+        if not _fatura_na_visao(fatura, visao):
             continue
         vistos.add(fatura.id)
         saldo = _saldo(fatura)
@@ -321,7 +327,24 @@ def _indicadores(hoje: date, params) -> dict:
     }
 
 
-def listar(hoje: date, params, ver_limites: bool = True) -> dict:
+def _fatura_na_visao(fatura: FaturaCartao, visao) -> bool:
+    from financeiro.visao_service import combina
+
+    if not visao or visao.get("modo") == "global":
+        return True
+    cartao = fatura.cartao
+    if combina(visao, cartao.responsavel_usuario_id, cartao.compartilhado):
+        return True
+    for parcela in fatura.parcelas.select_related("compra", "compra__cartao"):
+        compra = parcela.compra
+        if combina(visao, compra.responsavel_usuario_id, compra.compartilhado):
+            return True
+        if combina(visao, compra.cartao.responsavel_usuario_id, compra.cartao.compartilhado):
+            return True
+    return False
+
+
+def listar(hoje: date, params, ver_limites: bool = True, visao=None) -> dict:
     fechar_vencidas(hoje)
     for cartao in Cartao.objects.filter(ativo=True, principal_id__isnull=True):
         garantir_fatura_atual(cartao, hoje)
@@ -343,8 +366,10 @@ def listar(hoje: date, params, ver_limites: bool = True) -> dict:
         faturas = faturas.filter(cartao_id__in=cobrancas)
     if competencia:
         faturas = faturas.filter(competencia=competencia)
-    linhas = [apresentar(item, hoje, ver_limites) for item in faturas]
-    indicadores = _indicadores(hoje, params)
+    linhas = [apresentar(item, hoje, ver_limites) for item in faturas if _fatura_na_visao(item, visao)]
+    indicadores = _indicadores(hoje, params, visao)
+    from financeiro.visao_service import filtrar_cartoes
+
     cartoes = [
         {
             "id": item.id,
@@ -354,7 +379,7 @@ def listar(hoje: date, params, ver_limites: bool = True) -> dict:
             "titular_usuario_id": item.titular_usuario_id,
             "instituicao_codigo": item.instituicao_codigo,
         }
-        for item in Cartao.objects.filter(ativo=True)
+        for item in filtrar_cartoes(Cartao.objects.filter(ativo=True), visao)
     ]
     titulares = []
     vistos = set()
@@ -402,10 +427,21 @@ def detalhar(fatura: FaturaCartao, hoje: date, ver_limites: bool = True) -> dict
     return corpo
 
 
-def faturas_fluxo(hoje: date) -> list[dict]:
+def faturas_fluxo(hoje: date, visao=None) -> list[dict]:
     fechar_vencidas(hoje)
     linhas = []
     for fatura in FaturaCartao.objects.select_related("cartao").exclude(situacao=FaturaCartao.PAGA):
+        if visao and visao.get("modo") != "global":
+            cartao = fatura.cartao
+            from financeiro.visao_service import combina
+
+            pagamento_ok = False
+            if cartao.conta_pagamento_id:
+                conta = cartao.conta_pagamento
+                pagamento_ok = combina(visao, conta.responsavel_usuario_id, conta.compartilhada)
+            titular_ok = combina(visao, cartao.responsavel_usuario_id, cartao.compartilhado)
+            if not (titular_ok or pagamento_ok):
+                continue
         saldo = _saldo(fatura)
         if saldo <= 0:
             continue

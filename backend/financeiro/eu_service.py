@@ -38,7 +38,10 @@ def perfil_acesso(user, loja) -> str:
 def montar_eu(user, loja) -> dict:
     from .permissao import PERMISSOES, pode
 
+    from .visao_service import opcoes_visao
+
     nome = nome_exibicao(user)
+    visao = opcoes_visao(user, loja)
     return {
         "nome": nome,
         "perfil": perfil_acesso(user, loja),
@@ -47,4 +50,5 @@ def montar_eu(user, loja) -> dict:
         "permissoes": {codigo: pode(user, loja, codigo) for codigo, _rotulo in PERMISSOES},
         "iniciais": iniciais(nome),
         "foto": None,
+        "visao": visao,
     }

@@ -268,6 +268,8 @@ def montar_painel(
     fluxo_dias=None,
     fluxo_inicio: date | None = None,
     fluxo_fim: date | None = None,
+    lancamentos_saldo: list[dict] | None = None,
+    lancamentos_fluxo: list[dict] | None = None,
 ) -> dict:
     if codigo not in PERIODOS:
         codigo = "mes_atual"
@@ -279,8 +281,10 @@ def montar_painel(
     despesas_ant = _soma(lancamentos, "despesa", ant_ini, ant_fim)
     resultado = receitas - despesas
     margem = None if receitas == 0 else (resultado / receitas * Decimal("100")).quantize(Decimal("0.1"), rounding=ROUND_HALF_UP)
-    saldos = saldo_contas(contas, lancamentos)
-    totais = totais_contas(contas, lancamentos)
+    movimentos = lancamentos if lancamentos_saldo is None else lancamentos_saldo
+    projetaveis = lancamentos if lancamentos_fluxo is None else lancamentos_fluxo
+    saldos = saldo_contas(contas, movimentos)
+    totais = totais_contas(contas, movimentos)
     saldo = totais["disponivel"]
 
     pagar = Decimal("0")
@@ -412,7 +416,7 @@ def montar_painel(
         entra = Decimal("0")
         sai = Decimal("0")
         itens_dia = []
-        for item in lancamentos:
+        for item in projetaveis:
             if item.get("suspensa") or item.get("status") != "previsto" or item.get("vencimento") != dia:
                 continue
             falta = _restante(item)

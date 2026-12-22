@@ -34,6 +34,16 @@ PERMISSOES = (
     ("pagar_faturas", "Confirmar pagamentos de faturas"),
     ("estornar_cartoes", "Registrar estornos de cartões"),
     ("ver_historico_cartoes", "Visualizar histórico"),
+    ("ver_proprios", "Visualizar os próprios registros"),
+    ("ver_outros", "Visualizar registros de outros responsáveis"),
+    ("ver_compartilhados", "Visualizar registros compartilhados"),
+    ("ver_global", "Visualizar a visão Global"),
+    ("editar_outros", "Cadastrar e editar registros de outros responsáveis"),
+    ("ver_contas_outros", "Visualizar contas bancárias de outros responsáveis"),
+    ("ver_cartoes_outros", "Visualizar cartões de outros responsáveis"),
+    ("transferir_responsaveis", "Realizar transferências entre responsáveis"),
+    ("importar_faturas", "Importar faturas"),
+    ("ver_consolidado", "Consultar relatórios consolidados"),
 )
 
 GRUPOS_PERMISSAO = (
@@ -54,6 +64,10 @@ GRUPOS_PERMISSAO = (
         "ver_cartoes", "ver_limites", "gerenciar_cartoes", "registrar_compras", "editar_compras",
         "ver_faturas", "fechar_faturas", "pagar_faturas", "estornar_cartoes", "ver_historico_cartoes",
     )),
+    ("visao", "Visão financeira e privacidade", (
+        "ver_proprios", "ver_outros", "ver_compartilhados", "ver_global", "editar_outros",
+        "ver_contas_outros", "ver_cartoes_outros", "transferir_responsaveis", "importar_faturas", "ver_consolidado",
+    )),
     ("admin", "Administração e segurança", (
         "gerenciar_usuarios", "acessar_configuracoes",
     )),
@@ -66,7 +80,12 @@ FUTURAS = (
 
 CODIGOS = CODIGOS_ANTIGOS + tuple(codigo for codigo, _rotulo in PERMISSOES) + tuple(codigo for codigo, _rotulo in FUTURAS)
 
-VER = ("ver_dashboard", "ver_saldos", "ver_lancamentos", "ver_calendario", "ver_comprovantes")
+VISAO_TODAS = (
+    "ver_proprios", "ver_outros", "ver_compartilhados", "ver_global", "editar_outros",
+    "ver_contas_outros", "ver_cartoes_outros", "transferir_responsaveis", "importar_faturas", "ver_consolidado",
+)
+VISAO_PROPRIA = ("ver_proprios",)
+VER = ("ver_dashboard", "ver_saldos", "ver_lancamentos", "ver_calendario", "ver_comprovantes") + VISAO_PROPRIA
 CARTOES_GESTOR = (
     "ver_cartoes", "ver_limites", "gerenciar_cartoes", "registrar_compras", "editar_compras",
     "ver_faturas", "fechar_faturas", "pagar_faturas", "estornar_cartoes", "ver_historico_cartoes",
@@ -80,12 +99,12 @@ FINANCEIRO = (
     "editar_lancamentos", "transferir", "confirmar_pagamentos", "confirmar_recebimentos",
     "baixas_parciais", "cancelar", "estornar", "gerenciar_series", "gerenciar_contas",
     "gerenciar_categorias", "ver_calendario", "ver_comprovantes", "anexar_comprovantes",
-) + CARTOES_GESTOR
+) + CARTOES_GESTOR + VISAO_TODAS
 OPERADOR = (
     "ver_dashboard", "ver_saldos", "ver_lancamentos", "cadastrar_receitas", "cadastrar_despesas",
     "editar_lancamentos", "confirmar_pagamentos", "confirmar_recebimentos", "baixas_parciais",
     "ver_calendario", "ver_comprovantes", "anexar_comprovantes",
-) + CARTOES_OPERADOR
+) + CARTOES_OPERADOR + VISAO_PROPRIA
 ADMIN = FINANCEIRO + ("gerenciar_usuarios", "acessar_configuracoes")
 
 PERFIS = {

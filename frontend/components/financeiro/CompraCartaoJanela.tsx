@@ -21,6 +21,7 @@ import { CampoCompetenciaFinanceira, CampoDataFinanceira } from "./CampoDataFina
 import { MarcaInstituicao } from "./ContaFormulario";
 import { IconeCategoria } from "./CategoriasFinanceiras";
 import { SeletorLista } from "./SeletorLista";
+import { CampoResponsavel } from "./CampoResponsavel";
 
 type Anexo = FormularioCompra["comprovantes"][number];
 
@@ -94,6 +95,8 @@ export function CompraCartaoJanela({
       observacoes: atual.observacoes,
       comprovantes: atual.comprovantes,
       chave_idempotencia: atual.chave,
+      responsavel_usuario_id: atual.compartilhado ? "" : atual.responsavel_usuario_id,
+      compartilhado: atual.compartilhado,
     };
   }
 
@@ -194,6 +197,11 @@ export function CompraCartaoJanela({
             <div><p className="text-xs text-slate-500">Após a compra</p><p className="font-semibold">{dinheiro(visaoLimite.limite_apos)}</p></div>
           </div>
         )}
+        <CampoResponsavel
+          valor={formulario.responsavel_usuario_id}
+          compartilhado={formulario.compartilhado}
+          onChange={(proximo) => setFormulario({ ...formulario, responsavel_usuario_id: proximo.responsavel_usuario_id, compartilhado: proximo.compartilhado })}
+        />
         <label className="text-sm">Descrição da compra
           <input value={formulario.descricao} onChange={(e) => { setPrevia(null); setFormulario({ ...formulario, descricao: e.target.value }); }} className="mt-1 w-full rounded-xl border px-3 py-2" />
           {erros.descricao && <span className="text-xs text-rose-600">{erros.descricao}</span>}

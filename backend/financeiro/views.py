@@ -69,6 +69,7 @@ from .models import Baixa, Categoria, Comprovante, Conta, Lancamento, Serie
 from .painel_service import _partes, montar_painel, saldo_calculado
 from .permissao import loja_e_financeira, pode
 from .sessao_service import encerrar_outras, encerrar_sessao, listar_sessoes
+from .visao_service import VisaoNegada, autorizado, combina, exigir_atribuicao, filtrar_contas, filtrar_lancamentos, ler_responsavel, resolver
 
 
 def _exigir_sessao_da_loja(request, loja):
@@ -167,39 +168,45 @@ class EncerrarOutrasSessoesView(APIView):
         return Response({"encerradas": encerrar_outras(request.user.id, loja.id, atual)})
 
 
+def _serial_painel(item) -> dict:
+    return {
+        "id": item.id,
+        "tipo": item.tipo,
+        "status": item.status,
+        "suspensa": item.suspensa,
+        "valor": item.valor,
+        "valor_pago": item.valor_pago,
+        "pagamento": item.data_pagamento,
+        "vencimento": item.data_vencimento,
+        "categoria": item.categoria.nome if item.categoria_id else (item.categoria_nome or ""),
+        "categoria_id": item.categoria_id,
+        "subcategoria": item.subcategoria.nome if item.subcategoria_id else "",
+        "subcategoria_id": item.subcategoria_id,
+        "descricao": item.descricao,
+        "conta_id": item.conta_id,
+        "conta_destino_id": item.conta_destino_id,
+        "responsavel_usuario_id": item.responsavel_usuario_id,
+        "compartilhado": item.compartilhado,
+        "forma": item.forma,
+        "baixas": [
+            {
+                "id": baixa.id,
+                "valor": baixa.valor,
+                "pagamento": baixa.data_efetiva,
+                "conta_id": baixa.conta_id,
+                "estornada": baixa.estornada,
+                "forma": baixa.forma,
+            }
+            for baixa in item.baixas.all()
+        ],
+    }
+
+
 def _lancamentos_painel() -> list[dict]:
-    itens = []
-    for item in Lancamento.objects.select_related("categoria", "subcategoria").prefetch_related("baixas"):
-        itens.append({
-            "id": item.id,
-            "tipo": item.tipo,
-            "status": item.status,
-            "suspensa": item.suspensa,
-            "valor": item.valor,
-            "valor_pago": item.valor_pago,
-            "pagamento": item.data_pagamento,
-            "vencimento": item.data_vencimento,
-            "categoria": item.categoria.nome if item.categoria_id else (item.categoria_nome or ""),
-            "categoria_id": item.categoria_id,
-            "subcategoria": item.subcategoria.nome if item.subcategoria_id else "",
-            "subcategoria_id": item.subcategoria_id,
-            "descricao": item.descricao,
-            "conta_id": item.conta_id,
-            "conta_destino_id": item.conta_destino_id,
-            "forma": item.forma,
-            "baixas": [
-                {
-                    "id": baixa.id,
-                    "valor": baixa.valor,
-                    "pagamento": baixa.data_efetiva,
-                    "conta_id": baixa.conta_id,
-                    "estornada": baixa.estornada,
-                    "forma": baixa.forma,
-                }
-                for baixa in item.baixas.all()
-            ],
-        })
-    return itens
+    return [
+        _serial_painel(item)
+        for item in Lancamento.objects.select_related("categoria", "subcategoria").prefetch_related("baixas")
+    ]
 
 
 class PainelView(APIView):
@@ -217,8 +224,26 @@ class PainelView(APIView):
         hoje = _data(request.query_params.get("hoje")) or datetime.now().date()
         from .recorrencia_service import preparar_leitura
 
+        visao, recusa = _visao(request, loja)
+        if recusa is not None:
+            return recusa
         preparar_leitura(hoje)
-        lancamentos = _lancamentos_painel()
+        contas_loja = filtrar_contas(Conta.objects.all(), visao)
+        ids_contas = {conta.id for conta in contas_loja}
+        consulta = Lancamento.objects.select_related("categoria", "subcategoria").prefetch_related("baixas")
+        todos = [_serial_painel(item) for item in consulta]
+        lancamentos = [_serial_painel(item) for item in filtrar_lancamentos(consulta, visao, ids_contas)]
+        fluxo_itens = []
+        for item in todos:
+            if item["tipo"] == "transferencia":
+                if item["conta_id"] in ids_contas or item["conta_destino_id"] in ids_contas:
+                    fluxo_itens.append(item)
+                continue
+            if item["conta_id"] in ids_contas:
+                fluxo_itens.append(item)
+                continue
+            if not item["conta_id"] and combina(visao, item["responsavel_usuario_id"], item["compartilhado"]):
+                fluxo_itens.append(item)
         contas = [
             {
                 "id": conta.id,
@@ -230,8 +255,10 @@ class PainelView(APIView):
                 "data_saldo": conta.data_saldo,
                 "ativa": conta.ativa,
                 "considerar_disponivel": conta.considerar_disponivel,
+                "responsavel_usuario_id": conta.responsavel_usuario_id,
+                "compartilhada": conta.compartilhada,
             }
-            for conta in Conta.objects.all()
+            for conta in contas_loja
         ]
         from financeiro.fatura_service import faturas_fluxo
 
@@ -242,11 +269,14 @@ class PainelView(APIView):
             contas,
             _data(request.query_params.get("inicio")),
             _data(request.query_params.get("fim")),
-            faturas_fluxo(hoje),
+            faturas_fluxo(hoje, visao),
             fluxo_dias=request.query_params.get("fluxo_dias"),
             fluxo_inicio=_data(request.query_params.get("fluxo_inicio")),
             fluxo_fim=_data(request.query_params.get("fluxo_fim")),
+            lancamentos_saldo=todos,
+            lancamentos_fluxo=fluxo_itens,
         )
+        corpo["visao"] = visao
         if not pode(request.user, loja, "ver_saldos"):
             corpo["saldo"] = None
             corpo["saldo_investimentos"] = None
@@ -277,6 +307,28 @@ def _codigo_confirmacao(item, dados) -> str:
         if efetivo < restante:
             return "baixas_parciais"
     return "confirmar_recebimentos" if item.tipo == "receita" else "confirmar_pagamentos"
+
+
+def _visao(request, loja):
+    try:
+        return resolver(request.user, loja, request.query_params), None
+    except VisaoNegada as exc:
+        return None, Response(exc.detalhe, status=exc.codigo)
+
+
+def _atribuir(request, loja):
+    try:
+        responsavel_id, compartilhado = ler_responsavel(request.data, request.user.id)
+        exigir_atribuicao(request.user, loja, responsavel_id, compartilhado)
+        return None
+    except VisaoNegada as exc:
+        return Response(exc.detalhe, status=exc.codigo)
+
+
+def _pode_ver(request, loja, usuario_id, compartilhado, mensagem: str):
+    if autorizado(request.user, loja, usuario_id, compartilhado):
+        return None
+    return Response({"detail": mensagem}, status=404)
 
 
 def _acesso(request, codigos: tuple[str, ...]):
@@ -338,15 +390,21 @@ class ContasView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
-        _, erro = _acesso(request, ("ver_saldos",))
+        loja, erro = _acesso(request, ("ver_saldos",))
         if erro is not None:
             return erro
-        return Response(listar())
+        visao, recusa = _visao(request, loja)
+        if recusa is not None:
+            return recusa
+        return Response(listar(visao))
 
     def post(self, request):
-        _, erro = _acesso(request, ("gerenciar_contas",))
+        loja, erro = _acesso(request, ("gerenciar_contas",))
         if erro is not None:
             return erro
+        recusa = _atribuir(request, loja)
+        if recusa is not None:
+            return recusa
         try:
             conta = criar(request.data, date.today(), request.user.id)
         except ContaInvalida as exc:
@@ -365,21 +423,31 @@ class ContaView(GetObjectMixin, APIView):
         return None
 
     def get(self, request, pk):
-        _, erro = _acesso(request, ("ver_saldos",))
+        loja, erro = _acesso(request, ("ver_saldos",))
         if erro is not None:
             return erro
         conta, bloqueio = self.object_or_404(pk)
         if bloqueio is not None:
             return bloqueio
+        recusa = _pode_ver(request, loja, conta.responsavel_usuario_id, conta.compartilhada, "Conta não encontrada.")
+        if recusa is not None:
+            return recusa
         return Response(_resposta_conta(conta))
 
     def patch(self, request, pk):
-        _, erro = _acesso(request, ("gerenciar_contas",))
+        loja, erro = _acesso(request, ("gerenciar_contas",))
         if erro is not None:
             return erro
         conta, bloqueio = self.object_or_404(pk)
         if bloqueio is not None:
             return bloqueio
+        recusa = _pode_ver(request, loja, conta.responsavel_usuario_id, conta.compartilhada, "Conta não encontrada.")
+        if recusa is not None:
+            return recusa
+        if any(campo in (request.data or {}) for campo in ("responsavel_usuario_id", "compartilhada", "responsavel")):
+            recusa = _atribuir(request, loja)
+            if recusa is not None:
+                return recusa
         try:
             conta = atualizar(conta, request.data, date.today(), request.user.id)
         except ContaInvalida as exc:
@@ -433,12 +501,15 @@ class ContaExtratoView(GetObjectMixin, APIView):
     not_found_message = "Conta não encontrada."
 
     def get(self, request, pk):
-        _, erro = _acesso(request, ("ver_saldos",))
+        loja, erro = _acesso(request, ("ver_saldos",))
         if erro is not None:
             return erro
         conta, bloqueio = self.object_or_404(pk)
         if bloqueio is not None:
             return bloqueio
+        recusa = _pode_ver(request, loja, conta.responsavel_usuario_id, conta.compartilhada, "Conta não encontrada.")
+        if recusa is not None:
+            return recusa
         return Response(extrato(conta, _data(request.query_params.get("inicio")), _data(request.query_params.get("fim"))))
 
 
@@ -561,16 +632,21 @@ def _tratar_lancamento(funcao):
         return Response(exc.erros, status=400)
     except LancamentoProtegido as exc:
         return Response(exc.detalhe, status=exc.codigo)
+    except VisaoNegada as exc:
+        return Response(exc.detalhe, status=exc.codigo)
 
 
 class LancamentosView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
-        _, erro = _acesso(request, ("ver_lancamentos", "ver_calendario"))
+        loja, erro = _acesso(request, ("ver_lancamentos", "ver_calendario"))
         if erro is not None:
             return erro
-        return Response(listar_lancamentos(date.today(), request.query_params))
+        visao, recusa = _visao(request, loja)
+        if recusa is not None:
+            return recusa
+        return Response(listar_lancamentos(date.today(), request.query_params, visao))
 
     def post(self, request):
         tipo = str(request.data.get("tipo") or "")
@@ -579,6 +655,9 @@ class LancamentosView(APIView):
         if erro is not None:
             return erro
         recusa = _recusar_anexo(request, loja)
+        if recusa is not None:
+            return recusa
+        recusa = _atribuir(request, loja)
         if recusa is not None:
             return recusa
 
@@ -615,6 +694,8 @@ class LancamentoView(GetObjectMixin, APIView):
         item, bloqueio = self.object_or_404(pk)
         if bloqueio is not None:
             return bloqueio
+        if not autorizado(request.user, loja, item.responsavel_usuario_id, item.compartilhado) and item.tipo != "transferencia":
+            return Response({"detail": "Lançamento não encontrado."}, status=404)
         return Response(_ocultar_consulta(request, loja, detalhar(item)))
 
     def patch(self, request, pk):
@@ -627,6 +708,12 @@ class LancamentoView(GetObjectMixin, APIView):
         item, bloqueio = self.object_or_404(pk)
         if bloqueio is not None:
             return bloqueio
+        if not autorizado(request.user, loja, item.responsavel_usuario_id, item.compartilhado) and item.tipo != "transferencia":
+            return Response({"detail": "Lançamento não encontrado."}, status=404)
+        if any(campo in (request.data or {}) for campo in ("responsavel_usuario_id", "compartilhado", "responsavel")):
+            recusa = _atribuir(request, loja)
+            if recusa is not None:
+                return recusa
         return _tratar_lancamento(lambda: Response(_ocultar_consulta(request, loja, detalhar(editar_ocorrencia(item, request.data, date.today(), request.user.id)))))
 
 
@@ -645,6 +732,8 @@ class LancamentoConfirmarView(GetObjectMixin, APIView):
         item, bloqueio = self.object_or_404(pk)
         if bloqueio is not None:
             return bloqueio
+        if not autorizado(request.user, loja, item.responsavel_usuario_id, item.compartilhado) and item.tipo != "transferencia":
+            return Response({"detail": "Lançamento não encontrado."}, status=404)
         _, erro = _acesso(request, (_codigo_confirmacao(item, request.data),))
         if erro is not None:
             return erro
@@ -724,15 +813,21 @@ class SeriesView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
-        _, erro = _acesso(request, ("ver_lancamentos", "gerenciar_series"))
+        loja, erro = _acesso(request, ("ver_lancamentos", "gerenciar_series"))
         if erro is not None:
             return erro
-        return Response(listar_series(date.today()))
+        visao, recusa = _visao(request, loja)
+        if recusa is not None:
+            return recusa
+        return Response(listar_series(date.today(), visao))
 
     def post(self, request):
-        _, erro = _acesso(request, ("gerenciar_series",))
+        loja, erro = _acesso(request, ("gerenciar_series",))
         if erro is not None:
             return erro
+        recusa = _atribuir(request, loja)
+        if recusa is not None:
+            return recusa
         return _tratar_lancamento(lambda: Response(criar_serie(request.data, date.today(), request.user.id), status=201))
 
 
@@ -752,12 +847,15 @@ class SerieView(GetObjectMixin, APIView):
     not_found_message = "Série não encontrada."
 
     def get(self, request, pk):
-        _, erro = _acesso(request, ("ver_lancamentos", "gerenciar_series"))
+        loja, erro = _acesso(request, ("ver_lancamentos", "gerenciar_series"))
         if erro is not None:
             return erro
         serie, bloqueio = self.object_or_404(pk)
         if bloqueio is not None:
             return bloqueio
+        recusa = _pode_ver(request, loja, serie.responsavel_usuario_id, serie.compartilhado, "Série não encontrada.")
+        if recusa is not None:
+            return recusa
         from .serie_service import historico_serie
 
         corpo = apresentar_serie(serie, date.today())
@@ -834,20 +932,20 @@ class AvisosView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
-        _, erro = _acesso(request, ("ver_dashboard", "ver_lancamentos"))
+        loja, erro = _acesso(request, ("ver_dashboard", "ver_lancamentos"))
         if erro is not None:
             return erro
-        return Response(listar_avisos(date.today()))
+        return Response(listar_avisos(date.today(), request.user, loja))
 
     def post(self, request):
         codigo = "ver_lancamentos" if request.data.get("lido") else "acessar_configuracoes"
-        _, erro = _acesso(request, (codigo,))
+        loja, erro = _acesso(request, (codigo,))
         if erro is not None:
             return erro
         if request.data.get("lido"):
-            marcar_lido(int(request.data.get("id") or 0))
-            return Response(listar_avisos(date.today()))
-        return Response(salvar_preferencia(request.data))
+            marcar_lido(int(request.data.get("id") or 0), request.user.id)
+            return Response(listar_avisos(date.today(), request.user, loja))
+        return Response(salvar_preferencia(request.data, request.user.id))
 
 
 class UsuariosView(APIView):
@@ -953,12 +1051,18 @@ class CartoesView(APIView):
             return erro
         from financeiro.cartao_service import listar
 
-        return Response(listar(date.today(), loja, pode(request.user, loja, "ver_limites")))
+        visao, recusa = _visao(request, loja)
+        if recusa is not None:
+            return recusa
+        return Response(listar(date.today(), loja, pode(request.user, loja, "ver_limites"), visao))
 
     def post(self, request):
-        _, erro = _acesso(request, ("gerenciar_cartoes",))
+        loja, erro = _acesso(request, ("gerenciar_cartoes",))
         if erro is not None:
             return erro
+        recusa = _atribuir(request, loja)
+        if recusa is not None:
+            return recusa
         from financeiro.cartao_service import apresentar, criar
 
         return _tratar_cartao(lambda: Response(apresentar(criar(request.data, date.today(), request.user.id), date.today()), status=201))
@@ -981,6 +1085,9 @@ class CartaoView(GetObjectMixin, APIView):
         cartao, bloqueio = self.object_or_404(pk)
         if bloqueio is not None:
             return bloqueio
+        recusa = _pode_ver(request, loja, cartao.responsavel_usuario_id, cartao.compartilhado, "Cartão não encontrado.")
+        if recusa is not None:
+            return recusa
         corpo = apresentar(cartao, date.today(), pode(request.user, loja, "ver_limites"))
         if pode(request.user, loja, "ver_historico_cartoes"):
             corpo["historico"] = historico(cartao)
@@ -1024,12 +1131,15 @@ class ComprasCartaoView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
-        _, erro = _acesso(request, ("ver_cartoes", "ver_lancamentos"))
+        loja, erro = _acesso(request, ("ver_cartoes", "ver_lancamentos"))
         if erro is not None:
             return erro
         from financeiro.compra_service import listar
 
-        return Response(listar(request.query_params.get("cartao_id")))
+        visao, recusa = _visao(request, loja)
+        if recusa is not None:
+            return recusa
+        return Response(listar(request.query_params.get("cartao_id"), visao))
 
     def post(self, request):
         loja, erro = _acesso(request, ("registrar_compras", "cadastrar_despesas"))
@@ -1039,6 +1149,22 @@ class ComprasCartaoView(APIView):
         if recusa is not None:
             return recusa
         from financeiro.compra_service import criar, detalhar
+        from financeiro.models import Cartao
+
+        cartao = Cartao.objects.filter(pk=request.data.get("cartao_id") or request.data.get("cartao")).first()
+        informado = any(campo in (request.data or {}) for campo in ("responsavel_usuario_id", "compartilhado", "responsavel"))
+        if informado:
+            recusa = _atribuir(request, loja)
+        elif cartao is not None and (cartao.responsavel_usuario_id or cartao.compartilhado):
+            try:
+                exigir_atribuicao(request.user, loja, cartao.responsavel_usuario_id, cartao.compartilhado)
+                recusa = None
+            except VisaoNegada as exc:
+                recusa = Response(exc.detalhe, status=exc.codigo)
+        else:
+            recusa = _atribuir(request, loja)
+        if recusa is not None:
+            return recusa
 
         def gravar():
             compra, repetida = criar(request.data, date.today(), request.user.id)
@@ -1085,6 +1211,9 @@ class CompraCartaoView(GetObjectMixin, APIView):
         compra, bloqueio = self.object_or_404(pk)
         if bloqueio is not None:
             return bloqueio
+        recusa = _pode_ver(request, loja, compra.responsavel_usuario_id, compra.compartilhado, "Compra não encontrada.")
+        if recusa is not None:
+            return recusa
         corpo = detalhar(compra)
         if not pode(request.user, loja, "ver_comprovantes"):
             corpo["comprovantes"] = []
@@ -1134,7 +1263,10 @@ class FaturasView(APIView):
             return erro
         from financeiro.fatura_service import listar
 
-        return _tratar_fatura(lambda: Response(listar(timezone.localdate(), request.query_params, pode(request.user, loja, "ver_limites"))))
+        visao, recusa = _visao(request, loja)
+        if recusa is not None:
+            return recusa
+        return _tratar_fatura(lambda: Response(listar(timezone.localdate(), request.query_params, pode(request.user, loja, "ver_limites"), visao)))
 
 
 class FaturaView(GetObjectMixin, APIView):
@@ -1155,6 +1287,13 @@ class FaturaView(GetObjectMixin, APIView):
         fatura, bloqueio = self.object_or_404(pk)
         if bloqueio is not None:
             return bloqueio
+        from financeiro.fatura_service import _fatura_na_visao
+
+        visao, recusa = _visao(request, loja)
+        if recusa is not None:
+            return recusa
+        if not _fatura_na_visao(fatura, visao) and not autorizado(request.user, loja, fatura.cartao.responsavel_usuario_id, fatura.cartao.compartilhado):
+            return Response({"detail": "Fatura não encontrada."}, status=404)
         return _tratar_fatura(lambda: Response(detalhar(fatura, timezone.localdate(), pode(request.user, loja, "ver_limites"))))
 
 
@@ -1320,3 +1459,26 @@ class FaturaImportacaoArquivoView(GetObjectMixin, APIView):
         if bloqueio is not None:
             return bloqueio
         return Response(excluir_arquivo(importacao))
+
+
+class AdequacaoView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        loja, erro = _acesso(request, ("gerenciar_usuarios", "acessar_configuracoes"))
+        if erro is not None:
+            return erro
+        from financeiro.adequacao_service import listar
+
+        return Response(listar())
+
+    def post(self, request):
+        loja, erro = _acesso(request, ("gerenciar_usuarios", "acessar_configuracoes", "editar_outros"))
+        if erro is not None:
+            return erro
+        from financeiro.adequacao_service import aplicar
+
+        try:
+            return Response(aplicar(request.user, loja, request.data, bool(request.data.get("confirmar"))))
+        except VisaoNegada as exc:
+            return Response(exc.detalhe, status=exc.codigo)

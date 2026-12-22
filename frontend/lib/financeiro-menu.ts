@@ -57,6 +57,7 @@ export function menuFinanceiro(slug: string): ItemMenuFinanceiro[] {
       icone: Settings,
       filhos: [
         { id: "usuarios", rotulo: "Usuários e permissões", href: `${base}/configuracoes` },
+        { id: "adequacao", rotulo: "Adequação de responsável", href: `${base}/adequacao` },
       ],
     },
   ];
@@ -83,6 +84,7 @@ export function tituloSecao(id: string): string {
     formas: "Formas de pagamento",
     recorrencias: "Lançamentos recorrentes",
     configuracoes: "Configurações",
+    adequacao: "Adequação de responsável",
   };
   return nomes[id] || "LWK Financeiro";
 }

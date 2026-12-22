@@ -1,13 +1,15 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
-import { ChevronDown, HelpCircle, Menu, PanelLeftClose, PanelLeftOpen, X } from "lucide-react";
+import { useEffect, useState } from "react";
+import { CalendarDays, ChevronDown, HelpCircle, Menu, PanelLeftClose, PanelLeftOpen, X } from "lucide-react";
 import { AvisosSino } from "./AvisosSino";
 import { menuFinanceiro, MENU_INFERIOR } from "@/lib/financeiro-menu";
 import { tituloFinanceiro } from "@/lib/loja-tipo";
 import { FinanceiroUsuario } from "./FinanceiroUsuario";
 import { LogoFinanceiro } from "./LogoFinanceiro";
+import { EVENTO_VISAO, gravarVisao, idOpcao, lerVisao, type EuVisao } from "@/lib/financeiro-visao";
+import { PERIODOS, type PeriodoFinanceiro } from "@/lib/financeiro-tipos";
 
 export function FinanceiroShell({
   slug,
@@ -24,6 +26,15 @@ export function FinanceiroShell({
 }) {
   const [podeUsuarios, setPodeUsuarios] = useState<boolean | null>(null);
   const [permissoes, setPermissoes] = useState<Record<string, boolean> | null>(null);
+  const [opcoesVisao, setOpcoesVisao] = useState<EuVisao | null>(null);
+  const [visaoId, setVisaoId] = useState("minha");
+  const [periodoCabeca, setPeriodoCabeca] = useState<PeriodoFinanceiro>("mes_atual");
+  useEffect(() => {
+    setVisaoId(idOpcao(lerVisao()));
+    const atualizar = () => setVisaoId(idOpcao(lerVisao()));
+    window.addEventListener(EVENTO_VISAO, atualizar);
+    return () => window.removeEventListener(EVENTO_VISAO, atualizar);
+  }, []);
   const itens = menuFinanceiro(slug).filter((item) => {
     if (item.id === "configuracoes") return podeUsuarios !== false;
     if (!permissoes) return true;
@@ -116,19 +127,51 @@ export function FinanceiroShell({
             <button type="button" className="rounded-xl p-2 hover:bg-slate-100 lg:hidden" aria-label="Abrir menu" onClick={() => setAberto(true)}>
               {aberto ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
             </button>
-            <div className="min-w-0 flex-1">
+            <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
               <p className="truncate rounded-full border border-slate-200 bg-slate-50 px-3 py-1.5 text-sm font-semibold">{ambiente}</p>
+              {secao === "dashboard" && (
+                <label className="inline-flex items-center gap-2 rounded-full border border-slate-200 bg-white px-3 py-1.5 text-sm">
+                  <CalendarDays className="h-4 w-4 text-emerald-600" />
+                  <select
+                    className="bg-transparent font-semibold outline-none"
+                    value={periodoCabeca}
+                    aria-label="Período"
+                    onChange={(evento) => {
+                      const proximo = evento.target.value as PeriodoFinanceiro;
+                      setPeriodoCabeca(proximo);
+                      window.dispatchEvent(new CustomEvent("lwk-financeiro-periodo", { detail: proximo }));
+                    }}
+                  >
+                    {PERIODOS.map((opcao) => <option key={opcao.id} value={opcao.id}>{opcao.rotulo}</option>)}
+                  </select>
+                </label>
+              )}
+              <select
+                aria-label="Visão financeira"
+                className="max-w-[14rem] truncate rounded-full border border-slate-200 bg-white px-3 py-1.5 text-sm font-semibold"
+                value={visaoId}
+                onChange={(evento) => {
+                  const proximo = evento.target.value;
+                  if (proximo.startsWith("outro:")) gravarVisao({ visao: "outro", responsavel_id: proximo.split(":")[1] });
+                  else gravarVisao({ visao: proximo });
+                  setVisaoId(proximo);
+                }}
+              >
+                {(opcoesVisao?.opcoes || [{ id: "minha", rotulo: "Minha visão" }]).map((opcao) => (
+                  <option key={opcao.id} value={opcao.id}>{opcao.rotulo}</option>
+                ))}
+              </select>
             </div>
             <AvisosSino slug={slug} />
             <a href={`/loja/${slug}/suporte`} className="rounded-full p-2 text-slate-500 hover:bg-slate-100" aria-label="Ajuda"><HelpCircle className="h-5 w-5" /></a>
-            <FinanceiroUsuario slug={slug} titulo={tituloFinanceiro(ambiente)} onEu={(eu) => { setPodeUsuarios(eu ? Boolean(eu.gerenciar_usuarios) : null); setPermissoes(eu?.permissoes || null); }} />
+            <FinanceiroUsuario slug={slug} titulo={tituloFinanceiro(ambiente)} onEu={(eu) => { setPodeUsuarios(eu ? Boolean(eu.gerenciar_usuarios) : null); setPermissoes(eu?.permissoes || null); setOpcoesVisao(eu?.visao || null); }} />
           </header>
           {demonstracao && (
             <p className="bg-amber-100 px-4 py-2 text-center text-xs font-medium text-amber-900">
               Ambiente de demonstração. Estes números não são de uma loja real.
             </p>
           )}
-          <main className="mx-auto max-w-[1400px] px-3 py-4 sm:px-5">{children}</main>
+          <main key={visaoId} className="mx-auto max-w-[1400px] px-3 py-4 sm:px-5">{children}</main>
         </div>
       </div>
       <nav className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 border-t border-slate-200 bg-[#071E36] text-white lg:hidden" style={{ paddingBottom: "env(safe-area-inset-bottom)" }}>

@@ -101,7 +101,7 @@ class HomologacaoEtapa3CTests(TestCase):
         item, _ = criar({
             "tipo": "despesa", "descricao": "Luz", "valor": "80,00", "situacao": "previsto",
             "data_vencimento": "2026-12-22", "conta_id": self.conta.id,
-        }, HOJE, self.dono.id)
+        }, HOJE, operador.id)
         self.assertEqual(LancamentosView.as_view()(self._pedido(so_lista, self.loja, "get", "/api/financeiro/lancamentos/")).status_code, 200)
         self.assertEqual(PainelView.as_view()(self._pedido(so_lista, self.loja, "get", "/api/financeiro/painel/")).status_code, 403)
         self.assertEqual(ContaExtratoView.as_view()(self._pedido(so_lista, self.loja, "get", f"/api/financeiro/contas/{self.conta.id}/extrato/"), pk=self.conta.id).status_code, 403)

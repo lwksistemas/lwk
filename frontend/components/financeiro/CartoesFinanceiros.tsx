@@ -21,6 +21,7 @@ import {
   Wallet,
 } from "lucide-react";
 import apiClient from "@/lib/api-client";
+import { CampoResponsavel } from "./CampoResponsavel";
 import { dinheiro } from "@/lib/financeiro-tipos";
 import { INSTITUICOES, buscarInstituicao } from "@/lib/instituicoes-financeiras";
 import { mascaraReais, reaisParaApi } from "@/lib/lancamento-financeiro";
@@ -259,6 +260,8 @@ export function CartoesFinanceiros({ slug = "", demonstracao }: { slug?: string;
     const corpo = {
       ...formulario,
       titular_usuario_id: formulario.titular_usuario_id || null,
+      responsavel_usuario_id: formulario.compartilhado ? "" : formulario.responsavel_usuario_id,
+      compartilhado: formulario.compartilhado,
       principal_id: formulario.tipo === "principal" || (formulario.tipo === "virtual" && !formulario.principal_id) ? null : (formulario.principal_id || null),
       sublimite: formulario.limite_modo === "compartilhado" && formulario.sublimite ? (reaisParaApi(formulario.sublimite) || formulario.sublimite) : null,
       limite: formulario.limite_modo === "compartilhado" ? (resumo.principais.find((item) => String(item.id) === formulario.principal_id)?.limite || formulario.limite) : (reaisParaApi(formulario.limite) || formulario.limite),
@@ -703,6 +706,11 @@ export function CartoesFinanceiros({ slug = "", demonstracao }: { slug?: string;
               <input value={formulario.titular} onChange={(e) => setFormulario({ ...formulario, titular: e.target.value })} className="mt-1 w-full rounded-xl border px-3 py-2" />
               {erros.titular && <span className="text-xs text-rose-600">{erros.titular}</span>}
             </label>
+            <CampoResponsavel
+              valor={formulario.responsavel_usuario_id}
+              compartilhado={formulario.compartilhado}
+              onChange={(proximo) => setFormulario({ ...formulario, responsavel_usuario_id: proximo.responsavel_usuario_id, compartilhado: proximo.compartilhado })}
+            />
             <label className="text-sm">Últimos quatro dígitos
               <input
                 value={formulario.final}

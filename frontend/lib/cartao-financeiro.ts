@@ -43,6 +43,9 @@ export type CartaoFinanceiro = {
   bandeira_rotulo: string;
   titular: string;
   titular_usuario_id: number | null;
+  responsavel_usuario_id?: number | null;
+  compartilhado?: boolean;
+  responsavel?: string;
   final: string;
   tipo: TipoCartao | string;
   tipo_rotulo: string;
@@ -130,6 +133,8 @@ export type FormularioCartao = {
   bandeira: string;
   titular: string;
   titular_usuario_id: string;
+  responsavel_usuario_id: string;
+  compartilhado: boolean;
   final: string;
   tipo: TipoCartao;
   principal_id: string;
@@ -153,6 +158,8 @@ export function formularioCartaoVazio(): FormularioCartao {
     bandeira: "mastercard",
     titular: "",
     titular_usuario_id: "",
+    responsavel_usuario_id: "",
+    compartilhado: false,
     final: "",
     tipo: "principal",
     principal_id: "",
@@ -177,6 +184,8 @@ export function cartaoParaFormulario(cartao: CartaoFinanceiro): FormularioCartao
     bandeira: cartao.bandeira,
     titular: cartao.titular,
     titular_usuario_id: cartao.titular_usuario_id ? String(cartao.titular_usuario_id) : "",
+    responsavel_usuario_id: cartao.responsavel_usuario_id ? String(cartao.responsavel_usuario_id) : "",
+    compartilhado: Boolean(cartao.compartilhado),
     final: cartao.final,
     tipo: (cartao.tipo as TipoCartao) || "principal",
     principal_id: cartao.principal_id ? String(cartao.principal_id) : "",

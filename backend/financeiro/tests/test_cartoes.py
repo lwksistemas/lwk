@@ -172,7 +172,7 @@ class CartaoCadastroTests(TestCase):
         force_authenticate(pedido, user=consulta)
         resposta = CartoesView.as_view()(pedido)
         self.assertEqual(resposta.status_code, 200)
-        self.assertEqual(len(resposta.data["cartoes"]), 1)
+        self.assertEqual(len(resposta.data["cartoes"]), 0)
         criar_pedido = APIRequestFactory().post("/api/financeiro/cartoes/", base(nome="Outro"), format="json", HTTP_X_SESSION_ID=sessao)
         force_authenticate(criar_pedido, user=consulta)
         self.assertEqual(CartoesView.as_view()(criar_pedido).status_code, 403)

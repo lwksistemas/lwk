@@ -394,6 +394,11 @@ def apresentar(cartao: Cartao, hoje: date, ver_limites: bool = True) -> dict:
         "bandeira_rotulo": BANDEIRAS.get(cartao.bandeira, cartao.bandeira),
         "titular": cartao.titular,
         "titular_usuario_id": cartao.titular_usuario_id,
+        "responsavel_usuario_id": cartao.responsavel_usuario_id,
+        "compartilhado": cartao.compartilhado,
+        "responsavel": __import__("financeiro.visao_service", fromlist=["rotulo_responsavel"]).rotulo_responsavel(
+            cartao.responsavel_usuario_id, cartao.compartilhado,
+        ),
         "final": cartao.final,
         "tipo": cartao.tipo,
         "tipo_rotulo": TIPOS.get(cartao.tipo, cartao.tipo),
@@ -491,14 +496,15 @@ def _titulares(loja) -> list[dict]:
     return linhas
 
 
-def listar(hoje: date, loja=None, ver_limites: bool = True) -> dict:
+def listar(hoje: date, loja=None, ver_limites: bool = True, visao=None) -> dict:
     from financeiro.fatura_service import fechar_vencidas
+    from financeiro.visao_service import filtrar_cartoes, filtrar_contas
 
     fechar_vencidas(hoje)
-    cartoes = list(Cartao.objects.select_related("principal", "conta_pagamento").all())
+    cartoes = filtrar_cartoes(Cartao.objects.select_related("principal", "conta_pagamento").all(), visao)
     contas = [
         {"id": conta.id, "nome": conta.nome, "instituicao": conta.instituicao, "instituicao_codigo": conta.instituicao_codigo}
-        for conta in Conta.objects.exclude(tipo=Conta.CARTAO).filter(ativa=True)
+        for conta in filtrar_contas(Conta.objects.exclude(tipo=Conta.CARTAO).filter(ativa=True), visao)
     ]
     principais = [
         {
@@ -538,8 +544,13 @@ def listar(hoje: date, loja=None, ver_limites: bool = True) -> dict:
 
 
 def criar(dados: dict, hoje: date, usuario_id: int | None) -> Cartao:
+    from financeiro.visao_service import ler_responsavel
+
     limpo = ler_cartao(dados)
-    cartao = Cartao.objects.create(**limpo, usuario_id=usuario_id)
+    responsavel_id, compartilhado = ler_responsavel(dados, usuario_id)
+    cartao = Cartao.objects.create(
+        **limpo, usuario_id=usuario_id, responsavel_usuario_id=responsavel_id, compartilhado=compartilhado,
+    )
     _registrar(cartao, cartao.nome, "criado", {}, _foto(cartao), usuario_id)
     return cartao
 
@@ -595,6 +606,12 @@ def atualizar(cartao: Cartao, dados: dict, hoje: date, usuario_id: int | None) -
     antes = _foto(cartao)
     for campo, valor in limpo.items():
         setattr(cartao, campo, valor)
+    if "responsavel_usuario_id" in dados or "compartilhado" in dados or "responsavel" in dados:
+        from financeiro.visao_service import ler_responsavel
+
+        cartao.responsavel_usuario_id, cartao.compartilhado = ler_responsavel(
+            dados, usuario_id, cartao.responsavel_usuario_id, cartao.compartilhado,
+        )
     cartao.save()
     from financeiro.fatura_service import atualizar_abertas_do_cartao
 

@@ -44,6 +44,9 @@ export interface ContaFinanceira {
   considerar_disponivel: boolean;
   observacoes: string;
   ativa: boolean;
+  responsavel_usuario_id?: number | null;
+  compartilhada?: boolean;
+  responsavel?: string;
   saldo_atual: string;
   movimentos: number;
   pode_excluir: boolean;
@@ -74,6 +77,8 @@ export interface FormularioConta {
   considerar_disponivel: boolean;
   observacoes: string;
   ativa: boolean;
+  responsavel_usuario_id: string;
+  compartilhada: boolean;
 }
 
 export interface ExtratoConta {
@@ -128,6 +133,8 @@ export function formularioVazio(hoje = hojeLocal()): FormularioConta {
     considerar_disponivel: true,
     observacoes: "",
     ativa: true,
+    responsavel_usuario_id: "",
+    compartilhada: false,
   };
 }
 
@@ -155,6 +162,8 @@ export function contaParaFormulario(conta: ContaFinanceira): FormularioConta {
     considerar_disponivel: tipo === "investimento" ? false : conta.considerar_disponivel,
     observacoes: conta.observacoes,
     ativa: conta.ativa,
+    responsavel_usuario_id: conta.responsavel_usuario_id ? String(conta.responsavel_usuario_id) : "",
+    compartilhada: Boolean(conta.compartilhada),
   };
 }
 

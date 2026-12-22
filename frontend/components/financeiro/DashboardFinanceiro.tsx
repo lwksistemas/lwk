@@ -3,7 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 import { Area, AreaChart, Bar, CartesianGrid, ComposedChart, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { ArrowDownRight, ArrowUpRight, CalendarDays, ChevronRight, CreditCard, Landmark, Sparkles, Wallet } from "lucide-react";
+import { ArrowDownRight, ArrowUpRight, ChevronRight, CreditCard, Landmark, Sparkles, Wallet } from "lucide-react";
 import { MarcaInstituicao } from "./ContaFormulario";
 import { CampoDataFinanceira } from "./CampoDataFinanceira";
 import { JanelaFinanceira } from "./JanelaFinanceira";
@@ -12,17 +12,14 @@ import {
   dataCurta,
   dinheiro,
   mesCurto,
-  PERIODOS,
   type FatiaDespesa,
   type PainelFinanceiro,
   type PeriodoFinanceiro,
   type PeriodoFluxo,
   rotuloVencimento,
-  saudacao,
   variacaoTexto,
 } from "@/lib/financeiro-tipos";
 import { classeSaldo } from "@/lib/saldo-financeiro";
-import { frasePerfilFinanceiro } from "@/lib/loja-tipo";
 
 const CORES = ["#F59E0B", "#3B82F6", "#22C55E", "#A855F7", "#94A3B8", "#0EA5E9", "#F97316", "#14B8A6"];
 const FLUXOS: { id: PeriodoFluxo; rotulo: string }[] = [
@@ -217,32 +214,13 @@ export function DashboardFinanceiro({
 
   return (
     <div className="min-w-0 space-y-3 overflow-x-hidden pb-28 lg:pb-0">
-      <section className="relative min-h-[5.75rem] overflow-hidden rounded-3xl bg-[#0B3A4A] text-white shadow-sm sm:min-h-[6.25rem]">
-        <div className="absolute inset-y-0 right-0 w-[58%] sm:w-[48%]" aria-hidden>
-          <img src="/financeiro/banner.jpg" alt="" className="h-full w-full object-cover object-right" />
-          <div className="absolute inset-0 bg-gradient-to-r from-[#0B3A4A] via-[#0B3A4A]/60 to-transparent" />
+      {periodo === "personalizado" && (
+        <div className="flex flex-wrap gap-2">
+          <CampoDataFinanceira rotulo="Início" valor={inicio} onChange={setInicio} className="rounded-lg px-2 py-1 text-sm" />
+          <CampoDataFinanceira rotulo="Fim" valor={fim} onChange={setFim} className="rounded-lg px-2 py-1 text-sm" />
+          <button type="button" className="rounded-lg bg-emerald-600 px-3 py-1 text-sm font-semibold text-white" onClick={() => onPeriodo("personalizado", inicio, fim)}>Aplicar</button>
         </div>
-        <div className="relative z-10 flex flex-col gap-3 p-3 sm:flex-row sm:items-center sm:justify-between sm:p-4">
-          <div className="min-w-0 sm:max-w-[58%]">
-            <p className="text-xl font-bold sm:text-2xl">{saudacao()}</p>
-            <p className="mt-0.5 text-sm text-cyan-50">{frasePerfilFinanceiro(perfil)}</p>
-            {periodo === "personalizado" && (
-              <div className="mt-2 flex flex-wrap gap-2 text-slate-800">
-                <CampoDataFinanceira rotulo="Início" valor={inicio} onChange={setInicio} className="rounded-lg px-2 py-1 text-sm" />
-                <CampoDataFinanceira rotulo="Fim" valor={fim} onChange={setFim} className="rounded-lg px-2 py-1 text-sm" />
-                <button type="button" className="rounded-lg bg-white px-3 py-1 text-sm font-semibold text-slate-800" onClick={() => onPeriodo("personalizado", inicio, fim)}>Aplicar</button>
-              </div>
-            )}
-          </div>
-          <label className="inline-flex w-fit items-center gap-2 rounded-full bg-white px-3 py-1.5 text-sm text-slate-800 shadow">
-            <CalendarDays className="h-4 w-4 text-emerald-600" />
-            <span className="text-xs font-medium text-slate-500">Período</span>
-            <select className="bg-transparent font-semibold outline-none" value={periodo} onChange={(e) => onPeriodo(e.target.value as PeriodoFinanceiro)} aria-label="Período">
-              {PERIODOS.map((opcao) => <option key={opcao.id} value={opcao.id}>{opcao.rotulo}</option>)}
-            </select>
-          </label>
-        </div>
-      </section>
+      )}
 
       <section className="grid grid-cols-2 gap-2 lg:grid-cols-4">
         <CardIndicador titulo="Receitas do período" valor={dinheiro(painel.receitas)} detalhe={variacaoTexto(painel.receitas_variacao)} tom="border-emerald-200 bg-emerald-50 text-emerald-950" icone={<ArrowUpRight className="h-5 w-5 text-emerald-600" />} onClick={abrirReceitas} />

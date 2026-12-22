@@ -75,6 +75,7 @@ export async function clearSessionAndRedirect(loginUrl: string, message?: string
   sessionStorage.removeItem('session_id');
   sessionStorage.removeItem('current_loja_id');
   sessionStorage.removeItem('current_vendedor_id');
+  sessionStorage.removeItem('lwk_financeiro_visao');
   document.cookie = 'user_type=; path=/; max-age=0';
   document.cookie = 'loja_slug=; path=/; max-age=0';
   document.cookie = 'loja_usa_crm=; path=/; max-age=0';
@@ -144,6 +145,26 @@ function addLojaAuthHeaders(config: InternalAxiosRequestConfig): InternalAxiosRe
   // Enviar session_id para validação de sessão única no backend
   const sessionId = sessionStorage.getItem('session_id');
   if (sessionId) config.headers.set('X-Session-ID', sessionId);
+  const caminho = String(config.url || '');
+  if (caminho.includes('/financeiro/') && String(config.method || 'get').toLowerCase() === 'get') {
+    try {
+      const bruto = sessionStorage.getItem('lwk_financeiro_visao');
+      const atual = bruto ? JSON.parse(bruto) as { visao?: string; responsavel_id?: string } : { visao: 'minha' };
+      const visao = atual.visao || 'minha';
+      const params = { ...(config.params || {}) } as Record<string, string>;
+      if (!params.visao) {
+        if (visao.startsWith('outro:') || visao === 'outro') {
+          params.visao = 'outro';
+          params.responsavel_id = atual.responsavel_id || visao.split(':')[1] || '';
+        } else {
+          params.visao = visao;
+        }
+        config.params = params;
+      }
+    } catch {
+      config.params = { ...(config.params || {}), visao: 'minha' };
+    }
+  }
   if (config.data instanceof FormData) {
     // Deixa o browser definir multipart/form-data com boundary
     if (typeof config.headers?.delete === 'function') {

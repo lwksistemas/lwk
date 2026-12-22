@@ -414,6 +414,11 @@ def apresentar(compra: CompraCartao) -> dict:
         "observacoes": compra.observacoes,
         "origem": compra.origem,
         "origem_rotulo": ORIGENS.get(compra.origem, compra.origem),
+        "responsavel_usuario_id": compra.responsavel_usuario_id,
+        "compartilhado": compra.compartilhado,
+        "responsavel": __import__("financeiro.visao_service", fromlist=["rotulo_responsavel"]).rotulo_responsavel(
+            compra.responsavel_usuario_id, compra.compartilhado,
+        ),
         "identificacao_externa": compra.identificacao_externa,
         "conciliacao": compra.conciliacao,
         "realizada": compra.realizada,
@@ -456,6 +461,8 @@ def _gravar_parcelas(compra: CompraCartao, usuario_id: int | None, anexos):
                 parcelas=compra.parcelas_qtd,
                 ocorrencia=indice,
                 usuario_id=usuario_id,
+                responsavel_usuario_id=compra.responsavel_usuario_id,
+                compartilhado=compra.compartilhado,
             )
             AuditoriaLancamento.objects.create(
                 lancamento=lancamento, lancamento_numero=lancamento.id, descricao=lancamento.descricao,
@@ -497,12 +504,31 @@ def criar(dados: dict, hoje: date, usuario_id: int | None) -> tuple[CompraCartao
             recorrencia = None
             realizada = True
             if limpo["tipo"] == CompraCartao.RECORRENTE:
+                from financeiro.visao_service import ler_responsavel
+
+                resp_id, compartilhado = ler_responsavel(dados or {}, usuario_id)
+                informado = bool((dados or {}).get("responsavel_usuario_id") or (dados or {}).get("compartilhado") or (dados or {}).get("responsavel"))
+                if not informado:
+                    if limpo["cartao"].responsavel_usuario_id or limpo["cartao"].compartilhado:
+                        resp_id, compartilhado = limpo["cartao"].responsavel_usuario_id, limpo["cartao"].compartilhado
+                    elif (dados or {}).get("importacao"):
+                        resp_id, compartilhado = None, False
                 recorrencia = CompraRecorrente.objects.create(
                     cartao=limpo["cartao"], descricao=limpo["descricao"], estabelecimento=limpo["estabelecimento"],
                     valor=limpo["valor_total"], categoria=limpo["categoria"], subcategoria=limpo["subcategoria"],
                     dia=limpo["data_compra"].day, observacoes=limpo["observacoes"], usuario_id=usuario_id,
+                    responsavel_usuario_id=resp_id, compartilhado=compartilhado,
                 )
                 realizada = limpo["data_compra"] <= hoje
+            from financeiro.visao_service import ler_responsavel
+
+            resp_id, compartilhado = ler_responsavel(dados or {}, usuario_id)
+            informado = bool((dados or {}).get("responsavel_usuario_id") or (dados or {}).get("compartilhado") or (dados or {}).get("responsavel"))
+            if not informado:
+                if limpo["cartao"].responsavel_usuario_id or limpo["cartao"].compartilhado:
+                    resp_id, compartilhado = limpo["cartao"].responsavel_usuario_id, limpo["cartao"].compartilhado
+                elif (dados or {}).get("importacao"):
+                    resp_id, compartilhado = None, False
             compra = CompraCartao.objects.create(
                 cartao=limpo["cartao"], descricao=limpo["descricao"], estabelecimento=limpo["estabelecimento"],
                 data_compra=limpo["data_compra"], data_original=limpo["data_original"], competencia=limpo["competencia"],
@@ -510,6 +536,7 @@ def criar(dados: dict, hoje: date, usuario_id: int | None) -> tuple[CompraCartao
                 tipo=limpo["tipo"], parcelas_qtd=limpo["parcelas_qtd"], observacoes=limpo["observacoes"],
                 origem=limpo["origem"], identificacao_externa=limpo["identificacao_externa"],
                 recorrencia=recorrencia, realizada=realizada, chave_idempotencia=chave, usuario_id=usuario_id,
+                responsavel_usuario_id=resp_id, compartilhado=compartilhado,
             )
             compra._primeira_fatura = limpo["primeira_fatura"]
             compra._importacao = bool((dados or {}).get("importacao"))
@@ -523,10 +550,13 @@ def criar(dados: dict, hoje: date, usuario_id: int | None) -> tuple[CompraCartao
     return compra, False
 
 
-def listar(cartao_id=None) -> dict:
+def listar(cartao_id=None, visao=None) -> dict:
+    from financeiro.visao_service import combina, filtrar_cartoes
+
     compras = CompraCartao.objects.select_related("cartao", "categoria", "subcategoria").all()
     if cartao_id:
         compras = compras.filter(cartao_id=cartao_id)
+    compras = [item for item in compras if combina(visao, item.responsavel_usuario_id, item.compartilhado)]
     cartoes = [
         {
             "id": cartao.id,
@@ -536,7 +566,7 @@ def listar(cartao_id=None) -> dict:
             "instituicao_codigo": cartao.instituicao_codigo,
             "ativo": cartao.ativo,
         }
-        for cartao in Cartao.objects.filter(ativo=True)
+        for cartao in filtrar_cartoes(Cartao.objects.filter(ativo=True), visao)
     ]
     return {"compras": [apresentar(item) for item in compras], "cartoes": cartoes}
 

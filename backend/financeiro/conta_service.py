@@ -9,6 +9,7 @@ from django.db.models import ProtectedError, Q
 from .instituicoes import POR_CODIGO
 from .models import AuditoriaConta, Conta, Lancamento
 from .painel_service import dinheiro, entra_no_disponivel, saldo_calculado, totais_contas, _partes
+from .visao_service import filtrar_contas, ler_responsavel, rotulo_responsavel
 
 TIPOS_CADASTRO = ("corrente", "poupanca", "digital", "carteira", "investimento", "outros")
 ROTULOS = dict(Conta.TIPOS)
@@ -133,6 +134,8 @@ def _foto(conta: Conta) -> dict:
         "instituicao": conta.instituicao,
         "instituicao_codigo": conta.instituicao_codigo,
         "titular": conta.titular,
+        "responsavel_usuario_id": conta.responsavel_usuario_id,
+        "compartilhada": conta.compartilhada,
         "agencia": conta.agencia,
         "numero": conta.numero,
         "saldo_inicial": f"{dinheiro(conta.saldo_inicial):f}",
@@ -189,6 +192,9 @@ def apresentar(conta: Conta, saldo: Decimal, movimentos: int, auditoria: list | 
         "instituicao": conta.instituicao,
         "instituicao_codigo": conta.instituicao_codigo,
         "titular": conta.titular,
+        "responsavel_usuario_id": conta.responsavel_usuario_id,
+        "compartilhada": conta.compartilhada,
+        "responsavel": rotulo_responsavel(conta.responsavel_usuario_id, conta.compartilhada),
         "agencia": conta.agencia,
         "numero": conta.numero,
         "saldo_inicial": f"{dinheiro(conta.saldo_inicial):f}",
@@ -206,8 +212,8 @@ def apresentar(conta: Conta, saldo: Decimal, movimentos: int, auditoria: list | 
     }
 
 
-def listar() -> dict:
-    contas = list(Conta.objects.exclude(tipo=Conta.CARTAO))
+def listar(visao=None) -> dict:
+    contas = filtrar_contas(Conta.objects.exclude(tipo=Conta.CARTAO), visao)
     ids = [conta.id for conta in contas]
     entradas, saidas = _saldos()
     origem = {}
@@ -247,7 +253,8 @@ def listar() -> dict:
 
 def criar(dados: dict, hoje: date, usuario_id: int | None) -> Conta:
     limpo = ler_conta(dados, hoje)
-    conta = Conta.objects.create(**limpo)
+    responsavel_id, compartilhada = ler_responsavel(dados, usuario_id)
+    conta = Conta.objects.create(**limpo, responsavel_usuario_id=responsavel_id, compartilhada=compartilhada)
     _registrar(conta, conta.nome, "criada", {}, _foto(conta), usuario_id)
     return conta
 
@@ -271,6 +278,10 @@ def atualizar(conta: Conta, dados: dict, hoje: date, usuario_id: int | None) -> 
     antes = _foto(conta)
     for campo, valor in limpo.items():
         setattr(conta, campo, valor)
+    if "responsavel_usuario_id" in dados or "compartilhada" in dados or "responsavel" in dados:
+        conta.responsavel_usuario_id, conta.compartilhada = ler_responsavel(
+            dados, usuario_id, conta.responsavel_usuario_id, conta.compartilhada,
+        )
     conta.save()
     depois = _foto(conta)
     if antes != depois:

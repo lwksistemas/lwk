@@ -7,7 +7,10 @@ import { authService } from "@/lib/auth";
 import { DispositivosFinanceiro } from "@/components/financeiro/DispositivosFinanceiro";
 import { CreditCard, LifeBuoy } from "lucide-react";
 
-type Eu = { nome: string; perfil: string; iniciais: string; foto: string | null; assinatura?: boolean; gerenciar_usuarios?: boolean; permissoes?: Record<string, boolean> };
+import type { EuVisao } from "@/lib/financeiro-visao";
+import { limparVisao } from "@/lib/financeiro-visao";
+
+type Eu = { nome: string; perfil: string; iniciais: string; foto: string | null; assinatura?: boolean; gerenciar_usuarios?: boolean; permissoes?: Record<string, boolean>; visao?: EuVisao };
 
 export function FinanceiroUsuario({ slug, titulo = "LWK Financeiro", onEu }: { slug: string; titulo?: string; onEu?: (eu: Eu | null) => void }) {
   const [eu, setEu] = useState<Eu | null>(null);
@@ -126,6 +129,7 @@ export function FinanceiroUsuario({ slug, titulo = "LWK Financeiro", onEu }: { s
               className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm hover:bg-slate-50"
               onClick={() => {
                 setAberto(false);
+                limparVisao();
                 authService.logout();
                 window.location.href = `/loja/${slug}/login`;
               }}

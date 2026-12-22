@@ -13,6 +13,7 @@ import { ContasFinanceiras } from "./ContasFinanceiras";
 import { CartoesFinanceiros } from "./CartoesFinanceiros";
 import { FaturasFinanceiras } from "./FaturasFinanceiras";
 import { UsuariosFinanceiros } from "./UsuariosFinanceiros";
+import { AdequacaoFinanceira } from "./AdequacaoFinanceira";
 import { DashboardFinanceiro } from "./DashboardFinanceiro";
 import { FinanceiroShell } from "./FinanceiroShell";
 
@@ -51,6 +52,20 @@ export default function FinanceiroPainel({
   );
   const [aviso, setAviso] = useState("");
   const [revisao, setRevisao] = useState(0);
+
+  useEffect(() => {
+    const aoPeriodo = (evento: Event) => {
+      const proximo = (evento as CustomEvent<PeriodoFinanceiro>).detail;
+      if (proximo) setPeriodo(proximo);
+    };
+    const aoVisao = () => setRevisao((valor) => valor + 1);
+    window.addEventListener("lwk-financeiro-periodo", aoPeriodo);
+    window.addEventListener("lwk-financeiro-visao", aoVisao);
+    return () => {
+      window.removeEventListener("lwk-financeiro-periodo", aoPeriodo);
+      window.removeEventListener("lwk-financeiro-visao", aoVisao);
+    };
+  }, []);
 
   useEffect(() => {
     if (demonstracao) {
@@ -142,6 +157,8 @@ export default function FinanceiroPainel({
         <RecorrenciasFinanceiras onAtualizado={() => setRevisao((valor) => valor + 1)} />
       ) : secao === "configuracoes" ? (
         <UsuariosFinanceiros />
+      ) : secao === "adequacao" ? (
+        <AdequacaoFinanceira />
       ) : (
         <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
           <h1 className="text-xl font-bold">{tituloSecao(secao)}</h1>

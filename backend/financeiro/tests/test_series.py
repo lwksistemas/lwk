@@ -222,16 +222,16 @@ class SerieRegrasTests(TestCase):
         from financeiro.lancamento_service import criar
         from financeiro.models import Aviso
 
-        salvar_preferencia({"ativo": True, "no_dia": True, "um_dia": False, "tres_dias": False})
+        salvar_preferencia({"ativo": True, "no_dia": True, "um_dia": False, "tres_dias": False}, self.user.id)
         item, _ = criar({
             "tipo": "despesa", "descricao": "Conta de luz", "valor": "150,00", "situacao": "previsto",
             "data_vencimento": HOJE.isoformat(), "conta_id": self.conta.id,
         }, HOJE, self.user.id)
-        self.assertEqual(len(listar_avisos(HOJE)["avisos"]), 1)
-        self.assertEqual(len(listar_avisos(HOJE)["avisos"]), 1)
+        self.assertEqual(len(listar_avisos(HOJE, self.user)["avisos"]), 1)
+        self.assertEqual(len(listar_avisos(HOJE, self.user)["avisos"]), 1)
         self.assertEqual(Aviso.objects.count(), 1)
         confirmar(item, {"data_efetiva": HOJE.isoformat(), "valor_efetivo": "150,00"}, HOJE, self.user.id)
-        self.assertEqual(listar_avisos(HOJE)["avisos"], [])
+        self.assertEqual(listar_avisos(HOJE, self.user)["avisos"], [])
 
     def test_ocorrencias_da_previa_somam_o_total(self):
         serie = Serie(

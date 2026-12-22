@@ -252,8 +252,8 @@ class ComplementoEtapa3Tests(TestCase):
         baixa = item.baixas.get()
         anexo = baixa.comprovantes.get()
         from financeiro.aviso_service import listar_avisos
-        self.assertEqual(len(listar_avisos(HOJE)["avisos"]), 1)
-        aviso_id = listar_avisos(HOJE)["avisos"][0]["id"]
+        self.assertEqual(len(listar_avisos(HOJE, self.user)["avisos"]), 1)
+        aviso_id = listar_avisos(HOJE, self.user)["avisos"][0]["id"]
         self._entrar(self.vizinha)
         self.assertFalse(Serie.objects.filter(pk=criada["id"]).exists())
         self.assertFalse(Lancamento.objects.filter(pk=item.id).exists())

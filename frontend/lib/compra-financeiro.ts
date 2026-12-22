@@ -88,6 +88,8 @@ export type FormularioCompra = {
   observacoes: string;
   comprovantes: { nome: string; tipo: string; conteudo: string; tamanho: number }[];
   chave: string;
+  responsavel_usuario_id: string;
+  compartilhado: boolean;
 };
 
 export const TIPOS_COMPRA: { id: TipoCompra; rotulo: string }[] = [
@@ -114,6 +116,8 @@ export function formularioCompraVazio(cartaoId = ""): FormularioCompra {
     observacoes: "",
     comprovantes: [],
     chave: typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}`,
+    responsavel_usuario_id: "",
+    compartilhado: false,
   };
 }
 

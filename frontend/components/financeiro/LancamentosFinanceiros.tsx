@@ -19,6 +19,7 @@ import { ItemMenu, MenuFlutuante } from "./MenuFlutuante";
 import { SeletorLista, type OpcaoSeletor } from "./SeletorLista";
 import { CalendarioFinanceiro } from "./CalendarioFinanceiro";
 import { CompraCartaoJanela } from "./CompraCartaoJanela";
+import { CampoResponsavel } from "./CampoResponsavel";
 import type { CartaoCompraOpcao } from "@/lib/compra-financeiro";
 
 type ContaOpcao = {
@@ -45,6 +46,7 @@ type LancamentoLinha = {
   conta_destino: string; instituicao_destino: string; instituicao_destino_codigo: string; forma: string;
   forma_rotulo: string; observacoes: string; altera_saldo: boolean; criado_em: string; usuario?: string;
   competencia?: string; restante?: string; serie_id?: number | null; ocorrencia?: number | null; parcelas?: number | null;
+  responsavel_usuario_id?: number | null; compartilhado?: boolean; responsavel?: string; conta_a_definir?: boolean;
   baixas?: {
     id: number; valor: string; data_efetiva: string; conta: string; forma: string; usuario?: string; estornada: boolean; situacao?: string;
     comprovantes?: { id: number; nome: string; tipo: string; tamanho: number }[];
@@ -89,6 +91,8 @@ type Formulario = {
   alcance: string;
   serieId: number | null;
   versao: string;
+  responsavelId: string;
+  compartilhado: boolean;
 };
 type Anexo = { nome: string; tipo: string; conteudo: string; tamanho: number };
 type Baixa = {
@@ -131,6 +135,7 @@ function novo(tipo: Formulario["tipo"]): Formulario {
     tipo, id: null, origemId: null, chave: crypto.randomUUID(), descricao: "", valor: "", competencia: dia.slice(0, 7), vencimento: dia,
     efetiva: "", situacao: tipo === "transferencia" ? "programada" : "previsto", contaId: "", destinoId: "",
     categoriaId: "", subcategoriaId: "", forma: "a_definir", observacoes: "", confirmarNegativo: false, travado: false, comprovantes: [],
+    responsavelId: "", compartilhado: false,
     ...serieInicial(),
   });
 }
@@ -262,6 +267,8 @@ export function LancamentosFinanceiros({ perfil, demonstracao, onAtualizado, rec
       data: atual.tipo === "transferencia" ? (atual.efetiva || atual.vencimento) : undefined,
       data_pagamento: realizado(atual) ? atual.efetiva : "",
       conta_id: atual.contaId, conta_destino_id: atual.destinoId || null,
+      responsavel_usuario_id: atual.compartilhado ? "" : atual.responsavelId,
+      compartilhado: atual.compartilhado,
       categoria_id: atual.categoriaId || null, subcategoria_id: atual.subcategoriaId || null,
       forma: atual.tipo === "transferencia" ? "" : atual.forma, observacoes: atual.observacoes,
       comprovantes: atual.comprovantes, confirmar_negativo: atual.confirmarNegativo, chave_idempotencia: atual.chave,
@@ -622,6 +629,9 @@ export function LancamentosFinanceiros({ perfil, demonstracao, onAtualizado, rec
                 <SeletorLista rotulo="Situação" valor={formulario.situacao} desabilitado={formulario.travado || Boolean(formulario.origemId)} opcoes={opcoesSituacao(formulario.tipo)} onChange={(valor) => setFormulario({ ...formulario, situacao: valor, efetiva: valor === "previsto" ? formulario.efetiva : (formulario.efetiva || hoje()) })} />
                 {realizado(formulario) && <Campo rotulo={formulario.tipo === "receita" ? "Recebido em" : "Pago em"}><CampoDataFinanceira rotulo="Data efetiva" valor={formulario.efetiva} desabilitado={formulario.travado} onChange={(valor) => setFormulario({ ...formulario, efetiva: valor })} className={seletor} /></Campo>}
                 <SeletorConta rotulo="Conta bancária" contas={resumo.contas} valor={formulario.contaId} desabilitado={formulario.travado} onChange={(valor) => setFormulario({ ...formulario, contaId: valor })} />
+                {formulario.tipo !== "transferencia" && (
+                  <CampoResponsavel valor={formulario.responsavelId} compartilhado={formulario.compartilhado} onChange={(proximo) => setFormulario({ ...formulario, responsavelId: proximo.responsavel_usuario_id, compartilhado: proximo.compartilhado })} />
+                )}
                 <SeletorLista rotulo="Categoria" valor={formulario.categoriaId} placeholder="Sem classificação" pesquisar rotuloBusca="Buscar categoria" opcoes={opcoesCategoria(categoriasDoTipo, "Sem classificação")} onChange={(valor) => setFormulario({ ...formulario, categoriaId: valor, subcategoriaId: "" })} />
                 <SeletorLista rotulo="Subcategoria" valor={formulario.subcategoriaId} placeholder={formulario.categoriaId ? "Opcional" : "Selecione a categoria"} pesquisar rotuloBusca="Buscar subcategoria" desabilitado={!formulario.categoriaId} opcoes={opcoesSubcategoria(subsFormulario, categoriasDoTipo.find((item) => String(item.id) === formulario.categoriaId)?.cor || "", "Opcional")} onChange={(valor) => setFormulario({ ...formulario, subcategoriaId: valor })} />
                 <div>
@@ -1025,6 +1035,7 @@ function prepararEdicao(item: LancamentoLinha, definir: (valor: Formulario) => v
     categoriaId: item.categoria_id ? String(item.categoria_id) : "", subcategoriaId: item.subcategoria_id ? String(item.subcategoria_id) : "",
     forma: item.forma || "a_definir", observacoes: item.observacoes || "", confirmarNegativo: false,
     travado: item.status === "realizado" || Number(item.valor_pago || 0) > 0, comprovantes: [],
+    responsavelId: item.responsavel_usuario_id ? String(item.responsavel_usuario_id) : "", compartilhado: Boolean(item.compartilhado),
     ...serieInicial(), competenciaManual: true, serieId: item.serie_id || null,
   }, item.versao || ""));
 }
@@ -1038,6 +1049,7 @@ function prepararDuplicacao(item: LancamentoLinha, definir: (valor: Formulario) 
     contaId: item.conta_id ? String(item.conta_id) : "", destinoId: item.conta_destino_id ? String(item.conta_destino_id) : "",
     categoriaId: item.categoria_id ? String(item.categoria_id) : "", subcategoriaId: item.subcategoria_id ? String(item.subcategoria_id) : "",
     forma: item.forma || "a_definir", observacoes: item.observacoes || "", confirmarNegativo: false, travado: false, comprovantes: [],
+    responsavelId: item.responsavel_usuario_id ? String(item.responsavel_usuario_id) : "", compartilhado: Boolean(item.compartilhado),
     ...serieInicial(), competenciaManual: true,
   }));
 }

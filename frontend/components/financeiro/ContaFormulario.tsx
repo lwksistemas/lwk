@@ -14,6 +14,7 @@ import {
   hojeLocal,
 } from "@/lib/conta-financeira";
 import { CampoDataFinanceira } from "./CampoDataFinanceira";
+import { CampoResponsavel } from "./CampoResponsavel";
 import { CODIGOS_COM_LOGO, buscarInstituicao, filtrarInstituicoes } from "@/lib/instituicoes-financeiras";
 import { useTravarFundo } from "./JanelaFinanceira";
 
@@ -235,6 +236,13 @@ export function ContaFormulario({
                 <input value={formulario.titular} onChange={(e) => campo("titular", e.target.value)} className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2" maxLength={120} />
                 <span className="text-xs text-slate-500">{dicaTitular}</span>
               </label>
+              <div className="mt-3">
+                <CampoResponsavel
+                  valor={formulario.responsavel_usuario_id}
+                  compartilhado={formulario.compartilhada}
+                  onChange={(proximo) => onChange({ ...formulario, responsavel_usuario_id: proximo.responsavel_usuario_id, compartilhada: proximo.compartilhado })}
+                />
+              </div>
             </section>
 
             {!carteira && (

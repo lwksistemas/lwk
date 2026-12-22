@@ -161,6 +161,8 @@ def _foto(item: Lancamento) -> dict:
         "subcategoria_id": item.subcategoria_id,
         "forma": item.forma,
         "observacoes": item.observacoes,
+        "responsavel_usuario_id": item.responsavel_usuario_id,
+        "compartilhado": item.compartilhado,
     }
 
 
@@ -309,6 +311,8 @@ def _montar(dados, hoje: date):
         "observacoes": str(dados.get("observacoes") or "")[:2000],
         "anexos": dados.get("comprovantes") or [],
         "confirmar_negativo": bool(dados.get("confirmar_negativo")),
+        "responsavel_usuario_id": dados.get("_responsavel_usuario_id"),
+        "compartilhado": bool(dados.get("_compartilhado")),
     }
 
 
@@ -352,6 +356,15 @@ def criar(dados, hoje: date, usuario_id: int | None) -> tuple[Lancamento, bool]:
     if existente is not None:
         return existente, True
     origem = _origem_da_copia(dados)
+    from financeiro.visao_service import ler_responsavel
+
+    dados = dict(dados or {})
+    if origem is not None and "responsavel_usuario_id" not in dados and "compartilhado" not in dados:
+        dados["responsavel_usuario_id"] = origem.responsavel_usuario_id
+        dados["compartilhado"] = origem.compartilhado
+    responsavel_id, compartilhado = ler_responsavel(dados, usuario_id)
+    dados["_responsavel_usuario_id"] = responsavel_id
+    dados["_compartilhado"] = compartilhado
     limpo = _montar(dados, hoje)
     if origem is not None:
         limpo["status"] = Lancamento.PREVISTO
@@ -361,6 +374,25 @@ def criar(dados, hoje: date, usuario_id: int | None) -> tuple[Lancamento, bool]:
     try:
         with _atomico():
             _travar_contas(limpo["conta"], limpo["conta_destino"])
+            if limpo["tipo"] == Lancamento.TRANSFERENCIA:
+                from financeiro.permissao import pode
+                from financeiro.visao_service import VisaoNegada
+                from superadmin.models import Loja
+                from tenants.middleware import get_current_loja_id
+
+                origem_conta = limpo["conta"]
+                destino_conta = limpo["conta_destino"]
+                if origem_conta and destino_conta and (
+                    origem_conta.responsavel_usuario_id != destino_conta.responsavel_usuario_id
+                    or bool(origem_conta.compartilhada) != bool(destino_conta.compartilhada)
+                ):
+                    loja = Loja.objects.using("default").filter(pk=get_current_loja_id()).first()
+                    usuario = None
+                    if usuario_id:
+                        from django.contrib.auth.models import User
+                        usuario = User.objects.filter(pk=usuario_id).first()
+                    if loja and usuario and not pode(usuario, loja, "transferir_responsaveis"):
+                        raise VisaoNegada({"detail": "Sem permissão para transferir entre responsáveis."})
             negativa = False
             if limpo["tipo"] in {Lancamento.DESPESA, Lancamento.TRANSFERENCIA}:
                 negativa = _exigir_negativo(
@@ -373,6 +405,7 @@ def criar(dados, hoje: date, usuario_id: int | None) -> tuple[Lancamento, bool]:
                 categoria=limpo["categoria"], subcategoria=limpo["subcategoria"], categoria_nome=limpo["categoria_nome"],
                 conta=limpo["conta"], conta_destino=limpo["conta_destino"], forma=limpo["forma"],
                 observacoes=limpo["observacoes"], chave_idempotencia=chave, usuario_id=usuario_id,
+                responsavel_usuario_id=limpo["responsavel_usuario_id"], compartilhado=limpo["compartilhado"],
             )
             _anexar(item, limpo["anexos"], usuario_id)
             if dados.get("serie_id"):
@@ -426,12 +459,23 @@ def atualizar(item: Lancamento, dados, hoje: date, usuario_id: int | None) -> La
             item.save()
             _auditar(item, "alterada", antes, _foto(item), usuario_id)
             return item
-        limpo = _montar({**_foto(item), **dados, "tipo": item.tipo, "valor": dados.get("valor", item.valor)}, hoje)
+        from financeiro.visao_service import ler_responsavel
+
+        mesclado = {**_foto(item), **dados, "tipo": item.tipo, "valor": dados.get("valor", item.valor)}
+        if "responsavel_usuario_id" in dados or "compartilhado" in dados or "responsavel" in dados:
+            mesclado["_responsavel_usuario_id"], mesclado["_compartilhado"] = ler_responsavel(
+                dados, usuario_id, item.responsavel_usuario_id, item.compartilhado,
+            )
+        else:
+            mesclado["_responsavel_usuario_id"] = item.responsavel_usuario_id
+            mesclado["_compartilhado"] = item.compartilhado
+        limpo = _montar(mesclado, hoje)
         if limpo["tipo"] in {Lancamento.DESPESA, Lancamento.TRANSFERENCIA}:
             _exigir_negativo(limpo["conta"], limpo["valor"], limpo["status"], limpo["data_pagamento"], limpo["confirmar_negativo"])
         for campo in (
             "descricao", "valor", "status", "valor_pago", "data_competencia", "data_vencimento", "data_pagamento",
             "categoria", "subcategoria", "categoria_nome", "conta", "conta_destino", "forma", "observacoes",
+            "responsavel_usuario_id", "compartilhado",
         ):
             setattr(item, campo, limpo[campo])
         item.save()
@@ -599,7 +643,7 @@ def duplicar(item: Lancamento, hoje: date, usuario_id: int | None) -> Lancamento
             valor_pago=dinheiro(0), data_competencia=item.data_competencia, data_vencimento=item.data_vencimento,
             categoria=item.categoria, subcategoria=item.subcategoria, categoria_nome=item.categoria_nome,
             conta=item.conta, conta_destino=item.conta_destino, forma=item.forma, observacoes=item.observacoes,
-            usuario_id=usuario_id,
+            usuario_id=usuario_id, responsavel_usuario_id=item.responsavel_usuario_id, compartilhado=item.compartilhado,
         )
         _auditar(novo, "duplicada", {"origem": item.id}, _foto(novo), usuario_id)
         return novo
@@ -645,13 +689,17 @@ def _no_periodo(dia: date | None, inicio: date, fim: date) -> bool:
     return bool(dia and inicio <= dia <= fim)
 
 
-def indicadores(hoje: date, codigo: str, inicio: date | None, fim: date | None, sem_cartao: bool = False) -> dict:
+def indicadores(hoje: date, codigo: str, inicio: date | None, fim: date | None, sem_cartao: bool = False, visao=None) -> dict:
+    from financeiro.visao_service import combina
+
     ini, fim_p = _intervalo(hoje, codigo, inicio, fim)
     receitas = despesas = transferencias = dinheiro(0)
     q_receitas = q_despesas = q_transferencias = 0
     prev_receitas = prev_despesas = dinheiro(0)
     q_prev_receitas = q_prev_despesas = 0
     for item in Lancamento.objects.prefetch_related("baixas"):
+        if visao and item.tipo != Lancamento.TRANSFERENCIA and not combina(visao, item.responsavel_usuario_id, item.compartilhado):
+            continue
         if item.suspensa:
             continue
         if sem_cartao and item.forma == "cartao_credito":
@@ -811,6 +859,12 @@ def _linha(item: Lancamento, hoje: date | None = None) -> dict:
         "forma": item.forma,
         "forma_rotulo": FORMAS.get(item.forma, ""),
         "observacoes": item.observacoes,
+        "responsavel_usuario_id": item.responsavel_usuario_id,
+        "compartilhado": item.compartilhado,
+        "responsavel": __import__("financeiro.visao_service", fromlist=["rotulo_responsavel"]).rotulo_responsavel(
+            item.responsavel_usuario_id, item.compartilhado,
+        ),
+        "conta_a_definir": item.tipo != Lancamento.TRANSFERENCIA and not item.conta_id and item.forma != "cartao_credito",
         "altera_saldo": _altera(item.conta, item.status, item.data_pagamento),
         "criado_em": item.criado_em.isoformat() if item.criado_em else "",
     }
@@ -941,10 +995,15 @@ def resumo_obrigacoes(
     codigo: str = "mes_atual",
     inicio: date | None = None,
     fim: date | None = None,
+    visao=None,
 ) -> dict:
+    from financeiro.visao_service import combina
+
     ini, fim_p = _intervalo(hoje, codigo, inicio, fim)
     a_vencer = vence_hoje = vencido = parcial = realizado = dinheiro(0)
     for item in Lancamento.objects.filter(tipo=tipo).prefetch_related("baixas"):
+        if visao and not combina(visao, item.responsavel_usuario_id, item.compartilhado):
+            continue
         if item.suspensa or item.status == Lancamento.CANCELADO:
             continue
         if sem_cartao and item.forma == "cartao_credito":
@@ -971,7 +1030,7 @@ def resumo_obrigacoes(
     }
 
 
-def listar(hoje: date, params) -> dict:
+def listar(hoje: date, params, visao=None) -> dict:
     codigo = str(params.get("periodo") or "mes_atual")
     inicio = None
     fim = None
@@ -994,7 +1053,12 @@ def listar(hoje: date, params) -> dict:
     origem = str(params.get("origem") or "")
     sem_cartao = str(params.get("sem_cartao") or "").lower() in {"1", "true", "sim", "on"}
     exibir_cancelados = str(params.get("exibir_cancelados") or "").lower() in {"1", "true", "sim", "on"}
+    from financeiro.models import Conta
+    from financeiro.visao_service import filtrar_contas, filtrar_lancamentos
+
     consulta = Lancamento.objects.select_related("categoria", "subcategoria", "conta", "conta_destino")
+    contas_visao = filtrar_contas(Conta.objects.exclude(tipo=Conta.CARTAO), visao)
+    consulta = filtrar_lancamentos(consulta, visao, {conta.id for conta in contas_visao})
     linhas = []
     for item in consulta:
         if sem_cartao and item.forma == "cartao_credito":
@@ -1040,7 +1104,7 @@ def listar(hoje: date, params) -> dict:
             "saldo_atual": f"{_saldo_da(conta):f}",
             "data_saldo": conta.data_saldo.isoformat() if conta.data_saldo else "",
         }
-        for conta in Conta.objects.exclude(tipo=Conta.CARTAO).filter(ativa=True)
+        for conta in contas_visao if conta.ativa
     ]
     categorias = []
     for categoria in Categoria.objects.filter(pai__isnull=True, ativa=True).prefetch_related("subcategorias"):
@@ -1057,8 +1121,8 @@ def listar(hoje: date, params) -> dict:
         })
     return {
         "periodo": {"codigo": codigo, "inicio": ini.isoformat(), "fim": fim_p.isoformat()},
-        "indicadores": indicadores(hoje, codigo, inicio, fim, sem_cartao),
-        "obrigacoes": resumo_obrigacoes(hoje, tipo, sem_cartao, codigo, inicio, fim) if tipo in {Lancamento.RECEITA, Lancamento.DESPESA} else None,
+        "indicadores": indicadores(hoje, codigo, inicio, fim, sem_cartao, visao),
+        "obrigacoes": resumo_obrigacoes(hoje, tipo, sem_cartao, codigo, inicio, fim, visao) if tipo in {Lancamento.RECEITA, Lancamento.DESPESA} else None,
         "lancamentos": linhas,
         "contas": contas,
         "categorias": categorias,

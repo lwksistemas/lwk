@@ -182,6 +182,7 @@ def _lancamentos_painel() -> list[dict]:
             "descricao": item.descricao,
             "conta_id": item.conta_id,
             "conta_destino_id": item.conta_destino_id,
+            "forma": item.forma,
             "baixas": [
                 {
                     "id": baixa.id,

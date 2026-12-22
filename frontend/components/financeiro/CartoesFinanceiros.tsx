@@ -206,7 +206,8 @@ export function CartoesFinanceiros({ demonstracao }: { demonstracao: boolean }) 
   const podeGerenciar = eu.gerenciar_cartoes !== false;
   const podeHistorico = eu.ver_historico_cartoes !== false;
   const podeComprar = eu.registrar_compras !== false;
-  const comprasVisiveis = compras.filter((item) => !filtroCompra || String(item.cartao_id) === filtroCompra);
+  const comprasFiltradas = compras.filter((item) => !filtroCompra || String(item.cartao_id) === filtroCompra);
+  const comprasVisiveis = listaCompras || filtroCompra ? comprasFiltradas : comprasFiltradas.slice(0, 5);
   const vazio = indicador.startsWith("faturas")
     ? "Nenhuma fatura neste indicador. As faturas entram na próxima etapa."
     : busca || instituicao || situacao !== "ativas" || indicador
@@ -310,7 +311,7 @@ export function CartoesFinanceiros({ demonstracao }: { demonstracao: boolean }) 
 
   return (
     <div className="min-w-0 space-y-4 pb-24 lg:pb-0">
-      <style>{`.cartoes-col-fixa{position:sticky!important;left:0;z-index:20;background:#fff}`}</style>
+      <style>{`.cartoes-col-fixa{position:sticky!important;left:0;z-index:20;background:#fff}.cartoes-col-acoes{position:sticky!important;right:0;z-index:20;background:#fff}`}</style>
       <section className="relative overflow-hidden rounded-3xl bg-[#0B1F3A] px-5 py-5 text-white">
         <h1 className="text-2xl font-bold">Cartões de crédito</h1>
         <p className="mt-1 max-w-xl text-sm text-slate-200">Gerencie seus cartões, limites, compras e faturas.</p>
@@ -464,7 +465,7 @@ export function CartoesFinanceiros({ demonstracao }: { demonstracao: boolean }) 
                   <th className="px-3 py-2" data-col-min="112">Vencimento</th>
                   <th className="px-3 py-2" data-col-min="120">Melhor dia</th>
                   <th className="px-3 py-2" data-col-min="88">Situação</th>
-                  <th className="px-3 py-2" data-col-min="72" />
+                  <th className="cartoes-col-acoes px-3 py-2 shadow-[-6px_0_8px_-6px_rgba(15,23,42,0.18)]" data-col-min="72" />
                 </tr>
               </thead>
               <tbody>
@@ -484,7 +485,7 @@ export function CartoesFinanceiros({ demonstracao }: { demonstracao: boolean }) 
                     <td className="whitespace-nowrap px-3 py-2">{dataBr(cartao.vencimento)}</td>
                     <td className="whitespace-nowrap px-3 py-2">{dataBr(cartao.melhor_dia)}</td>
                     <td className="px-3 py-2">{cartao.situacao}</td>
-                    <td className="px-3 py-2">{menuAcoes(cartao)}</td>
+                    <td className="cartoes-col-acoes px-3 py-2 shadow-[-6px_0_8px_-6px_rgba(15,23,42,0.18)]">{menuAcoes(cartao)}</td>
                   </tr>
                 ))}
               </tbody>
@@ -496,7 +497,9 @@ export function CartoesFinanceiros({ demonstracao }: { demonstracao: boolean }) 
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <h2 className="text-lg font-semibold">Compras no cartão</h2>
           <div className="flex flex-wrap gap-2">
-            <button type="button" className="rounded-xl border border-slate-200 px-3 py-2 text-sm font-semibold" onClick={() => { setFiltroCompra(""); setListaCompras(true); }}>Ver todas</button>
+            {(comprasFiltradas.length > 5 || listaCompras || filtroCompra) && (
+              <button type="button" className="rounded-xl border border-slate-200 px-3 py-2 text-sm font-semibold" onClick={() => { setFiltroCompra(""); setListaCompras(true); }}>Ver todas</button>
+            )}
             {podeComprar && <button type="button" className="rounded-xl bg-emerald-600 px-3 py-2 text-sm font-semibold text-white" onClick={() => setCompraCartao("")}>Nova compra</button>}
           </div>
         </div>

@@ -82,3 +82,19 @@ class PainelTests(SimpleTestCase):
         self.assertTrue(all(data >= "2026-12-20" for data in datas))
         self.assertEqual([ponto["data"] for ponto in atual["fluxo"]["pontos"]], datas)
         self.assertEqual(futuro["fluxo"]["pagamentos"], "0.00")
+
+    def test_compra_cartao_nao_entra_em_pagar_nem_no_fluxo(self):
+        hoje = date(2026, 12, 22)
+        contas = [{"id": 1, "nome": "Itaú", "tipo": "banco", "saldo_inicial": Decimal("100.00"), "ativa": True}]
+        compra = {
+            "tipo": "despesa", "status": "previsto", "valor": Decimal("150.00"), "valor_pago": Decimal("0"),
+            "pagamento": None, "vencimento": date(2027, 1, 5), "categoria": "Mercado",
+            "descricao": "Supermercado", "conta_id": None, "conta_destino_id": None, "forma": "cartao_credito",
+        }
+        painel = montar_painel(hoje, "mes_atual", [compra], contas)
+        self.assertEqual(painel["saldo"], "100.00")
+        self.assertEqual(painel["patrimonio"], "100.00")
+        self.assertEqual(painel["aberto"]["pagar"], "0.00")
+        self.assertEqual(painel["aberto"]["cartao"], "150.00")
+        self.assertEqual(painel["fluxo"]["pagamentos"], "0.00")
+        self.assertEqual(painel["despesas"], "0.00")

@@ -219,6 +219,13 @@ def _restante(item: dict) -> Decimal:
     return max(dinheiro(item.get("valor")) - dinheiro(item.get("valor_pago")), Decimal("0"))
 
 
+def _divida_cartao(item: dict, contas_tipo: dict) -> bool:
+    """Compra no cartão é dívida da fatura. Não entra em contas a pagar nem no fluxo bancário."""
+    if item.get("forma") == "cartao_credito":
+        return True
+    return contas_tipo.get(item.get("conta_id")) == "cartao"
+
+
 def montar_painel(
     hoje: date,
     codigo: str,
@@ -256,15 +263,15 @@ def montar_painel(
         vencimento = item.get("vencimento")
         atrasado = bool(vencimento and vencimento < hoje)
         if item.get("tipo") == "despesa":
-            if contas_tipo.get(item.get("conta_id")) == "cartao":
+            if _divida_cartao(item, contas_tipo):
                 cartao += falta
             else:
                 pagar += falta
         elif item.get("tipo") == "receita":
             receber += falta
-        if atrasado:
+        if atrasado and not (item.get("tipo") == "despesa" and _divida_cartao(item, contas_tipo)):
             vencido += falta
-        if vencimento:
+        if vencimento and not (item.get("tipo") == "despesa" and _divida_cartao(item, contas_tipo)):
             pago = dinheiro(item.get("valor_pago"))
             abertos.append({
                 "id": item.get("id"),
@@ -321,7 +328,7 @@ def montar_painel(
             falta = _restante(item)
             if item.get("tipo") == "receita":
                 entra += falta
-            elif item.get("tipo") == "despesa" and contas_tipo.get(item.get("conta_id")) != "cartao":
+            elif item.get("tipo") == "despesa" and not _divida_cartao(item, contas_tipo):
                 sai += falta
         recebimentos += entra
         pagamentos += sai

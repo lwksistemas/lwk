@@ -10,7 +10,9 @@ from financeiro.categoria_service import criar as criar_categoria
 from financeiro.compra_service import CompraProtegida, criar, dividir_parcelas, previa, sugerir
 from financeiro.conta_service import criar as criar_conta
 from financeiro.conta_service import listar as listar_contas
-from financeiro.lancamento_service import LancamentoProtegido, confirmar, criar as criar_lancamento
+from financeiro.lancamento_service import LancamentoProtegido, confirmar, criar as criar_lancamento, listar as listar_lancamentos
+from financeiro.painel_service import montar_painel
+from financeiro.views import _lancamentos_painel
 from financeiro.models import Cartao, CompraCartao, FaturaCartao, Lancamento, ParcelaCompra, PermissaoUsuario
 from financeiro.permissao import marcas_do_perfil, pode
 from financeiro.sessao_service import criar_sessao
@@ -112,6 +114,16 @@ class CompraCartaoTests(TestCase):
         with self.assertRaises(LancamentoProtegido):
             confirmar(item, {"data_pagamento": "2026-12-22", "conta_id": self.conta.id}, HOJE, self.dono.id)
         self.assertEqual(Lancamento.objects.filter(categoria=self.categoria).count(), 1)
+        painel = montar_painel(HOJE, "mes_atual", _lancamentos_painel(), [{
+            "id": self.conta.id, "nome": "Conta corrente", "tipo": "corrente",
+            "saldo_inicial": "1000.00", "data_saldo": HOJE, "ativa": True, "considerar_disponivel": True,
+        }])
+        self.assertEqual(painel["aberto"]["pagar"], "0.00")
+        self.assertEqual(painel["aberto"]["cartao"], "150.00")
+        self.assertEqual(painel["fluxo"]["pagamentos"], "0.00")
+        pagar = listar_lancamentos(HOJE, {"tipo": "despesa", "sem_cartao": "1", "periodo": "mes_atual"})
+        self.assertEqual(pagar["lancamentos"], [])
+        self.assertEqual(pagar["obrigacoes"]["a_vencer"], "0.00")
 
     def test_lancamento_com_cartao_usa_o_mesmo_servico(self):
         item, repetida = criar_lancamento({

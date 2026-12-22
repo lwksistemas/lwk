@@ -97,16 +97,16 @@ export function FinanceiroShell({
   );
 
   return (
-    <div className="min-h-screen overflow-x-hidden bg-[#F3F6FB] text-slate-900">
+    <div className="min-h-screen bg-[#F3F6FB] text-slate-900">
       <div className="lg:flex lg:items-start">
-        <aside className={`sticky top-0 hidden h-screen shrink-0 lg:block ${recolhido ? "w-[76px]" : "w-64"}`}>{menu}</aside>
+        <aside className={`fixed inset-y-0 left-0 z-30 hidden lg:block ${recolhido ? "w-[76px]" : "w-64"}`}>{menu}</aside>
         {aberto && (
           <div className="fixed inset-0 z-40 lg:hidden">
             <button type="button" className="absolute inset-0 bg-slate-900/50" aria-label="Fechar menu" onClick={() => setAberto(false)} />
             <aside className="relative h-full w-72 max-w-[85vw] shadow-2xl">{menu}</aside>
           </div>
         )}
-        <div className="min-w-0 flex-1 pb-28 lg:pb-6">
+        <div className={`min-w-0 flex-1 pb-28 lg:pb-6 ${recolhido ? "lg:pl-[76px]" : "lg:pl-64"}`}>
           <header className="sticky top-0 z-20 flex items-center gap-2 border-b border-slate-200 bg-white/95 px-3 py-2 backdrop-blur sm:px-5" style={{ paddingTop: "max(0.5rem, env(safe-area-inset-top))" }}>
             <button type="button" className="rounded-xl p-2 hover:bg-slate-100 lg:hidden" aria-label="Abrir menu" onClick={() => setAberto(true)}>
               {aberto ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}

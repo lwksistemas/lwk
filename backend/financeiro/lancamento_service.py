@@ -637,7 +637,7 @@ def _no_periodo(dia: date | None, inicio: date, fim: date) -> bool:
     return bool(dia and inicio <= dia <= fim)
 
 
-def indicadores(hoje: date, codigo: str, inicio: date | None, fim: date | None) -> dict:
+def indicadores(hoje: date, codigo: str, inicio: date | None, fim: date | None, sem_cartao: bool = False) -> dict:
     ini, fim_p = _intervalo(hoje, codigo, inicio, fim)
     receitas = despesas = transferencias = dinheiro(0)
     q_receitas = q_despesas = q_transferencias = 0
@@ -645,6 +645,8 @@ def indicadores(hoje: date, codigo: str, inicio: date | None, fim: date | None) 
     q_prev_receitas = q_prev_despesas = 0
     for item in Lancamento.objects.prefetch_related("baixas"):
         if item.suspensa:
+            continue
+        if sem_cartao and item.forma == "cartao_credito":
             continue
         baixas = [baixa for baixa in item.baixas.all() if not baixa.estornada]
         if baixas and item.tipo != Lancamento.TRANSFERENCIA:
@@ -883,11 +885,13 @@ def detalhar(item: Lancamento) -> dict:
     return linha
 
 
-def resumo_obrigacoes(hoje: date, tipo: str) -> dict:
+def resumo_obrigacoes(hoje: date, tipo: str, sem_cartao: bool = False) -> dict:
     ini, fim_p = _intervalo(hoje, "mes_atual", None, None)
     a_vencer = vence_hoje = vencido = parcial = realizado = dinheiro(0)
     for item in Lancamento.objects.filter(tipo=tipo).prefetch_related("baixas"):
         if item.suspensa or item.status == Lancamento.CANCELADO:
+            continue
+        if sem_cartao and item.forma == "cartao_credito":
             continue
         falta = dinheiro(item.valor) - dinheiro(item.valor_pago)
         if item.status == Lancamento.PREVISTO and falta > 0:
@@ -933,10 +937,13 @@ def listar(hoje: date, params) -> dict:
     sub_id = str(params.get("subcategoria_id") or "")
     situacao = str(params.get("situacao") or "")
     origem = str(params.get("origem") or "")
+    sem_cartao = str(params.get("sem_cartao") or "").lower() in {"1", "true", "sim", "on"}
     exibir_cancelados = str(params.get("exibir_cancelados") or "").lower() in {"1", "true", "sim", "on"}
     consulta = Lancamento.objects.select_related("categoria", "subcategoria", "conta", "conta_destino")
     linhas = []
     for item in consulta:
+        if sem_cartao and item.forma == "cartao_credito":
+            continue
         if not _no_periodo(_dia_lista(item, tipo_data), ini, fim_p):
             continue
         if item.suspensa:
@@ -989,8 +996,8 @@ def listar(hoje: date, params) -> dict:
         })
     return {
         "periodo": {"codigo": codigo, "inicio": ini.isoformat(), "fim": fim_p.isoformat()},
-        "indicadores": indicadores(hoje, codigo, inicio, fim),
-        "obrigacoes": resumo_obrigacoes(hoje, tipo) if tipo in {Lancamento.RECEITA, Lancamento.DESPESA} else None,
+        "indicadores": indicadores(hoje, codigo, inicio, fim, sem_cartao),
+        "obrigacoes": resumo_obrigacoes(hoje, tipo, sem_cartao) if tipo in {Lancamento.RECEITA, Lancamento.DESPESA} else None,
         "lancamentos": linhas,
         "contas": contas,
         "categorias": categorias,

@@ -186,7 +186,7 @@ export function LancamentosFinanceiros({ perfil, demonstracao, onAtualizado, rec
   function carregar() {
     if (demonstracao) return Promise.resolve(true);
     return apiClient.get<Resumo>("/financeiro/lancamentos/", {
-      params: { periodo, inicio, fim, busca, tipo_data: tipoData, tipo: recorte === "pagar" ? "despesa" : recorte === "receber" ? "receita" : tipo, origem, conta_id: contaId, categoria_id: categoriaId, subcategoria_id: subcategoriaId, situacao, exibir_cancelados: exibirCancelados ? "1" : "" },
+      params: { periodo, inicio, fim, busca, tipo_data: tipoData, tipo: recorte === "pagar" ? "despesa" : recorte === "receber" ? "receita" : tipo, origem, conta_id: contaId, categoria_id: categoriaId, subcategoria_id: subcategoriaId, situacao, exibir_cancelados: exibirCancelados ? "1" : "", sem_cartao: recorte === "pagar" ? "1" : "" },
     }).then((resposta) => {
       setResumo(resposta.data);
       return true;

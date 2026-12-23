@@ -104,7 +104,7 @@ async function mockar(page: Page, usuario: { id: number; nome: string }) {
           receitas_previstas: { valor: "0.00", quantidade: 0, base: "Vencimento." },
           despesas_previstas: { valor: "0.00", quantidade: 0, base: "Vencimento." },
         },
-        obrigacoes: tipo === "despesa" || tipo === "receita" ? { a_vencer: "0.00", vence_hoje: "0.00", vencido: "0.00", parcial: "0.00", realizado_periodo: "150.00", base_aberto: "Em aberto.", base_realizado: "No período." } : null,
+        obrigacoes: tipo === "despesa" || tipo === "receita" ? { a_vencer: "0.00", vence_hoje: "0.00", vencido: "0.00", parcial: "0.00", total_aberto: "0.00", realizado_periodo: "150.00", base_aberto: "Em aberto.", base_realizado: "No período." } : null,
         lancamentos: itens,
         contas,
         categorias: [],

@@ -646,7 +646,7 @@ class LancamentosView(APIView):
         visao, recusa = _visao(request, loja)
         if recusa is not None:
             return recusa
-        return Response(listar_lancamentos(date.today(), request.query_params, visao))
+        return Response(listar_lancamentos(timezone.localdate(), request.query_params, visao))
 
     def post(self, request):
         tipo = str(request.data.get("tipo") or "")

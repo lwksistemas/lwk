@@ -9,6 +9,70 @@ export const PERIODOS_LANCAMENTO = [
   ["personalizado", "Personalizado"],
 ] as const;
 
+export const PERIODOS_OBRIGACAO = [
+  ["mes_atual", "Mês atual"],
+  ["proximo_mes", "Próximo mês"],
+  ["mes_anterior", "Mês anterior"],
+  ["proximos_7", "Próximos 7 dias"],
+  ["proximos_15", "Próximos 15 dias"],
+  ["proximos_30", "Próximos 30 dias"],
+  ["proximos_60", "Próximos 60 dias"],
+  ["proximos_90", "Próximos 90 dias"],
+  ["trimestre", "Trimestre atual"],
+  ["semestre", "Semestre atual"],
+  ["ano_atual", "Ano atual"],
+  ["todos", "Todos os vencimentos"],
+  ["personalizado", "Personalizado"],
+  ["mes", "Mês selecionado"],
+] as const;
+
+const MESES = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
+
+export function mesReferencia(periodo: string, inicio: string, hoje: string): { ano: number; mes: number } {
+  if ((periodo === "mes" || periodo === "personalizado") && inicio) {
+    const [ano, mes] = inicio.split("-").map(Number);
+    if (ano && mes) return { ano, mes };
+  }
+  const [ano, mes] = hoje.split("-").map(Number);
+  if (periodo === "proximo_mes") {
+    return mes === 12 ? { ano: ano + 1, mes: 1 } : { ano, mes: mes + 1 };
+  }
+  if (periodo === "mes_anterior" || periodo === "mes_passado") {
+    return mes === 1 ? { ano: ano - 1, mes: 12 } : { ano, mes: mes - 1 };
+  }
+  return { ano, mes };
+}
+
+export function rotuloMesAno(ano: number, mes: number): string {
+  const nome = MESES[mes - 1] || "";
+  return `${nome.charAt(0).toUpperCase()}${nome.slice(1)} ${ano}`;
+}
+
+export function rotuloNavegacaoPeriodo(periodo: string, ano: number, mes: number): string {
+  if (periodo === "todos") return "Todos os vencimentos";
+  if (periodo === "proximos_7") return "Próximos 7 dias";
+  if (periodo === "proximos_15") return "Próximos 15 dias";
+  if (periodo === "proximos_30") return "Próximos 30 dias";
+  if (periodo === "proximos_60") return "Próximos 60 dias";
+  if (periodo === "proximos_90") return "Próximos 90 dias";
+  if (periodo === "trimestre") return "Trimestre atual";
+  if (periodo === "semestre") return "Semestre atual";
+  if (periodo === "ano_atual" || periodo === "anual") return `Ano ${ano}`;
+  if (periodo === "personalizado") return "Personalizado";
+  return rotuloMesAno(ano, mes);
+}
+
+export function limitesDoMes(ano: number, mes: number): { inicio: string; fim: string } {
+  const ultimo = new Date(Date.UTC(ano, mes, 0)).getUTCDate();
+  const mm = String(mes).padStart(2, "0");
+  return { inicio: `${ano}-${mm}-01`, fim: `${ano}-${mm}-${String(ultimo).padStart(2, "0")}` };
+}
+
+export function deslocarMes(ano: number, mes: number, passo: number): { ano: number; mes: number } {
+  const data = new Date(Date.UTC(ano, mes - 1 + passo, 1));
+  return { ano: data.getUTCFullYear(), mes: data.getUTCMonth() + 1 };
+}
+
 export function fraseLancamentos(perfil: string): string {
   if (perfil === "empresarial") return "Consulte as receitas, despesas e transferências da sua empresa em uma única tela.";
   if (perfil === "pessoal") return "Consulte as receitas, despesas e transferências do seu dia a dia em uma única tela.";

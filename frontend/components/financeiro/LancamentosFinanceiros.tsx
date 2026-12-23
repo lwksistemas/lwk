@@ -3,13 +3,14 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useSearchParams } from "next/navigation";
 import {
-  ArrowLeftRight, ArrowRight, Ban, Check, Copy, Eye, Info, Paperclip, Pencil, Repeat, Search, ShoppingCart, Undo2, Wallet,
+  ArrowLeftRight, ArrowRight, Ban, Check, ChevronLeft, ChevronRight, Copy, Eye, Info, Paperclip, Pencil, Repeat, Search, ShoppingCart, Undo2, Wallet,
 } from "lucide-react";
 import apiClient from "@/lib/api-client";
 import { formatarDataHoraFinanceira, hojeNoFuso } from "@/lib/financeiro-hora";
 import {
   FORMAS_LANCAMENTO, alteraSaldo, classeSituacao, classeValor, filtrosAdicionaisAtivos, formasDoTipo, fraseLancamentos, mascaraReais, mensagemSaldo, reaisParaApi,
-  saldoDepois, subcategoriasDa, PERIODOS_LANCAMENTO, PERIODOS_TRANSFERENCIA,
+  saldoDepois, subcategoriasDa, PERIODOS_LANCAMENTO, PERIODOS_OBRIGACAO, PERIODOS_TRANSFERENCIA,
+  deslocarMes, limitesDoMes, mesReferencia, rotuloNavegacaoPeriodo,
 } from "@/lib/lancamento-financeiro";
 import { JanelaFinanceira } from "./JanelaFinanceira";
 import { CampoCompetenciaFinanceira, CampoDataFinanceira } from "./CampoDataFinanceira";
@@ -34,7 +35,7 @@ type Indicador = { valor: string; quantidade?: number; base: string };
 type Resumo = {
   periodo: { codigo: string; inicio: string; fim: string };
   indicadores: Record<string, Indicador>;
-  obrigacoes?: { a_vencer: string; vence_hoje: string; vencido: string; parcial: string; realizado_periodo: string; base_aberto: string; base_realizado: string } | null;
+  obrigacoes?: { a_vencer: string; vence_hoje: string; vencido: string; parcial: string; total_aberto?: string; realizado_periodo: string; base_aberto: string; base_realizado: string; base_vencimento?: string; base_efetiva?: string } | null;
   lancamentos: LancamentoLinha[];
   contas: ContaOpcao[];
   categorias: CategoriaOpcao[];
@@ -154,7 +155,8 @@ export function LancamentosFinanceiros({ perfil, demonstracao, onAtualizado, rec
   const [fim, setFim] = useState("");
   const [busca, setBusca] = useState("");
   const [filtrosAbertos, setFiltrosAbertos] = useState(false);
-  const [tipoData, setTipoData] = useState("movimento");
+  const obrigacaoPagina = recorte === "pagar" || recorte === "receber";
+  const [tipoData, setTipoData] = useState(obrigacaoPagina ? "vencimento" : "movimento");
   const [tipo, setTipo] = useState(recorte === "pagar" ? "despesa" : recorte === "receber" ? "receita" : recorte === "transferencias" ? "transferencia" : "");
   const [contaId, setContaId] = useState("");
   const [contaOrigemId, setContaOrigemId] = useState("");
@@ -193,7 +195,7 @@ export function LancamentosFinanceiros({ perfil, demonstracao, onAtualizado, rec
   const [erro, setErro] = useState("");
   const [aviso, setAviso] = useState("");
   const [salvando, setSalvando] = useState(false);
-  const adicionais = filtrosAdicionaisAtivos({ tipoData, tipo: recorte ? "" : tipo, contaId, categoriaId, subcategoriaId, situacao, exibirCancelados, origem, responsavel, contaOrigemId, contaDestinoId });
+  const adicionais = filtrosAdicionaisAtivos({ tipoData: obrigacaoPagina && tipoData === "vencimento" ? "movimento" : tipoData, tipo: recorte ? "" : tipo, contaId, categoriaId, subcategoriaId, situacao, exibirCancelados, origem, responsavel, contaOrigemId, contaDestinoId });
   const lancamentosVisiveis = resumo.lancamentos.filter((item) => combinaFiltroResponsavel(responsavel, item));
 
   function carregar() {
@@ -492,15 +494,22 @@ export function LancamentosFinanceiros({ perfil, demonstracao, onAtualizado, rec
         </section>
       )}
       {(recorte === "pagar" || recorte === "receber") && resumo.obrigacoes && (
-        <section className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
+        <section className="space-y-2">
+          <p className="text-xs text-slate-500">
+            {resumo.obrigacoes.base_vencimento || "Obrigações em aberto usam a data de vencimento."}
+            {" "}
+            {resumo.obrigacoes.base_efetiva || (recorte === "pagar" ? "Pagamentos realizados usam a data efetiva." : "Recebimentos realizados usam a data efetiva.")}
+          </p>
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
           {[
-            ["A vencer", resumo.obrigacoes.a_vencer, "Em aberto", resumo.obrigacoes.base_aberto],
-            ["Vence hoje", resumo.obrigacoes.vence_hoje, "Em aberto", resumo.obrigacoes.base_aberto],
-            ["Vencido", resumo.obrigacoes.vencido, "Em aberto", resumo.obrigacoes.base_aberto],
-            ["Parcial", resumo.obrigacoes.parcial, "Em aberto", "Saldo ainda em aberto, sem o recorte do período."],
-            [recorte === "pagar" ? "Pago no período" : "Recebido no período", resumo.obrigacoes.realizado_periodo, "No período", resumo.obrigacoes.base_realizado],
+            ["A vencer", resumo.obrigacoes.a_vencer, "Vencimento", resumo.obrigacoes.base_aberto],
+            ["Vence hoje", resumo.obrigacoes.vence_hoje, "Vencimento", resumo.obrigacoes.base_aberto],
+            ["Vencido", resumo.obrigacoes.vencido, "Vencimento", resumo.obrigacoes.base_aberto],
+            ["Parcial", resumo.obrigacoes.parcial, "Saldo restante", resumo.obrigacoes.base_aberto],
+            [recorte === "pagar" ? "Pago no período" : "Recebido no período", resumo.obrigacoes.realizado_periodo, "Data efetiva", resumo.obrigacoes.base_realizado],
+            ["Total em aberto", resumo.obrigacoes.total_aberto || "0.00", "Vencimento", resumo.obrigacoes.base_aberto],
           ].map(([titulo, valor, curto, base], indice) => {
-            const codigo = ["a_vencer", "vence_hoje", "vencido", "parcial", "realizado"][indice];
+            const codigo = ["a_vencer", "vence_hoje", "vencido", "parcial", "realizado", "aberto"][indice];
             const ativo = obrigacao === codigo;
             return (
             <button
@@ -509,8 +518,7 @@ export function LancamentosFinanceiros({ perfil, demonstracao, onAtualizado, rec
               onClick={() => {
                 if (obrigacao === codigo) {
                   setObrigacao("");
-                  setPeriodo("mes_atual");
-                  setTipoData("movimento");
+                  setTipoData("vencimento");
                   return;
                 }
                 setObrigacao(codigo);
@@ -528,11 +536,33 @@ export function LancamentosFinanceiros({ perfil, demonstracao, onAtualizado, rec
             </button>
             );
           })}
+          </div>
         </section>
       )}
       <section className="rounded-3xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
-            <SeletorLista rotulo="Período" valor={periodo} opcoes={(recorte === "transferencias" ? PERIODOS_TRANSFERENCIA : PERIODOS_LANCAMENTO).map(([valor, nome]) => ({ valor, rotulo: nome }))} onChange={setPeriodo} />
+            <SeletorLista rotulo="Período" valor={periodo} opcoes={(recorte === "transferencias" ? PERIODOS_TRANSFERENCIA : obrigacaoPagina ? PERIODOS_OBRIGACAO.filter(([valor]) => valor !== "mes" || periodo === "mes") : PERIODOS_LANCAMENTO).map(([valor, nome]) => ({ valor, rotulo: nome }))} onChange={(valor) => { setPeriodo(valor); if (valor !== "personalizado" && valor !== "mes") { setInicio(""); setFim(""); } }} />
+          {obrigacaoPagina && (
+            <div className="flex items-center gap-1 self-end">
+              <button type="button" className="rounded-xl border border-slate-300 p-2" aria-label="Mês anterior" onClick={() => {
+                const atual = mesReferencia(periodo, inicio || resumo.periodo.inicio, hoje());
+                const alvo = deslocarMes(atual.ano, atual.mes, -1);
+                const limites = limitesDoMes(alvo.ano, alvo.mes);
+                setPeriodo("mes");
+                setInicio(limites.inicio);
+                setFim(limites.fim);
+              }}><ChevronLeft className="h-4 w-4" /></button>
+              <p className="min-w-[9.5rem] text-center text-sm font-semibold text-slate-800">{rotuloNavegacaoPeriodo(periodo, mesReferencia(periodo, inicio || resumo.periodo.inicio, hoje()).ano, mesReferencia(periodo, inicio || resumo.periodo.inicio, hoje()).mes)}</p>
+              <button type="button" className="rounded-xl border border-slate-300 p-2" aria-label="Próximo mês" onClick={() => {
+                const atual = mesReferencia(periodo, inicio || resumo.periodo.inicio, hoje());
+                const alvo = deslocarMes(atual.ano, atual.mes, 1);
+                const limites = limitesDoMes(alvo.ano, alvo.mes);
+                setPeriodo("mes");
+                setInicio(limites.inicio);
+                setFim(limites.fim);
+              }}><ChevronRight className="h-4 w-4" /></button>
+            </div>
+          )}
           {periodo === "personalizado" && (
             <>
               <Campo rotulo="Data inicial"><CampoDataFinanceira rotulo="Data inicial" valor={inicio} onChange={setInicio} className={seletor} /></Campo>
@@ -573,10 +603,10 @@ export function LancamentosFinanceiros({ perfil, demonstracao, onAtualizado, rec
           </div>
         )}
         {obrigacao ? (
-          <p className="mt-2 text-sm text-slate-600">Filtro ativo: {rotuloObrigacao(obrigacao, recorte, tipo)}{obrigacao === "realizado" ? " · período selecionado" : " · obrigações em aberto, fora do recorte do mês"}</p>
+          <p className="mt-2 text-sm text-slate-600">Filtro ativo: {rotuloObrigacao(obrigacao, recorte, tipo)}{obrigacao === "realizado" ? " · data efetiva no período selecionado" : " · vencimento no período selecionado"}</p>
         ) : null}
         {(adicionais > 0 || busca || periodo !== "mes_atual" || obrigacao) && (
-          <button type="button" className="mt-2 text-sm font-semibold text-emerald-700" onClick={() => { setBusca(""); setPeriodo("mes_atual"); setInicio(""); setFim(""); setTipoData("movimento"); setTipo(recorte === "pagar" ? "despesa" : recorte === "receber" ? "receita" : recorte === "transferencias" ? "transferencia" : ""); setOrigem("todos"); setContaId(""); setContaOrigemId(""); setContaDestinoId(""); setCategoriaId(""); setSubcategoriaId(""); setSituacao(""); setObrigacao(""); setExibirCancelados(false); setResponsavel(""); }}>Limpar filtros</button>
+          <button type="button" className="mt-2 text-sm font-semibold text-emerald-700" onClick={() => { setBusca(""); setPeriodo("mes_atual"); setInicio(""); setFim(""); setTipoData(obrigacaoPagina ? "vencimento" : "movimento"); setTipo(recorte === "pagar" ? "despesa" : recorte === "receber" ? "receita" : recorte === "transferencias" ? "transferencia" : ""); setOrigem("todos"); setContaId(""); setContaOrigemId(""); setContaDestinoId(""); setCategoriaId(""); setSubcategoriaId(""); setSituacao(""); setObrigacao(""); setExibirCancelados(false); setResponsavel(""); }}>Limpar filtros</button>
         )}
         {visao === "calendario" ? <CalendarioFinanceiro referencia={resumo.periodo.inicio} itens={lancamentosVisiveis} onAbrir={(id) => void abrirDetalhe(id)} /> : null}
         {visao === "lista" && <div className="mt-4 hidden md:block">
@@ -902,7 +932,7 @@ function rotuloObrigacao(codigo: string, recorte?: "pagar" | "receber" | "transf
   if (codigo === "vencido") return "Vencido";
   if (codigo === "parcial") return "Parcial";
   if (codigo === "realizado") return recorte === "receber" || tipo === "receita" ? "Recebido no período" : "Pago no período";
-  if (codigo === "aberto") return "Em aberto";
+  if (codigo === "aberto") return "Total em aberto";
   return codigo;
 }
 

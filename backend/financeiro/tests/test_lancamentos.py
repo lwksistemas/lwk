@@ -528,7 +528,7 @@ class LancamentoRegrasTests(TestCase):
         depois = listar(HOJE, {"tipo": "receita", "periodo": "mes_atual"})
         self.assertEqual(depois["obrigacoes"]["realizado_periodo"], "0.00")
 
-    def test_indicador_a_vencer_lista_obrigacoes_fora_do_mes(self):
+    def test_indicador_a_vencer_respeita_o_mes_e_todos_os_vencimentos(self):
         criar({
             "tipo": "despesa", "descricao": "Aluguel janeiro", "valor": "2047,70", "situacao": "previsto",
             "data_competencia": "2027-01-05", "data_vencimento": "2027-01-10", "conta_id": self.origem.id, "forma": "boleto",
@@ -538,12 +538,15 @@ class LancamentoRegrasTests(TestCase):
             "data_competencia": "2026-12-10", "data_vencimento": "2026-12-10", "data_pagamento": "2026-12-10",
             "conta_id": self.origem.id, "forma": "pix",
         }, HOJE, self.user.id)
-        mes = listar(HOJE, {"tipo": "despesa", "periodo": "mes_atual", "sem_cartao": "1"})
-        self.assertEqual(mes["obrigacoes"]["a_vencer"], "2047.70")
+        mes = listar(HOJE, {"tipo": "despesa", "periodo": "mes_atual", "sem_cartao": "1", "tipo_data": "vencimento"})
+        self.assertEqual(mes["obrigacoes"]["a_vencer"], "0.00")
+        self.assertEqual(mes["obrigacoes"]["total_aberto"], "0.00")
         self.assertEqual([item["descricao"] for item in mes["lancamentos"]], ["Mercado pago"])
         aberto = listar(HOJE, {"tipo": "despesa", "periodo": "mes_atual", "sem_cartao": "1", "obrigacao": "a_vencer"})
-        self.assertEqual([item["descricao"] for item in aberto["lancamentos"]], ["Aluguel janeiro"])
-        self.assertEqual(aberto["obrigacoes"]["a_vencer"], "2047.70")
+        self.assertEqual(aberto["lancamentos"], [])
+        todos = listar(HOJE, {"tipo": "despesa", "periodo": "todos", "sem_cartao": "1", "obrigacao": "a_vencer"})
+        self.assertEqual([item["descricao"] for item in todos["lancamentos"]], ["Aluguel janeiro"])
+        self.assertEqual(todos["obrigacoes"]["a_vencer"], "2047.70")
         pago = listar(HOJE, {"tipo": "despesa", "periodo": "mes_atual", "sem_cartao": "1", "obrigacao": "realizado"})
         self.assertEqual([item["descricao"] for item in pago["lancamentos"]], ["Mercado pago"])
 

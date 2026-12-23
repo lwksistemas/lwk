@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import base64
 import binascii
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 
 from django.db import IntegrityError, transaction
 from django.utils import timezone
@@ -661,6 +661,18 @@ def _intervalo(hoje: date, codigo: str, inicio: date | None, fim: date | None):
         return hoje, hoje
     if codigo == "todos":
         return date(2000, 1, 1), date(2100, 12, 31)
+    if codigo == "proximo_mes":
+        inicio_prox = date(hoje.year + 1, 1, 1) if hoje.month == 12 else date(hoje.year, hoje.month + 1, 1)
+        return inicio_prox, _fim_mes(inicio_prox)
+    if codigo == "mes" and inicio:
+        inicio_mes = inicio.replace(day=1)
+        return inicio_mes, _fim_mes(inicio_mes)
+    if codigo in {"proximos_7", "proximos_15", "proximos_30", "proximos_60", "proximos_90"}:
+        dias = int(codigo.split("_")[1])
+        return hoje, hoje + timedelta(days=dias - 1)
+    if codigo in {"mes_passado", "mes_anterior"}:
+        fim_ant = hoje.replace(day=1) - timedelta(days=1)
+        return fim_ant.replace(day=1), fim_ant
     ini, fim_p = intervalo_periodo(hoje, mapa.get(codigo, codigo), inicio, fim)
     if codigo == "mes_atual":
         return ini, _fim_mes(hoje)
@@ -669,7 +681,7 @@ def _intervalo(hoje: date, codigo: str, inicio: date | None, fim: date | None):
         return ini, _fim_mes(date(hoje.year, mes_fim, 1))
     if codigo == "semestre":
         return ini, _fim_mes(date(hoje.year, 6 if hoje.month <= 6 else 12, 1))
-    if codigo == "anual":
+    if codigo in {"anual", "ano_atual"}:
         return date(hoje.year, 1, 1), date(hoje.year, 12, 31)
     return ini, fim_p
 
@@ -804,6 +816,8 @@ def _obrigacao_pedida(item: Lancamento, hoje: date, pedido: str, ini: date, fim:
     if pedido == "realizado":
         return _realizado_no_periodo(item, ini, fim) > 0
     if item.status != Lancamento.PREVISTO or falta <= 0:
+        return False
+    if not _no_periodo(item.data_vencimento, ini, fim):
         return False
     pago = dinheiro(item.valor_pago)
     if pedido == "parcial":
@@ -1035,7 +1049,7 @@ def resumo_obrigacoes(
         if sem_cartao and item.forma == "cartao_credito":
             continue
         falta = dinheiro(item.valor) - dinheiro(item.valor_pago)
-        if item.status == Lancamento.PREVISTO and falta > 0:
+        if item.status == Lancamento.PREVISTO and falta > 0 and _no_periodo(item.data_vencimento, ini, fim_p):
             if dinheiro(item.valor_pago) > 0:
                 parcial += falta
             elif item.data_vencimento == hoje:
@@ -1045,14 +1059,18 @@ def resumo_obrigacoes(
             else:
                 a_vencer += falta
         realizado += _realizado_no_periodo(item, ini, fim_p)
+    total_aberto = a_vencer + vence_hoje + vencido + parcial
     return {
         "a_vencer": f"{a_vencer:f}",
         "vence_hoje": f"{vence_hoje:f}",
         "vencido": f"{vencido:f}",
         "parcial": f"{parcial:f}",
+        "total_aberto": f"{total_aberto:f}",
         "realizado_periodo": f"{realizado:f}",
-        "base_aberto": "Todas as obrigações em aberto, sem o recorte do período.",
+        "base_aberto": "Saldo em aberto com vencimento no período selecionado.",
         "base_realizado": "Pagamentos integrais e parciais com data efetiva no período selecionado, sem estornos.",
+        "base_vencimento": "Obrigações em aberto usam a data de vencimento.",
+        "base_efetiva": "Pagamentos e recebimentos realizados usam a data efetiva.",
     }
 
 

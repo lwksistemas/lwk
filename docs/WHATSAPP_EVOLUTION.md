@@ -2,7 +2,7 @@
 
 Integração opcional para conectar WhatsApp por QR Code (Baileys), alternativa à Meta Cloud API.
 
-Produção: `https://evolution.lwksistemas.com.br`. O passo a passo da VM está em `deploy/evolution/README.md`.
+Produção: `https://evolution.lwksistemas.com.br`. O manual para criar o servidor separado está em [manuais/evolution-criar-servidor.md](manuais/evolution-criar-servidor.md). O passo a passo da VM está em `deploy/evolution/README.md`.
 
 **Padrão obrigatório:** a Evolution é só ponte e não guarda conversas. Leia [PADRAO_EVOLUTION_API.md](PADRAO_EVOLUTION_API.md) antes de mexer em configuração ou criar automação a partir de mensagens recebidas.
 

@@ -35,6 +35,7 @@ apontando para `https://evolution.lwksistemas.com.br` — o que já é o caso ho
 | Arquivo | O que é |
 |---|---|
 | `docker-compose.yml` | Evolution + Postgres + Redis próprios desta VM |
+| `mascarar-log.js` | Corta texto de conversa, nome, telefone, mídia e chave do log |
 | `.env.example` | Variáveis (copiar para `.env`) |
 | `nginx-evolution.conf` | Proxy + TLS para `evolution.lwksistemas.com.br` |
 | `01-setup-vm.sh` | Instala Docker, nginx, certbot, firewall |

@@ -47,6 +47,7 @@ Com `DATABASE_SAVE_DATA_HISTORIC=true` e `NEW_MESSAGE=false`, a Evolution descar
 
 - Registros operacionais (id da mensagem, instância, horário, situação, código de erro), sem conteúdo: até 72 horas quando forem necessários.
 - Logs de diagnóstico: 7 dias com rotação automática, sem conteúdo sensível, credenciais ou tokens.
+- `LOG_LEVEL=ERROR` sozinho não basta: o Baileys ainda despeja o objeto da mensagem. A saída do container passa por `mascarar-log.js`, que corta texto, nome, telefone, mídia e chave do protocolo antes do Docker gravar.
 - Esses prazos não valem para os registros permanentes de sessão e configuração listados acima.
 
 ## Mensagens recebidas: validações comuns

@@ -196,15 +196,36 @@ services:
   evolution:
     image: evoapicloud/evolution-api:v2.3.7
     restart: always
+    # Mesmo filtro da produção: o log não guarda texto de conversa.
+    entrypoint:
+      - /bin/bash
+      - -c
+      - ". ./Docker/scripts/deploy_database.sh && exec > >(exec node /mascarar-log.js) 2>&1 && exec npm run start:prod"
     environment:
       - SERVER_URL=https://beta.lwksistemas.com.br
       - AUTHENTICATION_API_KEY=${EVOLUTION_API_KEY}
+      - DATABASE_ENABLED=true
       - DATABASE_PROVIDER=postgresql
       - DATABASE_CONNECTION_URI=postgres://lwk:${POSTGRES_PASSWORD}@postgres:5432/evolution
       - DATABASE_CONNECTION_CLIENT_NAME=evolution
+      - DATABASE_SAVE_DATA_INSTANCE=true
+      - DATABASE_SAVE_DATA_NEW_MESSAGE=false
+      - DATABASE_SAVE_MESSAGE_UPDATE=false
+      - DATABASE_SAVE_DATA_HISTORIC=false
+      - DATABASE_SAVE_DATA_CONTACTS=false
+      - DATABASE_SAVE_DATA_CHATS=false
+      - DATABASE_SAVE_DATA_LABELS=false
       - CACHE_REDIS_ENABLED=true
       - CACHE_REDIS_URI=redis://redis:6379/1
-      - LOG_LEVEL=WARN
+      - CACHE_REDIS_PREFIX_KEY=evolution
+      - LOG_LEVEL=ERROR
+      - LOG_COLOR=false
+      - LOG_BAILEYS=error
+    logging:
+      driver: json-file
+      options:
+        max-size: "20m"
+        max-file: "5"
     depends_on:
       postgres:
         condition: service_healthy
@@ -214,6 +235,7 @@ services:
       - "127.0.0.1:8081:8080"
     volumes:
       - evolution_instances:/evolution/instances
+      - ./deploy/evolution/mascarar-log.js:/mascarar-log.js:ro
     mem_limit: 768m
 
   media:

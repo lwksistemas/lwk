@@ -31,7 +31,7 @@ export function useProfissionaisPage() {
 
   const exclude = useCallback(
     async (p: ClinicaProfessional) => {
-      if (!confirm(`Desativar o profissional "${entityName(p)}"?`)) return;
+      if (!confirm(`Desativar o profissional "${entityName(p)}"? O acesso ao sistema desta clínica também será bloqueado.`)) return;
       try {
         await deleteClinicaBelezaEntity(`/professionals/${p.id}/`);
         load();

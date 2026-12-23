@@ -58,6 +58,11 @@ def _loja_and_profissional(request):
         return result
 
     prof = ProfissionalUsuario.objects.filter(user=request.user, loja=loja).first()
+    if prof is not None:
+        from .acesso_profissional import cadastro_profissional_ativo
+
+        if not cadastro_profissional_ativo(loja, prof.professional_id):
+            prof = None
     result = (loja, prof)
     setattr(request, cache_attr, result)
     return result

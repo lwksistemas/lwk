@@ -219,6 +219,18 @@ class LoginService:
                     status_code=http_status.HTTP_403_FORBIDDEN,
                 )
 
+            from clinica_beleza.acesso_profissional import profissional_clinica_desativado
+
+            if profissional_clinica_desativado(user, loja_login):
+                return LoginResult(
+                    success=False,
+                    data={
+                        "error": "Este acesso foi desativado nesta clínica.",
+                        "code": "PROFESSIONAL_INACTIVE",
+                    },
+                    status_code=http_status.HTTP_403_FORBIDDEN,
+                )
+
         access, refresh_str, session_id = self._generate_tokens(user, real_user_type, loja_login, request)
         response_data = self._build_response(
             user, real_user_type, loja_login, loja_slug,
@@ -306,6 +318,10 @@ class LoginService:
                 status_code=http_status.HTTP_403_FORBIDDEN,
             )
         if loja_slug and not user_belongs_to_store(user, loja_slug):
+            from clinica_beleza.acesso_profissional import profissional_clinica_desativado
+
+            if profissional_clinica_desativado(user, loja_login):
+                return loja_login, None
             record_login_failure(username)
             logger.critical("🚨 VIOLAÇÃO: Usuário %s tentou login na loja errada", username)
             return None, LoginResult(

@@ -283,10 +283,18 @@ class ProfessionalDetailView(GetObjectMixin, APIView):
         obj, err = self.object_or_404(pk)
         if err:
             return err
+        estava_ativo = bool(obj.is_active)
         foto_anterior = (obj.foto_url or "").strip()
         serializer = ProfessionalSerializer(obj, data=data, partial=True)
         if serializer.is_valid():
             professional = serializer.save()
+            from tenants.middleware import get_current_loja_id
+            from superadmin.models import Loja
+            from .acesso_profissional import aplicar_situacao_acesso_profissional
+
+            loja_id = get_current_loja_id()
+            loja = Loja.objects.filter(pk=loja_id).first() if loja_id else None
+            aplicar_situacao_acesso_profissional(loja, professional, estava_ativo=estava_ativo)
             if "foto_url" in data:
                 from .views_pacientes import _descartar_foto_perfil_anterior
 
@@ -326,10 +334,21 @@ class ProfessionalDetailView(GetObjectMixin, APIView):
 
         HorarioTrabalhoProfissional.objects.filter(professional=obj).delete()
         BloqueioHorario.objects.filter(professional=obj).delete()
+        estava_ativo = bool(obj.is_active)
         obj.is_active = False
         obj.save()
+        from tenants.middleware import get_current_loja_id
+        from superadmin.models import Loja
+        from .acesso_profissional import aplicar_situacao_acesso_profissional
+
+        loja_id = get_current_loja_id()
+        loja = Loja.objects.filter(pk=loja_id).first() if loja_id else None
+        aplicar_situacao_acesso_profissional(loja, obj, estava_ativo=estava_ativo)
         return Response({
-            "message": f"Profissional desativado. {count} agendamento(s) futuro(s) excluído(s).",
+            "message": (
+                f"Profissional desativado e acesso à clínica bloqueado. "
+                f"{count} agendamento(s) futuro(s) excluído(s)."
+            ),
         }, status=status.HTTP_200_OK)
 
 

@@ -28,7 +28,9 @@ def user_can_access_loja(user, loja) -> bool:
         from superadmin.models import ProfissionalUsuario, VendedorUsuario
 
         if ProfissionalUsuario.objects.filter(user=user, loja=loja).exists():
-            return True
+            from clinica_beleza.acesso_profissional import vinculo_profissional_permite_acesso
+
+            return vinculo_profissional_permite_acesso(user, loja)
         if VendedorUsuario.objects.filter(user=user, loja=loja).exists():
             return True
     except Exception as e:
@@ -63,11 +65,15 @@ def user_is_loja_admin(user, loja) -> bool:
     try:
         from superadmin.models import ProfissionalUsuario
 
-        return ProfissionalUsuario.objects.filter(
+        if not ProfissionalUsuario.objects.filter(
             user=user,
             loja=loja,
             perfil=ProfissionalUsuario.PERFIL_ADMINISTRADOR,
-        ).exists()
+        ).exists():
+            return False
+        from clinica_beleza.acesso_profissional import vinculo_profissional_permite_acesso
+
+        return vinculo_profissional_permite_acesso(user, loja)
     except Exception as e:
         logger.error(
             "tenant_access: erro ao verificar admin user=%s loja=%s: %s",
@@ -90,13 +96,15 @@ def loja_ids_where_user_is_admin(user) -> set[int]:
         from superadmin.models import Loja, ProfissionalUsuario
 
         ids = set(Loja.objects.filter(owner=user, is_active=True).values_list("id", flat=True))
-        ids.update(
-            ProfissionalUsuario.objects.filter(
-                user=user,
-                perfil=ProfissionalUsuario.PERFIL_ADMINISTRADOR,
-                loja__is_active=True,
-            ).values_list("loja_id", flat=True)
-        )
+        from clinica_beleza.acesso_profissional import vinculo_profissional_permite_acesso
+
+        for pu in ProfissionalUsuario.objects.filter(
+            user=user,
+            perfil=ProfissionalUsuario.PERFIL_ADMINISTRADOR,
+            loja__is_active=True,
+        ).select_related("loja"):
+            if vinculo_profissional_permite_acesso(user, pu.loja):
+                ids.add(pu.loja_id)
         return ids
     except Exception as e:
         logger.error(

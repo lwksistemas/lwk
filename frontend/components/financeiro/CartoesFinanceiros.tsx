@@ -47,6 +47,10 @@ import { SeletorLista } from "./SeletorLista";
 import { combinaFiltroResponsavel, opcoesFiltroResponsavel } from "@/lib/financeiro-visao";
 import { CompraCartaoJanela } from "./CompraCartaoJanela";
 import { competenciaBr, type CategoriaCompra, type CompraCartao } from "@/lib/compra-financeiro";
+import { aplicarLeituraCartao } from "@/lib/cartao-aplicacao";
+import { avisoDuplicidade, cartoesSemelhantes } from "@/lib/cartao-duplicidade";
+import type { CampoFotoCartao, LeituraCartao } from "@/lib/cartao-ocr";
+import { PreencherCartaoFoto } from "./PreencherCartaoFoto";
 
 const VAZIO: ResumoCartoes = {
   indicadores: { faturas_mes: "0.00", faturas_aberto: "0.00", faturas_vencidas: "0.00" },
@@ -166,6 +170,10 @@ export function CartoesFinanceiros({ slug = "", demonstracao }: { slug?: string;
   const [categorias, setCategorias] = useState<CategoriaCompra[]>([]);
   const [importar, setImportar] = useState(false);
   const [historicoImportacao, setHistoricoImportacao] = useState(false);
+  const [camposFoto, setCamposFoto] = useState<CampoFotoCartao[]>([]);
+  const [manuaisFoto, setManuaisFoto] = useState<Set<string>>(new Set());
+  const [leituraPendente, setLeituraPendente] = useState<LeituraCartao | null>(null);
+  const [conferenciaFoto, setConferenciaFoto] = useState(false);
 
   async function carregar() {
     if (demonstracao) return;
@@ -237,11 +245,46 @@ export function CartoesFinanceiros({ slug = "", demonstracao }: { slug?: string;
       ? "Nenhum cartão encontrado com estes filtros."
       : "Nenhum cartão cadastrado.";
 
+  function limparFoto() {
+    setCamposFoto([]);
+    setManuaisFoto(new Set());
+    setLeituraPendente(null);
+    setConferenciaFoto(false);
+  }
+
+  function fecharFormulario() {
+    setFormulario(null);
+    limparFoto();
+  }
+
+  function marcarManual(campo: string) {
+    setManuaisFoto((atual) => new Set(atual).add(campo));
+    setCamposFoto((atual) => atual.filter((item) => item !== campo));
+  }
+
+  function classeFoto(campo: CampoFotoCartao) {
+    return camposFoto.includes(campo) ? "rounded-xl ring-2 ring-emerald-400 ring-offset-1" : "";
+  }
+
+  function receberLeitura(leitura: LeituraCartao, sobrescrever = false) {
+    if (!formulario) return;
+    const resultado = aplicarLeituraCartao(formulario, leitura, manuaisFoto, sobrescrever);
+    if (resultado.conflitos.length && !sobrescrever) {
+      setLeituraPendente(leitura);
+      return;
+    }
+    setFormulario(resultado.formulario);
+    setCamposFoto(resultado.preenchidos);
+    setConferenciaFoto(true);
+    setLeituraPendente(null);
+  }
+
   function abrirNovo() {
     setEditando(null);
     setFormulario(formularioCartaoVazio());
     setErros({});
     setConfirmarLimite("");
+    limparFoto();
   }
 
   function abrirEdicao(cartao: CartaoFinanceiro) {
@@ -250,6 +293,7 @@ export function CartoesFinanceiros({ slug = "", demonstracao }: { slug?: string;
     setFormulario(cartaoParaFormulario(cartao));
     setErros({});
     setConfirmarLimite("");
+    limparFoto();
   }
 
   async function salvar(confirmarAjuste = false) {
@@ -274,7 +318,7 @@ export function CartoesFinanceiros({ slug = "", demonstracao }: { slug?: string;
     try {
       if (editando) await apiClient.patch(`/financeiro/cartoes/${editando.id}/`, corpo);
       else await apiClient.post("/financeiro/cartoes/", corpo);
-      setFormulario(null);
+      fecharFormulario();
       await carregar();
     } catch (falha: unknown) {
       const dados = (falha as { response?: { data?: Record<string, string> & { detail?: string; exige_confirmacao?: boolean } } }).response?.data;
@@ -640,17 +684,31 @@ export function CartoesFinanceiros({ slug = "", demonstracao }: { slug?: string;
       )}
       {formulario && (
         <JanelaFinanceira
-          titulo={editando ? "Editar cartão" : "Novo cartão"}
+          titulo={editando ? "Editar cartão" : "Novo cartão de crédito"}
           larga
-          onFechar={() => setFormulario(null)}
+          onFechar={fecharFormulario}
           rodape={(
             <div className="flex justify-end gap-2">
-              <button type="button" className="rounded-xl border px-4 py-2.5 text-sm font-semibold" onClick={() => setFormulario(null)}>Cancelar</button>
-              <button type="button" disabled={salvando} className="rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-60" onClick={() => void salvar(Boolean(confirmarLimite))}>{confirmarLimite ? "Confirmar limite" : "Salvar"}</button>
+              <button type="button" className="rounded-xl border px-4 py-2.5 text-sm font-semibold" onClick={fecharFormulario}>Cancelar</button>
+              <button type="button" disabled={salvando} className="rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-60" onClick={() => void salvar(Boolean(confirmarLimite))}>{confirmarLimite ? "Confirmar limite" : editando ? "Salvar" : "Salvar cartão"}</button>
             </div>
           )}
         >
           {confirmarLimite && <p className="mb-3 rounded-xl bg-amber-50 px-3 py-2 text-sm text-amber-900">{confirmarLimite}</p>}
+          {!editando && <PreencherCartaoFoto onLeitura={(leitura) => receberLeitura(leitura)} />}
+          {leituraPendente && (
+            <div className="mb-3 rounded-xl bg-amber-50 px-3 py-2 text-sm text-amber-900">
+              <p>Alguns campos já foram preenchidos manualmente. Deseja substituí-los pelos dados da foto?</p>
+              <div className="mt-2 flex flex-wrap gap-2">
+                <button type="button" className="rounded-xl bg-slate-900 px-3 py-1.5 text-sm font-semibold text-white" onClick={() => receberLeitura(leituraPendente, true)}>Substituir</button>
+                <button type="button" className="rounded-xl border px-3 py-1.5 text-sm font-semibold" onClick={() => setLeituraPendente(null)}>Manter o que digitei</button>
+              </div>
+            </div>
+          )}
+          {conferenciaFoto && <p className="mb-3 rounded-xl bg-emerald-50 px-3 py-2 text-sm text-emerald-900">Confira os dados identificados e complete as informações restantes antes de salvar.</p>}
+          {formulario && avisoDuplicidade(cartoesSemelhantes(formulario, resumo.cartoes.filter((item) => item.id !== editando?.id))) && (
+            <p className="mb-3 rounded-xl bg-amber-50 px-3 py-2 text-sm text-amber-900">{avisoDuplicidade(cartoesSemelhantes(formulario, resumo.cartoes.filter((item) => item.id !== editando?.id)))}</p>
+          )}
           <div className="mx-auto mb-4 max-w-sm">
             <p className="mb-2 text-center text-sm font-medium text-slate-600">Prévia do cartão</p>
             <FaceCartao
@@ -665,10 +723,12 @@ export function CartoesFinanceiros({ slug = "", demonstracao }: { slug?: string;
             />
           </div>
           <div className="grid gap-3 sm:grid-cols-2">
-            <label className="text-sm">Nome de identificação
-              <input value={formulario.nome} onChange={(e) => setFormulario({ ...formulario, nome: e.target.value })} className="mt-1 w-full rounded-xl border px-3 py-2" />
+            <label className={`text-sm ${classeFoto("nome")}`}>Nome de identificação
+              <input value={formulario.nome} onChange={(e) => { marcarManual("nome"); setFormulario({ ...formulario, nome: e.target.value }); }} className="mt-1 w-full rounded-xl border px-3 py-2" />
+              {camposFoto.includes("nome") && <span className="text-xs text-emerald-700">Preenchido pela foto</span>}
               {erros.nome && <span className="text-xs text-rose-600">{erros.nome}</span>}
             </label>
+            <div className={classeFoto("instituicao_codigo")}>
             <SeletorLista
               rotulo="Instituição financeira"
               valor={formulario.instituicao_codigo}
@@ -680,6 +740,7 @@ export function CartoesFinanceiros({ slug = "", demonstracao }: { slug?: string;
                 const marca = buscarInstituicao(codigo);
                 const principal = resumo.principais.find((item) => String(item.id) === formulario.principal_id);
                 const mesma = principal && ((codigo !== "outros" && principal.instituicao_codigo === codigo) || (codigo === "outros" && (principal.instituicao || "") === formulario.instituicao));
+                marcarManual("instituicao_codigo");
                 setFormulario({
                   ...formulario,
                   instituicao_codigo: codigo,
@@ -689,17 +750,22 @@ export function CartoesFinanceiros({ slug = "", demonstracao }: { slug?: string;
                 });
               }}
             />
+            {camposFoto.includes("instituicao_codigo") && <span className="text-xs text-emerald-700">Preenchido pela foto</span>}
+            </div>
             {formulario.instituicao_codigo === "outros" && (
               <label className="text-sm sm:col-span-2">Nome da instituição
                 <input value={formulario.instituicao} onChange={(e) => setFormulario({ ...formulario, instituicao: e.target.value })} className="mt-1 w-full rounded-xl border px-3 py-2" />
               </label>
             )}
+            <div className={classeFoto("bandeira")}>
             <SeletorLista
               rotulo="Bandeira"
               valor={formulario.bandeira}
               opcoes={BANDEIRAS_CARTAO.map((item) => ({ valor: item.id, rotulo: item.rotulo, icone: <BandeiraCartao nome={item.id} /> }))}
-              onChange={(bandeira) => setFormulario({ ...formulario, bandeira })}
+              onChange={(bandeira) => { marcarManual("bandeira"); setFormulario({ ...formulario, bandeira }); }}
             />
+            {camposFoto.includes("bandeira") && <span className="text-xs text-emerald-700">Preenchido pela foto</span>}
+            </div>
             <SeletorLista
               rotulo="Titular na loja"
               valor={formulario.titular_usuario_id}
@@ -711,8 +777,9 @@ export function CartoesFinanceiros({ slug = "", demonstracao }: { slug?: string;
                 setFormulario({ ...formulario, titular_usuario_id: id, titular: pessoa?.nome || formulario.titular });
               }}
             />
-            <label className="text-sm">Nome do titular
-              <input value={formulario.titular} onChange={(e) => setFormulario({ ...formulario, titular: e.target.value })} className="mt-1 w-full rounded-xl border px-3 py-2" />
+            <label className={`text-sm ${classeFoto("titular")}`}>Nome do titular
+              <input value={formulario.titular} onChange={(e) => { marcarManual("titular"); setFormulario({ ...formulario, titular: e.target.value }); }} className="mt-1 w-full rounded-xl border px-3 py-2" />
+              {camposFoto.includes("titular") && <span className="text-xs text-emerald-700">Preenchido pela foto</span>}
               {erros.titular && <span className="text-xs text-rose-600">{erros.titular}</span>}
             </label>
             <CampoResponsavel
@@ -720,11 +787,12 @@ export function CartoesFinanceiros({ slug = "", demonstracao }: { slug?: string;
               compartilhado={formulario.compartilhado}
               onChange={(proximo) => setFormulario({ ...formulario, responsavel_usuario_id: proximo.responsavel_usuario_id, compartilhado: proximo.compartilhado })}
             />
-            <label className="text-sm">Últimos quatro dígitos
+            <label className={`text-sm ${classeFoto("final")}`}>Últimos quatro dígitos
               <input
                 value={formulario.final}
                 onChange={(e) => {
                   const final = e.target.value.replace(/\D/g, "").slice(0, 4);
+                  marcarManual("final");
                   setFormulario({ ...formulario, final });
                   if (/^\d{4}$/.test(final)) setErros((atual) => ({ ...atual, final: "" }));
                 }}
@@ -734,9 +802,10 @@ export function CartoesFinanceiros({ slug = "", demonstracao }: { slug?: string;
                 maxLength={4}
               />
               <span className={`text-xs ${erros.final ? "text-rose-600" : "text-slate-500"}`}>{erros.final || "Informe exatamente quatro dígitos, inclusive zeros à esquerda."}</span>
+              {camposFoto.includes("final") && <span className="block text-xs text-emerald-700">Preenchido pela foto</span>}
             </label>
             <SeletorLista
-              rotulo="Tipo"
+              rotulo="Tipo de cartão"
               valor={formulario.tipo}
               opcoes={TIPOS_CARTAO.map((item) => ({ valor: item.id, rotulo: item.rotulo }))}
               onChange={(tipo) => setFormulario({
@@ -839,17 +908,18 @@ export function CartoesFinanceiros({ slug = "", demonstracao }: { slug?: string;
               opcoes={[{ valor: "ativo", rotulo: "Ativo" }, { valor: "inativo", rotulo: "Inativo" }]}
               onChange={(valor) => setFormulario({ ...formulario, ativo: valor === "ativo" })}
             />
-            <div className="sm:col-span-2">
+            <div className={`sm:col-span-2 ${classeFoto("cor")}`}>
               <p className="text-sm">Cor do cartão</p>
               <div className="mt-2 flex flex-wrap items-center gap-2">
                 {CORES_CARTAO.map((cor) => (
-                  <button key={cor} type="button" aria-label={`Cor ${cor}`} onClick={() => setFormulario({ ...formulario, cor })} className={`h-8 w-8 rounded-full ${formulario.cor.toUpperCase() === cor ? "ring-2 ring-slate-900 ring-offset-2" : ""}`} style={{ background: cor }} />
+                  <button key={cor} type="button" aria-label={`Cor ${cor}`} onClick={() => { marcarManual("cor"); setFormulario({ ...formulario, cor }); }} className={`h-8 w-8 rounded-full ${formulario.cor.toUpperCase() === cor ? "ring-2 ring-slate-900 ring-offset-2" : ""}`} style={{ background: cor }} />
                 ))}
                 <label className="inline-flex items-center gap-2 text-sm text-slate-600">
                   Personalizada
-                  <input type="color" value={/^#[0-9A-Fa-f]{6}$/.test(formulario.cor) ? formulario.cor : "#0B1F3A"} onChange={(e) => setFormulario({ ...formulario, cor: e.target.value.toUpperCase() })} className="h-8 w-10 cursor-pointer rounded border border-slate-200 bg-white" />
+                  <input type="color" value={/^#[0-9A-Fa-f]{6}$/.test(formulario.cor) ? formulario.cor : "#0B1F3A"} onChange={(e) => { marcarManual("cor"); setFormulario({ ...formulario, cor: e.target.value.toUpperCase() }); }} className="h-8 w-10 cursor-pointer rounded border border-slate-200 bg-white" />
                 </label>
               </div>
+              {camposFoto.includes("cor") && <span className="text-xs text-emerald-700">Preenchido pela foto</span>}
             </div>
             <label className="text-sm sm:col-span-2">Observações
               <textarea value={formulario.observacoes} onChange={(e) => setFormulario({ ...formulario, observacoes: e.target.value })} className="mt-1 w-full rounded-xl border px-3 py-2" rows={3} />

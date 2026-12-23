@@ -26,7 +26,7 @@ const securityHeaders = [
       "object-src 'none'",
       "frame-ancestors 'none'",
       "form-action 'self'",
-      `script-src 'self' 'unsafe-inline' 'unsafe-eval' blob: ${memedHttps} https://meet.jit.si https://8x8.vc https://api.rudderstack.com https://*.rudderstack.com https://cdn.rudderlabs.com https://d2r1yp2w7bby2u.cloudfront.net https://*.cloudfront.net`,
+      `script-src 'self' 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval' blob: ${memedHttps} https://meet.jit.si https://8x8.vc https://api.rudderstack.com https://*.rudderstack.com https://cdn.rudderlabs.com https://d2r1yp2w7bby2u.cloudfront.net https://*.cloudfront.net`,
       `style-src 'self' 'unsafe-inline' ${memedHttps} https://meet.jit.si`,
       `img-src 'self' data: blob: ${extraImgSrcOrigins()} ${memedHttps} https://meet.jit.si https://*.jitsi.net`,
       `font-src 'self' data: ${memedHttps} https://meet.jit.si`,

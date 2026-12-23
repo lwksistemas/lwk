@@ -10,6 +10,7 @@ import { FinanceiroUsuario } from "./FinanceiroUsuario";
 import { LogoFinanceiro } from "./LogoFinanceiro";
 import { EVENTO_VISAO, gravarVisao, idOpcao, lerVisao, type EuVisao } from "@/lib/financeiro-visao";
 import { PERIODOS, type PeriodoFinanceiro } from "@/lib/financeiro-tipos";
+import { SeletorVisao } from "./SeletorVisao";
 
 export function FinanceiroShell({
   slug,
@@ -152,21 +153,15 @@ export function FinanceiroShell({
                 </label>
               )}
               <div className="min-w-0 basis-full sm:basis-auto">
-                <select
-                  aria-label="Visão financeira"
-                  className="w-full min-w-0 max-w-full rounded-full border border-slate-200 bg-white px-3 py-1.5 text-sm font-semibold sm:w-auto sm:min-w-[13.5rem] sm:max-w-[22rem]"
-                  value={visaoId}
-                  onChange={(evento) => {
-                    const proximo = evento.target.value;
+                <SeletorVisao
+                  valor={visaoId}
+                  opcoes={opcoesVisao?.opcoes || [{ id: "minha", rotulo: "Minha visão" }]}
+                  onChange={(proximo) => {
                     if (proximo.startsWith("outro:")) gravarVisao({ visao: "outro", responsavel_id: proximo.split(":")[1] });
                     else gravarVisao({ visao: proximo });
                     setVisaoId(proximo);
                   }}
-                >
-                  {(opcoesVisao?.opcoes || [{ id: "minha", rotulo: "Minha visão" }]).map((opcao) => (
-                    <option key={opcao.id} value={opcao.id}>{opcao.rotulo}</option>
-                  ))}
-                </select>
+                />
               </div>
             </div>
             <div className="order-2 ml-auto flex items-center gap-2 sm:order-3 sm:ml-0">

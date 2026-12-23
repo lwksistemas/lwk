@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { completarFluxo, dominioEvolucao } from "./financeiro-graficos";
+import { completarFluxo, dominioEvolucao, ticksEixo } from "./financeiro-graficos";
 
 describe("gráficos do dashboard financeiro", () => {
   it("mantém o saldo constante até a data final quando não há movimentação", () => {
@@ -35,5 +35,15 @@ describe("gráficos do dashboard financeiro", () => {
     expect(dominioEvolucao([4200, 0, 4200])[0]).toBe(0);
     expect(dominioEvolucao([2100, 2100, 0])).toEqual([0, 3000]);
     expect(dominioEvolucao([-1500, 800])[0]).toBeLessThan(0);
+  });
+
+  it("evita marcas repetidas quando não há movimentação", () => {
+    expect(dominioEvolucao([0, 0, 0])).toEqual([0, 1]);
+    expect(ticksEixo(0, 1)).toEqual([0, 1]);
+    expect(new Set(ticksEixo(0, 1).map((valor) => valor.toFixed(0))).size).toBe(2);
+  });
+
+  it("mantém a escala da evolução quando há movimentação", () => {
+    expect(dominioEvolucao([2100, 2100, 0])).toEqual([0, 3000]);
   });
 });

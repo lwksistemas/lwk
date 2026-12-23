@@ -20,7 +20,7 @@ import {
   variacaoTexto,
 } from "@/lib/financeiro-tipos";
 import { classeSaldo } from "@/lib/saldo-financeiro";
-import { completarFluxo, dominioEvolucao, tetoEixo } from "@/lib/financeiro-graficos";
+import { completarFluxo, dominioEvolucao, tetoEixo, ticksEixo } from "@/lib/financeiro-graficos";
 
 const CORES = ["#F59E0B", "#3B82F6", "#22C55E", "#A855F7", "#94A3B8", "#0EA5E9", "#F97316", "#14B8A6"];
 const FLUXOS: { id: PeriodoFluxo; rotulo: string }[] = [
@@ -180,10 +180,13 @@ export function DashboardFinanceiro({
   const saldosFluxo = fluxoGrafico.map((ponto) => ponto.saldoN);
   const fluxoMin = Math.min(0, ...saldosFluxo);
   const fluxoMax = Math.max(0, ...saldosFluxo);
-  const tetoFluxo = tetoEixo([fluxoMax, Math.abs(fluxoMin)]);
+  const fluxoZerado = saldosFluxo.every((saldo) => saldo === 0);
+  const tetoFluxo = fluxoZerado ? 1 : tetoEixo([fluxoMax, Math.abs(fluxoMin)]);
   const visaoGlobal = painel.visao?.modo === "global";
   const fatias = painel.composicao.map((item) => ({ ...item, valorN: Number(item.valor), neutro: false }));
   const semMovimento = evolucao.every((ponto) => ponto.receitasN === 0 && ponto.despesasN === 0);
+  const ticksEvolucao = semMovimento ? ticksEixo(dominioVertical[0], dominioVertical[1]) : undefined;
+  const ticksFluxo = fluxoZerado ? ticksEixo(0, 1) : undefined;
   const fatiasGrafico = fatias.length > 0 ? fatias : [{ categoria: "Sem despesas", valorN: 1, percentual: "0", neutro: true }];
   const vencimentosVisiveis = painel.vencimentos.slice(0, 8);
   const pontoSelecionado = fluxoGrafico.find((ponto) => ponto.data === diaFluxo);
@@ -242,7 +245,7 @@ export function DashboardFinanceiro({
               <ComposedChart data={evolucao} onClick={(estado) => { const mes = estado?.activePayload?.[0]?.payload?.mes; if (mes) abrirMes(String(mes)); }}>
                 <CartesianGrid strokeDasharray="3 3" vertical={false} />
                 <XAxis dataKey="nome" fontSize={12} />
-                <YAxis fontSize={11} width={64} domain={dominioVertical} tickFormatter={(valor) => eixoReais(Number(valor))} />
+                <YAxis fontSize={11} width={64} domain={dominioVertical} ticks={ticksEvolucao} allowDecimals={semMovimento ? false : undefined} tickFormatter={(valor) => eixoReais(Number(valor))} />
                 <Tooltip content={<TooltipEvolucao />} />
                 <Bar dataKey="receitasN" name="Receitas" fill="#22C55E" radius={[6, 6, 0, 0]} cursor="pointer" isAnimationActive={false} />
                 <Bar dataKey="despesasN" name="Despesas" fill="#F43F5E" radius={[6, 6, 0, 0]} cursor="pointer" isAnimationActive={false} />
@@ -407,7 +410,7 @@ export function DashboardFinanceiro({
               </defs>
               <CartesianGrid strokeDasharray="3 3" vertical={false} />
               <XAxis dataKey="nome" fontSize={11} interval="preserveStartEnd" minTickGap={16} />
-              <YAxis fontSize={11} width={64} domain={[fluxoMin < 0 ? -tetoFluxo : 0, tetoFluxo]} tickFormatter={(valor) => eixoReais(Number(valor))} />
+              <YAxis fontSize={11} width={64} domain={[fluxoMin < 0 ? -tetoFluxo : 0, tetoFluxo]} ticks={ticksFluxo} allowDecimals={fluxoZerado ? false : undefined} tickFormatter={(valor) => eixoReais(Number(valor))} />
               <Tooltip content={<TooltipFluxo />} />
               <Area type="stepAfter" dataKey="saldoN" name="Saldo projetado" stroke="#16A34A" fill="url(#fluxoSaldo)" isAnimationActive={false} />
               {fluxoMin < 0 && (

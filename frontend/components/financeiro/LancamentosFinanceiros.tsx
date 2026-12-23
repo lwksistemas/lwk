@@ -20,6 +20,7 @@ import { SeletorLista, type OpcaoSeletor } from "./SeletorLista";
 import { CalendarioFinanceiro } from "./CalendarioFinanceiro";
 import { CompraCartaoJanela } from "./CompraCartaoJanela";
 import { CampoResponsavel } from "./CampoResponsavel";
+import { combinaFiltroResponsavel, opcoesFiltroResponsavel } from "@/lib/financeiro-visao";
 import type { CartaoCompraOpcao } from "@/lib/compra-financeiro";
 
 type ContaOpcao = {
@@ -160,6 +161,7 @@ export function LancamentosFinanceiros({ perfil, demonstracao, onAtualizado, rec
   const [obrigacao, setObrigacao] = useState("");
   const [exibirCancelados, setExibirCancelados] = useState(false);
   const [origem, setOrigem] = useState("todos");
+  const [responsavel, setResponsavel] = useState("");
   const [visao, setVisao] = useState<"lista" | "calendario">("lista");
   const [verCalendario, setVerCalendario] = useState(true);
   const [previa, setPrevia] = useState<{
@@ -187,7 +189,8 @@ export function LancamentosFinanceiros({ perfil, demonstracao, onAtualizado, rec
   const [erro, setErro] = useState("");
   const [aviso, setAviso] = useState("");
   const [salvando, setSalvando] = useState(false);
-  const adicionais = filtrosAdicionaisAtivos({ tipoData, tipo: recorte ? "" : tipo, contaId, categoriaId, subcategoriaId, situacao, exibirCancelados, origem });
+  const adicionais = filtrosAdicionaisAtivos({ tipoData, tipo: recorte ? "" : tipo, contaId, categoriaId, subcategoriaId, situacao, exibirCancelados, origem, responsavel });
+  const lancamentosVisiveis = resumo.lancamentos.filter((item) => combinaFiltroResponsavel(responsavel, item));
 
   function carregar() {
     if (demonstracao) return Promise.resolve(true);
@@ -512,6 +515,7 @@ export function LancamentosFinanceiros({ perfil, demonstracao, onAtualizado, rec
             <SeletorLista rotulo="Categoria" valor={categoriaId} placeholder="Todas" pesquisar rotuloBusca="Buscar categoria" opcoes={opcoesCategoria(resumo.categorias, "Todas")} onChange={(valor) => { setCategoriaId(valor); setSubcategoriaId(""); }} />
             <SeletorLista rotulo="Subcategoria" valor={subcategoriaId} placeholder="Todas" pesquisar={subsFiltro.length > 5} rotuloBusca="Buscar subcategoria" opcoes={opcoesSubcategoria(subsFiltro, "", "Todas")} onChange={setSubcategoriaId} />
             <SeletorLista rotulo="Situação" valor={situacao} opcoes={opcoesSituacaoFiltro()} onChange={setSituacao} />
+            <SeletorLista rotulo="Responsável" valor={responsavel} opcoes={opcoesFiltroResponsavel(resumo.lancamentos)} onChange={setResponsavel} />
             <label className="flex items-center gap-2 self-end pb-2 text-sm text-slate-700">
               <input type="checkbox" checked={exibirCancelados} onChange={(evento) => setExibirCancelados(evento.target.checked)} />
               Exibir lançamentos cancelados
@@ -522,14 +526,14 @@ export function LancamentosFinanceiros({ perfil, demonstracao, onAtualizado, rec
           <p className="mt-2 text-sm text-slate-600">Filtro ativo: {rotuloObrigacao(obrigacao, recorte, tipo)}{obrigacao === "realizado" ? " · período selecionado" : " · obrigações em aberto, fora do recorte do mês"}</p>
         ) : null}
         {(adicionais > 0 || busca || periodo !== "mes_atual" || obrigacao) && (
-          <button type="button" className="mt-2 text-sm font-semibold text-emerald-700" onClick={() => { setBusca(""); setPeriodo("mes_atual"); setInicio(""); setFim(""); setTipoData("movimento"); setTipo(recorte === "pagar" ? "despesa" : recorte === "receber" ? "receita" : ""); setOrigem("todos"); setContaId(""); setCategoriaId(""); setSubcategoriaId(""); setSituacao(""); setObrigacao(""); setExibirCancelados(false); }}>Limpar filtros</button>
+          <button type="button" className="mt-2 text-sm font-semibold text-emerald-700" onClick={() => { setBusca(""); setPeriodo("mes_atual"); setInicio(""); setFim(""); setTipoData("movimento"); setTipo(recorte === "pagar" ? "despesa" : recorte === "receber" ? "receita" : ""); setOrigem("todos"); setContaId(""); setCategoriaId(""); setSubcategoriaId(""); setSituacao(""); setObrigacao(""); setExibirCancelados(false); setResponsavel(""); }}>Limpar filtros</button>
         )}
-        {visao === "calendario" ? <CalendarioFinanceiro referencia={resumo.periodo.inicio} itens={resumo.lancamentos} onAbrir={(id) => void abrirDetalhe(id)} /> : null}
+        {visao === "calendario" ? <CalendarioFinanceiro referencia={resumo.periodo.inicio} itens={lancamentosVisiveis} onAbrir={(id) => void abrirDetalhe(id)} /> : null}
         {visao === "lista" && <div className="mt-4 hidden md:block">
           <table className="w-full text-sm">
             <thead className="text-left text-xs text-slate-500"><tr><th className="py-2">Descrição</th><th>Datas</th><th>Classificação</th><th>Conta</th><th>Situação</th><th>Valor</th><th /></tr></thead>
             <tbody>
-              {resumo.lancamentos.map((item) => (
+              {lancamentosVisiveis.map((item) => (
                 <tr key={item.id} className="border-t border-slate-100">
                   <td className="py-3"><b>{item.descricao}</b> {item.serie_id && !item.parcelas ? <Repeat className="inline h-3.5 w-3.5 text-slate-400" /> : null} {item.parcelas ? <span className="text-xs text-slate-500">Parcela {item.ocorrencia}/{item.parcelas}</span> : null}<br /><span className="text-xs text-slate-500">nº {item.numero}</span><br /><Selo item={item} /></td>
                   <td>{datas(item)}</td>
@@ -544,7 +548,7 @@ export function LancamentosFinanceiros({ perfil, demonstracao, onAtualizado, rec
           </table>
         </div>}
         {visao === "lista" && <div className="mt-3 space-y-2 md:hidden">
-          {resumo.lancamentos.map((item) => (
+          {lancamentosVisiveis.map((item) => (
             <article key={item.id} className="flex items-start gap-3 border-t border-slate-100 py-3">
               <span className={`mt-0.5 inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-white ${fundoTipo(item.tipo)}`} style={item.categoria_cor ? { background: item.categoria_cor } : undefined}><IconeCategoria id={item.categoria_icone || ""} /></span>
               <div className="min-w-0 flex-1">
@@ -560,7 +564,7 @@ export function LancamentosFinanceiros({ perfil, demonstracao, onAtualizado, rec
             </article>
           ))}
         </div>}
-        {resumo.lancamentos.length === 0 && <p className="py-10 text-center text-sm text-slate-500">{mensagemListaVazia(obrigacao, recorte, exibirCancelados, tipo)}</p>}
+        {lancamentosVisiveis.length === 0 && <p className="py-10 text-center text-sm text-slate-500">{mensagemListaVazia(obrigacao, recorte, exibirCancelados, tipo)}</p>}
       </section>
 
       {compraCartao && (

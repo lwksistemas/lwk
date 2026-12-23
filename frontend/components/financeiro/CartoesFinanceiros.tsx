@@ -44,6 +44,7 @@ import { JanelaFinanceira } from "./JanelaFinanceira";
 import { MarcaInstituicao } from "./ContaFormulario";
 import { ItemMenu, MenuFlutuante } from "./MenuFlutuante";
 import { SeletorLista } from "./SeletorLista";
+import { combinaFiltroResponsavel, opcoesFiltroResponsavel } from "@/lib/financeiro-visao";
 import { CompraCartaoJanela } from "./CompraCartaoJanela";
 import { competenciaBr, type CategoriaCompra, type CompraCartao } from "@/lib/compra-financeiro";
 
@@ -146,6 +147,7 @@ export function CartoesFinanceiros({ slug = "", demonstracao }: { slug?: string;
   const [indicador, setIndicador] = useState("");
   const [instituicao, setInstituicao] = useState("");
   const [situacao, setSituacao] = useState("ativas");
+  const [responsavel, setResponsavel] = useState("");
   const [modo, setModo] = useState<"cartoes" | "tabela">("cartoes");
   const [menu, setMenu] = useState<number | null>(null);
   const [formulario, setFormulario] = useState<FormularioCartao | null>(null);
@@ -212,11 +214,12 @@ export function CartoesFinanceiros({ slug = "", demonstracao }: { slug?: string;
     if (instituicao && cartao.instituicao_codigo !== instituicao) return false;
     if (situacao === "ativas" && !cartao.ativo) return false;
     if (situacao === "inativas" && cartao.ativo) return false;
+    if (!combinaFiltroResponsavel(responsavel, cartao)) return false;
     if (indicador === "utilizado" && Number(cartao.limite_utilizado || 0) <= 0) return false;
     if (indicador === "disponivel" && Number(cartao.limite_disponivel || 0) <= 0) return false;
     if (indicador === "faturas_mes" || indicador === "faturas_aberto" || indicador === "faturas_vencidas") return false;
     return true;
-  }), [busca, indicador, instituicao, resumo.cartoes, situacao]);
+  }), [busca, indicador, instituicao, resumo.cartoes, responsavel, situacao]);
 
   const podeGerenciar = eu.gerenciar_cartoes !== false;
   const podeHistorico = eu.ver_historico_cartoes !== false;
@@ -230,7 +233,7 @@ export function CartoesFinanceiros({ slug = "", demonstracao }: { slug?: string;
   const comprasVisiveis = listaCompras || filtroCompra ? comprasFiltradas : comprasFiltradas.slice(0, 5);
   const vazio = indicador.startsWith("faturas")
     ? "Nenhuma fatura neste indicador."
-    : busca || instituicao || situacao !== "ativas" || indicador
+    : busca || instituicao || responsavel || situacao !== "ativas" || indicador
       ? "Nenhum cartão encontrado com estes filtros."
       : "Nenhum cartão cadastrado.";
 
@@ -417,10 +420,16 @@ export function CartoesFinanceiros({ slug = "", demonstracao }: { slug?: string;
               opcoes={[{ valor: "todas", rotulo: "Todas" }, { valor: "ativas", rotulo: "Ativas" }, { valor: "inativas", rotulo: "Inativas" }]}
               onChange={setSituacao}
             />
+            <SeletorLista
+              rotulo="Responsável"
+              valor={responsavel}
+              opcoes={opcoesFiltroResponsavel(resumo.cartoes)}
+              onChange={setResponsavel}
+            />
           </div>
         )}
-        {(busca || instituicao || situacao !== "ativas" || indicador) && (
-          <button type="button" className="mt-2 text-sm font-semibold text-emerald-700" onClick={() => { setBusca(""); setInstituicao(""); setSituacao("ativas"); setIndicador(""); }}>Limpar filtros</button>
+        {(busca || instituicao || responsavel || situacao !== "ativas" || indicador) && (
+          <button type="button" className="mt-2 text-sm font-semibold text-emerald-700" onClick={() => { setBusca(""); setInstituicao(""); setResponsavel(""); setSituacao("ativas"); setIndicador(""); }}>Limpar filtros</button>
         )}
         {visiveis.length === 0 ? (
           <div className="px-4 py-12 text-center">

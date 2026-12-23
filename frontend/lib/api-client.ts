@@ -150,7 +150,7 @@ function addLojaAuthHeaders(config: InternalAxiosRequestConfig): InternalAxiosRe
     try {
       const bruto = sessionStorage.getItem('lwk_financeiro_visao');
       const atual = bruto ? JSON.parse(bruto) as { visao?: string; responsavel_id?: string } : { visao: 'minha' };
-      const visao = atual.visao || 'minha';
+      const visao = !atual.visao || atual.visao === 'compartilhada' ? 'minha' : atual.visao;
       const params = { ...(config.params || {}) } as Record<string, string>;
       if (!params.visao) {
         if (visao.startsWith('outro:') || visao === 'outro') {

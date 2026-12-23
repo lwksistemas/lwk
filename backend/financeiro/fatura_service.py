@@ -240,6 +240,8 @@ def apresentar(fatura: FaturaCartao, hoje: date, ver_limites: bool = True) -> di
         "tipo_rotulo": TIPOS.get(cartao.tipo, cartao.tipo),
         "titular": cartao.titular,
         "titular_usuario_id": cartao.titular_usuario_id,
+        "responsavel_usuario_id": cartao.responsavel_usuario_id,
+        "compartilhado": cartao.compartilhado,
         "responsavel": __import__("financeiro.visao_service", fromlist=["rotulo_responsavel"]).rotulo_responsavel(
             cartao.responsavel_usuario_id, cartao.compartilhado,
         ),

@@ -84,6 +84,7 @@ export function filtrosAdicionaisAtivos(filtros: {
   situacao: string;
   exibirCancelados?: boolean;
   origem?: string;
+  responsavel?: string;
 }): number {
   return [
     filtros.tipoData !== "movimento",
@@ -94,6 +95,7 @@ export function filtrosAdicionaisAtivos(filtros: {
     Boolean(filtros.situacao),
     Boolean(filtros.exibirCancelados),
     Boolean(filtros.origem && filtros.origem !== "todos"),
+    Boolean(filtros.responsavel),
   ].filter(Boolean).length;
 }
 

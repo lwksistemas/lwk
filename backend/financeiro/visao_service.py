@@ -23,6 +23,40 @@ def _nome(user_id: int | None) -> str:
     return usuario.get_full_name() or usuario.username
 
 
+def _primeiro_nome(usuario: User) -> str:
+    primeiro = (usuario.first_name or "").strip()
+    if primeiro:
+        return primeiro.split()[0]
+    completo = (usuario.get_full_name() or usuario.username or "").strip()
+    return completo.split()[0] if completo else "eu"
+
+
+def _nome_complementar(usuario: User) -> str:
+    ultimo = (usuario.last_name or "").strip()
+    if ultimo:
+        return ultimo.split()[-1]
+    completo = (usuario.get_full_name() or "").strip()
+    partes = completo.split()
+    return partes[-1] if len(partes) > 1 else ""
+
+
+def rotulos_exibicao(usuarios: list[User]) -> dict[int, str]:
+    primeiros = {usuario.id: _primeiro_nome(usuario) for usuario in usuarios}
+    contagem: dict[str, int] = {}
+    for nome in primeiros.values():
+        chave = nome.casefold()
+        contagem[chave] = contagem.get(chave, 0) + 1
+    saida = {}
+    for usuario in usuarios:
+        curto = primeiros[usuario.id]
+        if contagem.get(curto.casefold(), 0) > 1:
+            extra = _nome_complementar(usuario)
+            saida[usuario.id] = f"{curto} {extra}".strip() if extra else curto
+        else:
+            saida[usuario.id] = curto
+    return saida
+
+
 def responsaveis_da_loja(loja) -> list[dict]:
     ids = [loja.owner_id] if loja and loja.owner_id else []
     ids.extend(PermissaoUsuario.objects.values_list("user_id", flat=True))
@@ -191,14 +225,19 @@ def q_responsavel(visao: dict | None, campo_usuario="responsavel_usuario_id", ca
 
 def opcoes_visao(user, loja) -> dict:
     pessoas = responsaveis_da_loja(loja)
-    opcoes = [{"id": "minha", "rotulo": f"Minha visão — {_nome(user.id) or 'eu'}"}]
+    usuarios = list(User.objects.filter(id__in=[item["id"] for item in pessoas]))
+    rotulos = rotulos_exibicao(usuarios)
+    meu_rotulo = rotulos.get(user.id) or _primeiro_nome(user)
+    opcoes = [{"id": "minha", "rotulo": f"Minha visão — {meu_rotulo}"}]
     if pode(user, loja, "ver_outros"):
         for pessoa in pessoas:
             if pessoa["id"] == user.id:
                 continue
-            opcoes.append({"id": f"outro:{pessoa['id']}", "rotulo": pessoa["nome"], "responsavel_id": pessoa["id"]})
-    if pode(user, loja, "ver_compartilhados"):
-        opcoes.append({"id": "compartilhada", "rotulo": "Compartilhada — Família"})
+            opcoes.append({
+                "id": f"outro:{pessoa['id']}",
+                "rotulo": rotulos.get(pessoa["id"]) or pessoa["nome"],
+                "responsavel_id": pessoa["id"],
+            })
     if pode(user, loja, "ver_global"):
         opcoes.append({"id": "global", "rotulo": "Global — Todos"})
     return {

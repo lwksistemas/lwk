@@ -27,6 +27,7 @@ export function completarFluxo(
 export function dominioEvolucao(valores: number[]): [number, number] {
   const minimo = Math.min(0, ...valores, 0);
   const maximo = Math.max(0, ...valores, 0);
+  if (minimo === 0 && maximo === 0) return [0, 1];
   const teto = tetoEixo([Math.abs(minimo), maximo, 1]);
   return [minimo < 0 ? -teto : 0, teto];
 }
@@ -38,6 +39,17 @@ export function tetoEixo(valores: number[]): number {
   const potencia = 10 ** Math.floor(Math.log10(bruto));
   const passo = bruto / potencia <= 2 ? potencia / 2 : bruto / potencia <= 5 ? potencia : potencia * 2;
   return Math.ceil(bruto / passo) * passo;
+}
+
+export function ticksEixo(minimo: number, maximo: number): number[] {
+  if (minimo === 0 && maximo <= 1) return [0, 1];
+  const inicio = minimo < 0 ? minimo : 0;
+  const fim = maximo > 0 ? maximo : 1;
+  const passo = Math.max(1, Math.round((fim - inicio) / 4));
+  const ticks: number[] = [];
+  for (let valor = inicio; valor < fim; valor += passo) ticks.push(valor);
+  if (ticks.at(-1) !== fim) ticks.push(fim);
+  return ticks;
 }
 
 function proximoDia(iso: string): string {

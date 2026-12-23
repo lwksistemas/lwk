@@ -18,7 +18,7 @@ from financeiro.permissao import marcas_do_perfil, pode
 from financeiro.sessao_service import criar_sessao
 from financeiro.tests.schema_teste import garantir_schema_financeiro
 from financeiro.views import AdequacaoHistoricoView, AdequacaoView, CartoesView, ContasView, LancamentoView, LancamentosView, PainelView
-from financeiro.visao_service import resolver
+from financeiro.visao_service import opcoes_visao, resolver
 from superadmin.models import Loja, PlanoAssinatura, ProfissionalUsuario, TipoLoja
 from tenants.middleware import set_current_loja_id, set_current_tenant_db
 
@@ -94,6 +94,44 @@ class VisaoFinanceira4HTests(TestCase):
         visao = resolver(self.marina, self.loja, {})
         self.assertEqual(visao["modo"], "minha")
         self.assertEqual(visao["usuario_id"], self.marina.id)
+
+    def test_seletor_omite_compartilhada_e_usa_primeiro_nome(self):
+        felix = opcoes_visao(self.felix, self.loja)
+        marina = opcoes_visao(self.marina, self.loja)
+        self.assertEqual([item["rotulo"] for item in felix["opcoes"]], ["Minha visão — Felix", "Marina", "Global — Todos"])
+        self.assertEqual([item["rotulo"] for item in marina["opcoes"]], ["Minha visão — Marina", "Felix", "Global — Todos"])
+        self.assertNotIn("compartilhada", [item["id"] for item in felix["opcoes"]])
+        self.assertEqual(felix["responsaveis"][0]["nome"], "Felix")
+
+    def test_primeiro_nome_igual_recebe_complemento_sem_alterar_cadastro(self):
+        self.felix.first_name = "Luiz"
+        self.felix.last_name = "Silva"
+        self.felix.save(update_fields=["first_name", "last_name"])
+        self.marina.first_name = "Luiz"
+        self.marina.last_name = "Souza"
+        self.marina.save(update_fields=["first_name", "last_name"])
+        opcoes = opcoes_visao(self.felix, self.loja)
+        self.assertEqual([item["rotulo"] for item in opcoes["opcoes"]], ["Minha visão — Luiz Silva", "Luiz Souza", "Global — Todos"])
+        self.felix.refresh_from_db()
+        self.assertEqual(self.felix.get_full_name(), "Luiz Silva")
+        self.assertEqual(opcoes["responsaveis"][0]["nome"], "Luiz Silva")
+
+    def test_global_continua_somando_compartilhado_depois_de_ocultar_o_seletor(self):
+        criar_lancamento({
+            "tipo": "receita", "descricao": "Receita Felix", "valor": "100,00", "situacao": "realizado",
+            "data_vencimento": "2026-12-10", "data_pagamento": "2026-12-10", "conta_id": self.conta_felix.id,
+        }, HOJE, self.felix.id)
+        criar_lancamento({
+            "tipo": "receita", "descricao": "Receita casa", "valor": "40,00", "situacao": "realizado",
+            "data_vencimento": "2026-12-11", "data_pagamento": "2026-12-11", "conta_id": self.conta_casa.id, "compartilhado": True,
+        }, HOJE, self.felix.id)
+        global_ = PainelView.as_view()(self._pedido(self.felix, "get", "/api/financeiro/painel/?visao=global&hoje=2026-12-22"))
+        minha = PainelView.as_view()(self._pedido(self.felix, "get", "/api/financeiro/painel/?visao=minha&hoje=2026-12-22"))
+        self.assertEqual(global_.status_code, 200)
+        self.assertEqual(minha.data["receitas"], "100.00")
+        self.assertEqual(global_.data["receitas"], "140.00")
+        nomes = {item["nome"] for item in global_.data["saldos"]}
+        self.assertIn("Casa compartilhada", nomes)
 
     def test_minha_visao_nao_mostra_registro_do_outro_nem_compartilhado(self):
         criar_lancamento({

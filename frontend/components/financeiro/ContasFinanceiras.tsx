@@ -23,6 +23,7 @@ import {
   type FiltroContas,
 } from "@/lib/conta-financeira";
 import { INSTITUICOES } from "@/lib/instituicoes-financeiras";
+import { opcoesFiltroResponsavel } from "@/lib/financeiro-visao";
 import { ContaFormulario, IconeContaVisual, MarcaInstituicao } from "./ContaFormulario";
 import { CampoDataFinanceira } from "./CampoDataFinanceira";
 
@@ -100,7 +101,8 @@ export function ContasFinanceiras({ perfil, demonstracao }: { perfil: string; de
 
   const visiveis = filtrarContas(resumo.contas, busca, filtro);
   const titulares = [...new Set(resumo.contas.map((conta) => conta.titular).filter(Boolean))].sort((a, b) => a.localeCompare(b, "pt-BR"));
-  const filtrando = Boolean(busca || filtro.instituicao || filtro.tipo || filtro.titular || filtro.situacao !== "todas");
+  const filtrando = Boolean(busca || filtro.instituicao || filtro.tipo || filtro.titular || filtro.responsavel || filtro.situacao !== "todas");
+  const responsaveisFiltro = opcoesFiltroResponsavel(resumo.contas);
 
   function abrirNova() {
     setEditando(null);
@@ -253,7 +255,7 @@ export function ContasFinanceiras({ perfil, demonstracao }: { perfil: string; de
             </div>
           </div>
         </div>
-        <div className="mt-3 grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
+        <div className="mt-3 grid gap-2 sm:grid-cols-2 xl:grid-cols-5">
           <label className="block text-xs font-medium text-slate-600">
             Instituição financeira
             <select aria-label="Filtrar por instituição financeira" value={filtro.instituicao} onChange={(e) => setFiltro({ ...filtro, instituicao: e.target.value })} className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm font-normal text-slate-900">
@@ -274,6 +276,12 @@ export function ContasFinanceiras({ perfil, demonstracao }: { perfil: string; de
             <select aria-label="Filtrar por titular" value={filtro.titular} onChange={(e) => setFiltro({ ...filtro, titular: e.target.value })} className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm font-normal text-slate-900">
               <option value="">Todos</option>
               {titulares.map((titular) => <option key={titular} value={titular}>{titular}</option>)}
+            </select>
+          </label>
+          <label className="block text-xs font-medium text-slate-600">
+            Responsável
+            <select aria-label="Filtrar por responsável" value={filtro.responsavel} onChange={(e) => setFiltro({ ...filtro, responsavel: e.target.value })} className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm font-normal text-slate-900">
+              {responsaveisFiltro.map((opcao) => <option key={opcao.valor || "todos"} value={opcao.valor}>{opcao.rotulo}</option>)}
             </select>
           </label>
           <label className="block text-xs font-medium text-slate-600">

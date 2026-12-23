@@ -34,7 +34,7 @@ describe("contas financeiras", () => {
     expect(filtrarContas([conta], "ana")).toHaveLength(1);
     expect(filtrarContas([conta], "itau")).toHaveLength(0);
     const nubank = { ...conta, instituicao_codigo: "nubank", tipo: "corrente", ativa: true } as ContaFinanceira;
-    const filtro = { instituicao: "nubank", tipo: "corrente", titular: "Ana", situacao: "ativas" as const };
+    const filtro = { instituicao: "nubank", tipo: "corrente", titular: "Ana", responsavel: "", situacao: "ativas" as const };
     expect(filtrarContas([nubank], "", filtro)).toHaveLength(1);
     expect(filtrarContas([nubank], "", { ...filtro, situacao: "inativas" })).toHaveLength(0);
   });

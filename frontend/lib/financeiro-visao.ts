@@ -25,7 +25,7 @@ export function lerVisao(): VisaoFinanceira {
     const bruto = sessionStorage.getItem(CHAVE);
     if (!bruto) return { visao: "minha" };
     const lido = JSON.parse(bruto) as VisaoFinanceira;
-    if (!lido?.visao) return { visao: "minha" };
+    if (!lido?.visao || lido.visao === "compartilhada") return { visao: "minha" };
     return lido;
   } catch {
     return { visao: "minha" };
@@ -54,4 +54,37 @@ export function paramsVisao(): Record<string, string> {
 export function idOpcao(visao: VisaoFinanceira): string {
   if (visao.visao === "outro" && visao.responsavel_id) return `outro:${visao.responsavel_id}`;
   return visao.visao || "minha";
+}
+
+export type ItemResponsavel = {
+  compartilhada?: boolean;
+  compartilhado?: boolean;
+  responsavel?: string;
+  responsavel_usuario_id?: number | null;
+};
+
+export function combinaFiltroResponsavel(filtro: string, item: ItemResponsavel): boolean {
+  if (!filtro) return true;
+  const compartilhado = Boolean(item.compartilhada || item.compartilhado || item.responsavel === "Compartilhada");
+  if (filtro === "compartilhada") return compartilhado;
+  return !compartilhado && String(item.responsavel_usuario_id || "") === filtro;
+}
+
+export function opcoesFiltroResponsavel(itens: ItemResponsavel[]): { valor: string; rotulo: string }[] {
+  const opcoes = [{ valor: "", rotulo: "Todos" }];
+  const vistos = new Set<string>();
+  for (const item of itens) {
+    if (item.compartilhada || item.compartilhado || item.responsavel === "Compartilhada") {
+      if (!vistos.has("compartilhada")) {
+        vistos.add("compartilhada");
+        opcoes.push({ valor: "compartilhada", rotulo: "Compartilhada — Família" });
+      }
+      continue;
+    }
+    const id = item.responsavel_usuario_id ? String(item.responsavel_usuario_id) : "";
+    if (!id || vistos.has(id)) continue;
+    vistos.add(id);
+    opcoes.push({ valor: id, rotulo: item.responsavel || id });
+  }
+  return opcoes;
 }

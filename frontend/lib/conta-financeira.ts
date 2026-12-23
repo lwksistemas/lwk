@@ -171,11 +171,12 @@ export interface FiltroContas {
   instituicao: string;
   tipo: string;
   titular: string;
+  responsavel: string;
   situacao: "todas" | "ativas" | "inativas";
 }
 
 export function filtroContasVazio(): FiltroContas {
-  return { instituicao: "", tipo: "", titular: "", situacao: "todas" };
+  return { instituicao: "", tipo: "", titular: "", responsavel: "", situacao: "todas" };
 }
 
 export function aoMudarTipo(formulario: FormularioConta, tipo: TipoConta): FormularioConta {
@@ -213,6 +214,8 @@ export function filtrarContas(contas: ContaFinanceira[], termo: string, filtro: 
     if (filtro.instituicao && (conta.instituicao_codigo || conta.instituicao) !== filtro.instituicao) return false;
     if (filtro.tipo && conta.tipo !== filtro.tipo) return false;
     if (filtro.titular && conta.titular !== filtro.titular) return false;
+    if (filtro.responsavel === "compartilhada" && !conta.compartilhada) return false;
+    if (filtro.responsavel && filtro.responsavel !== "compartilhada" && (conta.compartilhada || String(conta.responsavel_usuario_id || "") !== filtro.responsavel)) return false;
     if (filtro.situacao === "ativas" && !conta.ativa) return false;
     if (filtro.situacao === "inativas" && conta.ativa) return false;
     if (!consulta) return true;

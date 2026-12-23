@@ -9,6 +9,7 @@ import { dataBr } from "@/lib/cartao-financeiro";
 import { JanelaFinanceira } from "./JanelaFinanceira";
 import { MarcaInstituicao } from "./ContaFormulario";
 import { SeletorLista } from "./SeletorLista";
+import { combinaFiltroResponsavel, opcoesFiltroResponsavel } from "@/lib/financeiro-visao";
 import { CampoCompetenciaFinanceira } from "./CampoDataFinanceira";
 import { HistoricoImportacoes } from "./HistoricoImportacoes";
 import { ImportarFatura } from "./ImportarFatura";
@@ -24,6 +25,9 @@ type Fatura = {
   final: string;
   tipo_rotulo?: string;
   titular: string;
+  responsavel?: string;
+  compartilhado?: boolean;
+  responsavel_usuario_id?: number | null;
   competencia: string;
   fechamento: string;
   vencimento: string;
@@ -111,6 +115,7 @@ export function FaturasFinanceiras({ demonstracao }: { demonstracao: boolean }) 
   const [resumo, setResumo] = useState<Resumo>({ faturas: [], cartoes: [], titulares: [] });
   const [cartao, setCartao] = useState(consulta.get("cartao") || "");
   const [titular, setTitular] = useState("");
+  const [responsavel, setResponsavel] = useState("");
   const [competencia, setCompetencia] = useState("");
   const [erro, setErro] = useState("");
   const [detalhe, setDetalhe] = useState<Fatura | null>(null);
@@ -146,8 +151,8 @@ export function FaturasFinanceiras({ demonstracao }: { demonstracao: boolean }) 
   const grupos = useMemo(() => FAIXAS.map(([id, rotulo]) => ({
     id,
     rotulo,
-    itens: resumo.faturas.filter((item) => item.faixa === id),
-  })), [resumo.faturas]);
+    itens: resumo.faturas.filter((item) => item.faixa === id && combinaFiltroResponsavel(responsavel, item)),
+  })), [resumo.faturas, responsavel]);
 
   const indicadores = resumo.indicadores || VAZIO_INDICADORES;
   const hojeIso = new Date().toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" });
@@ -209,9 +214,10 @@ export function FaturasFinanceiras({ demonstracao }: { demonstracao: boolean }) 
           </article>
         ))}
       </section>
-      <div className="grid gap-3 rounded-2xl border border-slate-200 bg-white p-3 sm:grid-cols-3">
+      <div className="grid gap-3 rounded-2xl border border-slate-200 bg-white p-3 sm:grid-cols-2 xl:grid-cols-4">
         <SeletorLista rotulo="Cartão" valor={cartao} opcoes={[{ valor: "", rotulo: "Todos" }, ...resumo.cartoes.map((item) => ({ valor: String(item.id), rotulo: `${item.nome} · ${item.final}` }))]} onChange={setCartao} />
         <SeletorLista rotulo="Titular" valor={titular} opcoes={[{ valor: "", rotulo: "Todos" }, ...resumo.titulares.map((item) => ({ valor: String(item.id), rotulo: item.nome }))]} onChange={setTitular} />
+        <SeletorLista rotulo="Responsável" valor={responsavel} opcoes={opcoesFiltroResponsavel(resumo.faturas.map((item) => ({ ...item, compartilhado: item.responsavel === "Compartilhada" })))} onChange={setResponsavel} />
         <label className="text-sm">Competência
           <CampoCompetenciaFinanceira rotulo="Competência" valor={competencia} onChange={setCompetencia} className="mt-1 w-full rounded-xl border px-3 py-2" />
         </label>

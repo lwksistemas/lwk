@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { gravarVisao, idOpcao, lerVisao, limparVisao, paramsVisao } from "./financeiro-visao";
+import { combinaFiltroResponsavel, gravarVisao, idOpcao, lerVisao, limparVisao, opcoesFiltroResponsavel, paramsVisao } from "./financeiro-visao";
 
 const memoria = new Map<string, string>();
 
@@ -45,5 +45,21 @@ describe("visão financeira 4H", () => {
     limparVisao();
     expect(lerVisao()).toEqual({ visao: "minha" });
     expect(paramsVisao()).toEqual({ visao: "minha" });
+  });
+
+  it("não reabre a visão compartilhada antiga no seletor principal", () => {
+    gravarVisao({ visao: "compartilhada" });
+    expect(lerVisao()).toEqual({ visao: "minha" });
+    expect(paramsVisao()).toEqual({ visao: "minha" });
+  });
+
+  it("filtra registros compartilhados nas páginas sem misturar a visão individual", () => {
+    const itens = [
+      { responsavel_usuario_id: 1, compartilhado: false, responsavel: "Luiz" },
+      { responsavel_usuario_id: null, compartilhado: true, responsavel: "Compartilhada" },
+    ];
+    expect(opcoesFiltroResponsavel(itens).map((item) => item.valor)).toEqual(["", "1", "compartilhada"]);
+    expect(itens.filter((item) => combinaFiltroResponsavel("compartilhada", item))).toHaveLength(1);
+    expect(itens.filter((item) => combinaFiltroResponsavel("1", item))).toHaveLength(1);
   });
 });

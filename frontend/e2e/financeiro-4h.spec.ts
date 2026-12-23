@@ -42,7 +42,6 @@ function visaoDe(perfil: PerfilMock) {
     opcoes: [
       { id: "minha", rotulo: "Minha visão — Felix" },
       { id: "outro:2", rotulo: "Marina", responsavel_id: 2 },
-      { id: "compartilhada", rotulo: "Compartilhada — Família" },
       { id: "global", rotulo: "Global — Todos" },
     ],
     responsaveis: [
@@ -165,6 +164,11 @@ async function mockar(page: Page, perfil: PerfilMock = "gestor") {
   }
 }
 
+async function escolherVisao(page: Page, rotulo: string) {
+  await page.getByLabel("Visão financeira").click();
+  await page.getByRole("option", { name: rotulo }).click();
+}
+
 async function abrir(page: Page, caminho: string, perfil: PerfilMock = "gestor") {
   await mockar(page, perfil);
   await page.goto(`${BASE}${caminho}`, { waitUntil: "domcontentloaded" });
@@ -176,15 +180,15 @@ test.describe("LWK Financeiro — etapa 4H", () => {
 
   test("abre em Minha visão depois do login", async ({ page }) => {
     await abrir(page, `/loja/${SLUG}/financeiro`);
-    await expect(page.getByLabel("Visão financeira")).toHaveValue("minha", { timeout: 30000 });
+    await expect(page.getByLabel("Visão financeira")).toContainText("Minha visão — Felix", { timeout: 30000 });
     await expect(page.getByRole("button", { name: /Receitas do período/ })).toContainText("R$ 4.200,00");
   });
 
   test("altera para a visão Global e atualiza os indicadores", async ({ page }) => {
     await abrir(page, `/loja/${SLUG}/financeiro`);
     await expect(page.getByRole("button", { name: /Receitas do período/ })).toContainText("R$ 4.200,00", { timeout: 30000 });
-    await page.getByLabel("Visão financeira").selectOption("global");
-    await expect(page.getByLabel("Visão financeira")).toHaveValue("global");
+    await escolherVisao(page, "Global — Todos");
+    await expect(page.getByLabel("Visão financeira")).toContainText("Global — Todos");
     await expect(page.getByRole("button", { name: /Receitas do período/ })).toContainText("R$ 8.400,00");
     await expect(page.getByRole("button", { name: /Saldo disponível/ })).toContainText("R$ 12.980,00");
     await expect(page.getByText("Casa compartilhada")).toBeVisible();
@@ -192,24 +196,25 @@ test.describe("LWK Financeiro — etapa 4H", () => {
 
   test("mantém a visão durante a navegação", async ({ page }) => {
     await abrir(page, `/loja/${SLUG}/financeiro`);
-    await page.getByLabel("Visão financeira").selectOption("global");
+    await escolherVisao(page, "Global — Todos");
     await expect(page.getByRole("button", { name: /Receitas do período/ })).toContainText("R$ 8.400,00", { timeout: 30000 });
     await page.getByRole("link", { name: "Lançamentos" }).click();
-    await expect(page.getByLabel("Visão financeira")).toHaveValue("global");
-    await expect(page.getByRole("cell", { name: /Receita da casa/ }).first()).toBeVisible();
+    await expect(page).toHaveURL(/\/financeiro\/lancamentos/, { timeout: 15000 });
+    await expect(page.getByLabel("Visão financeira")).toContainText("Global — Todos");
+    await expect(page.getByText("Receita da casa").first()).toBeVisible({ timeout: 15000 });
   });
 
   test("volta para Minha visão depois de sair e entrar de novo", async ({ page }) => {
     test.setTimeout(60000);
     await abrir(page, `/loja/${SLUG}/financeiro`);
-    await page.getByLabel("Visão financeira").selectOption("global");
-    await expect(page.getByLabel("Visão financeira")).toHaveValue("global", { timeout: 30000 });
+    await escolherVisao(page, "Global — Todos");
+    await expect(page.getByLabel("Visão financeira")).toContainText("Global — Todos", { timeout: 30000 });
     await page.getByRole("button", { name: "Menu do usuário" }).click();
     await page.getByRole("button", { name: "Sair" }).click();
     await page.waitForURL(/login/, { timeout: 20000 });
     expect(await page.evaluate(() => sessionStorage.getItem("lwk_financeiro_visao"))).toBeNull();
     await abrir(page, `/loja/${SLUG}/financeiro`);
-    await expect(page.getByLabel("Visão financeira")).toHaveValue("minha", { timeout: 30000 });
+    await expect(page.getByLabel("Visão financeira")).toContainText("Minha visão — Felix", { timeout: 30000 });
     await expect(page.getByRole("button", { name: /Receitas do período/ })).toContainText("R$ 4.200,00");
   });
 
@@ -219,7 +224,7 @@ test.describe("LWK Financeiro — etapa 4H", () => {
     page.on("request", (pedido) => {
       if (pedido.url().includes("/financeiro/lancamentos")) pedidos.push(pedido.url());
     });
-    await page.getByLabel("Visão financeira").selectOption("global");
+    await escolherVisao(page, "Global — Todos");
     await expect(page.getByRole("button", { name: /Receitas do período/ })).toContainText("R$ 8.400,00", { timeout: 30000 });
     await page.getByRole("button", { name: /Receitas do período/ }).click();
     await expect(page).toHaveURL(/lancamentos\?/);
@@ -227,7 +232,7 @@ test.describe("LWK Financeiro — etapa 4H", () => {
     await expect(page).toHaveURL(/periodo=personalizado/);
     await expect(page).toHaveURL(/tipo_data=realizacao/);
     await expect(page).toHaveURL(/obrigacao=realizado/);
-    await expect(page.getByLabel("Visão financeira")).toHaveValue("global");
+    await expect(page.getByLabel("Visão financeira")).toContainText("Global — Todos");
     await expect.poll(() => pedidos.some((url) => url.includes("visao=global") && url.includes("tipo=receita"))).toBeTruthy();
   });
 
@@ -248,9 +253,12 @@ test.describe("LWK Financeiro — etapa 4H", () => {
   });
 
   test("bloqueia operação sem permissão", async ({ page }) => {
+    test.setTimeout(60000);
     await abrir(page, `/loja/${SLUG}/financeiro`, "operador");
-    await expect(page.getByLabel("Visão financeira")).toHaveValue("minha", { timeout: 30000 });
-    await expect(page.getByLabel("Visão financeira").locator("option")).toHaveCount(1);
+    await expect(page.getByLabel("Visão financeira")).toContainText("Minha visão — Operador", { timeout: 30000 });
+    await page.getByLabel("Visão financeira").click();
+    await expect(page.getByRole("listbox", { name: "Visão financeira" }).getByRole("option")).toHaveCount(1);
+    await page.keyboard.press("Escape");
     await page.goto(`${BASE}/loja/${SLUG}/financeiro/lancamentos`, { waitUntil: "domcontentloaded" });
     await page.getByRole("button", { name: "Nova despesa" }).click();
     await page.getByRole("textbox", { name: "Descrição", exact: true }).fill("Despesa indevida");
@@ -279,7 +287,7 @@ test.describe("LWK Financeiro — etapa 4H", () => {
 
   test("mantém o fluxo constante até o fim do período e a evolução alinhada aos indicadores", async ({ page }) => {
     await abrir(page, `/loja/${SLUG}/financeiro`);
-    await page.getByLabel("Visão financeira").selectOption("global");
+    await escolherVisao(page, "Global — Todos");
     await expect(page.getByRole("button", { name: /Receitas do período/ })).toContainText("R$ 8.400,00", { timeout: 30000 });
     await expect(page.getByRole("button", { name: /Despesas do período/ })).toContainText("R$ 2.100,00");
     await expect(page.getByRole("button", { name: /Resultado do período/ })).toContainText("R$ 6.300,00");
@@ -287,7 +295,10 @@ test.describe("LWK Financeiro — etapa 4H", () => {
     await expect(page.getByText("Caixa Econômica Federal · Marina")).toBeVisible();
     await expect(page.getByText("Caixa Econômica Federal · Família")).toBeVisible();
     await expect(page.getByText("Controle financeiro inteligente")).toHaveCount(0);
-    await expect(page.getByLabel("Visão financeira")).toContainText("Compartilhada — Família");
+    await page.getByLabel("Visão financeira").click();
+    await expect(page.getByRole("option", { name: "Compartilhada — Família" })).toHaveCount(0);
+    await expect(page.getByRole("option", { name: "Global — Todos" })).toBeVisible();
+    await page.keyboard.press("Escape");
     await expect(page.getByLabel("Visão financeira")).toContainText("Global — Todos");
     const fluxo = page.locator(".recharts-area-curve").first();
     await expect(fluxo).toBeAttached();

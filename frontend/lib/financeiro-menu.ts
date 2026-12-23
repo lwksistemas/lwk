@@ -35,16 +35,7 @@ export function menuFinanceiro(slug: string): ItemMenuFinanceiro[] {
     { id: "faturas", rotulo: "Faturas", href: `${base}/faturas`, icone: WalletCards },
     { id: "fluxo", rotulo: "Fluxo de caixa", href: `${base}/fluxo`, icone: Wallet },
     { id: "orcamento", rotulo: "Orçamento", href: `${base}/orcamento`, icone: PieChart },
-    {
-      id: "relatorios",
-      rotulo: "Relatórios",
-      href: `${base}/relatorios`,
-      icone: BarChart3,
-      curto: "Relatórios",
-      filhos: [
-        { id: "lancamentos", rotulo: "Extrato financeiro", href: `${base}/lancamentos` },
-      ],
-    },
+    { id: "relatorios", rotulo: "Relatórios", href: `${base}/relatorios`, icone: BarChart3, curto: "Relatórios" },
     {
       id: "cadastros",
       rotulo: "Cadastros",
@@ -75,9 +66,9 @@ export function menuFinanceiro(slug: string): ItemMenuFinanceiro[] {
 export const MENU_INFERIOR = ["dashboard", "pagar", "receber", "transferencias", "relatorios"];
 
 export function secaoDoMenu(secao: string): string {
-  if (["lancamentos", "extrato", "relatorios"].includes(secao)) return "relatorios";
   if (secao === "contas-a-pagar") return "pagar";
   if (secao === "contas-a-receber") return "receber";
+  if (secao === "extrato") return "lancamentos";
   return secao;
 }
 
@@ -95,7 +86,7 @@ export function tituloSecao(id: string): string {
     faturas: "Faturas",
     fluxo: "Fluxo de caixa",
     orcamento: "Orçamento",
-    relatorios: "Extrato financeiro",
+    relatorios: "Relatórios",
     cadastros: "Cadastros",
     categorias: "Categorias de receitas e despesas",
     centros: "Centros de custos",

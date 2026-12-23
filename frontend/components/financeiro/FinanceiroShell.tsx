@@ -55,7 +55,6 @@ export function FinanceiroShell({
   const [grupos, setGrupos] = useState<Record<string, boolean>>({
     cadastros: secao === "cadastros" || ["categorias", "centros", "clientes", "fornecedores", "formas", "recorrencias"].includes(secao),
     configuracoes: secao === "configuracoes" || secao === "adequacao",
-    relatorios: secaoMenu === "relatorios",
   });
   const inferior = itens.filter((item) => MENU_INFERIOR.includes(item.id));
 

@@ -130,14 +130,18 @@ async function abrir(page: Page, caminho: string, usuario = { id: 1, nome: "Feli
 
 test.describe("LWK Financeiro — etapa 4J", () => {
   test.use({ baseURL: BASE, locale: "pt-BR" });
+  test.describe.configure({ timeout: 60000 });
 
   test("reorganiza o menu e abre Transferências sem janela automática", async ({ page }) => {
     await abrir(page, `/loja/${SLUG}/financeiro`);
     await expect(page.getByRole("link", { name: "Transferências" })).toBeVisible({ timeout: 30000 });
     await expect(page.getByRole("link", { name: "Lançamentos" })).toHaveCount(0);
+    await expect(page.getByRole("link", { name: "Relatórios" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Relatórios" })).toHaveCount(0);
+    await expect(page.getByRole("link", { name: "Extrato financeiro" })).toHaveCount(0);
     await page.getByRole("link", { name: "Transferências" }).click();
-    await expect(page).toHaveURL(/\/financeiro\/transferencias/);
-    await expect(page.getByRole("heading", { name: "Transferências" })).toBeVisible();
+    await expect(page).toHaveURL(/\/financeiro\/transferencias/, { timeout: 20000 });
+    await expect(page.getByRole("heading", { name: "Transferências" })).toBeVisible({ timeout: 20000 });
     await expect(page.getByText("Gerencie as transferências entre suas contas bancárias.")).toBeVisible();
     await expect(page.getByRole("button", { name: "+ Nova transferência" })).toBeVisible();
     await expect(page.getByRole("dialog")).toHaveCount(0);
@@ -154,20 +158,57 @@ test.describe("LWK Financeiro — etapa 4J", () => {
     await expect(page.getByText("Apoio fictício")).toHaveCount(0);
     await page.goto(`${BASE}/loja/${SLUG}/financeiro/lancamentos`, { waitUntil: "domcontentloaded" });
     await expect(page.getByRole("heading", { name: "Extrato financeiro" })).toBeVisible({ timeout: 15000 });
-    await page.goto(`${BASE}/loja/${SLUG}/financeiro/relatorios`, { waitUntil: "domcontentloaded" });
+    await page.goto(`${BASE}/loja/${SLUG}/financeiro/extrato`, { waitUntil: "domcontentloaded" });
     await expect(page.getByRole("heading", { name: "Extrato financeiro" })).toBeVisible({ timeout: 15000 });
+    await page.goto(`${BASE}/loja/${SLUG}/financeiro/relatorios`, { waitUntil: "domcontentloaded" });
+    await expect(page.getByRole("heading", { name: "Relatórios" })).toBeVisible({ timeout: 15000 });
+    await expect(page.getByText("A central de relatórios está em desenvolvimento.")).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Extrato financeiro" })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Nova receita" })).toHaveCount(0);
+  });
+
+  test("abre Relatórios direto no menu expandido, recolhido e no celular", async ({ page }) => {
+    await abrir(page, `/loja/${SLUG}/financeiro`);
+    await expect(page.getByRole("link", { name: "Relatórios" })).toBeVisible({ timeout: 30000 });
+    await page.getByRole("link", { name: "Relatórios" }).click();
+    await expect(page).toHaveURL(/\/financeiro\/relatorios/);
+    await expect(page.getByText("A central de relatórios está em desenvolvimento.")).toBeVisible();
+    await page.getByRole("button", { name: "Recolher menu" }).click();
+    await expect(page.getByRole("link", { name: "Relatórios" })).toBeVisible();
+    await expect(page.getByRole("link", { name: "Extrato financeiro" })).toHaveCount(0);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(`${BASE}/loja/${SLUG}/financeiro`, { waitUntil: "domcontentloaded" });
+    await expect(page.getByRole("link", { name: "Relatórios" }).last()).toBeVisible({ timeout: 15000 });
+    await page.getByRole("link", { name: "Relatórios" }).last().click();
+    await expect(page).toHaveURL(/\/financeiro\/relatorios/);
+    await expect(page.getByRole("heading", { name: "Relatórios" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Nova despesa" })).toHaveCount(0);
+    await page.setViewportSize({ width: 768, height: 1024 });
+    await page.goto(`${BASE}/loja/${SLUG}/financeiro/relatorios`, { waitUntil: "domcontentloaded" });
+    await expect(page.getByRole("link", { name: "Pagar" })).toBeVisible({ timeout: 15000 });
+    await expect(page.getByRole("link", { name: "Receber" })).toBeVisible();
+    await expect(page.getByRole("link", { name: "Transferir" })).toBeVisible();
+    await expect(page.getByText("A central de relatórios está em desenvolvimento.")).toBeVisible();
   });
 
   test("direciona o dashboard para as páginas novas", async ({ page }) => {
     await abrir(page, `/loja/${SLUG}/financeiro`);
     await page.getByRole("button", { name: /Receitas do período/ }).click();
-    await expect(page).toHaveURL(/\/financeiro\/receber\?/, { timeout: 15000 });
+    await expect(page).toHaveURL(/\/financeiro\/receber\?/, { timeout: 20000 });
     await page.goto(`${BASE}/loja/${SLUG}/financeiro`, { waitUntil: "domcontentloaded" });
+    await expect(page.getByRole("button", { name: /Despesas do período/ })).toBeVisible({ timeout: 20000 });
     await page.getByRole("button", { name: /Despesas do período/ }).click();
-    await expect(page).toHaveURL(/\/financeiro\/pagar\?/, { timeout: 15000 });
+    await expect(page).toHaveURL(/\/financeiro\/pagar\?/, { timeout: 20000 });
     await page.goto(`${BASE}/loja/${SLUG}/financeiro`, { waitUntil: "domcontentloaded" });
+    await expect(page.getByRole("button", { name: /Resultado do período/ })).toBeVisible({ timeout: 20000 });
     await page.getByRole("button", { name: /Resultado do período/ }).click();
     await expect(page).toHaveURL(/\/financeiro\/lancamentos\?/, { timeout: 15000 });
+    await expect(page).toHaveURL(/periodo=personalizado/);
+    await expect(page).toHaveURL(/obrigacao=realizado/);
+    await page.goto(`${BASE}/loja/${SLUG}/financeiro`, { waitUntil: "domcontentloaded" });
+    await expect(page.getByRole("button", { name: /Saldo disponível/ })).toBeVisible({ timeout: 20000 });
+    await page.getByRole("button", { name: /Saldo disponível/ }).click();
+    await expect(page).toHaveURL(/\/financeiro\/contas/, { timeout: 20000 });
   });
 
   test("mostra o responsável uma vez para cada usuário conectado", async ({ page }) => {

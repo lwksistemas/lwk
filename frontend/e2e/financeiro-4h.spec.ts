@@ -204,9 +204,11 @@ test.describe("LWK Financeiro — etapa 4H", () => {
     await abrir(page, `/loja/${SLUG}/financeiro`);
     await escolherVisao(page, "Global — Todos");
     await expect(page.getByRole("button", { name: /Receitas do período/ })).toContainText("R$ 8.400,00", { timeout: 30000 });
-    await page.getByRole("button", { name: "Relatórios" }).click();
-    await page.getByRole("link", { name: "Extrato financeiro" }).click();
-    await expect(page).toHaveURL(/\/financeiro\/lancamentos/, { timeout: 15000 });
+    await page.getByRole("link", { name: "Relatórios" }).click();
+    await expect(page).toHaveURL(/\/financeiro\/relatorios/, { timeout: 15000 });
+    await expect(page.getByRole("heading", { name: "Relatórios" })).toBeVisible();
+    await expect(page.getByLabel("Visão financeira")).toContainText("Global — Todos");
+    await page.goto(`${BASE}/loja/${SLUG}/financeiro/lancamentos`, { waitUntil: "domcontentloaded" });
     await expect(page.getByRole("heading", { name: "Extrato financeiro" })).toBeVisible();
     await expect(page.getByLabel("Visão financeira")).toContainText("Global — Todos");
     await expect(page.getByText("Receita da casa").first()).toBeVisible({ timeout: 15000 });

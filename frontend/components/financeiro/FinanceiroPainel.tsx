@@ -15,6 +15,7 @@ import { FaturasFinanceiras } from "./FaturasFinanceiras";
 import { UsuariosFinanceiros } from "./UsuariosFinanceiros";
 import { AdequacaoFinanceira } from "./AdequacaoFinanceira";
 import { DashboardFinanceiro } from "./DashboardFinanceiro";
+import { RelatoriosFinanceiros } from "./RelatoriosFinanceiros";
 import { FinanceiroShell } from "./FinanceiroShell";
 
 function hojeIso(): string {
@@ -147,8 +148,10 @@ export default function FinanceiroPainel({
         <FaturasFinanceiras demonstracao={demonstracao} />
       ) : secao === "categorias" ? (
         <CategoriasFinanceiras perfil={perfil} demonstracao={demonstracao} />
-      ) : secao === "lancamentos" || secao === "relatorios" ? (
+      ) : secao === "lancamentos" ? (
         <LancamentosFinanceiros perfil={perfil} demonstracao={demonstracao} onAtualizado={() => setRevisao((valor) => valor + 1)} />
+      ) : secao === "relatorios" ? (
+        <RelatoriosFinanceiros />
       ) : secao === "pagar" ? (
         <LancamentosFinanceiros perfil={perfil} demonstracao={demonstracao} recorte="pagar" onAtualizado={() => setRevisao((valor) => valor + 1)} />
       ) : secao === "receber" ? (

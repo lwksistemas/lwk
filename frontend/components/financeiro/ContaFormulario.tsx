@@ -16,7 +16,9 @@ import {
 import { CampoDataFinanceira } from "./CampoDataFinanceira";
 import { CampoResponsavel } from "./CampoResponsavel";
 import { CODIGOS_COM_LOGO, buscarInstituicao, filtrarInstituicoes } from "@/lib/instituicoes-financeiras";
+import { sugerirTitular } from "@/lib/financeiro-visao";
 import { useTravarFundo } from "./JanelaFinanceira";
+import apiClient from "@/lib/api-client";
 
 const NOMES_COR: Record<string, string> = {
   "#0B1F3A": "Marinho",
@@ -93,6 +95,26 @@ export function ContaFormulario({
   const carteira = formulario.tipo === "carteira";
   const investimento = formulario.tipo === "investimento";
   const marca = buscarInstituicao(formulario.instituicao_codigo);
+  const [titularManual, setTitularManual] = useState(Boolean(formulario.titular.trim()) || titulo.startsWith("Editar"));
+  const edicao = titulo.startsWith("Editar");
+
+  useEffect(() => {
+    if (edicao || titularManual || formulario.titular.trim() || formulario.compartilhada) return;
+    let ativo = true;
+    apiClient.get<{ id?: number; nome?: string; visao?: { usuario_id?: number; responsaveis?: { id: number; nome: string }[] } }>("/financeiro/eu/")
+      .then((resposta) => {
+        if (!ativo) return;
+        const usuarioId = resposta.data.id || resposta.data.visao?.usuario_id;
+        const pessoa = resposta.data.visao?.responsaveis?.find((item) => item.id === usuarioId);
+        const nome = pessoa?.nome || resposta.data.nome || "";
+        const titular = sugerirTitular("", false, false, nome);
+        if (titular) onChange({ ...formulario, titular });
+      })
+      .catch(() => undefined);
+    return () => { ativo = false; };
+    // A sugestão inicial vale só na abertura do cadastro novo.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [edicao]);
   const dicaTitular = perfil === "familiar"
     ? "Pessoa da família responsável por esta conta."
     : perfil === "empresarial"
@@ -233,14 +255,20 @@ export function ContaFormulario({
               </div>}
               <label className="mt-3 block text-sm">
                 Titular da conta <span className="text-slate-400">(opcional)</span>
-                <input value={formulario.titular} onChange={(e) => campo("titular", e.target.value)} className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2" maxLength={120} />
+                <input value={formulario.titular} onChange={(e) => { setTitularManual(true); campo("titular", e.target.value); }} className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2" maxLength={120} />
                 <span className="text-xs text-slate-500">{dicaTitular}</span>
               </label>
               <div className="mt-3">
                 <CampoResponsavel
                   valor={formulario.responsavel_usuario_id}
                   compartilhado={formulario.compartilhada}
-                  onChange={(proximo) => onChange({ ...formulario, responsavel_usuario_id: proximo.responsavel_usuario_id, compartilhada: proximo.compartilhado })}
+                  preservarVazio={edicao && !formulario.responsavel_usuario_id && !formulario.compartilhada}
+                  onChange={(proximo) => onChange({
+                    ...formulario,
+                    responsavel_usuario_id: proximo.responsavel_usuario_id,
+                    compartilhada: proximo.compartilhado,
+                    titular: sugerirTitular(formulario.titular, titularManual, proximo.compartilhado, proximo.nome || ""),
+                  })}
                 />
               </div>
             </section>

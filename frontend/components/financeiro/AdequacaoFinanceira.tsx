@@ -106,7 +106,7 @@ export function AdequacaoFinanceira() {
       })}
       {resumo && !erro && (
         <>
-          <CampoResponsavel valor={responsavel} compartilhado={compartilhado} onChange={(proximo) => { setResponsavel(proximo.responsavel_usuario_id); setCompartilhado(proximo.compartilhado); }} />
+          <CampoResponsavel valor={responsavel} compartilhado={compartilhado} preservarVazio onChange={(proximo) => { setResponsavel(proximo.responsavel_usuario_id); setCompartilhado(proximo.compartilhado); }} />
           <div className="flex flex-wrap gap-2">
             <button type="button" className="rounded-xl border border-slate-300 px-4 py-2 text-sm font-semibold" onClick={() => void enviar(false)}>Prévia</button>
             <button type="button" className="rounded-xl bg-emerald-600 px-4 py-2 text-sm font-semibold text-white" onClick={() => void enviar(true)} disabled={!previa}>Confirmar atribuição</button>

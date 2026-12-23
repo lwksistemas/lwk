@@ -37,6 +37,7 @@ export function SeletorLista({
 }) {
   const [aberto, setAberto] = useState(false);
   const [busca, setBusca] = useState("");
+  const [destaque, setDestaque] = useState(0);
   const [caixa, setCaixa] = useState<{ topo: number; esquerda: number; largura: number; maxLista: number } | null>(null);
   const botao = useRef<HTMLButtonElement>(null);
   const painel = useRef<HTMLDivElement>(null);
@@ -85,7 +86,23 @@ export function SeletorLista({
       setAberto(false);
     }
     function tecla(evento: KeyboardEvent) {
-      if (evento.key === "Escape") setAberto(false);
+      if (evento.key === "Escape") {
+        setAberto(false);
+        return;
+      }
+      if (evento.key === "ArrowDown") {
+        evento.preventDefault();
+        setDestaque((atual) => Math.min(atual + 1, Math.max(visiveis.length - 1, 0)));
+      }
+      if (evento.key === "ArrowUp") {
+        evento.preventDefault();
+        setDestaque((atual) => Math.max(atual - 1, 0));
+      }
+      if (evento.key === "Enter" && visiveis[destaque]) {
+        evento.preventDefault();
+        onChange(visiveis[destaque].valor);
+        setAberto(false);
+      }
     }
     document.addEventListener("mousedown", fechar);
     document.addEventListener("keydown", tecla);
@@ -93,11 +110,12 @@ export function SeletorLista({
       document.removeEventListener("mousedown", fechar);
       document.removeEventListener("keydown", tecla);
     };
-  }, [aberto]);
+  }, [aberto, destaque, onChange, visiveis]);
 
   function abrir() {
     if (desabilitado) return;
     setBusca("");
+    setDestaque(Math.max(0, visiveis.findIndex((opcao) => opcao.valor === valor)));
     setAberto((atual) => !atual);
   }
 
@@ -113,6 +131,12 @@ export function SeletorLista({
         disabled={desabilitado}
         className="mt-1 flex w-full items-center gap-2 rounded-xl border border-slate-300 bg-white px-3 py-2 text-left text-sm font-normal text-slate-900 disabled:bg-slate-100"
         onClick={abrir}
+        onKeyDown={(evento) => {
+          if (evento.key === "ArrowDown" || evento.key === "Enter" || evento.key === " ") {
+            evento.preventDefault();
+            abrir();
+          }
+        }}
       >
         {escolhida ? <MarcaOpcao opcao={escolhida} /> : null}
         <span className="min-w-0 flex-1 truncate">{escolhida ? escolhida.rotulo : placeholder}</span>
@@ -133,7 +157,7 @@ export function SeletorLista({
             </div>
           )}
           <div className="overflow-y-auto" style={{ maxHeight: caixa?.maxLista ?? 208 }}>
-            {visiveis.map((opcao) => {
+            {visiveis.map((opcao, indice) => {
               const ativa = opcao.valor === valor;
               return (
                 <button
@@ -141,7 +165,7 @@ export function SeletorLista({
                   type="button"
                   role="option"
                   aria-selected={ativa}
-                  className={`flex w-full items-center gap-2 px-3 py-2 text-left text-sm hover:bg-slate-50 ${ativa ? "bg-emerald-50" : ""}`}
+                  className={`flex w-full items-center gap-2 px-3 py-2 text-left text-sm hover:bg-slate-50 ${ativa || indice === destaque ? "bg-emerald-50" : ""}`}
                   onClick={() => { onChange(opcao.valor); setAberto(false); }}
                 >
                   <MarcaOpcao opcao={opcao} />

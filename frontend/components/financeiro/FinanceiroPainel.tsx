@@ -147,12 +147,14 @@ export default function FinanceiroPainel({
         <FaturasFinanceiras demonstracao={demonstracao} />
       ) : secao === "categorias" ? (
         <CategoriasFinanceiras perfil={perfil} demonstracao={demonstracao} />
-      ) : secao === "lancamentos" ? (
+      ) : secao === "lancamentos" || secao === "relatorios" ? (
         <LancamentosFinanceiros perfil={perfil} demonstracao={demonstracao} onAtualizado={() => setRevisao((valor) => valor + 1)} />
       ) : secao === "pagar" ? (
         <LancamentosFinanceiros perfil={perfil} demonstracao={demonstracao} recorte="pagar" onAtualizado={() => setRevisao((valor) => valor + 1)} />
       ) : secao === "receber" ? (
         <LancamentosFinanceiros perfil={perfil} demonstracao={demonstracao} recorte="receber" onAtualizado={() => setRevisao((valor) => valor + 1)} />
+      ) : secao === "transferencias" ? (
+        <LancamentosFinanceiros perfil={perfil} demonstracao={demonstracao} recorte="transferencias" onAtualizado={() => setRevisao((valor) => valor + 1)} />
       ) : secao === "recorrencias" ? (
         <RecorrenciasFinanceiras onAtualizado={() => setRevisao((valor) => valor + 1)} />
       ) : secao === "configuracoes" ? (

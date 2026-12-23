@@ -46,6 +46,7 @@ async function mockar(page: Page, opcoes: { operador?: boolean; cartoes?: unknow
     }
     if (caminho.endsWith("/financeiro/eu")) {
       return route.fulfill(json({
+        id: 1,
         nome: opcoes.operador ? "Operador" : "Felix",
         perfil: opcoes.operador ? "Operador" : "Proprietário",
         iniciais: "FE", foto: null, gerenciar_usuarios: !opcoes.operador, assinatura: true, permissoes,
@@ -115,7 +116,7 @@ test.describe("LWK Financeiro — etapa 4I", () => {
     await expect(page.getByText("Processamento seguro no seu dispositivo. A fotografia não será enviada nem armazenada em nossos servidores.")).toBeVisible();
     await expect(page.getByLabel("Nome de identificação")).toBeVisible();
     await expect(page.getByRole("button", { name: "Salvar cartão" })).toBeVisible();
-    await expect(page.getByLabel("Responsável financeiro")).toHaveValue("eu");
+    await expect(page.getByLabel("Responsável financeiro")).toContainText("Felix (Eu)");
   });
 
   test("reconhece instituição, bandeira, titular, final, nome e cor pela foto fictícia", async ({ page }) => {
@@ -136,7 +137,8 @@ test.describe("LWK Financeiro — etapa 4I", () => {
     await expect(page.getByLabel("Nome de identificação")).toHaveValue(/Itaú Mastercard — 4582/);
     await expect(page.getByText("Prévia do cartão")).toBeVisible();
     await expect(page.getByText("•••• 4582")).toBeVisible();
-    await expect(page.getByLabel("Responsável financeiro")).toHaveValue("eu");
+    await expect(page.getByLabel("Responsável financeiro")).toContainText("Felix (Eu)");
+    await expect(page.getByLabel("Nome do titular")).toHaveValue(/Luiz Fict[ií]cio/i);
     const envioFoto = pedidos.filter((item) => item.metodo !== "GET" && /foto|ocr|image|multipart|media\.lwksistemas/i.test(`${item.url} ${item.tipo}`));
     expect(envioFoto).toEqual([]);
     expect(pedidos.some((item) => item.url.includes("cdn.jsdelivr.net") || item.url.includes("tessdata"))).toBeFalsy();
@@ -264,8 +266,9 @@ test.describe("LWK Financeiro — etapa 4I", () => {
     await page.getByRole("button", { name: /Tipo de limite/ }).click();
     await page.getByRole("option", { name: "Compartilhado" }).click();
     await expect(page.getByLabel("Sublimite opcional")).toBeVisible();
-    await page.getByLabel("Responsável financeiro").selectOption("2");
-    await expect(page.getByLabel("Responsável financeiro")).toHaveValue("2");
+    await page.getByLabel("Responsável financeiro").click();
+    await page.getByRole("option", { name: "Marina" }).click();
+    await expect(page.getByLabel("Responsável financeiro")).toContainText("Marina");
   });
 
   test("esconde o cadastro para quem não gerencia cartões", async ({ page }) => {

@@ -27,15 +27,24 @@ export function menuFinanceiro(slug: string): ItemMenuFinanceiro[] {
   const base = `/loja/${slug}/financeiro`;
   return [
     { id: "dashboard", rotulo: "Dashboard", href: base, icone: LayoutDashboard, curto: "Dashboard" },
-    { id: "lancamentos", rotulo: "Lançamentos", href: `${base}/lancamentos`, icone: ArrowLeftRight, curto: "Lançamentos" },
     { id: "pagar", rotulo: "Contas a pagar", href: `${base}/pagar`, icone: ArrowUpRight, curto: "Pagar" },
     { id: "receber", rotulo: "Contas a receber", href: `${base}/receber`, icone: ArrowDownLeft, curto: "Receber" },
+    { id: "transferencias", rotulo: "Transferências", href: `${base}/transferencias`, icone: ArrowLeftRight, curto: "Transferir" },
     { id: "contas", rotulo: "Contas bancárias", href: `${base}/contas`, icone: Landmark },
     { id: "cartoes", rotulo: "Cartões de crédito", href: `${base}/cartoes`, icone: CreditCard },
     { id: "faturas", rotulo: "Faturas", href: `${base}/faturas`, icone: WalletCards },
     { id: "fluxo", rotulo: "Fluxo de caixa", href: `${base}/fluxo`, icone: Wallet },
     { id: "orcamento", rotulo: "Orçamento", href: `${base}/orcamento`, icone: PieChart },
-    { id: "relatorios", rotulo: "Relatórios", href: `${base}/relatorios`, icone: BarChart3, curto: "Relatórios" },
+    {
+      id: "relatorios",
+      rotulo: "Relatórios",
+      href: `${base}/relatorios`,
+      icone: BarChart3,
+      curto: "Relatórios",
+      filhos: [
+        { id: "lancamentos", rotulo: "Extrato financeiro", href: `${base}/lancamentos` },
+      ],
+    },
     {
       id: "cadastros",
       rotulo: "Cadastros",
@@ -63,19 +72,30 @@ export function menuFinanceiro(slug: string): ItemMenuFinanceiro[] {
   ];
 }
 
-export const MENU_INFERIOR = ["dashboard", "lancamentos", "pagar", "receber", "relatorios"];
+export const MENU_INFERIOR = ["dashboard", "pagar", "receber", "transferencias", "relatorios"];
+
+export function secaoDoMenu(secao: string): string {
+  if (["lancamentos", "extrato", "relatorios"].includes(secao)) return "relatorios";
+  if (secao === "contas-a-pagar") return "pagar";
+  if (secao === "contas-a-receber") return "receber";
+  return secao;
+}
 
 export function tituloSecao(id: string): string {
   const nomes: Record<string, string> = {
-    lancamentos: "Lançamentos",
+    lancamentos: "Extrato financeiro",
+    extrato: "Extrato financeiro",
     pagar: "Contas a pagar",
+    "contas-a-pagar": "Contas a pagar",
     receber: "Contas a receber",
+    "contas-a-receber": "Contas a receber",
+    transferencias: "Transferências",
     contas: "Contas bancárias",
     cartoes: "Cartões de crédito",
     faturas: "Faturas",
     fluxo: "Fluxo de caixa",
     orcamento: "Orçamento",
-    relatorios: "Relatórios",
+    relatorios: "Extrato financeiro",
     cadastros: "Cadastros",
     categorias: "Categorias de receitas e despesas",
     centros: "Centros de custos",

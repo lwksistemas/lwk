@@ -242,6 +242,7 @@ def opcoes_visao(user, loja) -> dict:
         opcoes.append({"id": "global", "rotulo": "Global — Todos"})
     return {
         "padrao": "minha",
+        "usuario_id": user.id,
         "opcoes": opcoes,
         "responsaveis": pessoas,
         "permissoes": {

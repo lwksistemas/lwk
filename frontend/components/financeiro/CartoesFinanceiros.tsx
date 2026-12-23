@@ -22,6 +22,7 @@ import {
 } from "lucide-react";
 import apiClient from "@/lib/api-client";
 import { CampoResponsavel } from "./CampoResponsavel";
+import { sugerirTitular } from "@/lib/financeiro-visao";
 import { dinheiro } from "@/lib/financeiro-tipos";
 import { INSTITUICOES, buscarInstituicao } from "@/lib/instituicoes-financeiras";
 import { mascaraReais, reaisParaApi } from "@/lib/lancamento-financeiro";
@@ -44,7 +45,8 @@ import { JanelaFinanceira } from "./JanelaFinanceira";
 import { MarcaInstituicao } from "./ContaFormulario";
 import { ItemMenu, MenuFlutuante } from "./MenuFlutuante";
 import { SeletorLista } from "./SeletorLista";
-import { combinaFiltroResponsavel, opcoesFiltroResponsavel } from "@/lib/financeiro-visao";
+import { combinaFiltroResponsavel } from "@/lib/financeiro-visao";
+import { FiltroResponsavel } from "./FiltroResponsavel";
 import { CompraCartaoJanela } from "./CompraCartaoJanela";
 import { competenciaBr, type CategoriaCompra, type CompraCartao } from "@/lib/compra-financeiro";
 import { aplicarLeituraCartao } from "@/lib/cartao-aplicacao";
@@ -285,6 +287,16 @@ export function CartoesFinanceiros({ slug = "", demonstracao }: { slug?: string;
     setErros({});
     setConfirmarLimite("");
     limparFoto();
+    apiClient.get<{ id?: number; nome?: string; visao?: { usuario_id?: number; responsaveis?: { id: number; nome: string }[] } }>("/financeiro/eu/")
+      .then((resposta) => {
+        const usuarioId = resposta.data.id || resposta.data.visao?.usuario_id;
+        const pessoa = resposta.data.visao?.responsaveis?.find((item) => item.id === usuarioId);
+        const nome = pessoa?.nome || resposta.data.nome || "";
+        setFormulario((atual) => atual && !atual.titular.trim()
+          ? { ...atual, titular: sugerirTitular(atual.titular, false, atual.compartilhado, nome) }
+          : atual);
+      })
+      .catch(() => undefined);
   }
 
   function abrirEdicao(cartao: CartaoFinanceiro) {
@@ -464,12 +476,7 @@ export function CartoesFinanceiros({ slug = "", demonstracao }: { slug?: string;
               opcoes={[{ valor: "todas", rotulo: "Todas" }, { valor: "ativas", rotulo: "Ativas" }, { valor: "inativas", rotulo: "Inativas" }]}
               onChange={setSituacao}
             />
-            <SeletorLista
-              rotulo="Responsável"
-              valor={responsavel}
-              opcoes={opcoesFiltroResponsavel(resumo.cartoes)}
-              onChange={setResponsavel}
-            />
+            <FiltroResponsavel valor={responsavel} itens={resumo.cartoes} onChange={setResponsavel} />
           </div>
         )}
         {(busca || instituicao || responsavel || situacao !== "ativas" || indicador) && (
@@ -785,7 +792,13 @@ export function CartoesFinanceiros({ slug = "", demonstracao }: { slug?: string;
             <CampoResponsavel
               valor={formulario.responsavel_usuario_id}
               compartilhado={formulario.compartilhado}
-              onChange={(proximo) => setFormulario({ ...formulario, responsavel_usuario_id: proximo.responsavel_usuario_id, compartilhado: proximo.compartilhado })}
+              preservarVazio={Boolean(editando && !formulario.responsavel_usuario_id && !formulario.compartilhado)}
+              onChange={(proximo) => setFormulario({
+                ...formulario,
+                responsavel_usuario_id: proximo.responsavel_usuario_id,
+                compartilhado: proximo.compartilhado,
+                titular: sugerirTitular(formulario.titular, manuaisFoto.has("titular") || Boolean(editando), proximo.compartilhado, proximo.nome || ""),
+              })}
             />
             <label className={`text-sm ${classeFoto("final")}`}>Últimos quatro dígitos
               <input

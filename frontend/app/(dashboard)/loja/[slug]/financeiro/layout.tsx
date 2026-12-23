@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import type { Metadata } from "next";
+import { TituloPwaFinanceiro } from "@/components/financeiro/TituloPwaFinanceiro";
 
 type Props = { children: ReactNode; params: Promise<{ slug: string }> };
 
@@ -36,5 +37,10 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 }
 
 export default function FinanceiroLayout({ children }: { children: ReactNode }) {
-  return children;
+  return (
+    <>
+      <TituloPwaFinanceiro />
+      {children}
+    </>
+  );
 }

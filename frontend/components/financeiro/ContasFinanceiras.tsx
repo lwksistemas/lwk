@@ -23,7 +23,7 @@ import {
   type FiltroContas,
 } from "@/lib/conta-financeira";
 import { INSTITUICOES } from "@/lib/instituicoes-financeiras";
-import { opcoesFiltroResponsavel } from "@/lib/financeiro-visao";
+import { FiltroResponsavel } from "./FiltroResponsavel";
 import { ContaFormulario, IconeContaVisual, MarcaInstituicao } from "./ContaFormulario";
 import { CampoDataFinanceira } from "./CampoDataFinanceira";
 
@@ -102,8 +102,6 @@ export function ContasFinanceiras({ perfil, demonstracao }: { perfil: string; de
   const visiveis = filtrarContas(resumo.contas, busca, filtro);
   const titulares = [...new Set(resumo.contas.map((conta) => conta.titular).filter(Boolean))].sort((a, b) => a.localeCompare(b, "pt-BR"));
   const filtrando = Boolean(busca || filtro.instituicao || filtro.tipo || filtro.titular || filtro.responsavel || filtro.situacao !== "todas");
-  const responsaveisFiltro = opcoesFiltroResponsavel(resumo.contas);
-
   function abrirNova() {
     setEditando(null);
     setErros({});
@@ -278,12 +276,7 @@ export function ContasFinanceiras({ perfil, demonstracao }: { perfil: string; de
               {titulares.map((titular) => <option key={titular} value={titular}>{titular}</option>)}
             </select>
           </label>
-          <label className="block text-xs font-medium text-slate-600">
-            Responsável
-            <select aria-label="Filtrar por responsável" value={filtro.responsavel} onChange={(e) => setFiltro({ ...filtro, responsavel: e.target.value })} className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm font-normal text-slate-900">
-              {responsaveisFiltro.map((opcao) => <option key={opcao.valor || "todos"} value={opcao.valor}>{opcao.rotulo}</option>)}
-            </select>
-          </label>
+          <FiltroResponsavel valor={filtro.responsavel} itens={resumo.contas} onChange={(valor) => setFiltro({ ...filtro, responsavel: valor })} />
           <label className="block text-xs font-medium text-slate-600">
             Situação
             <select aria-label="Filtrar por situação" value={filtro.situacao} onChange={(e) => setFiltro({ ...filtro, situacao: e.target.value as FiltroContas["situacao"] })} className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm font-normal text-slate-900">

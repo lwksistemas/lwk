@@ -10,10 +10,19 @@ export const PERIODOS_LANCAMENTO = [
 ] as const;
 
 export function fraseLancamentos(perfil: string): string {
-  if (perfil === "empresarial") return "Registre as receitas, despesas e transferências da sua empresa.";
-  if (perfil === "pessoal") return "Registre as receitas, despesas e transferências do seu dia a dia.";
-  return "Registre as receitas, despesas e transferências da sua família.";
+  if (perfil === "empresarial") return "Consulte as receitas, despesas e transferências da sua empresa em uma única tela.";
+  if (perfil === "pessoal") return "Consulte as receitas, despesas e transferências do seu dia a dia em uma única tela.";
+  return "Consulte as receitas, despesas e transferências da sua família em uma única tela.";
 }
+
+export const PERIODOS_TRANSFERENCIA = [
+  ["mes_atual", "Mês atual"],
+  ["mes_passado", "Mês anterior"],
+  ["trimestre", "Trimestre"],
+  ["semestre", "Semestre"],
+  ["anual", "Ano atual"],
+  ["personalizado", "Período personalizado"],
+] as const;
 
 export function mascaraReais(entrada: string): string {
   const digitos = entrada.replace(/\D/g, "").slice(0, 12);
@@ -85,6 +94,8 @@ export function filtrosAdicionaisAtivos(filtros: {
   exibirCancelados?: boolean;
   origem?: string;
   responsavel?: string;
+  contaOrigemId?: string;
+  contaDestinoId?: string;
 }): number {
   return [
     filtros.tipoData !== "movimento",
@@ -96,6 +107,8 @@ export function filtrosAdicionaisAtivos(filtros: {
     Boolean(filtros.exibirCancelados),
     Boolean(filtros.origem && filtros.origem !== "todos"),
     Boolean(filtros.responsavel),
+    Boolean(filtros.contaOrigemId),
+    Boolean(filtros.contaDestinoId),
   ].filter(Boolean).length;
 }
 

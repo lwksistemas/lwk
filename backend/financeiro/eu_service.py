@@ -43,6 +43,7 @@ def montar_eu(user, loja) -> dict:
     nome = nome_exibicao(user)
     visao = opcoes_visao(user, loja)
     return {
+        "id": user.id,
         "nome": nome,
         "perfil": perfil_acesso(user, loja),
         "gerenciar_usuarios": pode(user, loja, "gerenciar_usuarios"),

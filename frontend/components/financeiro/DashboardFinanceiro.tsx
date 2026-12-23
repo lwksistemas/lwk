@@ -153,7 +153,6 @@ export function DashboardFinanceiro({
   const [fim, setFim] = useState(painel.fim);
   const [fluxoInicio, setFluxoInicio] = useState(painel.fluxo.inicio || painel.referencia);
   const [fluxoFim, setFluxoFim] = useState(painel.fluxo.fim || painel.referencia);
-  const [resultadoAberto, setResultadoAberto] = useState(false);
   const [diaFluxo, setDiaFluxo] = useState<string | null>(null);
   const base = `/loja/${slug}/financeiro`;
   const evolucao = painel.evolucao.map((ponto) => ({
@@ -199,15 +198,16 @@ export function DashboardFinanceiro({
     router.push(href.includes("?") ? `${href}&demonstracao=1` : `${href}?demonstracao=1`);
   };
 
-  const abrirReceitas = () => ir(`${base}/lancamentos?tipo=receita&${criterioPeriodo}`);
-  const abrirDespesas = () => ir(`${base}/lancamentos?tipo=despesa&${criterioPeriodo}`);
+  const abrirReceitas = () => ir(`${base}/receber?${criterioPeriodo}`);
+  const abrirDespesas = () => ir(`${base}/pagar?${criterioPeriodo}`);
   const abrirCategoria = (fatia: FatiaDespesa) => {
     const extra = fatia.categoria_id ? `&categoria_id=${fatia.categoria_id}` : `&busca=${encodeURIComponent(fatia.categoria)}`;
-    ir(`${base}/lancamentos?tipo=despesa&${criterioPeriodo}${extra}`);
+    ir(`${base}/pagar?${criterioPeriodo}${extra}`);
   };
   const abrirMes = (mes: string) => {
     ir(`${base}/lancamentos?periodo=personalizado&inicio=${mes}-01&fim=${fimMes(mes)}&tipo_data=realizacao&obrigacao=realizado`);
   };
+  const abrirResultado = () => ir(`${base}/lancamentos?${criterioPeriodo}`);
 
   const gradienteFluxo = useMemo(() => {
     if (fluxoMax <= 0) return { positivo: 0, negativo: 0 };
@@ -230,7 +230,7 @@ export function DashboardFinanceiro({
         <CardIndicador titulo="Receitas do período" valor={dinheiro(painel.receitas)} detalhe={variacaoTexto(painel.receitas_variacao)} tom="border-emerald-200 bg-emerald-50 text-emerald-950" icone={<ArrowUpRight className="h-5 w-5 text-emerald-600" />} onClick={abrirReceitas} />
         <CardIndicador titulo="Despesas do período" valor={dinheiro(painel.despesas)} detalhe={variacaoTexto(painel.despesas_variacao)} tom="border-rose-200 bg-rose-50 text-rose-950" icone={<ArrowDownRight className="h-5 w-5 text-rose-600" />} onClick={abrirDespesas} />
         <CardIndicador titulo="Saldo disponível" valor={dinheiro(painel.saldo)} detalhe={`Em ${painel.contas} ${painel.contas === 1 ? "conta" : "contas"}`} tom="border-sky-200 bg-sky-50 text-sky-950" icone={<Wallet className="h-5 w-5 text-sky-600" />} valorClasse={classeSaldo(painel.saldo)} onClick={() => ir(`${base}/contas`)} />
-        <CardIndicador titulo="Resultado do período" valor={dinheiro(painel.resultado)} detalhe={painel.margem ? `Margem: ${painel.margem.replace(".", ",")}%` : "Sem margem neste período"} tom="border-violet-200 bg-violet-50 text-violet-950" icone={<Sparkles className="h-5 w-5 text-violet-600" />} onClick={() => setResultadoAberto(true)} />
+        <CardIndicador titulo="Resultado do período" valor={dinheiro(painel.resultado)} detalhe={painel.margem ? `Margem: ${painel.margem.replace(".", ",")}%` : "Sem margem neste período"} tom="border-violet-200 bg-violet-50 text-violet-950" icone={<Sparkles className="h-5 w-5 text-violet-600" />} onClick={abrirResultado} />
       </section>
 
       <section className="grid items-start gap-3 md:grid-cols-5">
@@ -346,7 +346,7 @@ export function DashboardFinanceiro({
                 <button
                   key={`${item.fatura_id || item.id || item.descricao}-${item.vencimento}`}
                   type="button"
-                  onClick={() => item.fatura_id ? ir(`${base}/faturas?fatura=${item.fatura_id}`) : item.id && ir(`${base}/lancamentos?lancamento=${item.id}`)}
+                  onClick={() => item.fatura_id ? ir(`${base}/faturas?fatura=${item.fatura_id}`) : item.id && ir(`${base}/${item.tipo === "receita" ? "receber" : item.tipo === "transferencia" ? "transferencias" : "pagar"}?lancamento=${item.id}`)}
                   className={`flex w-full items-center gap-2 rounded-xl px-2 py-2 text-left text-sm ${item.vencido ? "bg-rose-100 ring-1 ring-rose-200" : item.tipo === "receita" ? "bg-emerald-50" : item.tipo === "fatura" ? "bg-violet-50" : "bg-rose-50"}`}
                 >
                   <div className="min-w-0 flex-1">
@@ -428,21 +428,6 @@ export function DashboardFinanceiro({
         </div>
       </article>
 
-      {resultadoAberto && (
-        <JanelaFinanceira titulo="Resultado do período" onFechar={() => setResultadoAberto(false)} estreita>
-          <p className="text-sm text-slate-600">Receitas realizadas menos despesas realizadas, pela data de pagamento, no período {dataBr(painel.inicio)} a {dataBr(painel.fim)}.</p>
-          <dl className="mt-3 space-y-2 text-sm">
-            <div className="flex justify-between rounded-xl bg-emerald-50 px-3 py-2"><dt>Receitas</dt><dd className="font-semibold text-emerald-800">{dinheiro(painel.receitas)}</dd></div>
-            <div className="flex justify-between rounded-xl bg-rose-50 px-3 py-2"><dt>Despesas</dt><dd className="font-semibold text-rose-800">{dinheiro(painel.despesas)}</dd></div>
-            <div className="flex justify-between rounded-xl bg-violet-50 px-3 py-2"><dt>Resultado</dt><dd className="font-semibold text-violet-900">{dinheiro(painel.resultado)}</dd></div>
-          </dl>
-          <div className="mt-4 flex flex-wrap gap-2">
-            <button type="button" className="rounded-xl bg-emerald-600 px-3 py-2 text-sm font-semibold text-white" onClick={abrirReceitas}>Ver receitas</button>
-            <button type="button" className="rounded-xl bg-rose-600 px-3 py-2 text-sm font-semibold text-white" onClick={abrirDespesas}>Ver despesas</button>
-          </div>
-        </JanelaFinanceira>
-      )}
-
       {pontoSelecionado && (
         <JanelaFinanceira titulo={`Projeção em ${dataBr(pontoSelecionado.data)}`} onFechar={() => setDiaFluxo(null)} estreita>
           <p className={`text-sm font-semibold ${classeSaldo(pontoSelecionado.saldoN)}`}>Saldo projetado: {dinheiro(pontoSelecionado.saldoN)}</p>
@@ -455,7 +440,7 @@ export function DashboardFinanceiro({
                   <button
                     type="button"
                     className="flex w-full items-center justify-between rounded-xl bg-slate-50 px-3 py-2 text-left text-sm"
-                    onClick={() => item.fatura_id ? ir(`${base}/faturas?fatura=${item.fatura_id}`) : item.id && ir(`${base}/lancamentos?lancamento=${item.id}`)}
+                    onClick={() => item.fatura_id ? ir(`${base}/faturas?fatura=${item.fatura_id}`) : item.id && ir(`${base}/${item.tipo === "receita" ? "receber" : item.tipo === "transferencia" ? "transferencias" : "pagar"}?lancamento=${item.id}`)}
                   >
                     <span>{item.descricao}<span className="block text-xs text-slate-500">{item.tipo === "fatura" ? "Fatura do cartão" : item.tipo === "receita" ? "Receita prevista" : "Despesa prevista"}</span></span>
                     <strong>{dinheiro(item.valor)}</strong>

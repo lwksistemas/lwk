@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { CalendarDays, ChevronDown, HelpCircle, Menu, PanelLeftClose, PanelLeftOpen, X } from "lucide-react";
 import { AvisosSino } from "./AvisosSino";
-import { menuFinanceiro, MENU_INFERIOR } from "@/lib/financeiro-menu";
+import { menuFinanceiro, MENU_INFERIOR, secaoDoMenu } from "@/lib/financeiro-menu";
 import { tituloFinanceiro } from "@/lib/loja-tipo";
 import { FinanceiroUsuario } from "./FinanceiroUsuario";
 import { LogoFinanceiro } from "./LogoFinanceiro";
@@ -45,15 +45,17 @@ export function FinanceiroShell({
     if (item.id === "contas") return permissoes.ver_saldos !== false;
     if (item.id === "cartoes") return permissoes.ver_cartoes !== false;
     if (item.id === "faturas") return permissoes.ver_faturas !== false || permissoes.ver_cartoes !== false;
-    if (["lancamentos", "pagar", "receber"].includes(item.id)) return permissoes.ver_lancamentos !== false || permissoes.ver_calendario !== false;
+    if (["pagar", "receber", "transferencias", "relatorios"].includes(item.id)) return permissoes.ver_lancamentos !== false || permissoes.ver_calendario !== false;
     if (item.id === "cadastros") return permissoes.gerenciar_categorias !== false || permissoes.ver_lancamentos !== false || permissoes.gerenciar_series !== false;
     return true;
   });
   const [aberto, setAberto] = useState(false);
   const [recolhido, setRecolhido] = useState(false);
+  const secaoMenu = secaoDoMenu(secao);
   const [grupos, setGrupos] = useState<Record<string, boolean>>({
     cadastros: secao === "cadastros" || ["categorias", "centros", "clientes", "fornecedores", "formas", "recorrencias"].includes(secao),
-    configuracoes: secao === "configuracoes",
+    configuracoes: secao === "configuracoes" || secao === "adequacao",
+    relatorios: secaoMenu === "relatorios",
   });
   const inferior = itens.filter((item) => MENU_INFERIOR.includes(item.id));
 
@@ -69,7 +71,7 @@ export function FinanceiroShell({
       </div>
       <div className={`flex-1 space-y-1 px-2 pb-4 ${recolhido ? "overflow-visible" : "overflow-y-auto"}`}>
         {itens.map((item) => {
-          const ativo = item.id === secao || item.filhos?.some((filho) => filho.id === secao);
+          const ativo = item.id === secaoMenu || item.filhos?.some((filho) => filho.id === secao || filho.id === secaoMenu);
           const Icone = item.icone;
           if (item.filhos) {
             return (
@@ -181,7 +183,7 @@ export function FinanceiroShell({
       <nav className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 border-t border-slate-200 bg-[#071E36] text-white lg:hidden" style={{ paddingBottom: "env(safe-area-inset-bottom)" }}>
         {inferior.map((item) => {
           const Icone = item.icone;
-          const ativo = item.id === secao;
+          const ativo = item.id === secaoMenu;
           return (
             <Link key={item.id} href={item.href} className={`flex min-w-0 flex-col items-center gap-1 px-1 py-2 text-[10px] ${ativo ? "text-emerald-300" : "text-slate-300"}`}>
               <Icone className="h-4 w-4" />

@@ -97,6 +97,7 @@ async function mockar(page: Page, perfil: PerfilMock = "gestor") {
     }
     if (caminho.endsWith("/financeiro/eu")) {
       return route.fulfill(json({
+        id: perfil === "operador" ? 3 : 1,
         nome: perfil === "operador" ? "Operador" : "Felix",
         perfil: perfil === "operador" ? "Operador" : "Proprietário",
         iniciais: perfil === "operador" ? "OP" : "FE",
@@ -169,6 +170,11 @@ async function escolherVisao(page: Page, rotulo: string) {
   await page.getByRole("option", { name: rotulo }).click();
 }
 
+async function escolherResponsavel(page: Page, rotulo: string | RegExp) {
+  await page.getByLabel("Responsável financeiro").click();
+  await page.getByRole("option", { name: rotulo }).click();
+}
+
 async function abrir(page: Page, caminho: string, perfil: PerfilMock = "gestor") {
   await mockar(page, perfil);
   await page.goto(`${BASE}${caminho}`, { waitUntil: "domcontentloaded" });
@@ -198,8 +204,10 @@ test.describe("LWK Financeiro — etapa 4H", () => {
     await abrir(page, `/loja/${SLUG}/financeiro`);
     await escolherVisao(page, "Global — Todos");
     await expect(page.getByRole("button", { name: /Receitas do período/ })).toContainText("R$ 8.400,00", { timeout: 30000 });
-    await page.getByRole("link", { name: "Lançamentos" }).click();
+    await page.getByRole("button", { name: "Relatórios" }).click();
+    await page.getByRole("link", { name: "Extrato financeiro" }).click();
     await expect(page).toHaveURL(/\/financeiro\/lancamentos/, { timeout: 15000 });
+    await expect(page.getByRole("heading", { name: "Extrato financeiro" })).toBeVisible();
     await expect(page.getByLabel("Visão financeira")).toContainText("Global — Todos");
     await expect(page.getByText("Receita da casa").first()).toBeVisible({ timeout: 15000 });
   });
@@ -227,8 +235,7 @@ test.describe("LWK Financeiro — etapa 4H", () => {
     await escolherVisao(page, "Global — Todos");
     await expect(page.getByRole("button", { name: /Receitas do período/ })).toContainText("R$ 8.400,00", { timeout: 30000 });
     await page.getByRole("button", { name: /Receitas do período/ }).click();
-    await expect(page).toHaveURL(/lancamentos\?/);
-    await expect(page).toHaveURL(/tipo=receita/);
+    await expect(page).toHaveURL(/\/financeiro\/receber\?/);
     await expect(page).toHaveURL(/periodo=personalizado/);
     await expect(page).toHaveURL(/tipo_data=realizacao/);
     await expect(page).toHaveURL(/obrigacao=realizado/);
@@ -240,16 +247,19 @@ test.describe("LWK Financeiro — etapa 4H", () => {
     await abrir(page, `/loja/${SLUG}/financeiro/lancamentos`);
     await page.getByRole("button", { name: "Nova receita" }).click();
     const campo = page.getByLabel("Responsável financeiro");
-    await expect(campo).toBeVisible({ timeout: 30000 });
-    await campo.selectOption("2");
-    await expect(campo).toHaveValue("2");
-    await campo.selectOption("compartilhada");
-    await expect(campo).toHaveValue("compartilhada");
+    await expect(campo).toContainText("Felix (Eu)", { timeout: 30000 });
+    await campo.click();
+    await expect(page.getByRole("option", { name: "Eu", exact: true })).toHaveCount(0);
+    await expect(page.getByRole("option", { name: /Felix \(Eu\)/ })).toHaveCount(1);
+    await page.getByRole("option", { name: "Marina" }).click();
+    await expect(campo).toContainText("Marina");
+    await escolherResponsavel(page, "Compartilhada — Família");
+    await expect(campo).toContainText("Compartilhada — Família");
     await page.goto(`${BASE}/loja/${SLUG}/financeiro/contas`, { waitUntil: "domcontentloaded" });
     await page.getByRole("button", { name: "Nova conta" }).first().click();
-    await expect(page.getByLabel("Responsável financeiro")).toBeVisible();
-    await page.getByLabel("Responsável financeiro").selectOption("compartilhada");
-    await expect(page.getByLabel("Responsável financeiro")).toHaveValue("compartilhada");
+    await expect(page.getByLabel("Responsável financeiro")).toContainText("Felix (Eu)");
+    await escolherResponsavel(page, "Compartilhada — Família");
+    await expect(page.getByLabel("Responsável financeiro")).toContainText("Compartilhada — Família");
   });
 
   test("bloqueia operação sem permissão", async ({ page }) => {
@@ -261,11 +271,10 @@ test.describe("LWK Financeiro — etapa 4H", () => {
     await page.keyboard.press("Escape");
     await page.goto(`${BASE}/loja/${SLUG}/financeiro/lancamentos`, { waitUntil: "domcontentloaded" });
     await page.getByRole("button", { name: "Nova despesa" }).click();
-    await page.getByRole("textbox", { name: "Descrição", exact: true }).fill("Despesa indevida");
-    await page.getByLabel("Valor").fill("1000");
-    await page.getByLabel("Responsável financeiro").selectOption("1");
-    await page.getByRole("button", { name: "Salvar despesa" }).click();
-    await expect(page.getByText("Sem permissão para cadastrar ou editar registros de outro responsável.")).toBeVisible();
+    await expect(page.getByLabel("Responsável financeiro")).toContainText("Operador (Eu)", { timeout: 15000 });
+    await page.getByLabel("Responsável financeiro").click();
+    await expect(page.getByRole("option", { name: "Felix" })).toHaveCount(0);
+    await page.keyboard.press("Escape");
     await page.goto(`${BASE}/loja/${SLUG}/financeiro/adequacao`, { waitUntil: "domcontentloaded" });
     await expect(page.getByText("Seu usuário não pode adequar responsáveis.")).toBeVisible({ timeout: 15000 });
   });
@@ -276,7 +285,7 @@ test.describe("LWK Financeiro — etapa 4H", () => {
     const confirmar = page.getByRole("button", { name: "Confirmar atribuição" });
     await expect(confirmar).toBeDisabled();
     await page.locator("input[type=checkbox]").first().check();
-    await page.getByLabel("Responsável financeiro").selectOption("1");
+    await escolherResponsavel(page, /Felix/);
     await page.getByRole("button", { name: "Prévia" }).click();
     await expect(page.getByText("Prévia da atribuição")).toBeVisible();
     await expect(page.getByText("Conta antiga fictícia → Felix")).toBeVisible();

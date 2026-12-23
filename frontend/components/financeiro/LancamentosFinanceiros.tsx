@@ -3,13 +3,13 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useSearchParams } from "next/navigation";
 import {
-  ArrowLeftRight, Ban, Check, Copy, Eye, Info, Paperclip, Pencil, Repeat, Search, ShoppingCart, Undo2, Wallet,
+  ArrowLeftRight, ArrowRight, Ban, Check, Copy, Eye, Info, Paperclip, Pencil, Repeat, Search, ShoppingCart, Undo2, Wallet,
 } from "lucide-react";
 import apiClient from "@/lib/api-client";
 import { formatarDataHoraFinanceira, hojeNoFuso } from "@/lib/financeiro-hora";
 import {
   FORMAS_LANCAMENTO, alteraSaldo, classeSituacao, classeValor, filtrosAdicionaisAtivos, formasDoTipo, fraseLancamentos, mascaraReais, mensagemSaldo, reaisParaApi,
-  saldoDepois, subcategoriasDa, PERIODOS_LANCAMENTO,
+  saldoDepois, subcategoriasDa, PERIODOS_LANCAMENTO, PERIODOS_TRANSFERENCIA,
 } from "@/lib/lancamento-financeiro";
 import { JanelaFinanceira } from "./JanelaFinanceira";
 import { CampoCompetenciaFinanceira, CampoDataFinanceira } from "./CampoDataFinanceira";
@@ -20,7 +20,8 @@ import { SeletorLista, type OpcaoSeletor } from "./SeletorLista";
 import { CalendarioFinanceiro } from "./CalendarioFinanceiro";
 import { CompraCartaoJanela } from "./CompraCartaoJanela";
 import { CampoResponsavel } from "./CampoResponsavel";
-import { combinaFiltroResponsavel, opcoesFiltroResponsavel } from "@/lib/financeiro-visao";
+import { combinaFiltroResponsavel } from "@/lib/financeiro-visao";
+import { FiltroResponsavel } from "./FiltroResponsavel";
 import type { CartaoCompraOpcao } from "@/lib/compra-financeiro";
 
 type ContaOpcao = {
@@ -45,6 +46,7 @@ type LancamentoLinha = {
   conta: string; instituicao: string; instituicao_codigo: string; conta_id: number | null;
   conta_destino_id: number | null; categoria_id: number | null; subcategoria_id: number | null;
   conta_destino: string; instituicao_destino: string; instituicao_destino_codigo: string; forma: string;
+  responsavel_origem?: string; responsavel_destino?: string;
   forma_rotulo: string; observacoes: string; altera_saldo: boolean; criado_em: string; usuario?: string;
   competencia?: string; restante?: string; serie_id?: number | null; ocorrencia?: number | null; parcelas?: number | null;
   responsavel_usuario_id?: number | null; compartilhado?: boolean; responsavel?: string; conta_a_definir?: boolean;
@@ -145,7 +147,7 @@ function realizado(formulario: Formulario): boolean {
   return ["recebido", "pago", "realizada"].includes(formulario.situacao);
 }
 
-export function LancamentosFinanceiros({ perfil, demonstracao, onAtualizado, recorte }: { perfil: string; demonstracao: boolean; onAtualizado?: () => void; recorte?: "pagar" | "receber" }) {
+export function LancamentosFinanceiros({ perfil, demonstracao, onAtualizado, recorte }: { perfil: string; demonstracao: boolean; onAtualizado?: () => void; recorte?: "pagar" | "receber" | "transferencias" }) {
   const [resumo, setResumo] = useState<Resumo>(VAZIO);
   const [periodo, setPeriodo] = useState("mes_atual");
   const [inicio, setInicio] = useState("");
@@ -153,8 +155,10 @@ export function LancamentosFinanceiros({ perfil, demonstracao, onAtualizado, rec
   const [busca, setBusca] = useState("");
   const [filtrosAbertos, setFiltrosAbertos] = useState(false);
   const [tipoData, setTipoData] = useState("movimento");
-  const [tipo, setTipo] = useState(recorte === "pagar" ? "despesa" : recorte === "receber" ? "receita" : "");
+  const [tipo, setTipo] = useState(recorte === "pagar" ? "despesa" : recorte === "receber" ? "receita" : recorte === "transferencias" ? "transferencia" : "");
   const [contaId, setContaId] = useState("");
+  const [contaOrigemId, setContaOrigemId] = useState("");
+  const [contaDestinoId, setContaDestinoId] = useState("");
   const [categoriaId, setCategoriaId] = useState("");
   const [subcategoriaId, setSubcategoriaId] = useState("");
   const [situacao, setSituacao] = useState("");
@@ -189,13 +193,13 @@ export function LancamentosFinanceiros({ perfil, demonstracao, onAtualizado, rec
   const [erro, setErro] = useState("");
   const [aviso, setAviso] = useState("");
   const [salvando, setSalvando] = useState(false);
-  const adicionais = filtrosAdicionaisAtivos({ tipoData, tipo: recorte ? "" : tipo, contaId, categoriaId, subcategoriaId, situacao, exibirCancelados, origem, responsavel });
+  const adicionais = filtrosAdicionaisAtivos({ tipoData, tipo: recorte ? "" : tipo, contaId, categoriaId, subcategoriaId, situacao, exibirCancelados, origem, responsavel, contaOrigemId, contaDestinoId });
   const lancamentosVisiveis = resumo.lancamentos.filter((item) => combinaFiltroResponsavel(responsavel, item));
 
   function carregar() {
     if (demonstracao) return Promise.resolve(true);
     return apiClient.get<Resumo>("/financeiro/lancamentos/", {
-      params: { periodo, inicio, fim, busca, tipo_data: tipoData, tipo: recorte === "pagar" ? "despesa" : recorte === "receber" ? "receita" : tipo, origem, conta_id: contaId, categoria_id: categoriaId, subcategoria_id: subcategoriaId, situacao, obrigacao, exibir_cancelados: exibirCancelados ? "1" : "", sem_cartao: recorte === "pagar" ? "1" : "" },
+      params: { periodo, inicio, fim, busca, tipo_data: tipoData, tipo: recorte === "pagar" ? "despesa" : recorte === "receber" ? "receita" : recorte === "transferencias" ? "transferencia" : tipo, origem, conta_id: recorte === "transferencias" ? "" : contaId, conta_origem_id: contaOrigemId, conta_destino_id: contaDestinoId, categoria_id: categoriaId, subcategoria_id: subcategoriaId, situacao, obrigacao, exibir_cancelados: exibirCancelados ? "1" : "", sem_cartao: recorte === "pagar" ? "1" : "" },
     }).then((resposta) => {
       setResumo(resposta.data);
       return true;
@@ -205,7 +209,7 @@ export function LancamentosFinanceiros({ perfil, demonstracao, onAtualizado, rec
     });
   }
 
-  useEffect(() => { carregar(); }, [periodo, inicio, fim, busca, tipoData, tipo, origem, contaId, categoriaId, subcategoriaId, situacao, obrigacao, exibirCancelados, demonstracao, recorte]);
+  useEffect(() => { carregar(); }, [periodo, inicio, fim, busca, tipoData, tipo, origem, contaId, contaOrigemId, contaDestinoId, categoriaId, subcategoriaId, situacao, obrigacao, exibirCancelados, demonstracao, recorte]);
   useEffect(() => {
     if (demonstracao) return;
     apiClient.get<{ permissoes?: Record<string, boolean> }>("/financeiro/eu/").then((resposta) => {
@@ -225,6 +229,10 @@ export function LancamentosFinanceiros({ perfil, demonstracao, onAtualizado, rec
     const situacaoQ = consulta.get("situacao");
     const buscaQ = consulta.get("busca");
     if (tipoQ && !recorte) setTipo(tipoQ);
+    const origemContaQ = consulta.get("conta_origem_id");
+    const destinoContaQ = consulta.get("conta_destino_id");
+    if (origemContaQ) setContaOrigemId(origemContaQ);
+    if (destinoContaQ) setContaDestinoId(destinoContaQ);
     if (periodoQ) setPeriodo(periodoQ);
     if (inicioQ) setInicio(inicioQ);
     if (fimQ) setFim(fimQ);
@@ -426,14 +434,14 @@ export function LancamentosFinanceiros({ perfil, demonstracao, onAtualizado, rec
           <div className="absolute inset-0 bg-gradient-to-r from-[#0B3A4A] via-[#0B3A4A]/50 to-transparent" />
         </div>
         <div className="relative z-10 sm:w-[60%] sm:p-6">
-          <h1 className="text-2xl font-bold text-slate-900 sm:text-3xl sm:text-white">{recorte === "pagar" ? "Contas a pagar" : recorte === "receber" ? "Contas a receber" : "Lançamentos"}</h1>
-          <p className="mt-1 text-sm text-slate-500 sm:text-cyan-50">{recorte === "pagar" ? "Gerencie suas despesas, pagamentos e vencimentos." : recorte === "receber" ? "Gerencie suas receitas, recebimentos e vencimentos." : fraseLancamentos(perfil)}</p>
+          <h1 className="text-2xl font-bold text-slate-900 sm:text-3xl sm:text-white">{recorte === "pagar" ? "Contas a pagar" : recorte === "receber" ? "Contas a receber" : recorte === "transferencias" ? "Transferências" : "Extrato financeiro"}</h1>
+          <p className="mt-1 text-sm text-slate-500 sm:text-cyan-50">{recorte === "pagar" ? "Gerencie suas despesas, pagamentos e vencimentos." : recorte === "receber" ? "Gerencie suas receitas, recebimentos e vencimentos." : recorte === "transferencias" ? "Gerencie as transferências entre suas contas bancárias." : fraseLancamentos(perfil)}</p>
         </div>
       </section>
       <div className="grid grid-cols-1 gap-2 sm:flex sm:justify-end">
-        {recorte !== "pagar" && <button type="button" className="rounded-xl bg-emerald-600 px-4 py-3 text-sm font-semibold text-white" onClick={() => { const aberto = novo("receita"); setErro(""); setPrevia(null); setMarcaPrevia(""); setFormulario(aberto); setFormularioBase(JSON.stringify(aberto)); setConflito(false); }}>Nova receita</button>}
-        {recorte !== "receber" && <button type="button" className="rounded-xl bg-rose-600 px-4 py-3 text-sm font-semibold text-white" onClick={() => { const aberto = novo("despesa"); setErro(""); setPrevia(null); setMarcaPrevia(""); setFormulario(aberto); setFormularioBase(JSON.stringify(aberto)); setConflito(false); }}>Nova despesa</button>}
-        {!recorte && <button type="button" className="rounded-xl bg-blue-700 px-4 py-3 text-sm font-semibold text-white" onClick={() => { const aberto = novo("transferencia"); setErro(""); setFormulario(aberto); setFormularioBase(JSON.stringify(aberto)); setConflito(false); }}>Nova transferência</button>}
+        {recorte !== "pagar" && recorte !== "transferencias" && <button type="button" className="rounded-xl bg-emerald-600 px-4 py-3 text-sm font-semibold text-white" onClick={() => { const aberto = novo("receita"); setErro(""); setPrevia(null); setMarcaPrevia(""); setFormulario(aberto); setFormularioBase(JSON.stringify(aberto)); setConflito(false); }}>Nova receita</button>}
+        {recorte !== "receber" && recorte !== "transferencias" && <button type="button" className="rounded-xl bg-rose-600 px-4 py-3 text-sm font-semibold text-white" onClick={() => { const aberto = novo("despesa"); setErro(""); setPrevia(null); setMarcaPrevia(""); setFormulario(aberto); setFormularioBase(JSON.stringify(aberto)); setConflito(false); }}>Nova despesa</button>}
+        {(!recorte || recorte === "transferencias") && <button type="button" className="rounded-xl bg-blue-700 px-4 py-3 text-sm font-semibold text-white" onClick={() => { const aberto = novo("transferencia"); setErro(""); setFormulario(aberto); setFormularioBase(JSON.stringify(aberto)); setConflito(false); }}>{recorte === "transferencias" ? "+ Nova transferência" : "Nova transferência"}</button>}
       </div>
       {(aviso || erro) && !formulario && <p className={`rounded-xl px-3 py-2 text-sm ${erro ? "bg-rose-50 text-rose-800" : "bg-emerald-50 text-emerald-900"}`}>{erro || aviso}</p>}
       {!recorte && (
@@ -448,7 +456,42 @@ export function LancamentosFinanceiros({ perfil, demonstracao, onAtualizado, rec
         ))}
       </section>
       )}
-      {recorte && resumo.obrigacoes && (
+      {recorte === "transferencias" && (
+        <section className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+          {[
+            ["Transferências realizadas", indicadores.transferencias_realizadas, "border-emerald-200 bg-emerald-50 text-emerald-950", "realizado", "realizacao", false],
+            ["Transferências programadas", indicadores.transferencias_programadas, "border-sky-200 bg-sky-50 text-sky-950", "programada", "vencimento", false],
+            ["Transferências canceladas", indicadores.transferencias_canceladas, "border-slate-200 bg-slate-100 text-slate-800", "cancelado", "vencimento", true],
+          ].map(([titulo, dados, classe, situacaoAlvo, tipoDataAlvo, canceladas]) => {
+            const ativo = situacao === situacaoAlvo;
+            const indicador = dados as Indicador | undefined;
+            return (
+              <button
+                key={String(titulo)}
+                type="button"
+                onClick={() => {
+                  if (ativo) {
+                    setSituacao("");
+                    setTipoData("movimento");
+                    setExibirCancelados(false);
+                    return;
+                  }
+                  setSituacao(String(situacaoAlvo));
+                  setTipoData(String(tipoDataAlvo));
+                  setExibirCancelados(Boolean(canceladas));
+                }}
+                className={`rounded-2xl border p-3 text-left ${classe} ${ativo ? "ring-2 ring-offset-1 ring-slate-400" : ""}`}
+              >
+                <p className="text-xs font-semibold">{String(titulo)}</p>
+                <p className="mt-1 text-xl font-bold tabular-nums">{dinheiro(indicador?.valor)}</p>
+                <p className="text-[11px] text-slate-600">{indicador?.quantidade ?? 0} transferência{(indicador?.quantidade ?? 0) === 1 ? "" : "s"}</p>
+                <p className="mt-1 text-[11px] leading-snug text-slate-500">{indicador?.base}</p>
+              </button>
+            );
+          })}
+        </section>
+      )}
+      {(recorte === "pagar" || recorte === "receber") && resumo.obrigacoes && (
         <section className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
           {[
             ["A vencer", resumo.obrigacoes.a_vencer, "Em aberto", resumo.obrigacoes.base_aberto],
@@ -489,7 +532,7 @@ export function LancamentosFinanceiros({ perfil, demonstracao, onAtualizado, rec
       )}
       <section className="rounded-3xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
-            <SeletorLista rotulo="Período" valor={periodo} opcoes={PERIODOS_LANCAMENTO.map(([valor, nome]) => ({ valor, rotulo: nome }))} onChange={setPeriodo} />
+            <SeletorLista rotulo="Período" valor={periodo} opcoes={(recorte === "transferencias" ? PERIODOS_TRANSFERENCIA : PERIODOS_LANCAMENTO).map(([valor, nome]) => ({ valor, rotulo: nome }))} onChange={setPeriodo} />
           {periodo === "personalizado" && (
             <>
               <Campo rotulo="Data inicial"><CampoDataFinanceira rotulo="Data inicial" valor={inicio} onChange={setInicio} className={seletor} /></Campo>
@@ -510,15 +553,22 @@ export function LancamentosFinanceiros({ perfil, demonstracao, onAtualizado, rec
           <div className="mt-3 grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
             <SeletorLista rotulo="Tipo de data" valor={tipoData} opcoes={[{ valor: "movimento", rotulo: "Data do movimento" }, { valor: "competencia", rotulo: "Competência" }, { valor: "vencimento", rotulo: "Vencimento" }, { valor: "realizacao", rotulo: "Realização" }]} onChange={setTipoData} />
             {!recorte && <SeletorLista rotulo="Tipo de lançamento" valor={tipo} opcoes={[{ valor: "", rotulo: "Todos" }, { valor: "receita", rotulo: "Receita" }, { valor: "despesa", rotulo: "Despesa" }, { valor: "transferencia", rotulo: "Transferência" }]} onChange={setTipo} />}
-            <SeletorLista rotulo="Origem" valor={origem} opcoes={[{ valor: "todos", rotulo: "Todos os tipos" }, { valor: "unico", rotulo: "Únicos" }, { valor: "recorrente", rotulo: "Recorrentes" }, { valor: "parcelado", rotulo: "Parcelados" }]} onChange={setOrigem} />
-            <SeletorConta rotulo="Conta bancária" contas={resumo.contas} valor={contaId} vazio="Todas" pesquisar onChange={setContaId} />
-            <SeletorLista rotulo="Categoria" valor={categoriaId} placeholder="Todas" pesquisar rotuloBusca="Buscar categoria" opcoes={opcoesCategoria(resumo.categorias, "Todas")} onChange={(valor) => { setCategoriaId(valor); setSubcategoriaId(""); }} />
-            <SeletorLista rotulo="Subcategoria" valor={subcategoriaId} placeholder="Todas" pesquisar={subsFiltro.length > 5} rotuloBusca="Buscar subcategoria" opcoes={opcoesSubcategoria(subsFiltro, "", "Todas")} onChange={setSubcategoriaId} />
-            <SeletorLista rotulo="Situação" valor={situacao} opcoes={opcoesSituacaoFiltro()} onChange={setSituacao} />
-            <SeletorLista rotulo="Responsável" valor={responsavel} opcoes={opcoesFiltroResponsavel(resumo.lancamentos)} onChange={setResponsavel} />
+            {recorte !== "transferencias" && <SeletorLista rotulo="Origem" valor={origem} opcoes={[{ valor: "todos", rotulo: "Todos os tipos" }, { valor: "unico", rotulo: "Únicos" }, { valor: "recorrente", rotulo: "Recorrentes" }, { valor: "parcelado", rotulo: "Parcelados" }]} onChange={setOrigem} />}
+            {recorte === "transferencias" ? (
+              <>
+                <SeletorConta rotulo="Conta de origem" contas={resumo.contas} valor={contaOrigemId} vazio="Todas" pesquisar onChange={setContaOrigemId} />
+                <SeletorConta rotulo="Conta de destino" contas={resumo.contas} valor={contaDestinoId} vazio="Todas" pesquisar onChange={setContaDestinoId} />
+              </>
+            ) : (
+              <SeletorConta rotulo="Conta bancária" contas={resumo.contas} valor={contaId} vazio="Todas" pesquisar onChange={setContaId} />
+            )}
+            {recorte !== "transferencias" && <SeletorLista rotulo="Categoria" valor={categoriaId} placeholder="Todas" pesquisar rotuloBusca="Buscar categoria" opcoes={opcoesCategoria(resumo.categorias, "Todas")} onChange={(valor) => { setCategoriaId(valor); setSubcategoriaId(""); }} />}
+            {recorte !== "transferencias" && <SeletorLista rotulo="Subcategoria" valor={subcategoriaId} placeholder="Todas" pesquisar={subsFiltro.length > 5} rotuloBusca="Buscar subcategoria" opcoes={opcoesSubcategoria(subsFiltro, "", "Todas")} onChange={setSubcategoriaId} />}
+            <SeletorLista rotulo="Situação" valor={situacao} opcoes={opcoesSituacaoFiltro(recorte)} onChange={setSituacao} />
+            <FiltroResponsavel valor={responsavel} itens={resumo.lancamentos} onChange={setResponsavel} />
             <label className="flex items-center gap-2 self-end pb-2 text-sm text-slate-700">
               <input type="checkbox" checked={exibirCancelados} onChange={(evento) => setExibirCancelados(evento.target.checked)} />
-              Exibir lançamentos cancelados
+              {recorte === "transferencias" ? "Exibir transferências canceladas" : "Exibir lançamentos cancelados"}
             </label>
           </div>
         )}
@@ -526,20 +576,20 @@ export function LancamentosFinanceiros({ perfil, demonstracao, onAtualizado, rec
           <p className="mt-2 text-sm text-slate-600">Filtro ativo: {rotuloObrigacao(obrigacao, recorte, tipo)}{obrigacao === "realizado" ? " · período selecionado" : " · obrigações em aberto, fora do recorte do mês"}</p>
         ) : null}
         {(adicionais > 0 || busca || periodo !== "mes_atual" || obrigacao) && (
-          <button type="button" className="mt-2 text-sm font-semibold text-emerald-700" onClick={() => { setBusca(""); setPeriodo("mes_atual"); setInicio(""); setFim(""); setTipoData("movimento"); setTipo(recorte === "pagar" ? "despesa" : recorte === "receber" ? "receita" : ""); setOrigem("todos"); setContaId(""); setCategoriaId(""); setSubcategoriaId(""); setSituacao(""); setObrigacao(""); setExibirCancelados(false); setResponsavel(""); }}>Limpar filtros</button>
+          <button type="button" className="mt-2 text-sm font-semibold text-emerald-700" onClick={() => { setBusca(""); setPeriodo("mes_atual"); setInicio(""); setFim(""); setTipoData("movimento"); setTipo(recorte === "pagar" ? "despesa" : recorte === "receber" ? "receita" : recorte === "transferencias" ? "transferencia" : ""); setOrigem("todos"); setContaId(""); setContaOrigemId(""); setContaDestinoId(""); setCategoriaId(""); setSubcategoriaId(""); setSituacao(""); setObrigacao(""); setExibirCancelados(false); setResponsavel(""); }}>Limpar filtros</button>
         )}
         {visao === "calendario" ? <CalendarioFinanceiro referencia={resumo.periodo.inicio} itens={lancamentosVisiveis} onAbrir={(id) => void abrirDetalhe(id)} /> : null}
         {visao === "lista" && <div className="mt-4 hidden md:block">
           <table className="w-full text-sm">
-            <thead className="text-left text-xs text-slate-500"><tr><th className="py-2">Descrição</th><th>Datas</th><th>Classificação</th><th>Conta</th><th>Situação</th><th>Valor</th><th /></tr></thead>
+            <thead className="text-left text-xs text-slate-500"><tr><th className="py-2">Descrição</th><th>Datas</th>{recorte !== "transferencias" && <th>Classificação</th>}<th>{recorte === "transferencias" ? "Contas" : "Conta"}</th><th>Situação</th><th>Valor</th><th /></tr></thead>
             <tbody>
               {lancamentosVisiveis.map((item) => (
                 <tr key={item.id} className="border-t border-slate-100">
                   <td className="py-3"><b>{item.descricao}</b> {item.serie_id && !item.parcelas ? <Repeat className="inline h-3.5 w-3.5 text-slate-400" /> : null} {item.parcelas ? <span className="text-xs text-slate-500">Parcela {item.ocorrencia}/{item.parcelas}</span> : null}<br /><span className="text-xs text-slate-500">nº {item.numero}</span><br /><Selo item={item} /></td>
-                  <td>{datas(item)}</td>
-                  <td>{item.categoria || "Sem categoria"}{item.subcategoria ? <><br />{item.subcategoria}</> : null}</td>
-                  <td><ContaResumo item={item} /></td>
-                  <td><Selo item={item} situacao /></td>
+                  <td>{datas(item, recorte === "transferencias" || item.tipo === "transferencia")}</td>
+                  {recorte !== "transferencias" && <td>{item.categoria || "Sem categoria"}{item.subcategoria ? <><br />{item.subcategoria}</> : null}</td>}
+                  <td className={recorte === "transferencias" || item.tipo === "transferencia" ? "min-w-[18rem] py-3" : undefined}><ContaResumo item={item} transferencia={recorte === "transferencias" || item.tipo === "transferencia"} /></td>
+                  <td><Selo item={item} situacao transferencia={recorte === "transferencias" || item.tipo === "transferencia"} /></td>
                   <td className={classeValor(item.status, item.tipo)}>{dinheiro(item.valor)}</td>
                   <td><MenuAcoes item={item} aberto={menu === item.id} onAbrir={() => setMenu(menu === item.id ? null : item.id)} onFechar={() => setMenu(null)} onDetalhe={() => void abrirDetalhe(item.id)} onEditar={() => void editar(item)} onConfirmar={() => abrirConfirmacao(item, setConfirmando, setMenu)} onDuplicar={() => prepararDuplicacao(item, (valor) => { setFormulario(valor); setFormularioBase(JSON.stringify(valor)); setConflito(false); }, setMenu)} onCancelar={() => abrirCancelamento(item, setCancelando, setMotivoCancelamento, setMenu, setErro)} onEstornar={() => { setMenu(null); setEstornando(item); setMotivo(""); }} /></td>
                 </tr>
@@ -554,8 +604,8 @@ export function LancamentosFinanceiros({ perfil, demonstracao, onAtualizado, rec
               <div className="min-w-0 flex-1">
                 <p className="truncate font-semibold">{item.descricao} {item.parcelas ? `· Parcela ${item.ocorrencia}/${item.parcelas}` : ""} {item.serie_id && !item.parcelas ? "· Recorrente" : ""}</p>
                 <p className="text-xs text-slate-500">nº {item.numero}</p>
-                <p className="truncate text-xs text-slate-500">{item.categoria || item.tipo_rotulo} · {item.conta}{item.conta_destino ? ` → ${item.conta_destino}` : ""}</p>
-                <p className="text-xs text-slate-500"><span className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${classeSituacao(item.situacao)}`}>{item.situacao}</span> · {dataPrincipal(item)}</p>
+                <p className="truncate text-xs text-slate-500">{recorte === "transferencias" || item.tipo === "transferencia" ? <ContaResumo item={item} transferencia /> : <>{item.categoria || item.tipo_rotulo} · {item.conta}{item.conta_destino ? ` → ${item.conta_destino}` : ""}</>}</p>
+                <p className="text-xs text-slate-500"><span className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${classeSituacao(item.situacao)}`}>{item.tipo === "transferencia" && item.situacao === "Transferido" ? "Realizada" : item.situacao}</span> · {dataPrincipal(item)}</p>
               </div>
               <div className="text-right">
                 <p className={`whitespace-nowrap font-bold ${classeValor(item.status, item.tipo)}`}>{dinheiro(item.valor)}</p>
@@ -634,7 +684,7 @@ export function LancamentosFinanceiros({ perfil, demonstracao, onAtualizado, rec
                 {realizado(formulario) && <Campo rotulo={formulario.tipo === "receita" ? "Recebido em" : "Pago em"}><CampoDataFinanceira rotulo="Data efetiva" valor={formulario.efetiva} desabilitado={formulario.travado} onChange={(valor) => setFormulario({ ...formulario, efetiva: valor })} className={seletor} /></Campo>}
                 <SeletorConta rotulo="Conta bancária" contas={resumo.contas} valor={formulario.contaId} desabilitado={formulario.travado} onChange={(valor) => setFormulario({ ...formulario, contaId: valor })} />
                 {formulario.tipo !== "transferencia" && (
-                  <CampoResponsavel valor={formulario.responsavelId} compartilhado={formulario.compartilhado} onChange={(proximo) => setFormulario({ ...formulario, responsavelId: proximo.responsavel_usuario_id, compartilhado: proximo.compartilhado })} />
+                  <CampoResponsavel valor={formulario.responsavelId} compartilhado={formulario.compartilhado} preservarVazio={Boolean(formulario.id && !formulario.responsavelId && !formulario.compartilhado)} onChange={(proximo) => setFormulario({ ...formulario, responsavelId: proximo.responsavel_usuario_id, compartilhado: proximo.compartilhado })} />
                 )}
                 <SeletorLista rotulo="Categoria" valor={formulario.categoriaId} placeholder="Sem classificação" pesquisar rotuloBusca="Buscar categoria" opcoes={opcoesCategoria(categoriasDoTipo, "Sem classificação")} onChange={(valor) => setFormulario({ ...formulario, categoriaId: valor, subcategoriaId: "" })} />
                 <SeletorLista rotulo="Subcategoria" valor={formulario.subcategoriaId} placeholder={formulario.categoriaId ? "Opcional" : "Selecione a categoria"} pesquisar rotuloBusca="Buscar subcategoria" desabilitado={!formulario.categoriaId} opcoes={opcoesSubcategoria(subsFormulario, categoriasDoTipo.find((item) => String(item.id) === formulario.categoriaId)?.cor || "", "Opcional")} onChange={(valor) => setFormulario({ ...formulario, subcategoriaId: valor })} />
@@ -846,7 +896,7 @@ function opcoesSituacao(tipo: string): OpcaoSeletor[] {
   ];
 }
 
-function rotuloObrigacao(codigo: string, recorte?: "pagar" | "receber", tipo = ""): string {
+function rotuloObrigacao(codigo: string, recorte?: "pagar" | "receber" | "transferencias", tipo = ""): string {
   if (codigo === "a_vencer") return "A vencer";
   if (codigo === "vence_hoje") return "Vence hoje";
   if (codigo === "vencido") return "Vencido";
@@ -856,7 +906,8 @@ function rotuloObrigacao(codigo: string, recorte?: "pagar" | "receber", tipo = "
   return codigo;
 }
 
-function mensagemListaVazia(obrigacao: string, recorte: "pagar" | "receber" | undefined, exibirCancelados: boolean, tipo = ""): string {
+function mensagemListaVazia(obrigacao: string, recorte: "pagar" | "receber" | "transferencias" | undefined, exibirCancelados: boolean, tipo = ""): string {
+  if (recorte === "transferencias") return exibirCancelados ? "Nenhuma transferência neste período." : "Nenhuma transferência em aberto neste período. As canceladas ficam ocultas.";
   if (obrigacao === "a_vencer") return recorte === "receber" ? "Nenhuma conta a vencer." : "Nenhuma conta a vencer.";
   if (obrigacao === "vence_hoje") return "Nenhuma conta vence hoje.";
   if (obrigacao === "vencido") return "Nenhuma conta vencida.";
@@ -866,7 +917,15 @@ function mensagemListaVazia(obrigacao: string, recorte: "pagar" | "receber" | un
   return exibirCancelados ? "Nenhum lançamento neste período." : "Nenhum lançamento em aberto neste período. Os cancelados ficam ocultos.";
 }
 
-function opcoesSituacaoFiltro(): OpcaoSeletor[] {
+function opcoesSituacaoFiltro(recorte?: "pagar" | "receber" | "transferencias"): OpcaoSeletor[] {
+  if (recorte === "transferencias") {
+    return [
+      { valor: "", rotulo: "Todas" },
+      { valor: "programada", rotulo: "Programada", icone: ponto("#1D4ED8") },
+      { valor: "realizado", rotulo: "Realizada", icone: ponto("#059669") },
+      { valor: "cancelado", rotulo: "Cancelada", icone: ponto("#64748B") },
+    ];
+  }
   return [
     { valor: "", rotulo: "Todas" },
     { valor: "Previsto", rotulo: "Previsto", icone: ponto("#1D4ED8") },
@@ -1080,14 +1139,18 @@ function abrirConfirmacao(item: LancamentoLinha, definir: (valor: Baixa) => void
   });
 }
 
-function Selo({ item, situacao = false }: { item: LancamentoLinha; situacao?: boolean }) {
+function Selo({ item, situacao = false, transferencia = false }: { item: LancamentoLinha; situacao?: boolean; transferencia?: boolean }) {
   const classe = situacao
     ? classeSituacao(item.situacao)
     : item.tipo === "receita" ? "bg-emerald-100 text-emerald-800" : item.tipo === "despesa" ? "bg-rose-100 text-rose-800" : "bg-blue-100 text-blue-800";
-  return <span className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${classe}`}>{situacao ? item.situacao : item.tipo_rotulo}</span>;
+  const rotulo = situacao ? (transferencia && item.situacao === "Transferido" ? "Realizada" : item.situacao) : item.tipo_rotulo;
+  return <span className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${classe}`}>{rotulo}</span>;
 }
 function fundoTipo(tipo: string) { return tipo === "receita" ? "bg-emerald-600" : tipo === "despesa" ? "bg-rose-600" : "bg-blue-700"; }
-function datas(item: LancamentoLinha) { return <span>Comp. {formatarMes(item.competencia || item.data_competencia)}<br />Venc. {formatar(item.data_vencimento)}<br />{item.data_pagamento ? formatar(item.data_pagamento) : "Sem realização"}</span>; }
+function datas(item: LancamentoLinha, transferencia = false) {
+  if (transferencia) return <span>Prev. {formatar(item.data_vencimento)}<br />{item.data_pagamento ? `Efetiva ${formatar(item.data_pagamento)}` : "Sem realização"}</span>;
+  return <span>Comp. {formatarMes(item.competencia || item.data_competencia)}<br />Venc. {formatar(item.data_vencimento)}<br />{item.data_pagamento ? formatar(item.data_pagamento) : "Sem realização"}</span>;
+}
 function dataPrincipal(item: LancamentoLinha) { return formatar(item.data_pagamento || item.data_vencimento); }
 function Leitura({ rotulo, children }: { rotulo: string; children: ReactNode }) {
   return <div><dt className="text-xs font-medium text-slate-500">{rotulo}</dt><dd className="mt-0.5 text-sm text-slate-900">{children}</dd></div>;
@@ -1156,6 +1219,28 @@ function mensagemErro(dados: unknown, padrao: string) {
   }
   return padrao;
 }
-function ContaResumo({ item }: { item: LancamentoLinha }) {
-  return <span className="inline-flex items-center gap-2"><MarcaInstituicao codigo={item.instituicao_codigo} nome={item.instituicao || item.conta} />{item.conta}{item.conta_destino ? ` → ${item.conta_destino}` : ""}</span>;
+function ContaResumo({ item, transferencia = false }: { item: LancamentoLinha; transferencia?: boolean }) {
+  if (!transferencia || !item.conta_destino) {
+    return <span className="inline-flex items-center gap-2"><MarcaInstituicao codigo={item.instituicao_codigo} nome={item.instituicao || item.conta} />{item.conta}{item.conta_destino ? ` → ${item.conta_destino}` : ""}</span>;
+  }
+  const cruzada = Boolean(item.responsavel_origem && item.responsavel_destino && item.responsavel_origem !== item.responsavel_destino);
+  return (
+    <span className="inline-flex max-w-full flex-col gap-1" aria-label={`${item.conta} para ${item.conta_destino}`}>
+      <span className="inline-flex items-center gap-1.5">
+        <MarcaInstituicao codigo={item.instituicao_codigo} nome={item.instituicao || item.conta} />
+        <span>
+          <span className="block whitespace-nowrap">{item.conta}</span>
+          {item.responsavel_origem ? <span className="block text-[11px] text-slate-500">{item.responsavel_origem}</span> : null}
+        </span>
+        <ArrowRight className="h-3.5 w-3.5 shrink-0 text-slate-500" aria-hidden />
+      </span>
+      <span className="inline-flex items-center gap-1.5">
+        <MarcaInstituicao codigo={item.instituicao_destino_codigo} nome={item.instituicao_destino || item.conta_destino} />
+        <span>
+          <span className="block whitespace-nowrap">{item.conta_destino}</span>
+          {item.responsavel_destino ? <span className={`block text-[11px] ${cruzada ? "font-semibold text-slate-700" : "text-slate-500"}`}>{item.responsavel_destino}</span> : null}
+        </span>
+      </span>
+    </span>
+  );
 }

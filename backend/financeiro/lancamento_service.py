@@ -15,6 +15,7 @@ from django.utils import timezone
 from .conta_service import _saldos
 from .models import AuditoriaLancamento, Categoria, Comprovante, Conta, Estorno, Lancamento
 from .painel_service import _afeta_saldo, _fim_mes, dinheiro, intervalo_periodo, saldo_calculado
+from .visao_service import rotulo_responsavel
 
 FORMAS = {
     "a_definir": "A definir",
@@ -689,16 +690,29 @@ def _no_periodo(dia: date | None, inicio: date, fim: date) -> bool:
     return bool(dia and inicio <= dia <= fim)
 
 
+def _transferencia_na_visao(item: Lancamento, contas_ids: set[int] | None) -> bool:
+    if contas_ids is None:
+        return True
+    return item.conta_id in contas_ids or item.conta_destino_id in contas_ids
+
+
 def indicadores(hoje: date, codigo: str, inicio: date | None, fim: date | None, sem_cartao: bool = False, visao=None) -> dict:
-    from financeiro.visao_service import combina
+    from financeiro.visao_service import combina, filtrar_contas
 
     ini, fim_p = _intervalo(hoje, codigo, inicio, fim)
     receitas = despesas = transferencias = dinheiro(0)
     q_receitas = q_despesas = q_transferencias = 0
-    prev_receitas = prev_despesas = dinheiro(0)
-    q_prev_receitas = q_prev_despesas = 0
+    prev_receitas = prev_despesas = prev_transferencias = dinheiro(0)
+    q_prev_receitas = q_prev_despesas = q_prev_transferencias = 0
+    canc_transferencias = dinheiro(0)
+    q_canc_transferencias = 0
+    contas_ids = None
+    if visao:
+        contas_ids = {conta.id for conta in filtrar_contas(Conta.objects.exclude(tipo=Conta.CARTAO), visao)}
     for item in Lancamento.objects.prefetch_related("baixas"):
         if visao and item.tipo != Lancamento.TRANSFERENCIA and not combina(visao, item.responsavel_usuario_id, item.compartilhado):
+            continue
+        if item.tipo == Lancamento.TRANSFERENCIA and not _transferencia_na_visao(item, contas_ids):
             continue
         if item.suspensa:
             continue
@@ -741,6 +755,12 @@ def indicadores(hoje: date, codigo: str, inicio: date | None, fim: date | None, 
             else:
                 prev_despesas += falta
                 q_prev_despesas += 1
+        if item.tipo == Lancamento.TRANSFERENCIA and item.status == Lancamento.PREVISTO and _no_periodo(item.data_vencimento, ini, fim_p):
+            prev_transferencias += dinheiro(item.valor)
+            q_prev_transferencias += 1
+        if item.tipo == Lancamento.TRANSFERENCIA and item.status == Lancamento.CANCELADO and _no_periodo(item.data_vencimento, ini, fim_p):
+            canc_transferencias += dinheiro(item.valor)
+            q_canc_transferencias += 1
     return {
         "inicio": ini.isoformat(),
         "fim": fim_p.isoformat(),
@@ -748,6 +768,8 @@ def indicadores(hoje: date, codigo: str, inicio: date | None, fim: date | None, 
         "despesas_realizadas": {"valor": f"{despesas:f}", "quantidade": q_despesas, "base": "Data efetiva de pagamento, no período."},
         "resultado": {"valor": f"{(receitas - despesas):f}", "base": "Receitas realizadas menos despesas realizadas."},
         "transferencias_realizadas": {"valor": f"{transferencias:f}", "quantidade": q_transferencias, "base": "Data efetiva da transferência. Fica fora do resultado."},
+        "transferencias_programadas": {"valor": f"{prev_transferencias:f}", "quantidade": q_prev_transferencias, "base": "Data prevista da transferência ainda em aberto. Não altera o saldo."},
+        "transferencias_canceladas": {"valor": f"{canc_transferencias:f}", "quantidade": q_canc_transferencias, "base": "Data prevista da transferência cancelada, no período."},
         "receitas_previstas": {"valor": f"{prev_receitas:f}", "quantidade": q_prev_receitas, "base": "Vencimento no período, ainda em aberto. Não altera o saldo."},
         "despesas_previstas": {"valor": f"{prev_despesas:f}", "quantidade": q_prev_despesas, "base": "Vencimento no período, ainda em aberto. Não altera o saldo."},
     }
@@ -856,14 +878,18 @@ def _linha(item: Lancamento, hoje: date | None = None) -> dict:
         "conta_destino": item.conta_destino.nome if item.conta_destino_id else "",
         "instituicao_destino": item.conta_destino.instituicao if item.conta_destino_id else "",
         "instituicao_destino_codigo": item.conta_destino.instituicao_codigo if item.conta_destino_id else "",
+        "responsavel_origem": rotulo_responsavel(
+            item.conta.responsavel_usuario_id, item.conta.compartilhada,
+        ) if item.conta_id else "",
+        "responsavel_destino": rotulo_responsavel(
+            item.conta_destino.responsavel_usuario_id, item.conta_destino.compartilhada,
+        ) if item.conta_destino_id else "",
         "forma": item.forma,
         "forma_rotulo": FORMAS.get(item.forma, ""),
         "observacoes": item.observacoes,
         "responsavel_usuario_id": item.responsavel_usuario_id,
         "compartilhado": item.compartilhado,
-        "responsavel": __import__("financeiro.visao_service", fromlist=["rotulo_responsavel"]).rotulo_responsavel(
-            item.responsavel_usuario_id, item.compartilhado,
-        ),
+        "responsavel": rotulo_responsavel(item.responsavel_usuario_id, item.compartilhado),
         "conta_a_definir": item.tipo != Lancamento.TRANSFERENCIA and not item.conta_id and item.forma != "cartao_credito",
         "altera_saldo": _altera(item.conta, item.status, item.data_pagamento),
         "criado_em": item.criado_em.isoformat() if item.criado_em else "",
@@ -1046,6 +1072,8 @@ def listar(hoje: date, params, visao=None) -> dict:
     busca = " ".join(str(params.get("busca") or "").split()).casefold()
     tipo = str(params.get("tipo") or "")
     conta_id = str(params.get("conta_id") or "")
+    conta_origem_id = str(params.get("conta_origem_id") or "")
+    conta_destino_id = str(params.get("conta_destino_id") or "")
     categoria_id = str(params.get("categoria_id") or "")
     sub_id = str(params.get("subcategoria_id") or "")
     situacao = str(params.get("situacao") or "")
@@ -1086,6 +1114,10 @@ def listar(hoje: date, params, visao=None) -> dict:
         if tipo and item.tipo != tipo:
             continue
         if conta_id and str(item.conta_id) != conta_id and str(item.conta_destino_id) != conta_id:
+            continue
+        if conta_origem_id and str(item.conta_id) != conta_origem_id:
+            continue
+        if conta_destino_id and str(item.conta_destino_id) != conta_destino_id:
             continue
         if categoria_id and str(item.categoria_id) != categoria_id:
             continue

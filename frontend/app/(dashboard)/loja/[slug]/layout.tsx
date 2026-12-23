@@ -62,7 +62,12 @@ export default function LojaLayout({
       || slug === "lwkfinanceiro"
       || Boolean(pathname?.includes("/financeiro"))
       || process.env.NEXT_PUBLIC_LWK_FRONTEND_APP === "financeiro";
-    if (financeiro) document.title = tituloFinanceiro(sessionStorage.getItem(`loja_nome_${slug}`) || "");
+    if (financeiro) {
+      const titulo = tituloFinanceiro(sessionStorage.getItem(`loja_nome_${slug}`) || "");
+      document.title = titulo;
+      const apple = document.querySelector<HTMLMetaElement>('meta[name="apple-mobile-web-app-title"]');
+      if (apple) apple.content = titulo;
+    }
     const cached = sessionStorage.getItem(`loja_nome_${slug}`);
     if (cached && !financeiro) {
       document.title = cached;
@@ -77,7 +82,12 @@ export default function LojaLayout({
           const daConta = isTipoFinanceiro(data?.tipo_loja_nome || "");
           if (data?.tipo_loja_nome) sessionStorage.setItem(`loja_tipo_${slug}`, data.tipo_loja_nome);
           if (data?.nome) {
-            document.title = daConta || financeiro ? tituloFinanceiro(data.nome) : data.nome;
+            const titulo = daConta || financeiro ? tituloFinanceiro(data.nome) : data.nome;
+            document.title = titulo;
+            if (daConta || financeiro) {
+              const apple = document.querySelector<HTMLMetaElement>('meta[name="apple-mobile-web-app-title"]');
+              if (apple) apple.content = titulo;
+            }
             sessionStorage.setItem(`loja_nome_${slug}`, data.nome);
           }
           if (data?.id) {

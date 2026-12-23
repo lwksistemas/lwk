@@ -14,7 +14,7 @@ from financeiro.conta_service import (
     ler_conta,
     situacao,
 )
-from financeiro.models import AuditoriaConta, Conta, Lancamento
+from financeiro.models import AuditoriaConta, Conta, Lancamento, Serie
 from financeiro.painel_service import montar_painel
 from financeiro.permissao import pode
 from superadmin.models import Loja, PlanoAssinatura, TipoLoja
@@ -157,11 +157,12 @@ class ContaPersistidaTests(TestCase):
         self.assertEqual(registro.depois["saldo_inicial"], "80.00")
         self.assertEqual(registro.usuario_id, self.user.id)
 
-    def test_conta_com_movimento_nao_e_excluida_e_inativa_permanece(self):
+    def test_conta_com_pagamento_realizado_nao_e_excluida_e_inativa_permanece(self):
         conta = criar(base(nome="Poupança", tipo="poupanca", icone="poupanca"), HOJE, self.user.id)
         Lancamento.objects.create(
-            tipo="receita", status="previsto", descricao="Previsto", valor=Decimal("5.00"),
-            data_competencia=HOJE, data_vencimento=HOJE, conta=conta,
+            tipo="receita", status="realizado", descricao="Recebido", valor=Decimal("5.00"),
+            valor_pago=Decimal("5.00"), data_competencia=HOJE, data_vencimento=HOJE,
+            data_pagamento=HOJE, conta=conta,
         )
         with self.assertRaises(ContaProtegida):
             excluir(conta, self.user.id)
@@ -176,3 +177,36 @@ class ContaPersistidaTests(TestCase):
         excluir(conta, self.user.id)
         self.assertFalse(Conta.objects.filter(pk=conta.id).exists())
         self.assertTrue(AuditoriaConta.objects.filter(acao="excluida", conta_nome="Vazia").exists())
+
+    def test_conta_errada_com_previsto_passa_os_lancamentos_para_a_conta_certa(self):
+        errada = criar(base(nome="Conta errada"), HOJE, self.user.id)
+        certa = criar(base(nome="Conta certa"), HOJE, self.user.id)
+        previsto = Lancamento.objects.create(
+            tipo="despesa", status="previsto", descricao="Aluguel", valor=Decimal("10.00"),
+            data_competencia=HOJE, data_vencimento=HOJE, conta=errada,
+        )
+        serie = Serie.objects.create(
+            modalidade=Serie.RECORRENTE, tipo="despesa", descricao="Aluguel", valor=Decimal("10.00"),
+            frequencia="mensal", competencia_inicial=HOJE, primeiro_vencimento=HOJE, conta=errada,
+        )
+        from financeiro.conta_service import situacao_exclusao
+
+        self.assertTrue(situacao_exclusao(errada)["pode_excluir"])
+        self.assertTrue(situacao_exclusao(errada)["exige_substituta"])
+        excluir(errada, self.user.id, certa.id)
+        previsto.refresh_from_db()
+        serie.refresh_from_db()
+        self.assertFalse(Conta.objects.filter(pk=errada.id).exists())
+        self.assertEqual(previsto.conta_id, certa.id)
+        self.assertEqual(serie.conta_id, certa.id)
+
+    def test_conta_prevista_sem_outra_conta_solta_o_lancamento_e_sai(self):
+        conta = criar(base(nome="Única"), HOJE, self.user.id)
+        previsto = Lancamento.objects.create(
+            tipo="despesa", status="previsto", descricao="Luz", valor=Decimal("8.00"),
+            data_competencia=HOJE, data_vencimento=HOJE, conta=conta,
+        )
+        excluir(conta, self.user.id)
+        previsto.refresh_from_db()
+        self.assertIsNone(previsto.conta_id)
+        self.assertFalse(Conta.objects.filter(pk=conta.id).exists())

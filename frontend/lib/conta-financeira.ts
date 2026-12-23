@@ -50,6 +50,11 @@ export interface ContaFinanceira {
   saldo_atual: string;
   movimentos: number;
   pode_excluir: boolean;
+  motivo_bloqueio?: string;
+  exige_substituta?: boolean;
+  lancamentos_planejados?: number;
+  series?: number;
+  contas_substitutas?: { id: number; nome: string }[];
   no_disponivel: boolean;
   auditoria?: AuditoriaContaItem[];
 }

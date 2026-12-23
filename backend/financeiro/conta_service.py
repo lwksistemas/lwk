@@ -4,10 +4,11 @@ from __future__ import annotations
 from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 
+from django.db import transaction
 from django.db.models import ProtectedError, Q
 
 from .instituicoes import POR_CODIGO
-from .models import AuditoriaConta, Conta, Lancamento
+from .models import AuditoriaConta, Baixa, Cartao, Conta, Lancamento, Serie
 from .painel_service import dinheiro, entra_no_disponivel, saldo_calculado, totais_contas, _partes
 from .visao_service import filtrar_contas, ler_responsavel, rotulo_responsavel
 
@@ -24,7 +25,8 @@ class ContaInvalida(Exception):
 
 
 class ContaProtegida(Exception):
-    pass
+    def __init__(self, mensagem: str = ""):
+        self.mensagem = mensagem or "Esta conta tem pagamento ou recebimento realizado. Inative para preservar o histórico."
 
 
 class AjustePendente(Exception):
@@ -159,8 +161,57 @@ def _registrar(conta: Conta | None, nome: str, acao: str, antes: dict, depois: d
     )
 
 
+def _banco_da_loja() -> str:
+    from tenants.middleware import get_current_tenant_db
+
+    return get_current_tenant_db() or "default"
+
+
 def vinculos(conta: Conta) -> int:
     return Lancamento.objects.filter(Q(conta=conta) | Q(conta_destino=conta)).count()
+
+
+def _lancamentos_da(conta: Conta):
+    return Lancamento.objects.filter(Q(conta=conta) | Q(conta_destino=conta))
+
+
+def historico_realizado(conta: Conta) -> bool:
+    if Baixa.objects.filter(conta=conta).exists():
+        return True
+    return _lancamentos_da(conta).filter(Q(status=Lancamento.REALIZADO) | Q(valor_pago__gt=0)).exists()
+
+
+def _planejados(conta: Conta) -> tuple[int, int]:
+    lancamentos = _lancamentos_da(conta).exclude(status=Lancamento.REALIZADO).filter(valor_pago=0).count()
+    series = Serie.objects.filter(conta=conta).count()
+    return lancamentos, series
+
+
+def contas_substitutas(conta: Conta) -> list[dict]:
+    return [
+        {"id": item.id, "nome": item.nome}
+        for item in Conta.objects.exclude(tipo=Conta.CARTAO).exclude(pk=conta.pk).filter(ativa=True).order_by("nome", "id")
+    ]
+
+
+def situacao_exclusao(conta: Conta) -> dict:
+    lancamentos, series = _planejados(conta)
+    substitutas = contas_substitutas(conta)
+    motivo = ""
+    if Cartao.objects.filter(conta_pagamento=conta).exists():
+        motivo = "Esta conta paga um cartão. Troque a conta do cartão ou inative para preservar o histórico."
+    elif historico_realizado(conta):
+        motivo = "Esta conta tem pagamento ou recebimento realizado. Inative para preservar o histórico."
+    elif series and not substitutas:
+        motivo = "Cadastre a conta correta antes de excluir. As recorrências precisam de uma conta."
+    return {
+        "pode_excluir": motivo == "",
+        "motivo_bloqueio": motivo,
+        "exige_substituta": motivo == "" and (lancamentos > 0 or series > 0) and bool(substitutas),
+        "lancamentos_planejados": lancamentos,
+        "series": series,
+        "contas_substitutas": substitutas,
+    }
 
 
 def _dict_conta(conta: Conta) -> dict:
@@ -184,6 +235,7 @@ def _saldos() -> tuple[dict[int, Decimal], dict[int, Decimal]]:
 
 
 def apresentar(conta: Conta, saldo: Decimal, movimentos: int, auditoria: list | None = None) -> dict:
+    exclusao = situacao_exclusao(conta)
     return {
         "id": conta.id,
         "nome": conta.nome,
@@ -206,7 +258,12 @@ def apresentar(conta: Conta, saldo: Decimal, movimentos: int, auditoria: list | 
         "ativa": conta.ativa,
         "saldo_atual": f"{dinheiro(saldo):f}",
         "movimentos": movimentos,
-        "pode_excluir": movimentos == 0,
+        "pode_excluir": exclusao["pode_excluir"],
+        "motivo_bloqueio": exclusao["motivo_bloqueio"],
+        "exige_substituta": exclusao["exige_substituta"],
+        "lancamentos_planejados": exclusao["lancamentos_planejados"],
+        "series": exclusao["series"],
+        "contas_substitutas": exclusao["contas_substitutas"],
         "no_disponivel": entra_no_disponivel(_dict_conta(conta)),
         "auditoria": auditoria or [],
     }
@@ -300,16 +357,46 @@ def situacao(conta: Conta, ativa: bool, usuario_id: int | None) -> Conta:
     return conta
 
 
-def excluir(conta: Conta, usuario_id: int | None):
-    if vinculos(conta):
-        raise ContaProtegida()
+def _substituta(conta: Conta, conta_substituta_id) -> Conta | None:
+    if conta_substituta_id in (None, ""):
+        return None
+    try:
+        substituta_id = int(conta_substituta_id)
+    except (TypeError, ValueError):
+        raise ContaInvalida({"conta_substituta_id": "Escolha a conta que recebe os lançamentos."}) from None
+    substituta = Conta.objects.exclude(tipo=Conta.CARTAO).filter(pk=substituta_id, ativa=True).first()
+    if substituta is None or substituta.id == conta.id:
+        raise ContaInvalida({"conta_substituta_id": "Escolha outra conta ativa desta loja."})
+    return substituta
+
+
+def _mover_planejados(conta: Conta, substituta: Conta | None):
+    destino_id = substituta.id if substituta is not None else None
+    Lancamento.objects.filter(conta=conta).exclude(status=Lancamento.REALIZADO).filter(valor_pago=0).update(conta_id=destino_id)
+    Lancamento.objects.filter(conta_destino=conta).exclude(status=Lancamento.REALIZADO).filter(valor_pago=0).update(conta_destino_id=destino_id)
+    if substituta is not None:
+        Serie.objects.filter(conta=conta).update(conta=substituta)
+
+
+def excluir(conta: Conta, usuario_id: int | None, conta_substituta_id=None):
+    situacao_atual = situacao_exclusao(conta)
+    if not situacao_atual["pode_excluir"]:
+        raise ContaProtegida(situacao_atual["motivo_bloqueio"])
+    substituta = _substituta(conta, conta_substituta_id)
+    if situacao_atual["exige_substituta"] and substituta is None:
+        raise ContaInvalida({"conta_substituta_id": "Escolha a conta que recebe os lançamentos previstos."})
+    if situacao_atual["series"] and substituta is None:
+        raise ContaProtegida("Cadastre a conta correta antes de excluir. As recorrências precisam de uma conta.")
     nome = conta.nome
     antes = _foto(conta)
     try:
-        conta.delete()
+        with transaction.atomic(using=_banco_da_loja()):
+            _mover_planejados(conta, substituta)
+            conta.delete()
     except ProtectedError:
         raise ContaProtegida() from None
-    _registrar(None, nome, "excluida", antes, {}, usuario_id)
+    depois = {"conta_substituta_id": substituta.id} if substituta is not None else {}
+    _registrar(None, nome, "excluida", antes, depois, usuario_id)
 
 
 def _dia(valor) -> date | None:

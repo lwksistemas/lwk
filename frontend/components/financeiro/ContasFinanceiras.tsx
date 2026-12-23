@@ -59,6 +59,7 @@ export function ContasFinanceiras({ perfil, demonstracao }: { perfil: string; de
   const [extratoFim, setExtratoFim] = useState("");
   const [origem, setOrigem] = useState<Record<string, string> | null>(null);
   const [confirmar, setConfirmar] = useState<{ conta: ContaFinanceira; acao: "excluir" | "situacao" } | null>(null);
+  const [substitutaId, setSubstitutaId] = useState("");
   const consulta = useSearchParams();
   const contaPedida = consulta.get("conta");
   const extratoAberto = useRef(false);
@@ -168,11 +169,21 @@ export function ContasFinanceiras({ perfil, demonstracao }: { perfil: string; de
   async function executarConfirmacao() {
     if (!confirmar) return;
     const { conta, acao } = confirmar;
-    if (acao === "excluir") await apiClient.delete(`/financeiro/contas/${conta.id}/`);
-    else await apiClient.post(`/financeiro/contas/${conta.id}/situacao/`, { ativa: !conta.ativa });
+    if (acao === "excluir") {
+      await apiClient.delete(`/financeiro/contas/${conta.id}/`, {
+        data: conta.exige_substituta ? { conta_substituta_id: Number(substitutaId) } : {},
+      });
+    } else await apiClient.post(`/financeiro/contas/${conta.id}/situacao/`, { ativa: !conta.ativa });
     setConfirmar(null);
+    setSubstitutaId("");
     setAviso(acao === "excluir" ? "Conta excluída." : conta.ativa ? "Conta inativada. O saldo permanece no patrimônio." : "Conta reativada.");
     await carregar();
+  }
+
+  function abrirExclusao(conta: ContaFinanceira) {
+    const opcoes = conta.contas_substitutas || [];
+    setSubstitutaId(opcoes.length === 1 ? String(opcoes[0].id) : "");
+    setConfirmar({ conta, acao: "excluir" });
   }
 
   return (
@@ -317,7 +328,7 @@ export function ContasFinanceiras({ perfil, demonstracao }: { perfil: string; de
                     <p className="truncate font-semibold">{conta.nome}</p>
                     <p className="truncate text-xs text-slate-500">{conta.tipo_rotulo}{conta.instituicao ? ` · ${conta.instituicao}` : ""}</p>
                   </div>
-                  <MenuConta conta={conta} aberto={menu === conta.id} onAbrir={() => setMenu(menu === conta.id ? null : conta.id)} onFechar={() => setMenu(null)} onDetalhe={() => abrirDetalhe(conta)} onEditar={() => abrirEdicao(conta)} onExtrato={() => { setExtratoInicio(""); setExtratoFim(""); void abrirExtrato(conta, "", ""); }} onSituacao={() => { setMenu(null); setConfirmar({ conta, acao: "situacao" }); }} onExcluir={() => { setMenu(null); setConfirmar({ conta, acao: "excluir" }); }} />
+                  <MenuConta conta={conta} aberto={menu === conta.id} onAbrir={() => setMenu(menu === conta.id ? null : conta.id)} onFechar={() => setMenu(null)} onDetalhe={() => abrirDetalhe(conta)} onEditar={() => abrirEdicao(conta)} onExtrato={() => { setExtratoInicio(""); setExtratoFim(""); void abrirExtrato(conta, "", ""); }} onSituacao={() => { setMenu(null); setConfirmar({ conta, acao: "situacao" }); }} onExcluir={() => { setMenu(null); abrirExclusao(conta); }} />
                 </div>
                 <p className={`mt-3 text-2xl font-bold ${classeSaldo(conta.saldo_atual)}`}>{dinheiro(conta.saldo_atual)}</p>
                 <p className="text-xs text-slate-500">{conta.ativa ? "Ativa" : "Inativa — saldo preservado no patrimônio"}{conta.titular ? ` · ${conta.titular}` : ""}</p>
@@ -334,7 +345,7 @@ export function ContasFinanceiras({ perfil, demonstracao }: { perfil: string; de
                   <p className="truncate text-xs text-slate-500">{conta.tipo_rotulo}{conta.titular ? ` · ${conta.titular}` : ""} · {conta.ativa ? "Ativa" : "Inativa"}</p>
                 </div>
                 <p className={`font-semibold ${classeSaldo(conta.saldo_atual)}`}>{dinheiro(conta.saldo_atual)}</p>
-                <MenuConta conta={conta} aberto={menu === conta.id} onAbrir={() => setMenu(menu === conta.id ? null : conta.id)} onFechar={() => setMenu(null)} onDetalhe={() => abrirDetalhe(conta)} onEditar={() => abrirEdicao(conta)} onExtrato={() => { setExtratoInicio(""); setExtratoFim(""); void abrirExtrato(conta, "", ""); }} onSituacao={() => { setMenu(null); setConfirmar({ conta, acao: "situacao" }); }} onExcluir={() => { setMenu(null); setConfirmar({ conta, acao: "excluir" }); }} />
+                <MenuConta conta={conta} aberto={menu === conta.id} onAbrir={() => setMenu(menu === conta.id ? null : conta.id)} onFechar={() => setMenu(null)} onDetalhe={() => abrirDetalhe(conta)} onEditar={() => abrirEdicao(conta)} onExtrato={() => { setExtratoInicio(""); setExtratoFim(""); void abrirExtrato(conta, "", ""); }} onSituacao={() => { setMenu(null); setConfirmar({ conta, acao: "situacao" }); }} onExcluir={() => { setMenu(null); abrirExclusao(conta); }} />
               </li>
             ))}
           </ul>
@@ -468,18 +479,31 @@ export function ContasFinanceiras({ perfil, demonstracao }: { perfil: string; de
       )}
 
       {confirmar && (
-        <Janela titulo={confirmar.acao === "excluir" ? "Excluir conta" : confirmar.conta.ativa ? "Inativar conta" : "Reativar conta"} onFechar={() => setConfirmar(null)} rodape={<div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end"><button type="button" className="rounded-xl border border-slate-300 px-4 py-2 text-sm" onClick={() => setConfirmar(null)}>Cancelar</button><button type="button" disabled={confirmar.acao === "excluir" && !confirmar.conta.pode_excluir} className="rounded-xl bg-emerald-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50" onClick={() => executarConfirmacao().catch(() => setErro("Não foi possível concluir a operação."))}>Confirmar</button></div>}>
+        <Janela titulo={confirmar.acao === "excluir" ? "Excluir conta" : confirmar.conta.ativa ? "Inativar conta" : "Reativar conta"} onFechar={() => { setConfirmar(null); setSubstitutaId(""); }} rodape={<div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end"><button type="button" className="rounded-xl border border-slate-300 px-4 py-2 text-sm" onClick={() => { setConfirmar(null); setSubstitutaId(""); }}>Cancelar</button><button type="button" disabled={confirmar.acao === "excluir" && (!confirmar.conta.pode_excluir || (Boolean(confirmar.conta.exige_substituta) && !substitutaId))} className="rounded-xl bg-emerald-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50" onClick={() => executarConfirmacao().catch((falha: { response?: { data?: { detail?: string; conta_substituta_id?: string } } }) => setErro(falha.response?.data?.detail || falha.response?.data?.conta_substituta_id || "Não foi possível concluir a operação."))}>Confirmar</button></div>}>
           <p className="text-sm text-slate-700">
             {confirmar.acao === "excluir"
-              ? `Excluir ${confirmar.conta.nome}? Só é possível porque não há movimentações nem outros vínculos.`
+              ? confirmar.conta.exige_substituta
+                ? `Excluir ${confirmar.conta.nome}? Os lançamentos previstos e as recorrências passam para a conta escolhida. Pagamento realizado impede a exclusão.`
+                : `Excluir ${confirmar.conta.nome}? Esta conta ainda não tem pagamento nem recebimento realizado.`
               : confirmar.conta.ativa
                 ? confirmar.conta.no_disponivel
                 ? `Inativar ${confirmar.conta.nome}? O saldo de ${dinheiro(confirmar.conta.saldo_atual)} continua no patrimônio e sai do saldo disponível.`
                 : `Inativar ${confirmar.conta.nome}? O saldo de ${dinheiro(confirmar.conta.saldo_atual)} permanece no patrimônio e não entra no saldo disponível.`
                 : `Reativar ${confirmar.conta.nome}?`}
           </p>
+          {confirmar.acao === "excluir" && confirmar.conta.exige_substituta && (
+            <label className="mt-3 block text-sm text-slate-700">
+              Passar os lançamentos para
+              <select className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm" value={substitutaId} onChange={(evento) => setSubstitutaId(evento.target.value)}>
+                <option value="">Escolha a conta</option>
+                {(confirmar.conta.contas_substitutas || []).map((item) => (
+                  <option key={item.id} value={item.id}>{item.nome}</option>
+                ))}
+              </select>
+            </label>
+          )}
           {confirmar.acao === "excluir" && !confirmar.conta.pode_excluir && (
-            <p className="mt-2 text-sm text-rose-700">Esta conta tem movimentações. Use a inativação para preservar o histórico.</p>
+            <p className="mt-2 text-sm text-rose-700">{confirmar.conta.motivo_bloqueio || "Esta conta tem pagamento ou recebimento realizado. Use a inativação para preservar o histórico."}</p>
           )}
         </Janela>
       )}
@@ -506,7 +530,8 @@ function MenuConta({
       <ItemMenu onClick={onEditar}>Editar</ItemMenu>
       <ItemMenu onClick={onExtrato}>Consultar extrato</ItemMenu>
       <ItemMenu onClick={onSituacao}>{conta.ativa ? "Inativar" : "Reativar"}</ItemMenu>
-      <ItemMenu perigo disabled={!conta.pode_excluir} title={conta.pode_excluir ? "" : "Conta com movimentações. Inative para preservar o histórico."} onClick={onExcluir}>Excluir</ItemMenu>
+      <ItemMenu perigo disabled={!conta.pode_excluir} title={conta.pode_excluir ? "" : (conta.motivo_bloqueio || "Conta com pagamento realizado. Inative para preservar o histórico.")} onClick={onExcluir}>Excluir</ItemMenu>
+      {!conta.pode_excluir && conta.motivo_bloqueio && <p className="px-3 pb-2 text-[11px] text-slate-500">{conta.motivo_bloqueio}</p>}
     </MenuFlutuante>
   );
 }

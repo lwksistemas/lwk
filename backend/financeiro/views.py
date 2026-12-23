@@ -470,12 +470,11 @@ class ContaView(GetObjectMixin, APIView):
         if bloqueio is not None:
             return bloqueio
         try:
-            excluir(conta, request.user.id)
-        except ContaProtegida:
-            return Response(
-                {"detail": "Esta conta tem movimentações ou vínculos. Inative para preservar o histórico."},
-                status=409,
-            )
+            excluir(conta, request.user.id, (request.data or {}).get("conta_substituta_id"))
+        except ContaInvalida as exc:
+            return Response(exc.erros, status=400)
+        except ContaProtegida as exc:
+            return Response({"detail": exc.mensagem}, status=409)
         return Response(status=status.HTTP_204_NO_CONTENT)
 
 

@@ -223,6 +223,9 @@ class Medicao(LojaIsolationMixin, models.Model):
     valor = models.FloatField()
     # Diastólica (pressão). Vazio nos outros tipos.
     valor2 = models.FloatField(null=True, blank=True)
+    # Mínima e máxima do minuto, quando o relógio resume várias batidas numa linha.
+    valor_min = models.FloatField(null=True, blank=True)
+    valor_max = models.FloatField(null=True, blank=True)
     detalhe = models.CharField(max_length=120, blank=True, default="")
     origem = models.CharField(max_length=80, blank=True, default="")
     aparelho = models.CharField(max_length=120, blank=True, default="")

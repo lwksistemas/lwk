@@ -153,6 +153,7 @@ export default function FrequenciaCardiacaPage() {
   const colunasHist: Coluna<HistoricoFc>[] = [
     { titulo: "Data e horário", celular: "titulo", render: (m) => quando(m.em) },
     { titulo: "bpm", render: (m) => <b className={m.fora_do_limite ? "text-red-700" : ""}>{Math.round(m.bpm)}</b> },
+    { titulo: "Mín / máx", render: (m) => (m.bpm_min == null && m.bpm_max == null ? "—" : `${m.bpm_min == null ? "—" : Math.round(m.bpm_min)} / ${m.bpm_max == null ? "—" : Math.round(m.bpm_max)}`), celular: "oculta" },
     { titulo: "Situação", render: (m) => m.situacao },
     { titulo: "Origem", render: (m) => m.origem },
     { titulo: "Dispositivo", render: (m) => m.dispositivo },
@@ -223,6 +224,21 @@ export default function FrequenciaCardiacaPage() {
               </ResponsiveContainer>
             </div>
             <p className="mt-2 text-xs text-gray-500">Agrupamento preserva mínima e máxima. Períodos sem dados não são ligados. Limites: {visao.limites.minima}–{visao.limites.maxima} bpm. Qualidade: {visao.qualidade}.</p>
+            {visao.serie_nota ? <p className="mt-1 text-xs text-gray-500">{visao.serie_nota}</p> : null}
+          </Cartao>
+          <Cartao>
+            <h2 className="font-semibold">Origens</h2>
+            <p className="mt-1 text-xs text-gray-500">As origens gravadas continuam separadas. A série e os indicadores usam um valor por minuto.</p>
+            <div className="mt-2 grid gap-3 md:grid-cols-2">
+              <div>
+                <p className="text-xs font-semibold text-gray-500">Gravadas</p>
+                {visao.origens.length ? visao.origens.map((o) => <p key={o.nome} className="text-sm">{o.nome}: {o.registros.toLocaleString("pt-BR")}</p>) : <p className="text-sm text-gray-500">Nenhuma medição no período.</p>}
+              </div>
+              <div>
+                <p className="text-xs font-semibold text-gray-500">Na série</p>
+                {(visao.origens_serie ?? []).length ? (visao.origens_serie ?? []).map((o) => <p key={o.nome} className="text-sm">{o.nome}: {o.registros.toLocaleString("pt-BR")}</p>) : <p className="text-sm text-gray-500">Nenhum minuto na série.</p>}
+              </div>
+            </div>
           </Cartao>
           <Cartao>
             <h2 className="font-semibold">Distribuição por faixa</h2>

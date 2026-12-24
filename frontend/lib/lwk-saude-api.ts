@@ -508,6 +508,8 @@ export type VisaoFrequencia = {
   serie: { em: string; valor: number | null; min: number | null; max: number | null }[];
   lacunas: { desde: string; ate: string; minutos: number }[];
   origens: { nome: string; registros: number }[];
+  origens_serie?: { nome: string; registros: number }[];
+  serie_nota?: string;
   qualidade: string;
   aviso: string;
   aviso_portador: string;
@@ -515,7 +517,7 @@ export type VisaoFrequencia = {
 };
 
 export type HistoricoFc = {
-  id: number; em: string; bpm: number; situacao: string; fora_do_limite: boolean;
+  id: number; em: string; bpm: number; bpm_min?: number | null; bpm_max?: number | null; situacao: string; fora_do_limite: boolean;
   origem: string; fonte: string; dispositivo: string; qualidade: string; atividade: string;
   recebido_em: string | null; atraso_min: number | null;
 };

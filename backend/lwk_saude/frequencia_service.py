@@ -7,6 +7,7 @@ from __future__ import annotations
 from collections import Counter, defaultdict
 from datetime import datetime, time, timedelta
 from statistics import median
+from types import SimpleNamespace
 
 from django.utils import timezone
 from django.utils.dateparse import parse_date, parse_datetime
@@ -168,6 +169,72 @@ def medicoes_periodo(pessoa, desde, ate):
     )
 
 
+def _minuto(momento):
+    return timezone.localtime(momento).replace(second=0, microsecond=0)
+
+
+def _extremos(medicoes):
+    mins, maxs = [], []
+    for m in medicoes:
+        mins.append(m.valor_min if getattr(m, "valor_min", None) is not None else m.valor)
+        maxs.append(m.valor_max if getattr(m, "valor_max", None) is not None else m.valor)
+    return (min(mins) if mins else None, max(maxs) if maxs else None)
+
+
+def _ponto_canonico(escolhida, minuto_min, minuto_max):
+    return SimpleNamespace(
+        id=escolhida.id,
+        momento=escolhida.momento,
+        valor=escolhida.valor,
+        valor_min=minuto_min,
+        valor_max=minuto_max,
+        minuto_min=minuto_min,
+        minuto_max=minuto_max,
+        origem=escolhida.origem,
+        fonte=escolhida.fonte,
+        aparelho=escolhida.aparelho,
+        detalhe=escolhida.detalhe,
+        recebido_em=escolhida.recebido_em,
+    )
+
+
+def serie_canonica(medicoes) -> list:
+    """Uma linha por minuto. Relógio vence; senão, mediana do Samsung Health. O histórico gravado não muda."""
+    grupos = defaultdict(lambda: {"relogio": [], "samsung": []})
+    for m in medicoes:
+        grupos[_minuto(m.momento)]["relogio" if m.fonte == "relogio" else "samsung"].append(m)
+    saida = []
+    for minuto in sorted(grupos):
+        grupo = grupos[minuto]
+        if grupo["relogio"]:
+            escolhida = grupo["relogio"][-1]
+            minuto_min, minuto_max = _extremos(grupo["relogio"])
+        else:
+            vals = [m.valor for m in grupo["samsung"]]
+            mediana = median(vals)
+            base = min(grupo["samsung"], key=lambda m: (abs(m.valor - mediana), m.momento, m.id))
+            escolhida = SimpleNamespace(
+                id=base.id,
+                momento=base.momento,
+                valor=mediana,
+                origem=base.origem,
+                fonte=base.fonte,
+                aparelho=base.aparelho,
+                detalhe=base.detalhe,
+                recebido_em=base.recebido_em,
+            )
+            minuto_min, minuto_max = _extremos(grupo["samsung"])
+        saida.append(_ponto_canonico(escolhida, minuto_min, minuto_max))
+    return saida
+
+
+def medicoes_canonicas(pessoa, desde, ate, fonte=""):
+    canon = serie_canonica(medicoes_periodo(pessoa, desde, ate))
+    if fonte:
+        canon = [m for m in canon if m.fonte == fonte]
+    return canon
+
+
 def _stats(valores):
     if not valores:
         return {"minimo": None, "media": None, "mediana": None, "maximo": None, "n": 0}
@@ -237,6 +304,8 @@ def agrupar_episodios(medicoes, pessoa) -> list[dict]:
         inicio, fim = grupo[0].momento, grupo[-1].momento
         duracao = fim - inicio
         valores = [x.valor for x in grupo]
+        mins = [x.minuto_min if getattr(x, "minuto_min", None) is not None else x.valor for x in grupo]
+        maxs = [x.minuto_max if getattr(x, "minuto_max", None) is not None else x.valor for x in grupo]
         depois = next((m for m in medicoes if m.momento > fim), None)
         recuperacao = None
         if depois is None:
@@ -258,9 +327,9 @@ def agrupar_episodios(medicoes, pessoa) -> list[dict]:
             "ultima_alterada": fim,
             "recuperacao_em": recuperacao.momento if recuperacao else None,
             "recuperacao_bpm": recuperacao.valor if recuperacao else None,
-            "minimo": min(valores),
+            "minimo": min(mins),
             "media": round(sum(valores) / len(valores), 1),
-            "maximo": max(valores),
+            "maximo": max(maxs),
             "quantidade": len(grupo),
             "duracao_s": int(duracao.total_seconds()),
             "situacao": situacao,
@@ -291,23 +360,26 @@ def serie_agrupada(medicoes, minutos: int, desde, ate) -> list[dict]:
     buckets = defaultdict(list)
     for m in medicoes:
         idx = int((m.momento - desde) / passo)
-        buckets[idx].append(m.valor)
+        buckets[idx].append(m)
     if not buckets:
         return []
     ultimo = int((ate - desde) / passo)
     saida = []
     for i in range(0, ultimo + 1):
         em = desde + passo * i + passo / 2
-        vals = buckets.get(i)
-        if not vals:
+        pontos = buckets.get(i)
+        if not pontos:
             if saida and saida[-1]["valor"] is not None:
                 saida.append({"em": em.isoformat(), "valor": None, "min": None, "max": None})
             continue
+        vals = [p.valor for p in pontos]
+        mins = [getattr(p, "minuto_min", None) if getattr(p, "minuto_min", None) is not None else p.valor for p in pontos]
+        maxs = [getattr(p, "minuto_max", None) if getattr(p, "minuto_max", None) is not None else p.valor for p in pontos]
         saida.append({
             "em": em.isoformat(),
             "valor": round(sum(vals) / len(vals), 1),
-            "min": round(min(vals), 1),
-            "max": round(max(vals), 1),
+            "min": round(min(mins), 1),
+            "max": round(max(maxs), 1),
         })
     return saida
 
@@ -347,9 +419,13 @@ def _exame_dict(e: ExameCardiaco) -> dict:
 
 def visao_geral(pessoa: PessoaMonitorada, periodo: dict, agrupamento=5) -> dict:
     desde, ate = periodo["desde"], periodo["ate"]
-    medicoes = medicoes_periodo(pessoa, desde, ate)
+    brutas = medicoes_periodo(pessoa, desde, ate)
+    medicoes = serie_canonica(brutas)
     valores = [m.valor for m in medicoes]
     stats = _stats(valores)
+    if medicoes:
+        stats["minimo"] = round(min(m.minuto_min for m in medicoes), 1)
+        stats["maximo"] = round(max(m.minuto_max for m in medicoes), 1)
     fora = [m for m in medicoes if fora_do_limite(pessoa, "frequencia_cardiaca", m.valor)]
     acima = [m for m in fora if m.valor > pessoa.fc_maxima]
     abaixo = [m for m in fora if m.valor < pessoa.fc_minima]
@@ -371,7 +447,8 @@ def visao_geral(pessoa: PessoaMonitorada, periodo: dict, agrupamento=5) -> dict:
         qtd = sum(1 for v in valores if teste(v))
         faixas.append({"chave": chave, "nome": nome, "quantidade": qtd, "percentual": round(100.0 * qtd / n, 1) if valores else 0.0})
     atrasos = [a for a in (_atraso_min(m) for m in medicoes) if a is not None]
-    origens = Counter((m.origem or m.fonte or "não informada") for m in medicoes)
+    origens = Counter((m.origem or m.fonte or "não informada") for m in brutas)
+    origens_canonicas = Counter((m.origem or m.fonte or "não informada") for m in medicoes)
     return {
         "pessoa": pessoa_dict(pessoa),
         "periodo": {k: periodo[k] for k in ("recorte", "tipo", "rotulo", "desde_iso", "ate_iso")},
@@ -409,11 +486,13 @@ def visao_geral(pessoa: PessoaMonitorada, periodo: dict, agrupamento=5) -> dict:
         "faixas_nota": "Faixas estatísticas descritivas. Não são classificação clínica de risco.",
         "tempo_em_faixa": {
             "disponivel": False,
-            "motivo": "A cobertura e as duas origens com cadências diferentes ainda não permitem estimar o tempo em cada faixa.",
+            "motivo": "A série usa um valor por minuto. O tempo em cada faixa ainda depende da cobertura contínua.",
         },
         "serie": serie_agrupada(medicoes, int(agrupamento or 5), desde, ate),
         "lacunas": _lacunas(medicoes, desde, ate),
         "origens": [{"nome": k, "registros": v} for k, v in origens.most_common()],
+        "origens_serie": [{"nome": k, "registros": v} for k, v in origens_canonicas.most_common()],
+        "serie_nota": "A série usa um valor por minuto. Se o app do relógio mediu naquele minuto, vale essa amostra; senão, vale a mediana do Samsung Health. O histórico gravado não é alterado.",
         "qualidade": QUALIDADE_AUSENTE if not any((m.detalhe or "").strip() for m in medicoes) else "Há medições com detalhe informado pelo dispositivo.",
         "aviso": AVISO_MEDICO,
         "aviso_portador": AVISO_PORTADOR,
@@ -428,6 +507,8 @@ def historico_item(pessoa, m, sonos, exercicios) -> dict:
         "id": m.id,
         "em": m.momento.isoformat(),
         "bpm": m.valor,
+        "bpm_min": getattr(m, "minuto_min", None) if getattr(m, "minuto_min", None) is not None else getattr(m, "valor_min", None),
+        "bpm_max": getattr(m, "minuto_max", None) if getattr(m, "minuto_max", None) is not None else getattr(m, "valor_max", None),
         "situacao": situacao,
         "fora_do_limite": lado is not None,
         "lado": lado,
@@ -443,7 +524,7 @@ def historico_item(pessoa, m, sonos, exercicios) -> dict:
 
 def episodios_detalhados(pessoa, periodo) -> list[dict]:
     desde, ate = periodo["desde"], periodo["ate"]
-    medicoes = medicoes_periodo(pessoa, desde, ate)
+    medicoes = medicoes_canonicas(pessoa, desde, ate)
     sonos = _janelas(pessoa, "sono", desde, ate)
     exercicios = _janelas(pessoa, "exercicio", desde, ate)
     sintomas = list(SintomaFrequencia.objects.filter(pessoa=pessoa, momento__gte=desde, momento__lte=ate))
@@ -572,13 +653,13 @@ def csv_historico(pessoa, periodo) -> str:
     from io import StringIO
 
     desde, ate = periodo["desde"], periodo["ate"]
-    medicoes = medicoes_periodo(pessoa, desde, ate)
+    medicoes = medicoes_canonicas(pessoa, desde, ate)
     sonos = _janelas(pessoa, "sono", desde, ate)
     exercicios = _janelas(pessoa, "exercicio", desde, ate)
     buf = StringIO()
     w = csv.writer(buf)
-    w.writerow(["data_hora", "bpm", "situacao", "origem", "dispositivo", "qualidade", "atividade", "recebido_em", "atraso_min"])
+    w.writerow(["data_hora", "bpm", "bpm_min", "bpm_max", "situacao", "origem", "dispositivo", "qualidade", "atividade", "recebido_em", "atraso_min"])
     for m in medicoes:
         item = historico_item(pessoa, m, sonos, exercicios)
-        w.writerow([item["em"], item["bpm"], item["situacao"], item["origem"], item["dispositivo"], item["qualidade"], item["atividade"], item["recebido_em"], item["atraso_min"]])
+        w.writerow([item["em"], item["bpm"], item["bpm_min"], item["bpm_max"], item["situacao"], item["origem"], item["dispositivo"], item["qualidade"], item["atividade"], item["recebido_em"], item["atraso_min"]])
     return buf.getvalue()

@@ -6,11 +6,22 @@ from django.test import SimpleTestCase
 from django.utils import timezone
 
 from lwk_saude.frequencia_relatorio_service import html_relatorio_fc
-from lwk_saude.frequencia_service import AVISO_MEDICO, agrupar_episodios, resolver_periodo, serie_agrupada
+from lwk_saude.frequencia_service import AVISO_MEDICO, agrupar_episodios, resolver_periodo, serie_agrupada, serie_canonica
 
 
-def _m(base, segundos, valor, pk):
-    return SimpleNamespace(id=pk, momento=base + timedelta(seconds=segundos), valor=valor, fonte="relogio")
+def _m(base, segundos, valor, pk, fonte="relogio", valor_min=None, valor_max=None):
+    return SimpleNamespace(
+        id=pk,
+        momento=base + timedelta(seconds=segundos),
+        valor=valor,
+        fonte=fonte,
+        origem="LWK Saúde (relógio)" if fonte == "relogio" else "Samsung Health",
+        aparelho="relógio",
+        detalhe="",
+        recebido_em=base + timedelta(seconds=segundos),
+        valor_min=valor_min,
+        valor_max=valor_max,
+    )
 
 
 class PeriodoFrequenciaTests(SimpleTestCase):
@@ -27,7 +38,7 @@ class PeriodoFrequenciaTests(SimpleTestCase):
 class EpisodioFrequenciaTests(SimpleTestCase):
     def setUp(self):
         self.pessoa = SimpleNamespace(fc_minima=40, fc_maxima=125)
-        self.base = timezone.now().replace(microsecond=0)
+        self.base = timezone.now().replace(second=0, microsecond=0)
 
     def test_duracao_usa_horarios_e_nao_quantidade_de_medicoes(self):
         medicoes = [
@@ -65,6 +76,26 @@ class EpisodioFrequenciaTests(SimpleTestCase):
         medicoes = [_m(self.base, 0, 70, 1), _m(self.base, 15 * 60, 72, 2)]
         serie = serie_agrupada(medicoes, 5, desde, ate)
         self.assertTrue(any(p["valor"] is None for p in serie))
+
+    def test_serie_canonica_prefere_relogio_e_mediana_samsung(self):
+        medicoes = [
+            _m(self.base, 5, 80, 1, fonte="health_connect"),
+            _m(self.base, 20, 90, 2, fonte="health_connect"),
+            _m(self.base, 40, 100, 3, fonte="health_connect"),
+            _m(self.base, 50, 82, 4, fonte="relogio", valor_min=78, valor_max=88),
+            _m(self.base, 70, 70, 5, fonte="health_connect"),
+            _m(self.base, 80, 74, 6, fonte="health_connect"),
+        ]
+        canon = serie_canonica(medicoes)
+        self.assertEqual(len(canon), 2)
+        self.assertEqual(canon[0].fonte, "relogio")
+        self.assertEqual(canon[0].valor, 82)
+        self.assertEqual(canon[0].minuto_min, 78)
+        self.assertEqual(canon[0].minuto_max, 88)
+        self.assertEqual(canon[1].fonte, "health_connect")
+        self.assertEqual(canon[1].valor, 72)
+        self.assertEqual(canon[1].minuto_min, 70)
+        self.assertEqual(canon[1].minuto_max, 74)
 
 
 class RelatorioMedicoHtmlTests(SimpleTestCase):

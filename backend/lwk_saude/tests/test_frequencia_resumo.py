@@ -28,6 +28,8 @@ class ResumoFrequenciaTests(SimpleTestCase):
         fc = [i for i in saida if i["tipo"] == "frequencia_cardiaca"]
         self.assertEqual(len(fc), 1)
         self.assertEqual(fc[0]["valor"], 71)
+        self.assertEqual(fc[0]["valor_min"], 70)
+        self.assertEqual(fc[0]["valor_max"], 72)
         self.assertTrue(fc[0]["chave"].startswith("relogio-fc-m-"))
         self.assertEqual([i for i in saida if i["tipo"] == "passos"][0]["chave"], "relogio-passos-hoje")
 
@@ -38,6 +40,8 @@ class ResumoFrequenciaTests(SimpleTestCase):
         ]
         saida = _resumir_fc_relogio(itens, self.pessoa)
         self.assertEqual(saida[0]["valor"], 140)
+        self.assertEqual(saida[0]["valor_min"], 80)
+        self.assertEqual(saida[0]["valor_max"], 140)
 
     def test_pressao_e_outro_tipo_nao_entram_no_resumo(self):
         item = _fc(self.minuto, 88, chave="pressao:fc")

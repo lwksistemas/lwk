@@ -8,14 +8,13 @@ from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
 from rest_framework.response import Response
 
 from core.api_support import MSG_ERRO_PDF, GetObjectMixin, resposta_erro_interno
-from core.pagination import paginate_queryset
 
 from .frequencia_service import (
     csv_historico,
     diagnostico_tecnico,
     episodios_detalhados,
     historico_item,
-    medicoes_periodo,
+    medicoes_canonicas,
     registrar_comparacao,
     registrar_sintoma,
     resolver_periodo,
@@ -69,45 +68,59 @@ class PessoaFrequenciaHistoricoView(GetObjectMixin, _DonoView):
     not_found_message = "Pessoa não encontrada."
 
     def get(self, request, pk):
-        from .models import Medicao
-
         pessoa, erro = self.object_or_404(pk)
         if erro:
             return erro
         periodo, erro = _periodo_ou_erro(request)
         if erro:
             return erro
-        from django.db.models import Q
-
-        qs = Medicao.objects.filter(
-            pessoa=pessoa,
-            tipo="frequencia_cardiaca",
-            momento__gte=periodo["desde"],
-            momento__lte=periodo["ate"],
-            valor__gt=0,
-        )
+        itens = medicoes_canonicas(pessoa, periodo["desde"], periodo["ate"])
         fonte = (request.query_params.get("fonte") or "").strip()
         if fonte:
-            qs = qs.filter(fonte=fonte)
+            itens = [m for m in itens if m.fonte == fonte]
         situacao = (request.query_params.get("situacao") or "").strip()
         if situacao == "fora":
-            qs = qs.filter(Q(valor__gt=pessoa.fc_maxima) | Q(valor__lt=pessoa.fc_minima))
+            itens = [m for m in itens if m.valor > pessoa.fc_maxima or m.valor < pessoa.fc_minima]
         elif situacao == "acima":
-            qs = qs.filter(valor__gt=pessoa.fc_maxima)
+            itens = [m for m in itens if m.valor > pessoa.fc_maxima]
         elif situacao == "abaixo":
-            qs = qs.filter(valor__lt=pessoa.fc_minima)
+            itens = [m for m in itens if m.valor < pessoa.fc_minima]
         elif situacao == "dentro":
-            qs = qs.filter(valor__gte=pessoa.fc_minima, valor__lte=pessoa.fc_maxima)
-        busca = (request.query_params.get("q") or "").strip()
+            itens = [m for m in itens if pessoa.fc_minima <= m.valor <= pessoa.fc_maxima]
+        busca = (request.query_params.get("q") or "").strip().lower()
         if busca:
-            qs = qs.filter(Q(origem__icontains=busca) | Q(aparelho__icontains=busca))
+            itens = [m for m in itens if busca in (m.origem or "").lower() or busca in (m.aparelho or "").lower()]
         ordem = request.query_params.get("ordem") or "-momento"
         if ordem.lstrip("-") not in ("momento", "valor", "recebido_em"):
             ordem = "-momento"
-        qs = qs.order_by(ordem, "-id")
+        reverso = ordem.startswith("-")
+        campo = ordem.lstrip("-")
+        itens = sorted(itens, key=lambda m: (getattr(m, campo) or m.momento, m.id), reverse=reverso)
         sonos = _janelas(pessoa, "sono", periodo["desde"], periodo["ate"])
         exercicios = _janelas(pessoa, "exercicio", periodo["desde"], periodo["ate"])
-        return paginate_queryset(qs, request, to_representation=lambda m: historico_item(pessoa, m, sonos, exercicios))
+        representacao = lambda m: historico_item(pessoa, m, sonos, exercicios)
+        if (request.query_params.get("all") or "").strip().lower() in ("1", "true", "yes"):
+            return Response([representacao(m) for m in itens])
+        try:
+            page = max(1, int(request.query_params.get("page") or 1))
+        except (ValueError, TypeError):
+            page = 1
+        try:
+            page_size = min(200, max(1, int(request.query_params.get("page_size") or 50)))
+        except (ValueError, TypeError):
+            page_size = 50
+        total = len(itens)
+        total_pages = max(1, (total + page_size - 1) // page_size) if total else 1
+        if page > total_pages:
+            page = total_pages
+        offset = (page - 1) * page_size
+        return Response({
+            "count": total,
+            "page": page,
+            "page_size": page_size,
+            "total_pages": total_pages,
+            "results": [representacao(m) for m in itens[offset:offset + page_size]],
+        })
 
 
 class PessoaFrequenciaEpisodiosView(GetObjectMixin, _DonoView):

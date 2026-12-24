@@ -11,7 +11,7 @@ from .frequencia_service import (
     diagnostico_tecnico,
     episodios_detalhados,
     historico_item,
-    medicoes_periodo,
+    medicoes_canonicas,
     visao_geral,
     _janelas,
 )
@@ -111,6 +111,15 @@ def html_relatorio_fc(loja, pessoa, periodo, tipo="completo", incluir_exames=Fal
         blocos.append("<h2>Distribuição por faixas de bpm</h2>")
         blocos.append('<table class="t"><tr><th>Faixa</th><th>Quantidade</th><th>Percentual</th></tr>' + linhas + "</table>")
         blocos.append(f'<div class="nota">{_e(visao["faixas_nota"])} { _e(visao["tempo_em_faixa"]["motivo"]) }</div>')
+        blocos.append(f'<div class="nota">{_e(visao.get("serie_nota") or "")}</div>')
+        if visao.get("origens"):
+            linhas = "".join(
+                f'<tr><td>{_e(o["nome"])}</td><td class="n">{o["registros"]}</td></tr>'
+                for o in visao["origens"]
+            )
+            blocos.append("<h2>Origens gravadas</h2>")
+            blocos.append('<table class="t"><tr><th>Origem</th><th>Registros</th></tr>' + linhas + "</table>")
+            blocos.append('<div class="nota">As origens acima são as medições gravadas. Os indicadores usam a série de um valor por minuto.</div>')
 
     if tipo in ("completo", "episodios"):
         if episodios:
@@ -147,16 +156,19 @@ def html_relatorio_fc(loja, pessoa, periodo, tipo="completo", incluir_exames=Fal
 
     if tipo == "completo":
         por_dia = {}
-        medicoes = medicoes_periodo(pessoa, periodo["desde"], periodo["ate"])
+        medicoes = medicoes_canonicas(pessoa, periodo["desde"], periodo["ate"])
         for m in medicoes:
             dia = timezone.localtime(m.momento).date().isoformat()
-            por_dia.setdefault(dia, []).append(m.valor)
+            por_dia.setdefault(dia, []).append(m)
         if por_dia:
             linhas = []
-            for dia, vals in por_dia.items():
+            for dia, pontos in por_dia.items():
+                vals = [p.valor for p in pontos]
+                minimo = min((p.minuto_min if p.minuto_min is not None else p.valor) for p in pontos)
+                maximo = max((p.minuto_max if p.minuto_max is not None else p.valor) for p in pontos)
                 linhas.append(
-                    f'<tr><td>{_e(dia[8:10]+"/"+dia[5:7]+"/"+dia[:4])}</td><td>{min(vals):.0f}</td>'
-                    f'<td>{sum(vals)/len(vals):.0f}</td><td>{max(vals):.0f}</td><td>{len(vals)}</td></tr>'
+                    f'<tr><td>{_e(dia[8:10]+"/"+dia[5:7]+"/"+dia[:4])}</td><td>{minimo:.0f}</td>'
+                    f'<td>{sum(vals)/len(vals):.0f}</td><td>{maximo:.0f}</td><td>{len(vals)}</td></tr>'
                 )
             blocos.append("<h2>Resumo diário</h2>")
             blocos.append('<table class="t"><tr><th>Dia civil</th><th>Mínima</th><th>Média</th><th>Máxima</th><th>Medições</th></tr>' + "".join(linhas) + "</table>")
@@ -196,7 +208,7 @@ def html_relatorio_fc(loja, pessoa, periodo, tipo="completo", incluir_exames=Fal
                 blocos.append("<h2>Exames anexados</h2><div class=\"nota\">Nenhum exame anexado.</div>")
 
     if tipo == "historico":
-        medicoes = medicoes_periodo(pessoa, periodo["desde"], periodo["ate"])
+        medicoes = medicoes_canonicas(pessoa, periodo["desde"], periodo["ate"])
         sonos = _janelas(pessoa, "sono", periodo["desde"], periodo["ate"])
         exercicios = _janelas(pessoa, "exercicio", periodo["desde"], periodo["ate"])
         linhas = []

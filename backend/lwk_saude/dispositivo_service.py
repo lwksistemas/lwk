@@ -34,7 +34,7 @@ TIPOS_INTERVALO = frozenset({
 TOLERANCIA_FUTURO_INTERVALO = timedelta(hours=24)
 # O app manda no máximo 30 dias de histórico no primeiro envio.
 JANELA_PASSADO = timedelta(days=31)
-CAMPOS_ATUALIZAVEIS = ["inicio", "fim", "momento", "valor", "valor2", "detalhe", "gravado_no_hc", "lido_em", "enviado_em"]
+CAMPOS_ATUALIZAVEIS = ["inicio", "fim", "momento", "valor", "valor2", "valor_min", "valor_max", "detalhe", "gravado_no_hc", "lido_em", "enviado_em"]
 # App antigo não marca a importação: chegou mais de 1 h depois de ir ao Health Connect = histórico.
 LIMITE_IMPORTACAO = timedelta(hours=1)
 
@@ -215,6 +215,8 @@ def _medicao_valida(item, agora):
     if fim < inicio or inicio > agora + TOLERANCIA_FUTURO or fim > agora + tolerancia or fim < agora - JANELA_PASSADO:
         return None
     valor2 = _numero(item.get("valor2")) if item.get("valor2") is not None else None
+    valor_min = _numero(item.get("valor_min")) if item.get("valor_min") is not None else None
+    valor_max = _numero(item.get("valor_max")) if item.get("valor_max") is not None else None
     gravado = _data(item.get("gravado_no_hc"))
     referencia = gravado or agora
     momento = min(fim, referencia)
@@ -230,6 +232,8 @@ def _medicao_valida(item, agora):
         "fim": fim,
         "valor": valor,
         "valor2": valor2,
+        "valor_min": valor_min,
+        "valor_max": valor_max,
         "detalhe": _texto(item.get("detalhe"), 120),
         "origem": _nome_origem(_texto(item.get("origem"), 80)),
         "aparelho": _texto(item.get("aparelho"), 120),
@@ -272,7 +276,22 @@ def _resumir_fc_relogio(limpas: list, pessoa) -> list:
             continue
         minuto = campos["inicio"].replace(second=0, microsecond=0)
         atual = grupos.get(minuto)
-        grupos[minuto] = campos if atual is None else _preferir_fc(atual, campos, pessoa)
+        escolhida = dict(campos if atual is None else _preferir_fc(atual, campos, pessoa))
+        mins = [v for v in (
+            None if atual is None else atual.get("valor_min"),
+            None if atual is None else atual.get("valor"),
+            campos.get("valor_min"),
+            campos.get("valor"),
+        ) if v is not None]
+        maxs = [v for v in (
+            None if atual is None else atual.get("valor_max"),
+            None if atual is None else atual.get("valor"),
+            campos.get("valor_max"),
+            campos.get("valor"),
+        ) if v is not None]
+        escolhida["valor_min"] = min(mins) if mins else escolhida.get("valor")
+        escolhida["valor_max"] = max(maxs) if maxs else escolhida.get("valor")
+        grupos[minuto] = escolhida
     for minuto, campos in grupos.items():
         campos["chave"] = f"relogio-fc-m-{int(minuto.timestamp())}"
         outras.append(campos)
@@ -444,8 +463,23 @@ def receber_medicoes(
         atual = por_chave.get(chave_unica)
         if atual is None or (campos["gravado_no_hc"] or campos["fim"]) >= (atual["gravado_no_hc"] or atual["fim"]):
             if atual is not None and campos["fim"] < atual["fim"]:
+                if campos["tipo"] == "frequencia_cardiaca":
+                    mins = [v for v in (atual.get("valor_min"), atual.get("valor"), campos.get("valor_min"), campos.get("valor")) if v is not None]
+                    maxs = [v for v in (atual.get("valor_max"), atual.get("valor"), campos.get("valor_max"), campos.get("valor")) if v is not None]
+                    atual["valor_min"] = min(mins) if mins else atual.get("valor")
+                    atual["valor_max"] = max(maxs) if maxs else atual.get("valor")
                 continue
+            if atual is not None and campos["tipo"] == "frequencia_cardiaca":
+                mins = [v for v in (atual.get("valor_min"), atual.get("valor"), campos.get("valor_min"), campos.get("valor")) if v is not None]
+                maxs = [v for v in (atual.get("valor_max"), atual.get("valor"), campos.get("valor_max"), campos.get("valor")) if v is not None]
+                campos["valor_min"] = min(mins) if mins else campos.get("valor")
+                campos["valor_max"] = max(maxs) if maxs else campos.get("valor")
             por_chave[chave_unica] = campos
+        elif campos["tipo"] == "frequencia_cardiaca":
+            mins = [v for v in (atual.get("valor_min"), atual.get("valor"), campos.get("valor_min"), campos.get("valor")) if v is not None]
+            maxs = [v for v in (atual.get("valor_max"), atual.get("valor"), campos.get("valor_max"), campos.get("valor")) if v is not None]
+            atual["valor_min"] = min(mins) if mins else atual.get("valor")
+            atual["valor_max"] = max(maxs) if maxs else atual.get("valor")
     limpas = _resumir_fc_relogio(list(por_chave.values()), dispositivo.pessoa)
 
     pessoa = dispositivo.pessoa
@@ -466,6 +500,21 @@ def receber_medicoes(
             # Mesmo registro regravado no Health Connect (ex.: passos do dia somando ao longo do dia).
             novo_hc = campos["gravado_no_hc"]
             if novo_hc and (atual.gravado_no_hc is None or novo_hc > atual.gravado_no_hc):
+                if campos["tipo"] == "frequencia_cardiaca" and campos.get("fonte") == "relogio":
+                    escolhida = _preferir_fc(
+                        {"valor": atual.valor, "inicio": atual.inicio, "valor_min": atual.valor_min, "valor_max": atual.valor_max},
+                        campos,
+                        pessoa,
+                    )
+                    mins = [v for v in (atual.valor_min, atual.valor, campos.get("valor_min"), campos.get("valor")) if v is not None]
+                    maxs = [v for v in (atual.valor_max, atual.valor, campos.get("valor_max"), campos.get("valor")) if v is not None]
+                    campos = {
+                        **campos,
+                        "valor": escolhida["valor"],
+                        "inicio": escolhida["inicio"],
+                        "valor_min": min(mins) if mins else campos.get("valor"),
+                        "valor_max": max(maxs) if maxs else campos.get("valor"),
+                    }
                 for campo in CAMPOS_ATUALIZAVEIS:
                     setattr(atual, campo, campos[campo])
                 mudadas.append(atual)

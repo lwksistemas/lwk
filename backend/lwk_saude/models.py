@@ -630,3 +630,123 @@ class RelatorioEnvio(LojaIsolationMixin, models.Model):
         verbose_name = "Envio de relatório"
         ordering = ["id"]
         constraints = [models.UniqueConstraint(fields=["relatorio", "contato", "canal"], name="saude_relatorio_envio_unico")]
+
+
+ATIVIDADES_FC = (
+    ("repouso", "Em repouso"),
+    ("sentado", "Trabalhando sentado"),
+    ("caminhando", "Caminhando"),
+    ("dirigindo", "Dirigindo"),
+    ("exercicio", "Praticando exercício"),
+    ("dormindo", "Dormindo"),
+    ("outra", "Outras atividades"),
+)
+SINTOMAS_FC = (
+    ("palpitacoes", "Palpitações"),
+    ("tontura", "Tontura"),
+    ("falta_de_ar", "Falta de ar"),
+    ("dor_peito", "Dor no peito"),
+    ("cansaco", "Cansaço"),
+    ("sem_sintomas", "Sem sintomas"),
+    ("outros", "Outros sintomas"),
+)
+TIPOS_EXAME_FC = (
+    ("ecg_samsung", "Eletrocardiograma do Samsung Health Monitor"),
+    ("ecg_clinica", "Eletrocardiograma realizado em clínica"),
+    ("holter", "Holter"),
+    ("outro_cardio", "Outros exames cardiológicos"),
+    ("relatorio_medico", "Relatórios médicos"),
+)
+TIPOS_RELATORIO_FC = (
+    ("resumido", "Relatório resumido da frequência cardíaca"),
+    ("completo", "Relatório completo para avaliação médica"),
+    ("episodios", "Relatório de episódios de frequência alterada"),
+    ("historico", "Histórico detalhado das medições"),
+)
+
+
+class SintomaFrequencia(LojaIsolationMixin, models.Model):
+    """Sintoma declarado pela pessoa ou pelo responsável. Não é identificação automática."""
+
+    pessoa = models.ForeignKey(PessoaMonitorada, on_delete=models.CASCADE, related_name="sintomas_fc")
+    momento = models.DateTimeField(db_index=True)
+    atividade = models.CharField(max_length=20, choices=ATIVIDADES_FC)
+    sintomas = models.JSONField(default=list)
+    observacoes = models.TextField(blank=True, default="")
+    medicao = models.ForeignKey(Medicao, on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
+    alerta = models.ForeignKey(AlertaEnviado, on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
+    episodio_chave = models.CharField(max_length=40, blank=True, default="")
+    origem = models.CharField(max_length=20, default="declarado")
+    usuario = models.CharField(max_length=150, blank=True, default="")
+    criado_em = models.DateTimeField(auto_now_add=True)
+
+    objects = LojaIsolationManager()
+
+    class Meta:
+        verbose_name = "Sintoma de frequência cardíaca"
+        ordering = ["-momento"]
+
+
+class ExameCardiaco(LojaIsolationMixin, models.Model):
+    """PDF de exame anexado manualmente. O arquivo fica na pasta privada da conta."""
+
+    pessoa = models.ForeignKey(PessoaMonitorada, on_delete=models.CASCADE, related_name="exames_cardiacos")
+    tipo = models.CharField(max_length=20, choices=TIPOS_EXAME_FC)
+    titulo = models.CharField(max_length=160)
+    realizado_em = models.DateField(null=True, blank=True)
+    observacoes = models.TextField(blank=True, default="")
+    documento_url = models.CharField(max_length=500, blank=True, default="")
+    documento_sha256 = models.CharField(max_length=64, blank=True, default="", db_index=True)
+    documento_tamanho = models.PositiveIntegerField(null=True, blank=True)
+    nome_arquivo = models.CharField(max_length=180, blank=True, default="")
+    usuario = models.CharField(max_length=150, blank=True, default="")
+    criado_em = models.DateTimeField(auto_now_add=True)
+
+    objects = LojaIsolationManager()
+
+    class Meta:
+        verbose_name = "Exame cardiológico"
+        ordering = ["-criado_em"]
+
+
+class ComparacaoFrequencia(LojaIsolationMixin, models.Model):
+    """Registro comparativo com medição manual ou aparelho médico. Não é validação clínica formal."""
+
+    pessoa = models.ForeignKey(PessoaMonitorada, on_delete=models.CASCADE, related_name="comparacoes_fc")
+    momento = models.DateTimeField(db_index=True)
+    bpm_relogio = models.PositiveSmallIntegerField(null=True, blank=True)
+    bpm_referencia = models.PositiveSmallIntegerField()
+    referencia = models.CharField(max_length=80)
+    observacoes = models.TextField(blank=True, default="")
+    usuario = models.CharField(max_length=150, blank=True, default="")
+    criado_em = models.DateTimeField(auto_now_add=True)
+
+    objects = LojaIsolationManager()
+
+    class Meta:
+        verbose_name = "Comparação de frequência cardíaca"
+        ordering = ["-momento"]
+
+
+class RelatorioFrequencia(LojaIsolationMixin, models.Model):
+    """PDF de frequência cardíaca guardado na pasta privada, com versão e hash."""
+
+    pessoa = models.ForeignKey(PessoaMonitorada, on_delete=models.CASCADE, related_name="relatorios_fc")
+    tipo = models.CharField(max_length=16, choices=TIPOS_RELATORIO_FC)
+    recorte = models.CharField(max_length=20, blank=True, default="")
+    desde = models.DateTimeField()
+    ate = models.DateTimeField()
+    incluir_exames = models.BooleanField(default=False)
+    versao = models.PositiveSmallIntegerField(default=1)
+    versao_de = models.ForeignKey("self", on_delete=models.SET_NULL, null=True, blank=True, related_name="versoes")
+    documento_url = models.CharField(max_length=500, blank=True, default="")
+    documento_sha256 = models.CharField(max_length=64, blank=True, default="", db_index=True)
+    documento_tamanho = models.PositiveIntegerField(null=True, blank=True)
+    usuario = models.CharField(max_length=150, blank=True, default="")
+    gerado_em = models.DateTimeField(auto_now_add=True)
+
+    objects = LojaIsolationManager()
+
+    class Meta:
+        verbose_name = "Relatório de frequência cardíaca"
+        ordering = ["-gerado_em"]

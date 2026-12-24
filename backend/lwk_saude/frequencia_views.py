@@ -1,0 +1,353 @@
+"""API do módulo de frequência cardíaca. Só o dono da conta LWK Saúde."""
+import hashlib
+import logging
+
+from django.http import HttpResponse
+from rest_framework import status
+from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
+from rest_framework.response import Response
+
+from core.api_support import MSG_ERRO_PDF, GetObjectMixin, resposta_erro_interno
+from core.pagination import paginate_queryset
+
+from .frequencia_service import (
+    csv_historico,
+    diagnostico_tecnico,
+    episodios_detalhados,
+    historico_item,
+    medicoes_periodo,
+    registrar_comparacao,
+    registrar_sintoma,
+    resolver_periodo,
+    visao_geral,
+    _exame_dict,
+    _janelas,
+    _sintoma_dict,
+)
+from .models import (
+    ComparacaoFrequencia,
+    ExameCardiaco,
+    PessoaMonitorada,
+    RelatorioFrequencia,
+    SintomaFrequencia,
+    TIPOS_EXAME_FC,
+    TIPOS_RELATORIO_FC,
+)
+from .permissions import contexto_saude
+from .views import _DonoView, _erro, _usuario
+
+logger = logging.getLogger(__name__)
+MAX_PDF = 10 * 1024 * 1024
+TIPOS_EXAME = {c for c, _ in TIPOS_EXAME_FC}
+TIPOS_PDF = {c for c, _ in TIPOS_RELATORIO_FC}
+
+
+def _periodo_ou_erro(request):
+    try:
+        return resolver_periodo(request.query_params), None
+    except ValueError as exc:
+        return None, _erro(str(exc))
+
+
+class PessoaFrequenciaView(GetObjectMixin, _DonoView):
+    model_class = PessoaMonitorada
+    not_found_message = "Pessoa não encontrada."
+
+    def get(self, request, pk):
+        pessoa, erro = self.object_or_404(pk)
+        if erro:
+            return erro
+        periodo, erro = _periodo_ou_erro(request)
+        if erro:
+            return erro
+        agrupamento = request.query_params.get("agrupamento") or 5
+        return Response(visao_geral(pessoa, periodo, agrupamento))
+
+
+class PessoaFrequenciaHistoricoView(GetObjectMixin, _DonoView):
+    model_class = PessoaMonitorada
+    not_found_message = "Pessoa não encontrada."
+
+    def get(self, request, pk):
+        from .models import Medicao
+
+        pessoa, erro = self.object_or_404(pk)
+        if erro:
+            return erro
+        periodo, erro = _periodo_ou_erro(request)
+        if erro:
+            return erro
+        from django.db.models import Q
+
+        qs = Medicao.objects.filter(
+            pessoa=pessoa,
+            tipo="frequencia_cardiaca",
+            momento__gte=periodo["desde"],
+            momento__lte=periodo["ate"],
+            valor__gt=0,
+        )
+        fonte = (request.query_params.get("fonte") or "").strip()
+        if fonte:
+            qs = qs.filter(fonte=fonte)
+        situacao = (request.query_params.get("situacao") or "").strip()
+        if situacao == "fora":
+            qs = qs.filter(Q(valor__gt=pessoa.fc_maxima) | Q(valor__lt=pessoa.fc_minima))
+        elif situacao == "acima":
+            qs = qs.filter(valor__gt=pessoa.fc_maxima)
+        elif situacao == "abaixo":
+            qs = qs.filter(valor__lt=pessoa.fc_minima)
+        elif situacao == "dentro":
+            qs = qs.filter(valor__gte=pessoa.fc_minima, valor__lte=pessoa.fc_maxima)
+        busca = (request.query_params.get("q") or "").strip()
+        if busca:
+            qs = qs.filter(Q(origem__icontains=busca) | Q(aparelho__icontains=busca))
+        ordem = request.query_params.get("ordem") or "-momento"
+        if ordem.lstrip("-") not in ("momento", "valor", "recebido_em"):
+            ordem = "-momento"
+        qs = qs.order_by(ordem, "-id")
+        sonos = _janelas(pessoa, "sono", periodo["desde"], periodo["ate"])
+        exercicios = _janelas(pessoa, "exercicio", periodo["desde"], periodo["ate"])
+        return paginate_queryset(qs, request, to_representation=lambda m: historico_item(pessoa, m, sonos, exercicios))
+
+
+class PessoaFrequenciaEpisodiosView(GetObjectMixin, _DonoView):
+    model_class = PessoaMonitorada
+    not_found_message = "Pessoa não encontrada."
+
+    def get(self, request, pk):
+        pessoa, erro = self.object_or_404(pk)
+        if erro:
+            return erro
+        periodo, erro = _periodo_ou_erro(request)
+        if erro:
+            return erro
+        return Response({"criterios": visao_geral(pessoa, periodo)["criterios_episodio"], "episodios": episodios_detalhados(pessoa, periodo)})
+
+
+class PessoaFrequenciaSintomasView(GetObjectMixin, _DonoView):
+    model_class = PessoaMonitorada
+    not_found_message = "Pessoa não encontrada."
+
+    def get(self, request, pk):
+        pessoa, erro = self.object_or_404(pk)
+        if erro:
+            return erro
+        periodo, erro = _periodo_ou_erro(request)
+        if erro:
+            return erro
+        itens = SintomaFrequencia.objects.filter(pessoa=pessoa, momento__gte=periodo["desde"], momento__lte=periodo["ate"])
+        automaticos = []
+        for tipo, nome in (("sono", "Sono identificado automaticamente"), ("exercicio", "Exercício identificado automaticamente")):
+            for janela in _janelas(pessoa, tipo, periodo["desde"], periodo["ate"]):
+                automaticos.append({
+                    "tipo": tipo,
+                    "nome": nome,
+                    "inicio": janela.inicio.isoformat() if janela.inicio else None,
+                    "fim": (janela.fim or janela.inicio).isoformat() if (janela.fim or janela.inicio) else None,
+                })
+        return Response({"declarados": [_sintoma_dict(s) for s in itens], "automaticos": automaticos})
+
+    def post(self, request, pk):
+        pessoa, erro = self.object_or_404(pk)
+        if erro:
+            return erro
+        sintoma, mensagem = registrar_sintoma(pessoa, request.data, _usuario(request))
+        if mensagem:
+            return _erro(mensagem)
+        return Response(_sintoma_dict(sintoma), status=status.HTTP_201_CREATED)
+
+
+class PessoaFrequenciaExamesView(GetObjectMixin, _DonoView):
+    model_class = PessoaMonitorada
+    not_found_message = "Pessoa não encontrada."
+    parser_classes = [MultiPartParser, FormParser, JSONParser]
+
+    def get(self, request, pk):
+        pessoa, erro = self.object_or_404(pk)
+        if erro:
+            return erro
+        return Response([_exame_dict(e) for e in ExameCardiaco.objects.filter(pessoa=pessoa)])
+
+    def post(self, request, pk):
+        from datetime import date
+
+        from core.media_storage import media_upload
+
+        pessoa, erro = self.object_or_404(pk)
+        if erro:
+            return erro
+        tipo = request.data.get("tipo") or ""
+        if tipo not in TIPOS_EXAME:
+            return _erro("Informe o tipo de exame.")
+        titulo = str(request.data.get("titulo") or "").strip()[:160]
+        if not titulo:
+            return _erro("Informe o título do exame.")
+        arquivo = request.FILES.get("arquivo")
+        if not arquivo:
+            return _erro("Anexe o PDF do exame.")
+        conteudo = arquivo.read()
+        if len(conteudo) > MAX_PDF:
+            return _erro("O PDF deve ter no máximo 10 MB.")
+        if not conteudo.startswith(b"%PDF"):
+            return _erro("Envie um arquivo PDF.")
+        realizado = request.data.get("realizado_em") or None
+        if realizado:
+            try:
+                realizado = date.fromisoformat(str(realizado))
+            except ValueError:
+                return _erro("Data do exame inválida.")
+        sha = hashlib.sha256(conteudo).hexdigest()
+        url = media_upload(contexto_saude(request), conteudo, filename=f"{sha[:32]}.pdf", folder=f"lwk-saude-exames-p{pessoa.id}/pdf")
+        if not url:
+            return _erro("Não foi possível guardar o PDF na pasta privada da conta.")
+        exame = ExameCardiaco(
+            pessoa=pessoa,
+            tipo=tipo,
+            titulo=titulo,
+            realizado_em=realizado,
+            observacoes=str(request.data.get("observacoes") or "")[:2000],
+            documento_url=url,
+            documento_sha256=sha,
+            documento_tamanho=len(conteudo),
+            nome_arquivo=str(getattr(arquivo, "name", "exame.pdf"))[:180],
+            usuario=_usuario(request),
+        )
+        exame.save()
+        return Response(_exame_dict(exame), status=status.HTTP_201_CREATED)
+
+
+class ExameCardiacoArquivoView(GetObjectMixin, _DonoView):
+    model_class = ExameCardiaco
+    not_found_message = "Exame não encontrado."
+
+    def get(self, request, pk):
+        from core.media_storage import media_baixar_arquivo
+
+        exame, erro = self.object_or_404(pk)
+        if erro:
+            return erro
+        pdf = media_baixar_arquivo(exame.documento_url) if exame.documento_url else None
+        if not pdf:
+            return _erro("Não foi possível ler o exame guardado.", status.HTTP_404_NOT_FOUND)
+        if hashlib.sha256(pdf).hexdigest() != exame.documento_sha256:
+            return _erro("O arquivo guardado não confere com o original.", status.HTTP_409_CONFLICT)
+        resposta = HttpResponse(pdf, content_type="application/pdf")
+        resposta["Content-Disposition"] = f'attachment; filename="{exame.nome_arquivo or "exame.pdf"}"'
+        resposta["Cache-Control"] = "no-store"
+        return resposta
+
+
+class PessoaFrequenciaDiagnosticoView(GetObjectMixin, _DonoView):
+    model_class = PessoaMonitorada
+    not_found_message = "Pessoa não encontrada."
+
+    def get(self, request, pk):
+        pessoa, erro = self.object_or_404(pk)
+        if erro:
+            return erro
+        periodo, erro = _periodo_ou_erro(request)
+        if erro:
+            return erro
+        return Response(diagnostico_tecnico(pessoa, periodo))
+
+    def post(self, request, pk):
+        pessoa, erro = self.object_or_404(pk)
+        if erro:
+            return erro
+        item, mensagem = registrar_comparacao(pessoa, request.data, _usuario(request))
+        if mensagem:
+            return _erro(mensagem)
+        return Response({"id": item.id}, status=status.HTTP_201_CREATED)
+
+
+class PessoaFrequenciaCsvView(GetObjectMixin, _DonoView):
+    model_class = PessoaMonitorada
+    not_found_message = "Pessoa não encontrada."
+
+    def get(self, request, pk):
+        pessoa, erro = self.object_or_404(pk)
+        if erro:
+            return erro
+        periodo, erro = _periodo_ou_erro(request)
+        if erro:
+            return erro
+        csv = csv_historico(pessoa, periodo)
+        resposta = HttpResponse(csv, content_type="text/csv; charset=utf-8")
+        resposta["Content-Disposition"] = 'attachment; filename="frequencia_cardiaca.csv"'
+        resposta["Cache-Control"] = "no-store"
+        return resposta
+
+
+class PessoaFrequenciaPdfView(GetObjectMixin, _DonoView):
+    model_class = PessoaMonitorada
+    not_found_message = "Pessoa não encontrada."
+
+    def get(self, request, pk):
+        from .frequencia_relatorio_service import gerar_pdf_fc, guardar_relatorio, nome_arquivo_fc
+
+        pessoa, erro = self.object_or_404(pk)
+        if erro:
+            return erro
+        periodo, erro = _periodo_ou_erro(request)
+        if erro:
+            return erro
+        tipo = request.query_params.get("tipo") or "completo"
+        if tipo not in TIPOS_PDF:
+            return _erro("Tipo de relatório inválido.")
+        incluir = (request.query_params.get("exames") or "") in ("1", "true", "sim")
+        try:
+            pdf = gerar_pdf_fc(contexto_saude(request), pessoa, periodo, tipo, incluir)
+        except Exception as exc:
+            return resposta_erro_interno(logger, "PDF frequência cardíaca", exc, error=MSG_ERRO_PDF)
+        try:
+            guardar_relatorio(contexto_saude(request), pessoa, periodo, tipo, pdf, _usuario(request), incluir)
+        except Exception:
+            logger.exception("Falha ao guardar PDF de frequência cardíaca")
+        nome = nome_arquivo_fc(pessoa, periodo, tipo)
+        resposta = HttpResponse(pdf, content_type="application/pdf")
+        resposta["Content-Disposition"] = f'attachment; filename="{nome}"'
+        resposta["Cache-Control"] = "no-store"
+        return resposta
+
+
+class PessoaFrequenciaRelatoriosView(GetObjectMixin, _DonoView):
+    model_class = PessoaMonitorada
+    not_found_message = "Pessoa não encontrada."
+
+    def get(self, request, pk):
+        pessoa, erro = self.object_or_404(pk)
+        if erro:
+            return erro
+        itens = RelatorioFrequencia.objects.filter(pessoa=pessoa)[:50]
+        return Response([{
+            "id": r.id,
+            "tipo": r.tipo,
+            "recorte": r.recorte,
+            "desde": r.desde.isoformat(),
+            "ate": r.ate.isoformat(),
+            "versao": r.versao,
+            "gerado_em": r.gerado_em.isoformat(),
+            "tem_arquivo": bool(r.documento_url),
+            "usuario": r.usuario,
+        } for r in itens])
+
+
+class RelatorioFrequenciaPdfView(GetObjectMixin, _DonoView):
+    model_class = RelatorioFrequencia
+    not_found_message = "Relatório não encontrado."
+
+    def get(self, request, pk):
+        from core.media_storage import media_baixar_arquivo
+
+        rel, erro = self.object_or_404(pk)
+        if erro:
+            return erro
+        pdf = media_baixar_arquivo(rel.documento_url) if rel.documento_url else None
+        if not pdf:
+            return _erro("O PDF original não está disponível.", status.HTTP_404_NOT_FOUND)
+        if hashlib.sha256(pdf).hexdigest() != rel.documento_sha256:
+            return _erro("O documento guardado não confere com o original.", status.HTTP_409_CONFLICT)
+        resposta = HttpResponse(pdf, content_type="application/pdf")
+        resposta["Content-Disposition"] = f'attachment; filename="frequencia_cardiaca_v{rel.versao}.pdf"'
+        resposta["Cache-Control"] = "no-store"
+        return resposta

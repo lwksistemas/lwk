@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { FileDown, MapPin, Pencil, QrCode, Watch } from "lucide-react";
 import { Avatar } from "@/components/lwk-saude/Comuns";
@@ -23,6 +23,7 @@ import { AlertasAPI, mensagemErro, SaudeAPI, type AlertaSaude, type LocalizacaoP
 
 export default function PessoaSaudePage() {
   const { slug, id } = useParams<{ slug: string; id: string }>();
+  const router = useRouter();
   const base = `/loja/${slug}/lwk-saude`;
   const pessoaId = Number(id);
   // Padrão: últimas 24 h (o que importa no acompanhamento do dia).
@@ -224,7 +225,13 @@ export default function PessoaSaudePage() {
 
       <CardsIndicadores
         resumo={resumo}
-        aoAbrir={setHistorico}
+        aoAbrir={(tipo) => {
+          if (tipo === "frequencia_cardiaca") {
+            router.push(`${base}/frequencia-cardiaca`);
+            return;
+          }
+          setHistorico(tipo);
+        }}
         leituraParada={
           resumo.monitoramento_relogio?.estado === "fora_do_pulso" || resumo.monitoramento_relogio?.estado === "carregando"
             ? resumo.monitoramento_relogio.estado

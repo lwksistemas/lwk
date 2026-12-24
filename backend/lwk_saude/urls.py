@@ -46,6 +46,19 @@ from .views import (
     RelogioConsultarView,
     RelogioSolicitarView,
 )
+from .frequencia_views import (
+    ExameCardiacoArquivoView,
+    PessoaFrequenciaCsvView,
+    PessoaFrequenciaDiagnosticoView,
+    PessoaFrequenciaEpisodiosView,
+    PessoaFrequenciaExamesView,
+    PessoaFrequenciaHistoricoView,
+    PessoaFrequenciaPdfView,
+    PessoaFrequenciaRelatoriosView,
+    PessoaFrequenciaSintomasView,
+    PessoaFrequenciaView,
+    RelatorioFrequenciaPdfView,
+)
 
 urlpatterns = [
     path("painel/", PainelView.as_view(), name="saude-painel"),
@@ -65,6 +78,17 @@ urlpatterns = [
     path("pessoas/<int:pk>/medicoes/", PessoaMedicoesView.as_view(), name="saude-pessoa-medicoes"),
     path("pessoas/<int:pk>/sono/", PessoaSonoView.as_view(), name="saude-pessoa-sono"),
     path("pessoas/<int:pk>/pressao/", PessoaPressaoView.as_view(), name="saude-pessoa-pressao"),
+    path("pessoas/<int:pk>/frequencia-cardiaca/", PessoaFrequenciaView.as_view(), name="saude-pessoa-fc"),
+    path("pessoas/<int:pk>/frequencia-cardiaca/historico/", PessoaFrequenciaHistoricoView.as_view(), name="saude-pessoa-fc-historico"),
+    path("pessoas/<int:pk>/frequencia-cardiaca/episodios/", PessoaFrequenciaEpisodiosView.as_view(), name="saude-pessoa-fc-episodios"),
+    path("pessoas/<int:pk>/frequencia-cardiaca/sintomas/", PessoaFrequenciaSintomasView.as_view(), name="saude-pessoa-fc-sintomas"),
+    path("pessoas/<int:pk>/frequencia-cardiaca/exames/", PessoaFrequenciaExamesView.as_view(), name="saude-pessoa-fc-exames"),
+    path("pessoas/<int:pk>/frequencia-cardiaca/diagnostico/", PessoaFrequenciaDiagnosticoView.as_view(), name="saude-pessoa-fc-diagnostico"),
+    path("pessoas/<int:pk>/frequencia-cardiaca/csv/", PessoaFrequenciaCsvView.as_view(), name="saude-pessoa-fc-csv"),
+    path("pessoas/<int:pk>/frequencia-cardiaca/pdf/", PessoaFrequenciaPdfView.as_view(), name="saude-pessoa-fc-pdf"),
+    path("pessoas/<int:pk>/frequencia-cardiaca/relatorios/", PessoaFrequenciaRelatoriosView.as_view(), name="saude-pessoa-fc-relatorios"),
+    path("exames-cardiacos/<int:pk>/arquivo/", ExameCardiacoArquivoView.as_view(), name="saude-exame-arquivo"),
+    path("relatorios-fc/<int:pk>/pdf/", RelatorioFrequenciaPdfView.as_view(), name="saude-relatorio-fc-pdf"),
     path("medicoes/<int:pk>/", MedicaoDetailView.as_view(), name="saude-medicao"),
     path("pessoas/<int:pk>/sincronizacao/", PessoaSincronizacaoView.as_view(), name="saude-pessoa-sincronizacao"),
     path("alertas/", AlertaListView.as_view(), name="saude-alertas"),

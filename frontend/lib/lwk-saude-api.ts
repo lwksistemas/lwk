@@ -118,6 +118,14 @@ export function paramsPeriodo(p: Periodo): Record<string, string | number> {
   return "dias" in p ? { dias: p.dias } : { desde: p.desde, ate: p.ate };
 }
 
+export type RecorteFc = "hoje" | "ontem" | "24h" | "48h" | "7d" | "15d" | "30d" | "personalizado";
+export type PeriodoFc = { recorte: RecorteFc; desde?: string; ate?: string };
+
+export function paramsPeriodoFc(p: PeriodoFc): Record<string, string> {
+  if (p.recorte === "personalizado" && p.desde && p.ate) return { recorte: "personalizado", desde: p.desde, ate: p.ate };
+  return { recorte: p.recorte };
+}
+
 export type UltimoValor = {
   valor: string;
   numero: number;
@@ -428,6 +436,137 @@ export const SaudeAPI = {
     link.remove();
     setTimeout(() => URL.revokeObjectURL(url), 5000);
   },
+  frequencia: async (id: number, periodo: PeriodoFc, agrupamento = 5) =>
+    (await apiClient.get<VisaoFrequencia>(`${BASE}/pessoas/${id}/frequencia-cardiaca/`, { params: { ...paramsPeriodoFc(periodo), agrupamento } })).data,
+  frequenciaHistorico: async (id: number, periodo: PeriodoFc, extra: Record<string, string | number> = {}) =>
+    (await apiClient.get<Paginado<HistoricoFc>>(`${BASE}/pessoas/${id}/frequencia-cardiaca/historico/`, { params: { ...paramsPeriodoFc(periodo), ...extra } })).data,
+  frequenciaEpisodios: async (id: number, periodo: PeriodoFc) =>
+    (await apiClient.get<{ criterios: string[]; episodios: EpisodioFc[] }>(`${BASE}/pessoas/${id}/frequencia-cardiaca/episodios/`, { params: paramsPeriodoFc(periodo) })).data,
+  frequenciaSintomas: async (id: number, periodo: PeriodoFc) =>
+    (await apiClient.get<{ declarados: SintomaFc[]; automaticos: AtividadeAutomaticaFc[] }>(`${BASE}/pessoas/${id}/frequencia-cardiaca/sintomas/`, { params: paramsPeriodoFc(periodo) })).data,
+  registrarSintomaFc: async (id: number, dados: DadosSintomaFc) =>
+    (await apiClient.post<SintomaFc>(`${BASE}/pessoas/${id}/frequencia-cardiaca/sintomas/`, dados)).data,
+  frequenciaExames: async (id: number) => (await apiClient.get<ExameFc[]>(`${BASE}/pessoas/${id}/frequencia-cardiaca/exames/`)).data,
+  anexarExameFc: async (id: number, dados: FormData) =>
+    (await apiClient.post<ExameFc>(`${BASE}/pessoas/${id}/frequencia-cardiaca/exames/`, dados)).data,
+  frequenciaDiagnostico: async (id: number, periodo: PeriodoFc) =>
+    (await apiClient.get<DiagnosticoFc>(`${BASE}/pessoas/${id}/frequencia-cardiaca/diagnostico/`, { params: paramsPeriodoFc(periodo) })).data,
+  registrarComparacaoFc: async (id: number, dados: DadosComparacaoFc) =>
+    (await apiClient.post<{ id: number }>(`${BASE}/pessoas/${id}/frequencia-cardiaca/diagnostico/`, dados)).data,
+  frequenciaRelatorios: async (id: number) =>
+    (await apiClient.get<RelatorioFcHistorico[]>(`${BASE}/pessoas/${id}/frequencia-cardiaca/relatorios/`)).data,
+  baixarCsvFc: async (id: number, periodo: PeriodoFc) => {
+    const resposta = await apiClient.get<Blob>(`${BASE}/pessoas/${id}/frequencia-cardiaca/csv/`, { params: paramsPeriodoFc(periodo), responseType: "blob" });
+    baixarBlob(resposta.data, "frequencia_cardiaca.csv");
+  },
+  baixarPdfFc: async (id: number, periodo: PeriodoFc, tipo: string, exames = false) => {
+    const resposta = await apiClient.get<Blob>(`${BASE}/pessoas/${id}/frequencia-cardiaca/pdf/`, {
+      params: { ...paramsPeriodoFc(periodo), tipo, exames: exames ? "1" : "0" },
+      responseType: "blob",
+    });
+    const disposicao = String(resposta.headers?.["content-disposition"] ?? "");
+    baixarBlob(resposta.data, disposicao.match(/filename="?([^";]+)"?/)?.[1] ?? `frequencia_cardiaca_${tipo}.pdf`);
+  },
+  baixarExameFc: async (exameId: number, nome: string) => {
+    const resposta = await apiClient.get<Blob>(`${BASE}/exames-cardiacos/${exameId}/arquivo/`, { responseType: "blob" });
+    baixarBlob(resposta.data, nome || "exame.pdf");
+  },
+  baixarRelatorioFcGuardado: async (relatorioId: number, versao: number) => {
+    const resposta = await apiClient.get<Blob>(`${BASE}/relatorios-fc/${relatorioId}/pdf/`, { responseType: "blob" });
+    baixarBlob(resposta.data, `frequencia_cardiaca_v${versao}.pdf`);
+  },
+};
+
+function baixarBlob(blob: Blob, nome: string) {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = nome;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 5000);
+}
+
+export type VisaoFrequencia = {
+  pessoa: PessoaSaude;
+  periodo: { recorte: string; tipo: string; rotulo: string; desde_iso: string; ate_iso: string };
+  limites: { minima: number; maxima: number };
+  ultima: { bpm: number; em: string; recebido_em: string | null; origem: string; fonte: string; aparelho: string; desatualizada: boolean } | null;
+  indicadores: {
+    minimo: number | null; media: number | null; mediana: number | null; maximo: number | null;
+    medicoes_validas: number; minutos_com_medicao: number; acima_limite: number; abaixo_limite: number;
+    fora_limite: number; percentual_fora: number; episodios: number; episodios_sustentados: number;
+    episodios_isolados: number; maior_duracao_s: number;
+    fc_sono: { minimo: number; media: number; mediana: number; maximo: number; n: number } | null;
+    fc_exercicio: { minimo: number; media: number; mediana: number; maximo: number; n: number } | null;
+    fc_repouso: null; atraso_mediano_min: number | null; atraso_maximo_min: number | null;
+  };
+  faixas: { chave: string; nome: string; quantidade: number; percentual: number }[];
+  faixas_nota: string;
+  tempo_em_faixa: { disponivel: boolean; motivo: string };
+  serie: { em: string; valor: number | null; min: number | null; max: number | null }[];
+  lacunas: { desde: string; ate: string; minutos: number }[];
+  origens: { nome: string; registros: number }[];
+  qualidade: string;
+  aviso: string;
+  aviso_portador: string;
+  criterios_episodio: string[];
+};
+
+export type HistoricoFc = {
+  id: number; em: string; bpm: number; situacao: string; fora_do_limite: boolean;
+  origem: string; fonte: string; dispositivo: string; qualidade: string; atividade: string;
+  recebido_em: string | null; atraso_min: number | null;
+};
+
+export type EpisodioFc = {
+  chave: string; lado: string; tipo: string; inicio: string; ultima_alterada: string;
+  recuperacao_em: string | null; recuperacao_bpm: number | null;
+  minimo: number; media: number; maximo: number; quantidade: number; duracao_s: number;
+  situacao: string; atividade: string; qualidade: string;
+  sintomas: SintomaFc[]; alertas: { id: number; tipo: string; valor: string; em: string }[];
+};
+
+export type AtividadeAutomaticaFc = { tipo: string; nome: string; inicio: string | null; fim: string | null };
+
+export type SintomaFc = {
+  id: number; momento: string; atividade: string; atividade_nome: string;
+  sintomas: string[]; sintomas_nomes: string[]; observacoes: string;
+  origem_nome: string; episodio_chave: string;
+};
+
+export type DadosSintomaFc = {
+  momento: string; atividade: string; sintomas: string[]; observacoes: string;
+  medicao_id?: number; alerta_id?: number; episodio_chave?: string;
+};
+
+export type ExameFc = {
+  id: number; tipo: string; tipo_nome: string; titulo: string; realizado_em: string | null;
+  observacoes: string; nome_arquivo: string; tem_arquivo: boolean; criado_em: string;
+};
+
+export type DiagnosticoFc = {
+  dispositivos: { tipo: string; modelo: string; nome: string; versao_app: string; ultimo_contato_em: string | null; ultima_medicao_em: string | null }[];
+  origens: Record<string, number>;
+  qualidade: string;
+  estado_relogio: { estado: string; rotulo: string; ultimo_contato_em?: string | null };
+  ultima_fc: string | null;
+  intervalo_mediano_s: number | null;
+  intervalo_maximo_s: number | null;
+  lacunas: { desde: string; ate: string; minutos: number }[];
+  medicoes_invalidas: number;
+  atraso_mediano_min: number | null;
+  atraso_maximo_min: number | null;
+  comparacoes: { id: number; momento: string; bpm_relogio: number | null; bpm_referencia: number; referencia: string; observacoes: string }[];
+  aviso_comparacao: string;
+  sensor_sdk: string;
+};
+
+export type DadosComparacaoFc = { momento: string; bpm_relogio?: number | ""; bpm_referencia: number; referencia: string; observacoes: string };
+
+export type RelatorioFcHistorico = {
+  id: number; tipo: string; recorte: string; desde: string; ate: string; versao: number; gerado_em: string; tem_arquivo: boolean;
 };
 
 export type ContatoAlerta = {

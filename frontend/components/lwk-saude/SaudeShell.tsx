@@ -46,6 +46,7 @@ const DA_PESSOA = [
   { caminho: "/contatos", nome: "Contatos de alerta", icone: Contact },
   { caminho: "/alertas", nome: "Alertas", icone: BellRing },
   { caminho: "/relatorios", nome: "Relatórios", icone: FileText },
+  { caminho: "/frequencia-cardiaca", nome: "Frequência cardíaca", icone: HeartPulse },
   { caminho: "/sono", nome: "Sono", icone: Moon },
   { caminho: "/pressao", nome: "Pressão arterial", icone: Gauge },
   { caminho: "/localizacao", nome: "Localização", icone: MapPin },

@@ -90,6 +90,9 @@ class PessoaMonitorada(LojaIsolationMixin, models.Model):
     observacoes = models.TextField(blank=True, default="")
     fc_maxima = models.PositiveSmallIntegerField(default=120)
     fc_minima = models.PositiveSmallIntegerField(default=45)
+    # A partir deste instante os relatórios médicos consideram uso exclusivo do relógio.
+    # As medições originais permanecem gravadas.
+    uso_exclusivo_desde = models.DateTimeField(null=True, blank=True)
     spo2_minima = models.PositiveSmallIntegerField(default=92)
     ativo = models.BooleanField(default=True)
     criado_em = models.DateTimeField(auto_now_add=True)
@@ -637,12 +640,18 @@ class RelatorioEnvio(LojaIsolationMixin, models.Model):
 
 ATIVIDADES_FC = (
     ("repouso", "Em repouso"),
-    ("sentado", "Trabalhando sentado"),
+    ("sentado", "Sentado"),
+    ("deitado", "Deitado"),
     ("caminhando", "Caminhando"),
+    ("trabalhando", "Trabalhando"),
     ("dirigindo", "Dirigindo"),
     ("exercicio", "Praticando exercício"),
     ("dormindo", "Dormindo"),
     ("outra", "Outras atividades"),
+)
+MOTIVOS_EXCLUSAO_FC = (
+    ("outra_pessoa", "Outra pessoa utilizou o dispositivo"),
+    ("nao_identificado", "Não foi possível identificar quem utilizava o relógio"),
 )
 SINTOMAS_FC = (
     ("palpitacoes", "Palpitações"),
@@ -720,6 +729,7 @@ class ComparacaoFrequencia(LojaIsolationMixin, models.Model):
     bpm_relogio = models.PositiveSmallIntegerField(null=True, blank=True)
     bpm_referencia = models.PositiveSmallIntegerField()
     referencia = models.CharField(max_length=80)
+    tipo_aparelho = models.CharField(max_length=80, blank=True, default="")
     observacoes = models.TextField(blank=True, default="")
     usuario = models.CharField(max_length=150, blank=True, default="")
     criado_em = models.DateTimeField(auto_now_add=True)
@@ -753,3 +763,39 @@ class RelatorioFrequencia(LojaIsolationMixin, models.Model):
     class Meta:
         verbose_name = "Relatório de frequência cardíaca"
         ordering = ["-gerado_em"]
+
+
+class PeriodoExcluidoRelatorio(LojaIsolationMixin, models.Model):
+    """Janela excluída só dos relatórios médicos. Não apaga nem altera medições."""
+
+    pessoa = models.ForeignKey(PessoaMonitorada, on_delete=models.CASCADE, related_name="periodos_excluidos_fc")
+    inicio = models.DateTimeField(db_index=True)
+    fim = models.DateTimeField()
+    motivo = models.CharField(max_length=24, choices=MOTIVOS_EXCLUSAO_FC)
+    observacoes = models.TextField(blank=True, default="")
+    usuario = models.CharField(max_length=150, blank=True, default="")
+    criado_em = models.DateTimeField(auto_now_add=True)
+
+    objects = LojaIsolationManager()
+
+    class Meta:
+        verbose_name = "Período excluído do relatório de frequência"
+        ordering = ["-inicio"]
+
+
+class AtividadeDeclarada(LojaIsolationMixin, models.Model):
+    """Atividade informada depois do episódio. Não altera os dados originais do dispositivo."""
+
+    pessoa = models.ForeignKey(PessoaMonitorada, on_delete=models.CASCADE, related_name="atividades_fc")
+    episodio_chave = models.CharField(max_length=40, db_index=True)
+    momento = models.DateTimeField()
+    atividade = models.CharField(max_length=20, choices=ATIVIDADES_FC)
+    observacoes = models.TextField(blank=True, default="")
+    usuario = models.CharField(max_length=150, blank=True, default="")
+    criado_em = models.DateTimeField(auto_now_add=True)
+
+    objects = LojaIsolationManager()
+
+    class Meta:
+        verbose_name = "Atividade declarada no episódio"
+        ordering = ["-criado_em"]

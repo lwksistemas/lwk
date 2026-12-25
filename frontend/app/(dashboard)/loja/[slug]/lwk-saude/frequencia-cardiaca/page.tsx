@@ -8,6 +8,7 @@ import {
   Brush,
   CartesianGrid,
   ComposedChart,
+  Legend,
   Line,
   ReferenceLine,
   ResponsiveContainer,
@@ -31,6 +32,7 @@ import {
   type RelatorioFcHistorico,
   type AtividadeAutomaticaFc,
   type SintomaFc,
+  type UsoRelogioFc,
   type VisaoFrequencia,
 } from "@/lib/lwk-saude-api";
 
@@ -46,8 +48,10 @@ const ABAS = [
 
 const ATIVIDADES = [
   ["repouso", "Em repouso"],
-  ["sentado", "Trabalhando sentado"],
+  ["sentado", "Sentado"],
+  ["deitado", "Deitado"],
   ["caminhando", "Caminhando"],
+  ["trabalhando", "Trabalhando"],
   ["dirigindo", "Dirigindo"],
   ["exercicio", "Praticando exercício"],
   ["dormindo", "Dormindo"],
@@ -103,6 +107,11 @@ export default function FrequenciaCardiacaPage() {
   const [relatorios, setRelatorios] = useState<RelatorioFcHistorico[] | null>(null);
   const [erro, setErro] = useState("");
   const [baixando, setBaixando] = useState("");
+  const [graficoAmplo, setGraficoAmplo] = useState(false);
+  const [episodioFoco, setEpisodioFoco] = useState<EpisodioFc | null>(null);
+  const [uso, setUso] = useState<UsoRelogioFc | null>(null);
+  const [criteriosAbertos, setCriteriosAbertos] = useState(false);
+  const [episodioAberto, setEpisodioAberto] = useState<string | null>(null);
 
   const carregar = useCallback(() => {
     if (!escolhida) return;
@@ -126,16 +135,35 @@ export default function FrequenciaCardiacaPage() {
     if (aba === "exames") SaudeAPI.frequenciaExames(escolhida).then(setExames).catch((e) => setErro(mensagemErro(e)));
     if (aba === "diagnostico") SaudeAPI.frequenciaDiagnostico(escolhida, periodo).then(setDiag).catch((e) => setErro(mensagemErro(e)));
     if (aba === "relatorios") SaudeAPI.frequenciaRelatorios(escolhida).then(setRelatorios).catch((e) => setErro(mensagemErro(e)));
+    SaudeAPI.usoRelogioFc(escolhida).then(setUso).catch(() => undefined);
   }, [escolhida, periodo, agrupamento, aba, pagina, busca, situacao, fonte, ordem]);
 
   useEffect(() => {
     carregar();
   }, [carregar]);
 
-  const serie = useMemo(
-    () => (visao?.serie ?? []).map((p) => ({ t: new Date(p.em).getTime(), valor: p.valor, min: p.min, max: p.max })),
-    [visao],
-  );
+  const serie = useMemo(() => {
+    const limites = visao?.limites;
+    return (visao?.serie ?? [])
+      .filter((p) => {
+        if (!episodioFoco) return true;
+        const t = new Date(p.em).getTime();
+        return t >= new Date(episodioFoco.inicio).getTime() - 5 * 60_000 && t <= new Date(episodioFoco.ultima_alterada).getTime() + 10 * 60_000;
+      })
+      .map((p) => {
+        const acima = limites && p.max != null && p.max > limites.maxima;
+        const abaixo = limites && p.min != null && p.min < limites.minima;
+        return {
+          t: new Date(p.em).getTime(),
+          valor: p.valor,
+          min: p.min,
+          max: p.max,
+          mediaDentro: p.valor != null && !acima && !abaixo ? p.valor : null,
+          mediaAcima: p.valor != null && acima ? p.valor : null,
+          mediaAbaixo: p.valor != null && abaixo && !acima ? p.valor : null,
+        };
+      });
+  }, [visao, episodioFoco]);
 
   async function baixarPdf(tipo: string, examesPdf = false) {
     if (!escolhida) return;
@@ -190,40 +218,29 @@ export default function FrequenciaCardiacaPage() {
           ) : null}
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
             <Cartao className="p-4"><p className="text-xs text-gray-500">Última frequência</p><p className="mt-1 text-2xl font-bold">{visao.ultima ? bpm(visao.ultima.bpm) : "—"}</p><p className="text-xs text-gray-500">{visao.ultima ? quando(visao.ultima.em) : "Sem dados"}</p></Cartao>
-            <Cartao className="p-4"><p className="text-xs text-gray-500">Mínima / média / mediana / máxima</p><p className="mt-1 text-lg font-bold">{bpm(visao.indicadores.minimo)} · {bpm(visao.indicadores.media)} · {bpm(visao.indicadores.mediana)} · {bpm(visao.indicadores.maximo)}</p></Cartao>
-            <Cartao className="p-4"><p className="text-xs text-gray-500">Medições válidas</p><p className="mt-1 text-2xl font-bold">{visao.indicadores.medicoes_validas.toLocaleString("pt-BR")}</p><p className="text-xs text-gray-500">{visao.indicadores.minutos_com_medicao} minutos com medição</p></Cartao>
-            <Cartao className="p-4"><p className="text-xs text-gray-500">Fora dos limites</p><p className="mt-1 text-2xl font-bold text-red-700">{visao.indicadores.fora_limite} · {String(visao.indicadores.percentual_fora).replace(".", ",")}%</p><p className="text-xs text-gray-500">{visao.indicadores.acima_limite} acima · {visao.indicadores.abaixo_limite} abaixo</p></Cartao>
-            <Cartao className="p-4"><p className="text-xs text-gray-500">FC no sono</p><p className="mt-1 text-xl font-bold">{visao.indicadores.fc_sono ? bpm(visao.indicadores.fc_sono.media) : "—"}</p></Cartao>
-            <Cartao className="p-4"><p className="text-xs text-gray-500">FC no exercício</p><p className="mt-1 text-xl font-bold">{visao.indicadores.fc_exercicio ? bpm(visao.indicadores.fc_exercicio.media) : "—"}</p></Cartao>
-            <Cartao className="p-4"><p className="text-xs text-gray-500">FC em repouso</p><p className="mt-1 text-xl font-bold">—</p><p className="text-xs text-gray-500">Não identificada pelo dispositivo</p></Cartao>
-            <Cartao className="p-4"><p className="text-xs text-gray-500">Episódios / maior duração</p><p className="mt-1 text-xl font-bold">{visao.indicadores.episodios} · {duracao(visao.indicadores.maior_duracao_s)}</p></Cartao>
+            <Cartao className="p-4"><p className="text-xs text-gray-500">Mínima real / máxima real</p><p className="mt-1 text-lg font-bold">{bpm(visao.indicadores.minimo)} · {bpm(visao.indicadores.maximo)}</p><p className="text-xs text-gray-500">Média {bpm(visao.indicadores.media)} · mediana {bpm(visao.indicadores.mediana)}</p></Cartao>
+            <Cartao className="p-4"><p className="text-xs text-gray-500">Registros originais</p><p className="mt-1 text-2xl font-bold">{(visao.indicadores.registros_originais ?? visao.indicadores.medicoes_validas).toLocaleString("pt-BR")}</p><p className="text-xs text-gray-500">{visao.indicadores.minutos_com_medicao.toLocaleString("pt-BR")} minutos com medição</p></Cartao>
+            <Cartao className="p-4"><p className="text-xs text-gray-500">Minutos fora dos limites</p><p className="mt-1 text-2xl font-bold text-red-700">{visao.indicadores.fora_limite} · {String(visao.indicadores.percentual_fora).replace(".", ",")}%</p><p className="text-xs text-gray-500">{visao.indicadores.acima_limite} acima · {visao.indicadores.abaixo_limite} abaixo · dos minutos medidos</p></Cartao>
+            <Cartao className="p-4"><p className="text-xs text-gray-500">Cobertura do período</p><p className="mt-1 text-2xl font-bold">{String(visao.indicadores.cobertura_percentual ?? 0).replace(".", ",")}%</p><p className="text-xs text-gray-500">{visao.indicadores.minutos_com_medicao} de {visao.indicadores.minutos_periodo ?? "—"} minutos</p></Cartao>
+            <Cartao className="p-4"><p className="text-xs text-gray-500">Lacunas</p><p className="mt-1 text-2xl font-bold">{visao.indicadores.lacunas_quantidade ?? visao.lacunas.length}</p><p className="text-xs text-gray-500">{String(visao.indicadores.lacunas_minutos ?? 0).replace(".", ",")} min sem medição</p></Cartao>
+            <Cartao className="p-4"><p className="text-xs text-gray-500">FC no sono / exercício</p><p className="mt-1 text-xl font-bold">{visao.indicadores.fc_sono ? bpm(visao.indicadores.fc_sono.media) : "—"} · {visao.indicadores.fc_exercicio ? bpm(visao.indicadores.fc_exercicio.media) : "—"}</p></Cartao>
+            <Cartao className="p-4"><p className="text-xs text-gray-500">Episódios / maior duração estimada</p><p className="mt-1 text-xl font-bold">{visao.indicadores.episodios} · {duracao(visao.indicadores.maior_duracao_s)}</p></Cartao>
           </div>
+          <p className="text-xs text-gray-500">{visao.indicadores.percentual_fora_nota}</p>
           <Cartao>
             <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
               <h2 className="font-semibold">Evolução</h2>
-              <div className="flex gap-1 text-sm">
+              <div className="flex flex-wrap gap-1 text-sm">
                 {[1, 5, 15, 60].map((n) => (
                   <button key={n} type="button" onClick={() => setAgrupamento(n)} className={`rounded-lg px-2 py-1 ${agrupamento === n ? "bg-[#CCFBF1] font-semibold text-[#0F766E]" : "bg-gray-50"}`}>{n} min</button>
                 ))}
+                <button type="button" className="rounded-lg bg-gray-50 px-2 py-1" onClick={() => setGraficoAmplo(true)}>Ampliar</button>
+                {episodioFoco ? <button type="button" className="rounded-lg bg-gray-50 px-2 py-1" onClick={() => setEpisodioFoco(null)}>Ver período todo</button> : null}
               </div>
             </div>
-            <div className="h-72">
-              <ResponsiveContainer width="100%" height="100%">
-                <ComposedChart data={serie}>
-                  <CartesianGrid stroke="#E2E8EC" strokeDasharray="3 3" />
-                  <XAxis dataKey="t" type="number" scale="time" domain={["dataMin", "dataMax"]} tickFormatter={(v) => new Date(v).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })} tick={{ fontSize: 11 }} />
-                  <YAxis domain={["auto", "auto"]} tick={{ fontSize: 11 }} />
-                  <Tooltip labelFormatter={(v) => new Date(Number(v)).toLocaleString("pt-BR")} />
-                  <ReferenceLine y={visao.limites.maxima} stroke="#B91C1C" strokeDasharray="4 4" />
-                  <ReferenceLine y={visao.limites.minima} stroke="#2563EB" strokeDasharray="4 4" />
-                  <Line type="monotone" dataKey="min" name="Mínima" stroke="#94A3B8" strokeWidth={1.5} dot={{ r: 2 }} connectNulls={false} isAnimationActive={false} />
-                  <Line type="monotone" dataKey="max" name="Máxima" stroke="#F97316" strokeWidth={1.5} dot={{ r: 2 }} connectNulls={false} isAnimationActive={false} />
-                  <Line type="monotone" dataKey="valor" name="Média" stroke="#DC2626" strokeWidth={2} dot={{ r: 3 }} connectNulls={false} isAnimationActive={false} />
-                  <Brush dataKey="t" height={24} travellerWidth={8} />
-                </ComposedChart>
-              </ResponsiveContainer>
-            </div>
-            <p className="mt-2 text-xs text-gray-500">Agrupamento preserva mínima e máxima. Períodos sem dados não são ligados. Limites: {visao.limites.minima}–{visao.limites.maxima} bpm. Qualidade: {visao.qualidade}.</p>
+            {episodioFoco ? <p className="mb-2 text-sm text-gray-600">Medições do episódio iniciado em {quando(episodioFoco.inicio)}.</p> : null}
+            <GraficoFc serie={serie} limites={visao.limites} alto={graficoAmplo ? "h-[28rem]" : "h-72"} />
+            <p className="mt-2 text-xs text-gray-500">Verde: dentro dos limites. Vermelho: acima. Azul: abaixo. Cinza: mínima e máxima. Agrupamento preserva os extremos. Períodos sem dados não são ligados. Limites: {visao.limites.minima}–{visao.limites.maxima} bpm. Qualidade: {visao.qualidade}.</p>
             {visao.serie_nota ? <p className="mt-1 text-xs text-gray-500">{visao.serie_nota}</p> : null}
           </Cartao>
           <Cartao>
@@ -259,6 +276,7 @@ export default function FrequenciaCardiacaPage() {
             <h2 className="font-semibold">Períodos sem medições</h2>
             {visao.lacunas.length ? visao.lacunas.map((l) => <p key={l.desde} className="text-sm">{quando(l.desde)} a {quando(l.ate)} · {l.minutos} min</p>) : <p className="text-sm text-gray-500">Nenhuma lacuna de 10 minutos ou mais no período.</p>}
           </Cartao>
+          {escolhida ? <CartaoUsoRelogio pessoaId={escolhida} uso={uso} aoSalvar={carregar} /> : null}
         </div>
       ) : null}
 
@@ -298,21 +316,58 @@ export default function FrequenciaCardiacaPage() {
       {aba === "episodios" ? (
         <div className="space-y-3">
           <Cartao>
-            <h2 className="font-semibold">Critérios técnicos de agrupamento</h2>
-            <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-gray-700">{criterios.map((c) => <li key={c}>{c}</li>)}</ul>
+            <button type="button" className="font-semibold" onClick={() => setCriteriosAbertos((v) => !v)}>
+              Critérios técnicos de agrupamento {criteriosAbertos ? "▾" : "▸"}
+            </button>
+            {criteriosAbertos ? <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-gray-700">{criterios.map((c) => <li key={c}>{c}</li>)}</ul> : null}
           </Cartao>
-          {(episodios ?? []).map((e) => (
-            <Cartao key={e.chave}>
+          <Cartao className="overflow-x-auto">
+            <table className="min-w-full text-left text-sm">
+              <thead>
+                <tr className="text-xs text-gray-500">
+                  <th className="p-2">Data</th>
+                  <th className="p-2">Início</th>
+                  <th className="p-2">Última alterada</th>
+                  <th className="p-2">Duração estimada</th>
+                  <th className="p-2">Mín / méd / máx</th>
+                  <th className="p-2">Medições</th>
+                  <th className="p-2">Atividade</th>
+                  <th className="p-2">Sintomas</th>
+                  <th className="p-2">Recuperação</th>
+                  <th className="p-2">Detalhes</th>
+                </tr>
+              </thead>
+              <tbody>
+                {(episodios ?? []).map((e) => (
+                  <tr key={e.chave} className={e.repouso_declarado ? "bg-amber-50" : "border-t"}>
+                    <td className="p-2">{new Date(e.inicio).toLocaleDateString("pt-BR")}</td>
+                    <td className="p-2">{new Date(e.inicio).toLocaleTimeString("pt-BR")}</td>
+                    <td className="p-2">{quando(e.ultima_alterada)}</td>
+                    <td className="p-2">{duracao(e.duracao_s)}</td>
+                    <td className="p-2">{Math.round(e.minimo)} / {e.media} / {Math.round(e.maximo)}</td>
+                    <td className="p-2">{e.quantidade}</td>
+                    <td className="p-2">{e.atividade_declarada ? `${e.atividade_declarada} (declarada)` : e.atividade_automatica || e.atividade}</td>
+                    <td className="p-2">{e.sintomas.length ? e.sintomas.map((s) => s.sintomas_nomes.join(", ")).join("; ") : "nenhum"}</td>
+                    <td className="p-2">{e.situacao === "recuperado" ? `${quando(e.recuperacao_em)} · ${e.recuperacao_bpm} bpm` : e.situacao === "interrompido_sem_dados" ? "interrompido por falta de dados" : "não comprovada"}</td>
+                    <td className="p-2"><button type="button" className="font-semibold text-[#0F766E]" onClick={() => setEpisodioAberto(episodioAberto === e.chave ? null : e.chave)}>Ver</button></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            {episodios && episodios.length === 0 ? <p className="p-2 text-sm text-gray-500">Nenhum episódio neste período.</p> : null}
+          </Cartao>
+          {(episodios ?? []).filter((e) => e.chave === episodioAberto).map((e) => (
+            <Cartao key={`d-${e.chave}`} className="space-y-2">
               <p className="font-semibold">{e.tipo === "sustentada" ? "Alteração sustentada" : "Medição isolada"} · {e.lado === "alta" ? "acima do limite" : "abaixo do limite"}</p>
-              <p className="text-sm text-gray-600">Início {quando(e.inicio)} · última alterada {quando(e.ultima_alterada)} · duração {duracao(e.duracao_s)}</p>
-              <p className="text-sm">Mín {Math.round(e.minimo)} · méd {e.media} · máx {Math.round(e.maximo)} · {e.quantidade} medições</p>
-              <p className="text-sm">Recuperação: {e.situacao === "recuperado" ? `${quando(e.recuperacao_em)} · ${e.recuperacao_bpm} bpm` : e.situacao === "interrompido_sem_dados" ? "interrompido por falta de dados" : "não comprovada"}</p>
-              <p className="text-sm">Atividade: {e.atividade}. Qualidade: {e.qualidade}.</p>
+              <p className="text-sm text-gray-600">{e.duracao_nota || "A duração estimada não confirma alteração contínua."}</p>
+              <p className="text-sm">Atividade automática: {e.atividade_automatica || e.atividade}.</p>
+              <p className="text-sm">Atividade declarada: {e.atividade_declarada || "ainda não informada"}.</p>
               <p className="text-sm">Alertas: {e.alertas.length ? e.alertas.map((a) => `${a.tipo} ${a.valor}`).join(", ") : "nenhum neste episódio"}.</p>
-              <p className="text-sm">Sintomas declarados: {e.sintomas.length ? e.sintomas.map((s) => s.sintomas_nomes.join(", ")).join("; ") : "nenhum"}.</p>
+              <p className="text-sm">Qualidade: {e.qualidade}.</p>
+              {escolhida ? <DeclararAtividade pessoaId={escolhida} episodio={e} aoSalvar={carregar} /> : null}
+              <button type="button" className="text-sm font-semibold text-[#0F766E]" onClick={() => { setEpisodioFoco(e); setAba("geral"); }}>Ver medições deste intervalo no gráfico</button>
             </Cartao>
           ))}
-          {episodios && episodios.length === 0 ? <Cartao><p className="text-sm text-gray-500">Nenhum episódio neste período.</p></Cartao> : null}
         </div>
       ) : null}
 
@@ -343,6 +398,7 @@ export default function FrequenciaCardiacaPage() {
             ))}
           </div>
           <button type="button" className="rounded-xl border px-3 py-2 text-sm" onClick={() => escolhida && SaudeAPI.baixarCsvFc(escolhida, periodo)}>Exportar CSV das medições</button>
+          {escolhida ? <CartaoUsoRelogio pessoaId={escolhida} uso={uso} aoSalvar={carregar} /> : null}
           <Cartao>
             <h2 className="font-semibold">Histórico de PDFs gerados</h2>
             {(relatorios ?? []).map((r) => (
@@ -357,7 +413,112 @@ export default function FrequenciaCardiacaPage() {
           </Cartao>
         </div>
       ) : null}
+      {graficoAmplo && visao ? (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
+          <div className="max-h-[90vh] w-full max-w-5xl overflow-auto rounded-2xl bg-white p-4">
+            <div className="mb-3 flex items-center justify-between">
+              <h2 className="font-semibold">Gráfico ampliado</h2>
+              <button type="button" className="text-sm font-semibold" onClick={() => setGraficoAmplo(false)}>Fechar</button>
+            </div>
+            <GraficoFc serie={serie} limites={visao.limites} alto="h-[32rem]" />
+          </div>
+        </div>
+      ) : null}
     </>
+  );
+}
+
+function GraficoFc({ serie, limites, alto }: { serie: { t: number; valor: number | null; min: number | null; max: number | null; mediaDentro: number | null; mediaAcima: number | null; mediaAbaixo: number | null }[]; limites: { minima: number; maxima: number }; alto: string }) {
+  return (
+    <div className={alto}>
+      <ResponsiveContainer width="100%" height="100%">
+        <ComposedChart data={serie}>
+          <CartesianGrid stroke="#E2E8EC" strokeDasharray="3 3" />
+          <XAxis dataKey="t" type="number" scale="time" domain={["dataMin", "dataMax"]} tickFormatter={(v) => new Date(v).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })} tick={{ fontSize: 11 }} />
+          <YAxis domain={["auto", "auto"]} tick={{ fontSize: 11 }} />
+          <Tooltip labelFormatter={(v) => new Date(Number(v)).toLocaleString("pt-BR")} />
+          <Legend />
+          <ReferenceLine y={limites.maxima} stroke="#B91C1C" strokeDasharray="4 4" />
+          <ReferenceLine y={limites.minima} stroke="#2563EB" strokeDasharray="4 4" />
+          <Line type="monotone" dataKey="min" name="Mínima" stroke="#94A3B8" strokeWidth={1.5} dot={{ r: 2 }} connectNulls={false} isAnimationActive={false} />
+          <Line type="monotone" dataKey="max" name="Máxima" stroke="#6B7280" strokeWidth={1.5} dot={{ r: 2 }} connectNulls={false} isAnimationActive={false} />
+          <Line type="monotone" dataKey="mediaDentro" name="Média dentro dos limites" stroke="#15803D" strokeWidth={2} dot={{ r: 3 }} connectNulls={false} isAnimationActive={false} />
+          <Line type="monotone" dataKey="mediaAcima" name="Média acima do limite" stroke="#DC2626" strokeWidth={2} dot={{ r: 3 }} connectNulls={false} isAnimationActive={false} />
+          <Line type="monotone" dataKey="mediaAbaixo" name="Média abaixo do limite" stroke="#2563EB" strokeWidth={2} dot={{ r: 3 }} connectNulls={false} isAnimationActive={false} />
+          <Brush dataKey="t" height={24} travellerWidth={8} />
+        </ComposedChart>
+      </ResponsiveContainer>
+    </div>
+  );
+}
+
+function DeclararAtividade({ pessoaId, episodio, aoSalvar }: { pessoaId: number; episodio: EpisodioFc; aoSalvar: () => void }) {
+  const [atividade, setAtividade] = useState(episodio.atividade_declarada_chave || "sentado");
+  const [erro, setErro] = useState("");
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <select value={atividade} onChange={(e) => setAtividade(e.target.value)} className="rounded-xl border px-3 py-2 text-sm">
+        {ATIVIDADES.map(([v, n]) => <option key={v} value={v}>{n}</option>)}
+      </select>
+      <BotaoPrimario onClick={async () => {
+        try {
+          await SaudeAPI.declararAtividadeFc(pessoaId, { episodio_chave: episodio.chave, atividade, momento: episodio.inicio });
+          aoSalvar();
+        } catch (e) {
+          setErro(mensagemErro(e));
+        }
+      }}>Registrar atividade</BotaoPrimario>
+      {erro ? <p className="text-sm text-red-700">{erro}</p> : null}
+    </div>
+  );
+}
+
+function CartaoUsoRelogio({ pessoaId, uso, aoSalvar }: { pessoaId: number; uso: UsoRelogioFc | null; aoSalvar: () => void }) {
+  const [desde, setDesde] = useState("");
+  const [inicio, setInicio] = useState("");
+  const [fim, setFim] = useState("");
+  const [motivo, setMotivo] = useState("outra_pessoa");
+  const [erro, setErro] = useState("");
+  return (
+    <Cartao className="space-y-3">
+      <h2 className="font-semibold">Uso exclusivo do relógio</h2>
+      <p className="text-sm text-gray-500">{uso?.nota || "Os períodos excluídos saem só dos relatórios médicos. As medições originais permanecem gravadas."}</p>
+      <p className="text-sm">Uso exclusivo a partir de: {uso?.uso_exclusivo_desde ? quando(uso.uso_exclusivo_desde) : "não informado"}</p>
+      <div className="flex flex-wrap gap-2">
+        <input type="datetime-local" value={desde} onChange={(e) => setDesde(e.target.value)} className="rounded-xl border px-3 py-2 text-sm" />
+        <BotaoPrimario onClick={async () => {
+          try {
+            await SaudeAPI.salvarUsoExclusivoFc(pessoaId, desde ? new Date(desde).toISOString() : null);
+            aoSalvar();
+          } catch (e) {
+            setErro(mensagemErro(e));
+          }
+        }}>Salvar início do uso exclusivo</BotaoPrimario>
+      </div>
+      <div className="flex flex-wrap gap-2">
+        <input type="datetime-local" value={inicio} onChange={(e) => setInicio(e.target.value)} className="rounded-xl border px-3 py-2 text-sm" />
+        <input type="datetime-local" value={fim} onChange={(e) => setFim(e.target.value)} className="rounded-xl border px-3 py-2 text-sm" />
+        <select value={motivo} onChange={(e) => setMotivo(e.target.value)} className="rounded-xl border px-3 py-2 text-sm">
+          <option value="outra_pessoa">Outra pessoa utilizou o dispositivo</option>
+          <option value="nao_identificado">Usuário não identificado</option>
+        </select>
+        <BotaoPrimario onClick={async () => {
+          try {
+            await SaudeAPI.excluirPeriodoFc(pessoaId, { inicio: new Date(inicio).toISOString(), fim: new Date(fim).toISOString(), motivo });
+            aoSalvar();
+          } catch (e) {
+            setErro(mensagemErro(e));
+          }
+        }}>Excluir período dos relatórios</BotaoPrimario>
+      </div>
+      {(uso?.periodos_excluidos ?? []).map((p) => (
+        <p key={p.id} className="flex flex-wrap items-center gap-2 text-sm">
+          <span>{quando(p.inicio)} a {quando(p.fim)} · {p.motivo_nome}</span>
+          <button type="button" className="font-semibold text-[#0F766E]" onClick={async () => { await SaudeAPI.removerPeriodoExcluidoFc(p.id); aoSalvar(); }}>Remover exclusão</button>
+        </p>
+      ))}
+      {erro ? <p className="text-sm text-red-700">{erro}</p> : null}
+    </Cartao>
   );
 }
 
@@ -449,32 +610,57 @@ function AbaExames({ pessoaId, itens, aoSalvar }: { pessoaId: number; itens: Exa
 
 function AbaDiagnostico({ pessoaId, dados, aoSalvar }: { pessoaId: number; dados: DiagnosticoFc; aoSalvar: () => void }) {
   const [ref, setRef] = useState("medição manual");
+  const [aparelho, setAparelho] = useState("oxímetro ou aparelho de pressão");
   const [bpmRef, setBpmRef] = useState("");
   const [bpmRel, setBpmRel] = useState("");
+  const [quandoComp, setQuandoComp] = useState("");
   return (
     <div className="space-y-3">
       <Cartao>
         <h2 className="font-semibold">Funcionamento do monitoramento</h2>
         <p className="text-sm">Qualidade: {dados.qualidade}</p>
+        {dados.qualidade_nota ? <p className="text-sm text-gray-600">{dados.qualidade_nota}</p> : null}
         <p className="text-sm">Estado do relógio: {dados.estado_relogio.rotulo}</p>
         <p className="text-sm">Última frequência cardíaca: {dados.ultima_fc ? quando(dados.ultima_fc) : "—"}</p>
-        <p className="text-sm">Intervalo mediano: {dados.intervalo_mediano_s ?? "—"} s · máximo {dados.intervalo_maximo_s ?? "—"} s</p>
-        <p className="text-sm">Atraso mediano: {dados.atraso_mediano_min ?? "—"} min · máximo {dados.atraso_maximo_min ?? "—"} min</p>
-        <p className="text-sm">Medições inválidas: {dados.medicoes_invalidas}</p>
+        <p className="text-sm">Cobertura: {dados.cobertura_percentual ?? "—"}%</p>
+        <p className="text-sm">Intervalo médio {dados.intervalo_medio_s ?? "—"} s · mediano {dados.intervalo_mediano_s ?? "—"} s · máximo {dados.intervalo_maximo_s ?? "—"} s</p>
+        <p className="text-sm">Atraso médio {dados.atraso_medio_min ?? "—"} · mediano {dados.atraso_mediano_min ?? "—"} · p95 {dados.atraso_p95_min ?? "—"} · máximo {dados.atraso_maximo_min ?? "—"} min</p>
+        <p className="text-sm">Medições com bpm ≤ 0: {dados.medicoes_invalidas}</p>
         <p className="text-sm text-gray-600">{dados.sensor_sdk}</p>
-        {dados.dispositivos.map((d) => <p key={d.tipo + d.modelo} className="text-sm">{d.tipo}: {d.modelo} · app {d.versao_app} · contato {d.ultimo_contato_em ? quando(d.ultimo_contato_em) : "—"}</p>)}
+        {dados.dispositivos.map((d) => <p key={d.tipo + d.modelo} className="text-sm">{d.tipo}: {d.modelo} · app {d.versao_app} · contato {d.ultimo_contato_em ? quando(d.ultimo_contato_em) : "—"} · última medição {d.ultima_medicao_em ? quando(d.ultima_medicao_em) : "—"}</p>)}
+      </Cartao>
+      {dados.por_origem ? (
+        <div className="grid gap-3 md:grid-cols-2">
+          {[dados.por_origem.lwk_relogio, dados.por_origem.samsung_health].map((o) => (
+            <Cartao key={o.nome}>
+              <h2 className="font-semibold">{o.nome}</h2>
+              <p className="text-sm">{o.quantidade} medições · {o.minutos_com_medicao} minutos · cobertura {String(o.cobertura_percentual).replace(".", ",")}%</p>
+              <p className="text-sm">Intervalo mediano {o.intervalo_mediano_s ?? "—"} s · máximo {o.intervalo_maximo_s ?? "—"} s</p>
+              <p className="text-sm">Atraso médio {o.atraso_medio_min ?? "—"} · mediano {o.atraso_mediano_min ?? "—"} · p95 {o.atraso_p95_min ?? "—"} · máximo {o.atraso_maximo_min ?? "—"} min</p>
+              <p className="text-sm">Última medição: {o.ultima_medicao ? quando(o.ultima_medicao) : "—"}</p>
+              <p className="text-sm">Qualidade: {o.qualidade}</p>
+              <p className="text-sm">Lacunas: {o.lacunas.length}</p>
+            </Cartao>
+          ))}
+        </div>
+      ) : null}
+      <Cartao>
+        <h2 className="font-semibold">Períodos sem medições</h2>
+        {dados.lacunas.length ? dados.lacunas.map((l) => <p key={l.desde} className="text-sm">{quando(l.desde)} a {quando(l.ate)} · {l.minutos} min</p>) : <p className="text-sm text-gray-500">Nenhuma lacuna de 10 minutos ou mais.</p>}
       </Cartao>
       <Cartao className="space-y-2">
-        <h2 className="font-semibold">Registro comparativo</h2>
+        <h2 className="font-semibold">Comparação manual com dispositivo de referência</h2>
         <p className="text-sm text-gray-500">{dados.aviso_comparacao}</p>
+        <input type="datetime-local" value={quandoComp} onChange={(e) => setQuandoComp(e.target.value)} className="rounded-xl border px-3 py-2 text-sm" />
         <input value={bpmRel} onChange={(e) => setBpmRel(e.target.value)} placeholder="bpm do relógio" className="rounded-xl border px-3 py-2 text-sm" />
         <input value={bpmRef} onChange={(e) => setBpmRef(e.target.value)} placeholder="bpm de referência" className="rounded-xl border px-3 py-2 text-sm" />
+        <input value={aparelho} onChange={(e) => setAparelho(e.target.value)} placeholder="tipo de aparelho" className="rounded-xl border px-3 py-2 text-sm" />
         <input value={ref} onChange={(e) => setRef(e.target.value)} placeholder="manual ou aparelho médico" className="rounded-xl border px-3 py-2 text-sm" />
         <BotaoPrimario onClick={async () => {
-          await SaudeAPI.registrarComparacaoFc(pessoaId, { momento: new Date().toISOString(), bpm_relogio: bpmRel ? Number(bpmRel) : "", bpm_referencia: Number(bpmRef), referencia: ref, observacoes: "" });
+          await SaudeAPI.registrarComparacaoFc(pessoaId, { momento: quandoComp ? new Date(quandoComp).toISOString() : new Date().toISOString(), bpm_relogio: bpmRel ? Number(bpmRel) : "", bpm_referencia: Number(bpmRef), referencia: ref, tipo_aparelho: aparelho, observacoes: "" });
           aoSalvar();
         }}>Salvar comparação</BotaoPrimario>
-        {dados.comparacoes.map((c) => <p key={c.id} className="text-sm">{quando(c.momento)} · relógio {c.bpm_relogio ?? "—"} · referência {c.bpm_referencia} ({c.referencia})</p>)}
+        {dados.comparacoes.map((c) => <p key={c.id} className="text-sm">{quando(c.momento)} · relógio {c.bpm_relogio ?? "—"} · referência {c.bpm_referencia} ({c.tipo_aparelho || c.referencia}) · diferença {c.diferenca ?? "—"} bpm</p>)}
       </Cartao>
     </div>
   );

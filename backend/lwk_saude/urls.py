@@ -56,7 +56,9 @@ from .frequencia_views import (
     PessoaFrequenciaPdfView,
     PessoaFrequenciaRelatoriosView,
     PessoaFrequenciaSintomasView,
+    PessoaFrequenciaUsoView,
     PessoaFrequenciaView,
+    PeriodoExcluidoFcView,
     RelatorioFrequenciaPdfView,
 )
 
@@ -87,6 +89,8 @@ urlpatterns = [
     path("pessoas/<int:pk>/frequencia-cardiaca/csv/", PessoaFrequenciaCsvView.as_view(), name="saude-pessoa-fc-csv"),
     path("pessoas/<int:pk>/frequencia-cardiaca/pdf/", PessoaFrequenciaPdfView.as_view(), name="saude-pessoa-fc-pdf"),
     path("pessoas/<int:pk>/frequencia-cardiaca/relatorios/", PessoaFrequenciaRelatoriosView.as_view(), name="saude-pessoa-fc-relatorios"),
+    path("pessoas/<int:pk>/frequencia-cardiaca/uso/", PessoaFrequenciaUsoView.as_view(), name="saude-pessoa-fc-uso"),
+    path("periodos-excluidos-fc/<int:pk>/", PeriodoExcluidoFcView.as_view(), name="saude-periodo-excluido-fc"),
     path("exames-cardiacos/<int:pk>/arquivo/", ExameCardiacoArquivoView.as_view(), name="saude-exame-arquivo"),
     path("relatorios-fc/<int:pk>/pdf/", RelatorioFrequenciaPdfView.as_view(), name="saude-relatorio-fc-pdf"),
     path("medicoes/<int:pk>/", MedicaoDetailView.as_view(), name="saude-medicao"),

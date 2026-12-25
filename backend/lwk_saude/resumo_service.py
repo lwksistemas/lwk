@@ -9,7 +9,8 @@ from django.utils import timezone
 from .models import NOME_TIPO, TIPOS_MEDICAO, UNIDADE_TIPO, Dispositivo, Medicao, PessoaMonitorada
 
 CAMPOS = (
-    "tipo", "inicio", "fim", "momento", "valor", "valor2", "detalhe", "origem", "aparelho",
+    "id", "tipo", "inicio", "fim", "momento", "valor", "valor2", "valor_min", "valor_max",
+    "detalhe", "origem", "aparelho", "fonte",
     "gravado_no_hc", "lido_em", "enviado_em", "recebido_em", "verificado_em", "importacao",
 )
 
@@ -120,10 +121,63 @@ def _momento(m):
     return m["momento"] or m["fim"]
 
 
+def _fc_canonica_linhas(linhas):
+    """Mesma série da página Frequência cardíaca: um valor por minuto, com mínima e máxima."""
+    from types import SimpleNamespace
+
+    from .frequencia_service import serie_canonica
+
+    objs = [
+        SimpleNamespace(
+            id=m.get("id") or i,
+            momento=_momento(m),
+            valor=m["valor"],
+            valor_min=m.get("valor_min"),
+            valor_max=m.get("valor_max"),
+            fonte=m.get("fonte") or "health_connect",
+            origem=m.get("origem") or "",
+            aparelho=m.get("aparelho") or "",
+            detalhe=m.get("detalhe") or "",
+            recebido_em=m.get("recebido_em"),
+        )
+        for i, m in enumerate(linhas)
+        if _momento(m) and m.get("valor")
+    ]
+    saida = []
+    for c in serie_canonica(objs):
+        saida.append({
+            "id": c.id,
+            "tipo": "frequencia_cardiaca",
+            "inicio": c.momento,
+            "fim": c.momento,
+            "momento": c.momento,
+            "valor": c.valor,
+            "valor2": None,
+            "valor_min": c.minuto_min,
+            "valor_max": c.minuto_max,
+            "detalhe": c.detalhe,
+            "origem": c.origem,
+            "aparelho": c.aparelho,
+            "fonte": c.fonte,
+            "gravado_no_hc": None,
+            "lido_em": None,
+            "enviado_em": None,
+            "recebido_em": c.recebido_em,
+            "verificado_em": None,
+            "importacao": False,
+        })
+    return saida
+
+
 def _resumo_tipo(pessoa, tipo, linhas) -> dict:
     base = {"tipo": tipo, "nome": NOME_TIPO[tipo], "unidade": UNIDADE_TIPO.get(tipo, "")}
     if not linhas:
         return {**base, "registros": 0}
+    originais = len(linhas)
+    if tipo == "frequencia_cardiaca":
+        linhas = _fc_canonica_linhas(linhas)
+        if not linhas:
+            return {**base, "registros": originais}
     linhas = sorted(linhas, key=_momento)
     ultima = linhas[-1]
     intervalos = [
@@ -132,24 +186,33 @@ def _resumo_tipo(pessoa, tipo, linhas) -> dict:
     # Velocidade normal: só o que chegou depois do pareamento (a importação inicial distorce).
     ao_vivo = [m for m in linhas if not m["importacao"]]
     atraso_hc = [_minutos(m["gravado_no_hc"] - _momento(m)) for m in ao_vivo if m["gravado_no_hc"] and m["gravado_no_hc"] >= _momento(m)]
-    atraso_servidor = [_minutos(m["recebido_em"] - _momento(m)) for m in ao_vivo if m["recebido_em"] >= _momento(m)]
+    atraso_servidor = [_minutos(m["recebido_em"] - _momento(m)) for m in ao_vivo if m.get("recebido_em") and m["recebido_em"] >= _momento(m)]
     valores = [m["valor"] for m in linhas]
     numerico = tipo not in ("sono", "exercicio", "passos", "calorias", "calorias_ativas", "distancia", "andares", "elevacao")
     return {
         **base,
-        "registros": len(linhas),
+        "registros": originais if tipo == "frequencia_cardiaca" else len(linhas),
         "primeira": linhas[0]["inicio"].isoformat(),
         "ultima": _momento(ultima).isoformat(),
         "ao_vivo": len(ao_vivo),
         "importadas": len(linhas) - len(ao_vivo),
         "ultimo_valor": formatar_valor(tipo, ultima["valor"], ultima["valor2"]),
-        "minimo": formatar_valor(tipo, min(valores)) if numerico and tipo != "pressao" else None,
-        "maximo": formatar_valor(tipo, max(valores)) if numerico and tipo != "pressao" else None,
+        "minimo": formatar_valor(tipo, min((m.get("valor_min") if m.get("valor_min") is not None else m["valor"]) for m in linhas)) if numerico and tipo != "pressao" else None,
+        "maximo": formatar_valor(tipo, max((m.get("valor_max") if m.get("valor_max") is not None else m["valor"]) for m in linhas)) if numerico and tipo != "pressao" else None,
         "intervalo_mediano_min": _mediana(intervalos),
         "atraso_hc_mediano_min": _mediana(atraso_hc),
         "atraso_servidor_mediano_min": _mediana(atraso_servidor),
         "atraso_servidor_maximo_min": round(max(atraso_servidor), 1) if atraso_servidor else None,
-        "fora_do_limite": sum(1 for m in linhas if fora_do_limite(pessoa, tipo, m["valor"], m["valor2"])),
+        "fora_do_limite": sum(
+            1 for m in linhas
+            if (
+                fora_do_limite(pessoa, tipo, m["valor"], m["valor2"])
+                or (tipo == "frequencia_cardiaca" and (
+                    (m.get("valor_max") is not None and m["valor_max"] > pessoa.fc_maxima)
+                    or (m.get("valor_min") is not None and m["valor_min"] < pessoa.fc_minima)
+                ))
+            )
+        ),
         "origens": [{"nome": nome, "registros": qtd} for nome, qtd in Counter(m["origem"] or "não informado" for m in linhas).most_common()],
     }
 
@@ -176,8 +239,13 @@ def _dias(pessoa, por_tipo, desde, ate, alertas=None, quantidade=None) -> list[d
     fuso = timezone.get_current_timezone()
     dia_de = lambda instante: timezone.localtime(instante, fuso).date()  # noqa: E731
     fc = defaultdict(list)
-    for m in por_tipo.get("frequencia_cardiaca", []):
-        fc[dia_de(_momento(m))].append(m["valor"])
+    fc_extremos = defaultdict(lambda: {"min": [], "max": []})
+    fc_canon = _fc_canonica_linhas(por_tipo.get("frequencia_cardiaca", []))
+    for m in fc_canon:
+        dia = dia_de(_momento(m))
+        fc[dia].append(m["valor"])
+        fc_extremos[dia]["min"].append(m["valor_min"] if m.get("valor_min") is not None else m["valor"])
+        fc_extremos[dia]["max"].append(m["valor_max"] if m.get("valor_max") is not None else m["valor"])
     spo2 = defaultdict(list)
     for m in por_tipo.get("spo2", []):
         spo2[dia_de(_momento(m))].append(m["valor"])
@@ -215,10 +283,17 @@ def _dias(pessoa, por_tipo, desde, ate, alertas=None, quantidade=None) -> list[d
         f, s = fc.get(dia, []), spo2.get(dia, [])
         saida.append({
             "dia": dia.isoformat(),
-            "fc_min": round(min(f)) if f else None,
+            "fc_min": round(min(fc_extremos[dia]["min"])) if f else None,
             "fc_media": round(sum(f) / len(f)) if f else None,
-            "fc_max": round(max(f)) if f else None,
-            "fc_fora": sum(1 for v in f if fora_do_limite(pessoa, "frequencia_cardiaca", v)),
+            "fc_max": round(max(fc_extremos[dia]["max"])) if f else None,
+            "fc_fora": sum(
+                1 for m in fc_canon
+                if dia_de(_momento(m)) == dia and (
+                    fora_do_limite(pessoa, "frequencia_cardiaca", m["valor"])
+                    or (m.get("valor_max") is not None and m["valor_max"] > pessoa.fc_maxima)
+                    or (m.get("valor_min") is not None and m["valor_min"] < pessoa.fc_minima)
+                )
+            ),
             "spo2_min": round(min(s)) if s else None,
             "spo2_media": round(sum(s) / len(s)) if s else None,
             "passos": maior(passos, dia),
@@ -251,23 +326,23 @@ def _serie(linhas, desde=None, ate=None) -> list[dict]:
         passo = (ate - desde) / FAIXAS_PERIODO
         faixas = defaultdict(list)
         for m in linhas:
-            faixas[max(0, min(FAIXAS_PERIODO - 1, int((_momento(m) - desde) / passo)))].append(m["valor"])
+            faixas[max(0, min(FAIXAS_PERIODO - 1, int((_momento(m) - desde) / passo)))].append(m)
         return [
             {
                 "em": (desde + passo * i + passo / 2).isoformat(),
-                "valor": round(sum(v) / len(v), 1),
-                "min": round(min(v), 1),
-                "max": round(max(v), 1),
+                "valor": round(sum(p["valor"] for p in pts) / len(pts), 1),
+                "min": round(min((p.get("valor_min") if p.get("valor_min") is not None else p["valor"]) for p in pts), 1),
+                "max": round(max((p.get("valor_max") if p.get("valor_max") is not None else p["valor"]) for p in pts), 1),
             }
-            for i, v in sorted(faixas.items())
+            for i, pts in sorted(faixas.items())
         ]
     if len(linhas) <= MAX_PONTOS:
         return [
             {
                 "em": _momento(m).isoformat(),
                 "valor": round(m["valor"], 1),
-                "min": round(m["valor"], 1),
-                "max": round(m["valor"], 1),
+                "min": round(m["valor_min"] if m.get("valor_min") is not None else m["valor"], 1),
+                "max": round(m["valor_max"] if m.get("valor_max") is not None else m["valor"], 1),
                 **({"valor2": round(m["valor2"], 1)} if m.get("valor2") is not None else {}),
             }
             for m in linhas
@@ -378,7 +453,7 @@ def resumo_pessoa(pessoa: PessoaMonitorada, dias: int = 7, desde=None, ate=None)
     for linha in Medicao.objects.filter(pessoa=pessoa, momento__gte=desde, momento__lte=ate).values(*CAMPOS).iterator(chunk_size=2000):
         por_tipo[linha["tipo"]].append(linha)
     tipos = [_resumo_tipo(pessoa, tipo, por_tipo.get(tipo, [])) for tipo, _ in TIPOS_MEDICAO]
-    serie_fc = _serie(por_tipo.get("frequencia_cardiaca", []), desde, ate)
+    serie_fc = _serie(_fc_canonica_linhas(por_tipo.get("frequencia_cardiaca", [])), desde, ate)
     serie_spo2 = _serie(por_tipo.get("spo2", []), desde, ate)
     dispositivos = list(Dispositivo.objects.filter(pessoa=pessoa).order_by("-pareado_em"))
     return {
@@ -558,6 +633,7 @@ def pessoa_dict(p: PessoaMonitorada) -> dict:
         "sem_medicao_horas": p.sem_medicao_horas,
         "ativo": p.ativo,
         "localizacao_ativa": p.localizacao_ativa,
+        "uso_exclusivo_desde": p.uso_exclusivo_desde.isoformat() if getattr(p, "uso_exclusivo_desde", None) else None,
     }
 
 

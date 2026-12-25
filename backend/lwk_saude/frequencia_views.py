@@ -15,17 +15,23 @@ from .frequencia_service import (
     episodios_detalhados,
     historico_item,
     medicoes_canonicas,
+    registrar_atividade_declarada,
     registrar_comparacao,
+    registrar_periodo_excluido,
     registrar_sintoma,
+    registrar_uso_exclusivo,
     resolver_periodo,
+    uso_relogio_dict,
     visao_geral,
     _exame_dict,
     _janelas,
+    _lado_minuto,
     _sintoma_dict,
 )
 from .models import (
     ComparacaoFrequencia,
     ExameCardiaco,
+    PeriodoExcluidoRelatorio,
     PessoaMonitorada,
     RelatorioFrequencia,
     SintomaFrequencia,
@@ -60,7 +66,8 @@ class PessoaFrequenciaView(GetObjectMixin, _DonoView):
         if erro:
             return erro
         agrupamento = request.query_params.get("agrupamento") or 5
-        return Response(visao_geral(pessoa, periodo, agrupamento))
+        uso_medico = (request.query_params.get("uso_medico") or "") in ("1", "true", "sim")
+        return Response(visao_geral(pessoa, periodo, agrupamento, uso_medico=uso_medico))
 
 
 class PessoaFrequenciaHistoricoView(GetObjectMixin, _DonoView):
@@ -74,19 +81,20 @@ class PessoaFrequenciaHistoricoView(GetObjectMixin, _DonoView):
         periodo, erro = _periodo_ou_erro(request)
         if erro:
             return erro
-        itens = medicoes_canonicas(pessoa, periodo["desde"], periodo["ate"])
+        uso_medico = (request.query_params.get("uso_medico") or "") in ("1", "true", "sim")
+        itens = medicoes_canonicas(pessoa, periodo["desde"], periodo["ate"], uso_medico=uso_medico)
         fonte = (request.query_params.get("fonte") or "").strip()
         if fonte:
             itens = [m for m in itens if m.fonte == fonte]
         situacao = (request.query_params.get("situacao") or "").strip()
         if situacao == "fora":
-            itens = [m for m in itens if m.valor > pessoa.fc_maxima or m.valor < pessoa.fc_minima]
+            itens = [m for m in itens if _lado_minuto(pessoa, m) is not None]
         elif situacao == "acima":
-            itens = [m for m in itens if m.valor > pessoa.fc_maxima]
+            itens = [m for m in itens if _lado_minuto(pessoa, m) == "alta"]
         elif situacao == "abaixo":
-            itens = [m for m in itens if m.valor < pessoa.fc_minima]
+            itens = [m for m in itens if _lado_minuto(pessoa, m) == "baixa"]
         elif situacao == "dentro":
-            itens = [m for m in itens if pessoa.fc_minima <= m.valor <= pessoa.fc_maxima]
+            itens = [m for m in itens if _lado_minuto(pessoa, m) is None]
         busca = (request.query_params.get("q") or "").strip().lower()
         if busca:
             itens = [m for m in itens if busca in (m.origem or "").lower() or busca in (m.aparelho or "").lower()]
@@ -134,7 +142,17 @@ class PessoaFrequenciaEpisodiosView(GetObjectMixin, _DonoView):
         periodo, erro = _periodo_ou_erro(request)
         if erro:
             return erro
-        return Response({"criterios": visao_geral(pessoa, periodo)["criterios_episodio"], "episodios": episodios_detalhados(pessoa, periodo)})
+        uso_medico = (request.query_params.get("uso_medico") or "") in ("1", "true", "sim")
+        return Response({"criterios": visao_geral(pessoa, periodo, uso_medico=uso_medico)["criterios_episodio"], "episodios": episodios_detalhados(pessoa, periodo, uso_medico=uso_medico)})
+
+    def post(self, request, pk):
+        pessoa, erro = self.object_or_404(pk)
+        if erro:
+            return erro
+        item, mensagem = registrar_atividade_declarada(pessoa, request.data, _usuario(request))
+        if mensagem:
+            return _erro(mensagem)
+        return Response({"id": item.id, "episodio_chave": item.episodio_chave, "atividade": item.atividade}, status=status.HTTP_201_CREATED)
 
 
 class PessoaFrequenciaSintomasView(GetObjectMixin, _DonoView):
@@ -284,7 +302,8 @@ class PessoaFrequenciaCsvView(GetObjectMixin, _DonoView):
         periodo, erro = _periodo_ou_erro(request)
         if erro:
             return erro
-        csv = csv_historico(pessoa, periodo)
+        uso_medico = (request.query_params.get("uso_medico") or "") in ("1", "true", "sim")
+        csv = csv_historico(pessoa, periodo, uso_medico=uso_medico)
         resposta = HttpResponse(csv, content_type="text/csv; charset=utf-8")
         resposta["Content-Disposition"] = 'attachment; filename="frequencia_cardiaca.csv"'
         resposta["Cache-Control"] = "no-store"
@@ -308,8 +327,9 @@ class PessoaFrequenciaPdfView(GetObjectMixin, _DonoView):
         if tipo not in TIPOS_PDF:
             return _erro("Tipo de relatório inválido.")
         incluir = (request.query_params.get("exames") or "") in ("1", "true", "sim")
+        uso_medico = (request.query_params.get("uso_medico") or "1") not in ("0", "false", "nao")
         try:
-            pdf = gerar_pdf_fc(contexto_saude(request), pessoa, periodo, tipo, incluir)
+            pdf = gerar_pdf_fc(contexto_saude(request), pessoa, periodo, tipo, incluir, uso_medico=uso_medico)
         except Exception as exc:
             return resposta_erro_interno(logger, "PDF frequência cardíaca", exc, error=MSG_ERRO_PDF)
         try:
@@ -343,6 +363,48 @@ class PessoaFrequenciaRelatoriosView(GetObjectMixin, _DonoView):
             "tem_arquivo": bool(r.documento_url),
             "usuario": r.usuario,
         } for r in itens])
+
+
+class PessoaFrequenciaUsoView(GetObjectMixin, _DonoView):
+    model_class = PessoaMonitorada
+    not_found_message = "Pessoa não encontrada."
+
+    def get(self, request, pk):
+        pessoa, erro = self.object_or_404(pk)
+        if erro:
+            return erro
+        return Response(uso_relogio_dict(pessoa))
+
+    def patch(self, request, pk):
+        pessoa, erro = self.object_or_404(pk)
+        if erro:
+            return erro
+        pessoa, mensagem = registrar_uso_exclusivo(pessoa, request.data)
+        if mensagem:
+            return _erro(mensagem)
+        return Response(uso_relogio_dict(pessoa))
+
+    def post(self, request, pk):
+        pessoa, erro = self.object_or_404(pk)
+        if erro:
+            return erro
+        item, mensagem = registrar_periodo_excluido(pessoa, request.data, _usuario(request))
+        if mensagem:
+            return _erro(mensagem)
+        return Response(uso_relogio_dict(pessoa), status=status.HTTP_201_CREATED)
+
+
+class PeriodoExcluidoFcView(GetObjectMixin, _DonoView):
+    model_class = PeriodoExcluidoRelatorio
+    not_found_message = "Período não encontrado."
+
+    def delete(self, request, pk):
+        item, erro = self.object_or_404(pk)
+        if erro:
+            return erro
+        pessoa = item.pessoa
+        item.delete()
+        return Response(uso_relogio_dict(pessoa))
 
 
 class RelatorioFrequenciaPdfView(GetObjectMixin, _DonoView):

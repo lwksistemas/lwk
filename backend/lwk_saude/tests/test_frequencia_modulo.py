@@ -5,8 +5,17 @@ from types import SimpleNamespace
 from django.test import SimpleTestCase
 from django.utils import timezone
 
-from lwk_saude.frequencia_relatorio_service import html_relatorio_fc
-from lwk_saude.frequencia_service import AVISO_MEDICO, agrupar_episodios, resolver_periodo, serie_agrupada, serie_canonica
+from lwk_saude.frequencia_relatorio_service import _n, _svg_evolucao
+from lwk_saude.frequencia_service import (
+    AVISO_MEDICO,
+    CRITERIOS_EPISODIO,
+    agrupar_episodios,
+    filtrar_uso_medico,
+    resolver_periodo,
+    serie_agrupada,
+    serie_canonica,
+    _lado_minuto,
+)
 
 
 def _m(base, segundos, valor, pk, fonte="relogio", valor_min=None, valor_max=None):
@@ -97,8 +106,45 @@ class EpisodioFrequenciaTests(SimpleTestCase):
         self.assertEqual(canon[1].minuto_min, 70)
         self.assertEqual(canon[1].minuto_max, 74)
 
+    def test_pico_curto_no_minuto_entra_no_episodio(self):
+        medicoes = serie_canonica([
+            _m(self.base, 5, 118, 1, valor_min=110, valor_max=140),
+            _m(self.base, 70, 80, 2, valor_min=78, valor_max=82),
+        ])
+        self.assertEqual(_lado_minuto(self.pessoa, medicoes[0]), "alta")
+        episodios = agrupar_episodios(medicoes, self.pessoa)
+        self.assertEqual(len(episodios), 1)
+        self.assertEqual(episodios[0]["maximo"], 140)
+        self.assertEqual(episodios[0]["media"], 118)
+        self.assertIn("Não confirma alteração contínua", episodios[0]["duracao_nota"])
+
+    def test_uso_exclusivo_nao_apaga_e_so_filtra(self):
+        pessoa = SimpleNamespace(id=None, uso_exclusivo_desde=self.base + timedelta(minutes=2), fc_minima=40, fc_maxima=125)
+        medicoes = [_m(self.base, 0, 70, 1), _m(self.base, 180, 72, 2)]
+        filtradas = filtrar_uso_medico(pessoa, medicoes)
+        self.assertEqual(len(medicoes), 2)
+        self.assertEqual([m.id for m in filtradas], [2])
+
 
 class RelatorioMedicoHtmlTests(SimpleTestCase):
     def test_aviso_nao_e_diagnostico(self):
         self.assertIn("não constituem laudo médico", AVISO_MEDICO)
         self.assertIn("não substituem avaliação profissional", AVISO_MEDICO)
+        texto = " ".join(CRITERIOS_EPISODIO).lower()
+        self.assertNotIn("fibrilação atrial diagnostic", texto)
+        self.assertIn("não diagnosticam", texto)
+
+    def test_numero_brasileiro_e_grafico_com_lacuna(self):
+        self.assertEqual(_n(12.5), "12,5")
+        svg = _svg_evolucao(
+            [
+                {"em": "2026-12-24T10:00:00-03:00", "valor": 80, "min": 78, "max": 82},
+                {"em": "2026-12-24T10:05:00-03:00", "valor": None, "min": None, "max": None},
+                {"em": "2026-12-24T10:20:00-03:00", "valor": 140, "min": 130, "max": 145},
+            ],
+            40,
+            125,
+        )
+        self.assertIn("<svg", svg)
+        self.assertIn("Períodos sem medição não são ligados", svg)
+        self.assertEqual(svg.count("<polyline"), 0)

@@ -19,6 +19,7 @@ export type PessoaSaude = {
   idade?: number | null;
   ativo: boolean;
   localizacao_ativa?: boolean;
+  uso_exclusivo_desde?: string | null;
 };
 
 export type NivelBateria = {
@@ -475,6 +476,15 @@ export const SaudeAPI = {
     const resposta = await apiClient.get<Blob>(`${BASE}/relatorios-fc/${relatorioId}/pdf/`, { responseType: "blob" });
     baixarBlob(resposta.data, `frequencia_cardiaca_v${versao}.pdf`);
   },
+  usoRelogioFc: async (id: number) => (await apiClient.get<UsoRelogioFc>(`${BASE}/pessoas/${id}/frequencia-cardiaca/uso/`)).data,
+  salvarUsoExclusivoFc: async (id: number, uso_exclusivo_desde: string | null) =>
+    (await apiClient.patch<UsoRelogioFc>(`${BASE}/pessoas/${id}/frequencia-cardiaca/uso/`, { uso_exclusivo_desde })).data,
+  excluirPeriodoFc: async (id: number, dados: { inicio: string; fim: string; motivo: string; observacoes?: string }) =>
+    (await apiClient.post<UsoRelogioFc>(`${BASE}/pessoas/${id}/frequencia-cardiaca/uso/`, dados)).data,
+  removerPeriodoExcluidoFc: async (periodoId: number) =>
+    (await apiClient.delete<UsoRelogioFc>(`${BASE}/periodos-excluidos-fc/${periodoId}/`)).data,
+  declararAtividadeFc: async (id: number, dados: { episodio_chave: string; atividade: string; momento?: string; observacoes?: string }) =>
+    (await apiClient.post<{ id: number }>(`${BASE}/pessoas/${id}/frequencia-cardiaca/episodios/`, dados)).data,
 };
 
 function baixarBlob(blob: Blob, nome: string) {
@@ -495,8 +505,11 @@ export type VisaoFrequencia = {
   ultima: { bpm: number; em: string; recebido_em: string | null; origem: string; fonte: string; aparelho: string; desatualizada: boolean } | null;
   indicadores: {
     minimo: number | null; media: number | null; mediana: number | null; maximo: number | null;
-    medicoes_validas: number; minutos_com_medicao: number; acima_limite: number; abaixo_limite: number;
-    fora_limite: number; percentual_fora: number; episodios: number; episodios_sustentados: number;
+    registros_originais: number; medicoes_validas: number; minutos_com_medicao: number; minutos_periodo: number;
+    acima_limite: number; abaixo_limite: number;
+    fora_limite: number; percentual_fora: number; percentual_fora_nota: string;
+    cobertura_percentual: number; lacunas_quantidade: number; lacunas_minutos: number;
+    episodios: number; episodios_sustentados: number;
     episodios_isolados: number; maior_duracao_s: number;
     fc_sono: { minimo: number; media: number; mediana: number; maximo: number; n: number } | null;
     fc_exercicio: { minimo: number; media: number; mediana: number; maximo: number; n: number } | null;
@@ -514,6 +527,14 @@ export type VisaoFrequencia = {
   aviso: string;
   aviso_portador: string;
   criterios_episodio: string[];
+  uso_relogio?: UsoRelogioFc;
+  uso_medico?: boolean;
+};
+
+export type UsoRelogioFc = {
+  uso_exclusivo_desde: string | null;
+  periodos_excluidos: { id: number; inicio: string; fim: string; motivo: string; motivo_nome: string; observacoes: string }[];
+  nota: string;
 };
 
 export type HistoricoFc = {
@@ -527,6 +548,8 @@ export type EpisodioFc = {
   recuperacao_em: string | null; recuperacao_bpm: number | null;
   minimo: number; media: number; maximo: number; quantidade: number; duracao_s: number;
   situacao: string; atividade: string; qualidade: string;
+  atividade_automatica?: string; atividade_declarada?: string | null; atividade_declarada_chave?: string | null;
+  repouso_declarado?: boolean; duracao_nota?: string;
   sintomas: SintomaFc[]; alertas: { id: number; tipo: string; valor: string; em: string }[];
 };
 
@@ -548,24 +571,39 @@ export type ExameFc = {
   observacoes: string; nome_arquivo: string; tem_arquivo: boolean; criado_em: string;
 };
 
+export type StatsOrigemFc = {
+  nome: string; quantidade: number; minutos_com_medicao: number;
+  intervalo_medio_s: number | null; intervalo_mediano_s: number | null; intervalo_maximo_s: number | null;
+  atraso_medio_min: number | null; atraso_mediano_min: number | null; atraso_p95_min: number | null; atraso_maximo_min: number | null;
+  cobertura_percentual: number; qualidade: string; ultima_medicao: string | null;
+  lacunas: { desde: string; ate: string; minutos: number }[];
+};
+
 export type DiagnosticoFc = {
   dispositivos: { tipo: string; modelo: string; nome: string; versao_app: string; ultimo_contato_em: string | null; ultima_medicao_em: string | null }[];
   origens: Record<string, number>;
+  por_origem?: { lwk_relogio: StatsOrigemFc; samsung_health: StatsOrigemFc };
   qualidade: string;
+  qualidade_nota?: string;
   estado_relogio: { estado: string; rotulo: string; ultimo_contato_em?: string | null };
   ultima_fc: string | null;
+  intervalo_medio_s?: number | null;
   intervalo_mediano_s: number | null;
   intervalo_maximo_s: number | null;
+  cobertura_percentual?: number;
   lacunas: { desde: string; ate: string; minutos: number }[];
   medicoes_invalidas: number;
+  atraso_medio_min?: number | null;
   atraso_mediano_min: number | null;
+  atraso_p95_min?: number | null;
   atraso_maximo_min: number | null;
-  comparacoes: { id: number; momento: string; bpm_relogio: number | null; bpm_referencia: number; referencia: string; observacoes: string }[];
+  comparacoes: { id: number; momento: string; bpm_relogio: number | null; bpm_referencia: number; referencia: string; tipo_aparelho?: string; diferenca?: number | null; observacoes: string }[];
   aviso_comparacao: string;
   sensor_sdk: string;
+  uso_relogio?: UsoRelogioFc;
 };
 
-export type DadosComparacaoFc = { momento: string; bpm_relogio?: number | ""; bpm_referencia: number; referencia: string; observacoes: string };
+export type DadosComparacaoFc = { momento: string; bpm_relogio?: number | ""; bpm_referencia: number; referencia: string; tipo_aparelho?: string; observacoes: string };
 
 export type RelatorioFcHistorico = {
   id: number; tipo: string; recorte: string; desde: string; ate: string; versao: number; gerado_em: string; tem_arquivo: boolean;

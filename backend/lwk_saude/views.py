@@ -686,6 +686,9 @@ class CelularMedicoesView(_CelularAutenticadoView):
                 aparelho=dados.get("aparelho"),
                 modelo=dados.get("modelo"),
             )
+            from .frequencia_service import registrar_diagnostico_fc
+
+            registrar_diagnostico_fc(dispositivo, dados.get("diagnostico_fc"))
             resultado["posicoes"] = receber_posicoes(dispositivo, dados.get("localizacoes"))
             from .area_service import config_relogio, pedir_se_incerta, precisa_posicao
             from .localizacao_service import ultima

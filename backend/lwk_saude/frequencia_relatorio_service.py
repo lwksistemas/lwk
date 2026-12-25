@@ -9,6 +9,7 @@ from .frequencia_service import (
     AVISO_PORTADOR,
     CRITERIOS_EPISODIO,
     NOTA_DURACAO,
+    NOTA_LACUNA,
     NOTA_PERCENTUAL_FORA,
     QUALIDADE_AUSENTE,
     diagnostico_tecnico,
@@ -16,8 +17,11 @@ from .frequencia_service import (
     historico_item,
     medicoes_canonicas,
     serie_agrupada,
+    texto_duracao,
+    texto_sintomas_episodio,
     visao_geral,
     _janelas,
+    NOME_SINTOMA,
 )
 from .models import AlertaEnviado, AtividadeDeclarada, ExameCardiaco, RelatorioFrequencia, SintomaFrequencia, TIPOS_RELATORIO_FC
 from .relatorio_service import CSS, _e
@@ -27,6 +31,10 @@ CSS_FC = CSS + """
 body { font-family: "Liberation Sans", "DejaVu Sans", sans-serif; }
 .repouso { background: #FEF3C7 !important; }
 svg.graf { width: 100%; height: auto; margin: 2mm 0 3mm; }
+table.t thead { display: table-header-group; }
+table.t tr { page-break-inside: avoid; }
+h2 { page-break-after: avoid; }
+.secao { page-break-inside: avoid; }
 """
 
 
@@ -48,15 +56,8 @@ def _data_hora(iso):
     return timezone.localtime(instante).strftime("%d/%m/%Y %H:%M:%S") if instante else "—"
 
 
-def _duracao(segundos):
-    if segundos is None:
-        return "—"
-    if segundos < 60:
-        return f"{int(segundos)} s"
-    minutos = segundos / 60
-    if minutos < 120:
-        return f"{_n(minutos)} min"
-    return f"{_n(minutos / 60)} h"
+def _duracao(segundos, tipo=None):
+    return texto_duracao(segundos, tipo)
 
 
 def _bpm(valor):
@@ -67,7 +68,16 @@ def _bpm(valor):
     return f"{_n(valor)} bpm"
 
 
-def _svg_evolucao(serie, minima, maxima, largura=720, altura=190):
+def _instante(iso):
+    from django.utils.dateparse import parse_datetime
+
+    if not iso:
+        return None
+    instante = parse_datetime(iso) if isinstance(iso, str) else iso
+    return instante
+
+
+def _svg_evolucao(serie, minima, maxima, largura=720, altura=210, desde=None, ate=None):
     pontos = [p for p in serie if p.get("valor") is not None]
     if not pontos:
         return '<div class="nota">Sem medições para desenhar o gráfico neste período.</div>'
@@ -80,25 +90,32 @@ def _svg_evolucao(serie, minima, maxima, largura=720, altura=190):
     ymax = max(max(valores), maxima) + 5
     if ymax <= ymin:
         ymax = ymin + 10
-    esq, dir_, topo, base = 36, 12, 12, 28
+    esq, dir_, topo, base = 42, 12, 12, 32
     area_l = largura - esq - dir_
     area_a = altura - topo - base
+    t0 = _instante(desde) or _instante(serie[0]["em"])
+    t1 = _instante(ate) or _instante(serie[-1]["em"])
+    if t0 is None or t1 is None or t1 <= t0:
+        t0 = _instante(serie[0]["em"])
+        t1 = _instante(serie[-1]["em"])
+    span = max(1.0, (t1 - t0).total_seconds())
 
-    def xy(i, v):
-        x = esq + (area_l * i / max(1, len(serie) - 1))
+    def xy_em(iso, v):
+        instante = _instante(iso) or t0
+        x = esq + area_l * ((instante - t0).total_seconds() / span)
         y = topo + area_a * (1 - (v - ymin) / (ymax - ymin))
         return x, y
 
     def polilinhas(chave, cor, espessura):
         partes = []
         atual = []
-        for i, p in enumerate(serie):
+        for p in serie:
             if p.get(chave) is None:
                 if len(atual) >= 2:
                     partes.append(atual)
                 atual = []
                 continue
-            atual.append(xy(i, p[chave]))
+            atual.append(xy_em(p["em"], p[chave]))
         if len(atual) >= 2:
             partes.append(atual)
         return "".join(
@@ -106,13 +123,33 @@ def _svg_evolucao(serie, minima, maxima, largura=720, altura=190):
             for trecho in partes
         )
 
-    _, y_max = xy(0, maxima)
-    _, y_min = xy(0, minima)
+    def polilinhas_fora(chave, cor, limite, acima):
+        partes = []
+        atual = []
+        for p in serie:
+            valor = p.get(chave)
+            fora = valor is not None and ((valor > limite) if acima else (valor < limite))
+            if not fora:
+                if len(atual) >= 2:
+                    partes.append(atual)
+                atual = []
+                continue
+            atual.append(xy_em(p["em"], valor))
+        if len(atual) >= 2:
+            partes.append(atual)
+        return "".join(
+            f'<polyline fill="none" stroke="{cor}" stroke-width="2.2" points="{" ".join(f"{x:.1f},{y:.1f}" for x, y in trecho)}" />'
+            for trecho in partes
+        )
+
+    _, y_lim_max = xy_em(serie[0]["em"], maxima)
+    _, y_lim_min = xy_em(serie[0]["em"], minima)
+    marcas = []
     circulos = []
-    for i, p in enumerate(serie):
+    for p in serie:
         if p.get("valor") is None:
             continue
-        x, y = xy(i, p["valor"])
+        x, y = xy_em(p["em"], p["valor"])
         vmax = p.get("max") if p.get("max") is not None else p["valor"]
         vmin = p.get("min") if p.get("min") is not None else p["valor"]
         if vmax > maxima:
@@ -122,24 +159,42 @@ def _svg_evolucao(serie, minima, maxima, largura=720, altura=190):
         else:
             cor = "#15803D"
         circulos.append(f'<circle cx="{x:.1f}" cy="{y:.1f}" r="2.2" fill="{cor}" />')
-    primeiro = _data_hora(serie[0]["em"])[11:16] if serie else ""
-    ultimo = _data_hora(serie[-1]["em"])[11:16] if serie else ""
+        if p.get("max") is not None:
+            xm, ym = xy_em(p["em"], p["max"])
+            cor_max = "#B91C1C" if p["max"] > maxima else "#6B7280"
+            marcas.append(f'<circle cx="{xm:.1f}" cy="{ym:.1f}" r="{3.2 if p["max"] > maxima else 1.6}" fill="{cor_max}" />')
+        if p.get("min") is not None:
+            xn, yn = xy_em(p["em"], p["min"])
+            cor_min = "#2563EB" if p["min"] < minima else "#94A3B8"
+            marcas.append(f'<circle cx="{xn:.1f}" cy="{yn:.1f}" r="{3.2 if p["min"] < minima else 1.6}" fill="{cor_min}" />')
+    ticks_x = []
+    for i in range(5):
+        instante = t0 + (t1 - t0) * i / 4
+        x = esq + area_l * i / 4
+        rotulo = timezone.localtime(instante).strftime("%H:%M")
+        ticks_x.append(f'<text x="{x:.1f}" y="{altura - 8}" font-size="9" fill="#6B7280" text-anchor="middle">{escape(rotulo)}</text>')
+    ticks_y = []
+    for valor in sorted({int(ymin + 5), int(minima), int((ymin + ymax) / 2), int(maxima), int(ymax - 5)}):
+        _, y = xy_em(serie[0]["em"], valor)
+        ticks_y.append(f'<text x="4" y="{y + 3:.1f}" font-size="9" fill="#4B5563">{valor}</text>')
     return (
         f'<svg class="graf" viewBox="0 0 {largura} {altura}" xmlns="http://www.w3.org/2000/svg">'
         f'<rect x="0" y="0" width="{largura}" height="{altura}" fill="#F9FAFB" />'
-        f'<line x1="{esq}" y1="{y_max:.1f}" x2="{largura - dir_}" y2="{y_max:.1f}" stroke="#B91C1C" stroke-dasharray="4 3" />'
-        f'<line x1="{esq}" y1="{y_min:.1f}" x2="{largura - dir_}" y2="{y_min:.1f}" stroke="#2563EB" stroke-dasharray="4 3" />'
+        f'<line x1="{esq}" y1="{y_lim_max:.1f}" x2="{largura - dir_}" y2="{y_lim_max:.1f}" stroke="#B91C1C" stroke-dasharray="4 3" />'
+        f'<line x1="{esq}" y1="{y_lim_min:.1f}" x2="{largura - dir_}" y2="{y_lim_min:.1f}" stroke="#2563EB" stroke-dasharray="4 3" />'
         + polilinhas("min", "#94A3B8", 1.2)
         + polilinhas("max", "#6B7280", 1.2)
+        + polilinhas_fora("max", "#B91C1C", maxima, True)
+        + polilinhas_fora("min", "#2563EB", minima, False)
         + polilinhas("valor", "#0F766E", 1.8)
+        + "".join(marcas)
         + "".join(circulos)
-        + f'<text x="{esq}" y="{altura - 8}" font-size="10" fill="#6B7280">{escape(primeiro)}</text>'
-        + f'<text x="{largura - dir_}" y="{altura - 8}" font-size="10" fill="#6B7280" text-anchor="end">{escape(ultimo)}</text>'
-        + f'<text x="4" y="{y_max + 3:.1f}" font-size="9" fill="#B91C1C">{int(maxima)}</text>'
-        + f'<text x="4" y="{y_min + 3:.1f}" font-size="9" fill="#2563EB">{int(minima)}</text>'
+        + "".join(ticks_x)
+        + "".join(ticks_y)
         + "</svg>"
         + '<div class="nota">Verde: dentro dos limites. Vermelho: acima. Azul: abaixo. Cinza: mínima e máxima do intervalo. '
-        "Linhas tracejadas: limites configurados. Períodos sem medição não são ligados.</div>"
+        "Extremo alterado fica destacado mesmo quando a média permanece dentro dos limites. "
+        "O eixo horizontal respeita a duração real. Linhas tracejadas: limites configurados. Períodos sem medição não são ligados.</div>"
     )
 
 
@@ -194,31 +249,49 @@ def html_relatorio_fc(loja, pessoa, periodo, tipo="completo", incluir_exames=Fal
         + cartao("Registros originais", f'{ind["registros_originais"]:,}'.replace(",", "."), "medições gravadas")
         + cartao("Minutos com medição", f'{ind["minutos_com_medicao"]:,}'.replace(",", "."), f'cobertura {_n(ind["cobertura_percentual"])}%')
         + cartao("Minutos fora dos limites", f'{ind["fora_limite"]} · {_n(ind["percentual_fora"])}%', f'{ind["acima_limite"]} acima · {ind["abaixo_limite"]} abaixo')
-        + cartao("Lacunas", str(ind["lacunas_quantidade"]), f'{_n(ind["lacunas_minutos"])} min sem medição')
+        + cartao("Lacunas relevantes", str(ind["lacunas_quantidade"]), f'{_n(ind["lacunas_minutos"])} min · maior {_n(ind.get("maior_lacuna_min"))} min')
         + "</tr></table>",
-        f'<div class="nota">{_e(NOTA_PERCENTUAL_FORA)}</div>',
+        '<table class="cards"><tr>'
+        + cartao("Minutos sem medição", f'{ind.get("minutos_sem_medicao", 0):,}'.replace(",", "."), f'de {ind["minutos_periodo"]} minutos do período')
+        + cartao("Instante de referência", _data_hora(ind.get("referencia_em") or periodo["ate_iso"]), "mesmo instante dos demais cálculos")
+        + cartao("Critério de lacuna", "10 min ou mais", "sem frequência cardíaca")
+        + cartao("Tempo no pulso", "não disponível", "sem medição não significa fora do pulso")
+        + "</tr></table>",
+        f'<div class="nota">{_e(NOTA_PERCENTUAL_FORA)} {_e(NOTA_LACUNA)}</div>',
     ]
-    if uso_medico and (uso.get("uso_exclusivo_desde") or uso.get("periodos_excluidos")):
-        blocos.append('<div class="nota">Este relatório médico aplica o uso exclusivo e os períodos excluídos. As medições originais não foram apagadas.</div>')
-        if uso.get("periodos_excluidos"):
+    periodos_ativos = [p for p in (uso.get("periodos_excluidos") or []) if p.get("ativo", True)]
+    if uso_medico and (uso.get("uso_exclusivo_desde") or periodos_ativos):
+        blocos.append('<div class="nota">Este relatório médico aplica o uso exclusivo e os períodos excluídos. As medições originais não foram apagadas. Os indicadores foram recalculados com o período efetivamente incluído.</div>')
+        if periodos_ativos:
             linhas = "".join(
-                f'<tr><td>{_e(_data_hora(p["inicio"]))}</td><td>{_e(_data_hora(p["fim"]))}</td><td>{_e(p["motivo_nome"])}</td></tr>'
-                for p in uso["periodos_excluidos"]
+                f'<tr><td>{_e(_data_hora(p["inicio"]))}</td><td>{_e(_data_hora(p["fim"]))}</td><td>{_e(p["motivo_nome"])}</td><td>{_e(p.get("usuario") or "—")}</td></tr>'
+                for p in periodos_ativos
             )
             blocos.append("<h2>Períodos excluídos deste relatório</h2>")
-            blocos.append('<table class="t"><tr><th>Início</th><th>Fim</th><th>Motivo</th></tr>' + linhas + "</table>")
+            blocos.append('<table class="t"><thead><tr><th>Início</th><th>Fim</th><th>Motivo</th><th>Responsável</th></tr></thead><tbody>' + linhas + "</tbody></table>")
 
     if tipo in ("completo", "resumido"):
         blocos.append("<h2>Evolução da frequência cardíaca</h2>")
-        blocos.append(_svg_evolucao(visao["serie"], pessoa.fc_minima, pessoa.fc_maxima))
+        blocos.append(_svg_evolucao(visao["serie"], pessoa.fc_minima, pessoa.fc_maxima, desde=periodo["desde"], ate=periodo["ate"]))
         sono = ind["fc_sono"]
         exerc = ind["fc_exercicio"]
+        fc_repouso_decl = [
+            m.valor for m in medicoes
+            if any(
+                a.atividade in ("repouso", "deitado", "dormindo") and abs((a.momento - m.momento).total_seconds()) <= 15 * 60
+                for a in atividades
+            )
+        ]
         blocos.append("<h2>Frequência no sono, no exercício e em repouso</h2>")
         blocos.append(
             "<p class=\"frase\">"
             + (f"Sono: média {_bpm(sono['media'])}, mínima {_bpm(sono['minimo'])}, máxima {_bpm(sono['maximo'])}, {sono['n']} minutos nas sessões registradas. " if sono else "Sono: sem medições nas sessões registradas. ")
             + (f"Exercício: média {_bpm(exerc['media'])}, mínima {_bpm(exerc['minimo'])}, máxima {_bpm(exerc['maximo'])}, {exerc['n']} minutos. " if exerc else "Exercício: sem sessão identificada no período. ")
-            + "Frequência em repouso: não identificada automaticamente pelo dispositivo. Só entra como repouso quando a pessoa declara essa atividade."
+            + (
+                f"Frequência em repouso declarada: média {_bpm(sum(fc_repouso_decl)/len(fc_repouso_decl))}, {len(fc_repouso_decl)} minutos próximos da declaração. "
+                if fc_repouso_decl
+                else "Frequência em repouso: não identificada automaticamente pelo dispositivo. Só entra como repouso quando a pessoa declara essa atividade. "
+            )
             + "</p>"
         )
 
@@ -228,7 +301,7 @@ def html_relatorio_fc(loja, pessoa, periodo, tipo="completo", incluir_exames=Fal
             for f in visao["faixas"]
         )
         blocos.append("<h2>Distribuição por faixas de bpm</h2>")
-        blocos.append('<table class="t"><tr><th>Faixa</th><th>Minutos</th><th>Percentual</th></tr>' + linhas + "</table>")
+        blocos.append('<table class="t"><thead><tr><th>Faixa</th><th>Minutos</th><th>Percentual</th></tr></thead><tbody>' + linhas + "</tbody></table>")
         blocos.append(f'<div class="nota">{_e(visao["faixas_nota"])} {_e(visao["tempo_em_faixa"]["motivo"])}</div>')
         blocos.append(f'<div class="nota">{_e(visao.get("serie_nota") or "")}</div>')
         if visao.get("origens"):
@@ -237,29 +310,26 @@ def html_relatorio_fc(loja, pessoa, periodo, tipo="completo", incluir_exames=Fal
                 for o in visao["origens"]
             )
             blocos.append("<h2>Origens gravadas</h2>")
-            blocos.append('<table class="t"><tr><th>Origem</th><th>Registros originais</th></tr>' + linhas + "</table>")
+            blocos.append('<table class="t"><thead><tr><th>Origem</th><th>Registros originais</th></tr></thead><tbody>' + linhas + "</tbody></table>")
             blocos.append('<div class="nota">As origens acima são as medições gravadas. Os indicadores usam a série de um valor por minuto.</div>')
 
     if tipo in ("completo", "episodios"):
         if episodios:
             linhas = []
             for e in episodios:
-                rec = "não comprovada"
+                rec = e.get("situacao_nome") or "não comprovada"
                 if e["situacao"] == "recuperado":
-                    rec = f'{_data_hora(e["recuperacao_em"])} · {_bpm(e["recuperacao_bpm"])}'
-                elif e["situacao"] == "interrompido_sem_dados":
-                    rec = "interrompido por falta de dados"
-                elif e["situacao"] == "sem_medicao_depois":
-                    rec = "sem medição posterior"
+                    rec = f'Retorno aos limites · {_data_hora(e["recuperacao_em"])} · {_bpm(e["recuperacao_bpm"])}'
                 atividade = e.get("atividade_declarada") or "não declarada"
                 auto = e.get("atividade_automatica") or e.get("atividade")
                 classe = ' class="repouso"' if e.get("repouso_declarado") else ""
-                sintomas_txt = "; ".join(", ".join(s["sintomas_nomes"]) for s in e.get("sintomas") or []) or "nenhum"
+                sintomas_txt = e.get("sintomas_texto") or texto_sintomas_episodio(e.get("sintomas") or [])
                 linhas.append(
                     f"<tr{classe}>"
                     f'<td>{_e(_data_hora(e["inicio"]))}</td>'
                     f'<td>{_e(_data_hora(e["ultima_alterada"]))}</td>'
-                    f'<td>{_e(_duracao(e["duracao_s"]))}</td>'
+                    f'<td>{_e(e.get("tipo_nome") or e.get("tipo"))}</td>'
+                    f'<td>{_e(_duracao(e["duracao_s"], e.get("tipo")))}</td>'
                     f'<td>{_e(_bpm(e["minimo"]))} / {_e(_bpm(e["media"]))} / {_e(_bpm(e["maximo"]))}</td>'
                     f'<td>{e["quantidade"]}</td>'
                     f'<td>{_e(auto)}</td>'
@@ -270,9 +340,9 @@ def html_relatorio_fc(loja, pessoa, periodo, tipo="completo", incluir_exames=Fal
                 )
             blocos.append("<h2>Episódios de frequência alterada</h2>")
             blocos.append(
-                '<table class="t"><tr><th>Início</th><th>Última alterada</th><th>Duração estimada</th><th>Mín / méd / máx</th><th>Minutos</th><th>Atividade automática</th><th>Atividade declarada</th><th>Sintomas</th><th>Recuperação</th></tr>'
+                '<table class="t"><thead><tr><th>Início</th><th>Última alterada</th><th>Tipo</th><th>Duração estimada</th><th>Mín / méd / máx</th><th>Minutos</th><th>Atividade automática</th><th>Atividade declarada</th><th>Sintomas</th><th>Recuperação</th></tr></thead><tbody>'
                 + "".join(linhas)
-                + "</table>"
+                + "</tbody></table>"
             )
             blocos.append('<div class="nota">Linhas destacadas: a pessoa declarou repouso, deitada ou dormindo. Atividade desconhecida não é tratada como repouso. ' + _e(NOTA_DURACAO) + "</div>")
         else:
@@ -294,31 +364,42 @@ def html_relatorio_fc(loja, pessoa, periodo, tipo="completo", incluir_exames=Fal
                 minimo = min(p.minuto_min for p in pontos)
                 maximo = max(p.minuto_max for p in pontos)
                 blocos.append(f'<h2>{dia.strftime("%d/%m/%Y")} <span>mín {_n(minimo, 0)} · méd {_n(sum(vals)/len(vals), 0)} · máx {_n(maximo, 0)} · {len(pontos)} minutos</span></h2>')
-                blocos.append(_svg_evolucao(serie_dia, pessoa.fc_minima, pessoa.fc_maxima, altura=150))
+                blocos.append(_svg_evolucao(serie_dia, pessoa.fc_minima, pessoa.fc_maxima, altura=160, desde=max(periodo["desde"], inicio_dia), ate=fim_dia))
         if sintomas or atividades:
             if sintomas:
                 linhas = "".join(
-                    f'<tr><td>{_e(_data_hora(s.momento.isoformat()))}</td><td>{_e(s.get_atividade_display())}</td><td>{_e(", ".join(s.sintomas))}</td><td>{_e(s.observacoes)}</td><td>Declarado pelo usuário</td></tr>'
+                    f'<tr><td>{_e(_data_hora(s.momento.isoformat()))}</td><td>{_e(s.get_atividade_display())}</td><td>{_e("Sem sintomas declarados" if list(s.sintomas or []) == ["sem_sintomas"] else ", ".join(NOME_SINTOMA.get(x, x) for x in (s.sintomas or [])) or "Não informado")}</td><td>{_e(s.observacoes)}</td><td>Declarado pelo usuário</td></tr>'
                     for s in sintomas
                 )
                 blocos.append("<h2>Sintomas e observações</h2>")
-                blocos.append('<table class="t"><tr><th>Quando</th><th>Atividade</th><th>Sintomas</th><th>Observações</th><th>Origem</th></tr>' + linhas + "</table>")
+                blocos.append('<table class="t"><thead><tr><th>Quando</th><th>Atividade</th><th>Sintomas</th><th>Observações</th><th>Origem</th></tr></thead><tbody>' + linhas + "</tbody></table>")
             if atividades:
                 linhas = "".join(
                     f'<tr><td>{_e(_data_hora(a.momento.isoformat()))}</td><td>{_e(a.get_atividade_display())}</td><td>{_e(a.observacoes)}</td></tr>'
                     for a in atividades
                 )
                 blocos.append("<h2>Atividades declaradas</h2>")
-                blocos.append('<table class="t"><tr><th>Quando</th><th>Atividade</th><th>Observações</th></tr>' + linhas + "</table>")
+                blocos.append('<table class="t"><thead><tr><th>Quando</th><th>Atividade</th><th>Observações</th></tr></thead><tbody>' + linhas + "</tbody></table>")
         else:
             blocos.append("<h2>Atividades e sintomas</h2><div class=\"nota\">Nenhuma atividade ou sintoma declarado no período.</div>")
-        if alertas:
+        historico_alertas = diag.get("alertas") or []
+        if historico_alertas:
             linhas = "".join(
-                f'<tr><td>{_e(_data_hora(a.criado_em.isoformat()))}</td><td>{_e(a.get_tipo_display())}</td><td>{_e(a.valor)}</td><td>{_e(_data_hora(a.medido_em.isoformat() if a.medido_em else None))}</td></tr>'
-                for a in alertas
+                "<tr>"
+                f'<td>{_e(_data_hora(a.get("medido_em")))}</td>'
+                f'<td>{_e(_data_hora(a.get("recebido_em")))}</td>'
+                f'<td>{_e(_data_hora(a.get("gerado_em")))}</td>'
+                f'<td>{_e(_data_hora(a.get("enviado_em")))}</td>'
+                f'<td>{_e(_data_hora(a.get("entregue_em")))}</td>'
+                f'<td>{_e(_data_hora(a.get("confirmado_em")))}</td>'
+                f'<td>{_e(a.get("valor"))}</td>'
+                f'<td>{_e(a.get("origem"))}</td>'
+                "</tr>"
+                for a in historico_alertas
             )
             blocos.append("<h2>Histórico dos alertas</h2>")
-            blocos.append('<table class="t"><tr><th>Alertado em</th><th>Tipo</th><th>Valor</th><th>Medido em</th></tr>' + linhas + "</table>")
+            blocos.append('<table class="t"><thead><tr><th>Medido</th><th>Recebido</th><th>Alerta</th><th>Envio</th><th>Entrega</th><th>Confirmação</th><th>Valor</th><th>Origem</th></tr></thead><tbody>' + linhas + "</tbody></table>")
+            blocos.append(f'<div class="nota">{_e(diag.get("alertas_nota") or "")}</div>')
         else:
             blocos.append("<h2>Histórico dos alertas</h2><div class=\"nota\">Nenhum alerta de frequência no período.</div>")
         blocos.append("<h2>Qualidade e origem das medições</h2>")
@@ -343,7 +424,7 @@ def html_relatorio_fc(loja, pessoa, periodo, tipo="completo", incluir_exames=Fal
                 f'<tr><td>{_e(_data_hora(l["desde"]))}</td><td>{_e(_data_hora(l["ate"]))}</td><td>{_n(l["minutos"])} min</td></tr>'
                 for l in visao["lacunas"]
             )
-            blocos.append('<table class="t"><tr><th>Início da lacuna</th><th>Fim</th><th>Duração</th></tr>' + linhas + "</table>")
+            blocos.append('<table class="t"><thead><tr><th>Início da lacuna</th><th>Fim</th><th>Duração</th></tr></thead><tbody>' + linhas + "</tbody></table>")
         else:
             blocos.append('<div class="nota">Nenhuma lacuna de 10 minutos ou mais no período.</div>')
         if incluir_exames:
@@ -353,7 +434,7 @@ def html_relatorio_fc(loja, pessoa, periodo, tipo="completo", incluir_exames=Fal
                     for e in exames
                 )
                 blocos.append("<h2>Exames anexados</h2>")
-                blocos.append('<table class="t"><tr><th>Tipo</th><th>Título</th><th>Data</th><th>Arquivo</th></tr>' + linhas + "</table>")
+                blocos.append('<table class="t"><thead><tr><th>Tipo</th><th>Título</th><th>Data</th><th>Arquivo</th></tr></thead><tbody>' + linhas + "</tbody></table>")
             else:
                 blocos.append("<h2>Exames anexados</h2><div class=\"nota\">Nenhum exame anexado.</div>")
         blocos.append("<h2>Limitações do dispositivo</h2>")
@@ -385,9 +466,9 @@ def html_relatorio_fc(loja, pessoa, periodo, tipo="completo", incluir_exames=Fal
             )
         blocos.append("<h2>Histórico detalhado das medições</h2>")
         blocos.append(
-            '<table class="t"><tr><th>Medição</th><th>Média</th><th>Mín / máx</th><th>Situação</th><th>Origem</th><th>Dispositivo</th><th>Qualidade</th><th>Recebida</th><th>Atraso (min)</th></tr>'
+            '<table class="t"><thead><tr><th>Medição</th><th>Média</th><th>Mín / máx</th><th>Situação</th><th>Origem</th><th>Dispositivo</th><th>Qualidade</th><th>Recebida</th><th>Atraso (min)</th></tr></thead><tbody>'
             + "".join(linhas)
-            + "</table>"
+            + "</tbody></table>"
         )
 
     blocos.append(f'<div class="nota">{_e(AVISO_PORTADOR)}</div>')

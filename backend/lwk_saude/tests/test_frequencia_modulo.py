@@ -10,10 +10,13 @@ from lwk_saude.frequencia_service import (
     AVISO_MEDICO,
     CRITERIOS_EPISODIO,
     agrupar_episodios,
+    cobertura_detalhada,
     filtrar_uso_medico,
     resolver_periodo,
     serie_agrupada,
     serie_canonica,
+    texto_duracao,
+    texto_sintomas_episodio,
     _lado_minuto,
 )
 
@@ -71,7 +74,7 @@ class EpisodioFrequenciaTests(SimpleTestCase):
         ]
         episodios = agrupar_episodios(medicoes, self.pessoa)
         self.assertEqual(episodios[0]["tipo"], "sustentada")
-        self.assertEqual(episodios[0]["situacao"], "recuperado")
+        self.assertEqual(episodios[0]["situacao"], "interrompido_sem_dados")
         medicoes_sem_volta = [
             _m(self.base, 0, 140, 1),
             _m(self.base, 60, 142, 2),
@@ -125,6 +128,21 @@ class EpisodioFrequenciaTests(SimpleTestCase):
         self.assertEqual(len(medicoes), 2)
         self.assertEqual([m.id for m in filtradas], [2])
 
+    def test_duracao_isolada_e_sintoma_nao_informado(self):
+        self.assertEqual(texto_duracao(0, "isolada"), "Medição isolada — duração desconhecida")
+        self.assertEqual(texto_sintomas_episodio([]), "Não informado")
+        self.assertEqual(texto_sintomas_episodio([{"sintomas": ["sem_sintomas"], "sintomas_nomes": ["Sem sintomas"]}]), "Sem sintomas declarados")
+
+    def test_cobertura_separa_minutos_sem_medicao_e_lacunas(self):
+        desde = self.base
+        ate = self.base + timedelta(minutes=100)
+        lacunas = [{"minutos": 12.0}, {"minutos": 20.0}]
+        info = cobertura_detalhada(desde, ate, 70, lacunas)
+        self.assertEqual(info["minutos_sem_medicao"], 30)
+        self.assertEqual(info["lacunas_minutos"], 32.0)
+        self.assertEqual(info["maior_lacuna_min"], 20.0)
+        self.assertIn("fora do pulso", info["nota"])
+
 
 class RelatorioMedicoHtmlTests(SimpleTestCase):
     def test_aviso_nao_e_diagnostico(self):
@@ -148,3 +166,6 @@ class RelatorioMedicoHtmlTests(SimpleTestCase):
         self.assertIn("<svg", svg)
         self.assertIn("Períodos sem medição não são ligados", svg)
         self.assertEqual(svg.count("<polyline"), 0)
+        self.assertIn("O eixo horizontal respeita a duração real", svg)
+        self.assertIn("40", svg)
+        self.assertIn("125", svg)

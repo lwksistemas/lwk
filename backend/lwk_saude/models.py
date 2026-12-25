@@ -173,6 +173,8 @@ class Dispositivo(LojaIsolationMixin, models.Model):
     localizacao_permitida = models.BooleanField(null=True, blank=True)
     # Configuração de localização que o relógio confirmou ter aplicado: {versao, modo, intervalo_s, areas, em}.
     config_local_aplicada = models.JSONField(null=True, blank=True)
+    # Último diagnóstico enviado pelo app do relógio: fila, última FC no aparelho, permissões e leituras descartadas.
+    diagnostico_fc = models.JSONField(null=True, blank=True)
     # Um aviso por descarga: volta a valer quando a bateria sobe ou começa a carregar.
     alerta_bateria_celular_enviado = models.BooleanField(default=False)
     alerta_bateria_relogio_enviado = models.BooleanField(default=False)
@@ -639,6 +641,7 @@ class RelatorioEnvio(LojaIsolationMixin, models.Model):
 
 
 ATIVIDADES_FC = (
+    ("nao_informada", "Não informada"),
     ("repouso", "Em repouso"),
     ("sentado", "Sentado"),
     ("deitado", "Deitado"),
@@ -690,7 +693,10 @@ class SintomaFrequencia(LojaIsolationMixin, models.Model):
     episodio_chave = models.CharField(max_length=40, blank=True, default="")
     origem = models.CharField(max_length=20, default="declarado")
     usuario = models.CharField(max_length=150, blank=True, default="")
+    duracao_minutos = models.PositiveSmallIntegerField(null=True, blank=True)
+    historico = models.JSONField(default=list, blank=True)
     criado_em = models.DateTimeField(auto_now_add=True)
+    atualizado_em = models.DateTimeField(auto_now=True)
 
     objects = LojaIsolationManager()
 
@@ -775,6 +781,8 @@ class PeriodoExcluidoRelatorio(LojaIsolationMixin, models.Model):
     observacoes = models.TextField(blank=True, default="")
     usuario = models.CharField(max_length=150, blank=True, default="")
     criado_em = models.DateTimeField(auto_now_add=True)
+    desfeito_em = models.DateTimeField(null=True, blank=True)
+    desfeito_por = models.CharField(max_length=150, blank=True, default="")
 
     objects = LojaIsolationManager()
 

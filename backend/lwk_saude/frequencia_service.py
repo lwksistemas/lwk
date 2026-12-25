@@ -20,7 +20,9 @@ from .models import (
     AlertaEnviado,
     AtividadeDeclarada,
     ComparacaoFrequencia,
+    ConfirmacaoAcao,
     Dispositivo,
+    EnvioNotificacao,
     ExameCardiaco,
     Medicao,
     PeriodoExcluidoRelatorio,
@@ -68,7 +70,7 @@ CRITERIOS_EPISODIO = [
     "Isolada: um minuto, ou duração estimada menor que 60 segundos entre o primeiro e o último minuto alterado.",
     "Sustentada: pelo menos 2 minutos e duração estimada de 60 segundos ou mais, pelos horários reais.",
     "Duração estimada: horário da última medição alterada menos o horário da primeira. Não confirma alteração contínua entre as amostras.",
-    "Recuperação só quando existir medição posterior com média e extremos dentro dos limites.",
+    "Retorno aos limites só quando a próxima medição, em até 3 minutos, tiver média e extremos dentro da faixa.",
     "Lacuna maior que 3 minutos encerra o episódio como interrompido por falta de dados. Ausência de medição não é recuperação.",
     "Estes critérios agrupam medições. Não diagnosticam arritmia, taquicardia, fibrilação atrial nem outra doença cardíaca.",
 ]
@@ -77,6 +79,15 @@ NOTA_PERCENTUAL_FORA = (
     "Não é o percentual do tempo total do período em alteração."
 )
 NOTA_DURACAO = "A duração é estimada pelos horários da primeira e da última medição alterada. Não confirma alteração contínua."
+NOTA_LACUNA = (
+    "Lacuna relevante: intervalo de 10 minutos ou mais sem medição de frequência cardíaca. "
+    "Minutos sem medição incluem também intervalos menores que 10 minutos. "
+    "Tempo sem medição não significa, por si só, que o relógio estava fora do pulso."
+)
+NOTA_INTERVALO_ORIGINAL = (
+    "O intervalo entre registros originais descreve o ritmo de gravação. "
+    "Intervalo mediano de 1 segundo não significa monitoramento contínuo a cada segundo."
+)
 
 
 def _aware(valor):
@@ -197,12 +208,19 @@ def _percentil(valores, p):
     return ordenados[baixo] + (ordenados[alto] - ordenados[baixo]) * (k - baixo)
 
 
+def periodos_excluidos_ativos(pessoa):
+    if not getattr(pessoa, "id", None):
+        return []
+    qs = PeriodoExcluidoRelatorio.objects.filter(pessoa=pessoa)
+    if hasattr(PeriodoExcluidoRelatorio, "desfeito_em"):
+        qs = qs.filter(desfeito_em__isnull=True)
+    return list(qs)
+
+
 def filtrar_uso_medico(pessoa, medicoes):
     """Remove dos relatórios o que está fora do uso exclusivo ou em janela não identificada. Não apaga medições."""
     desde = getattr(pessoa, "uso_exclusivo_desde", None)
-    excluidos = []
-    if getattr(pessoa, "id", None):
-        excluidos = list(PeriodoExcluidoRelatorio.objects.filter(pessoa=pessoa))
+    excluidos = periodos_excluidos_ativos(pessoa)
     saida = []
     for m in medicoes:
         if desde and m.momento < desde:
@@ -211,6 +229,40 @@ def filtrar_uso_medico(pessoa, medicoes):
             continue
         saida.append(m)
     return saida
+
+
+def texto_duracao(segundos, tipo=None):
+    if segundos is None:
+        return "—"
+    if segundos <= 0:
+        return "Medição isolada — duração desconhecida"
+    if segundos < 60:
+        return f"{int(segundos)} s"
+    minutos = segundos / 60.0
+    if minutos < 120:
+        texto = f"{minutos:.1f}".replace(".", ",").rstrip("0").rstrip(",")
+        return f"{texto} min"
+    horas = minutos / 60.0
+    texto = f"{horas:.1f}".replace(".", ",").rstrip("0").rstrip(",")
+    return f"{texto} h"
+
+
+def texto_sintomas_episodio(sintomas):
+    if not sintomas:
+        return "Não informado"
+    chaves = []
+    for item in sintomas:
+        chaves.extend(item.get("sintomas") or [])
+    if chaves and all(c == "sem_sintomas" for c in chaves):
+        return "Sem sintomas declarados"
+    nomes = []
+    for item in sintomas:
+        nomes.extend(item.get("sintomas_nomes") or [])
+    return "; ".join(nomes) if nomes else "Não informado"
+
+
+def _minutos_entre(a, b):
+    return round((b - a).total_seconds() / 60.0, 1)
 
 
 def _qualidade(medicao) -> str:
@@ -380,11 +432,11 @@ def agrupar_episodios(medicoes, pessoa) -> list[dict]:
         recuperacao = None
         if depois is None:
             situacao = "sem_medicao_depois"
+        elif depois.momento - fim > INTERVALO_EPISODIO:
+            situacao = "interrompido_sem_dados"
         elif _lado_minuto(pessoa, depois) is None:
             recuperacao = depois
             situacao = "recuperado"
-        elif depois.momento - fim > INTERVALO_EPISODIO:
-            situacao = "interrompido_sem_dados"
         else:
             situacao = "mudou_de_lado"
         tipo = "isolada" if len(grupo) == 1 or duracao < DURACAO_SUSTENTADA else "sustentada"
@@ -402,8 +454,16 @@ def agrupar_episodios(medicoes, pessoa) -> list[dict]:
             "maximo": max(maxs),
             "quantidade": len(grupo),
             "duracao_s": int(duracao.total_seconds()),
+            "duracao_texto": texto_duracao(int(duracao.total_seconds()), tipo),
             "duracao_nota": NOTA_DURACAO,
+            "tipo_nome": "Alteração sustentada" if tipo == "sustentada" else "Episódio isolado",
             "situacao": situacao,
+            "situacao_nome": {
+                "recuperado": "Retorno aos limites",
+                "interrompido_sem_dados": "Interrompido por falta de dados",
+                "sem_medicao_depois": "Sem medição posterior",
+                "mudou_de_lado": "Mudou de lado",
+            }.get(situacao, situacao),
             "ids": [x.id for x in grupo],
             "fontes": sorted({x.fonte for x in grupo}),
         })
@@ -464,12 +524,16 @@ def _sintoma_dict(s: SintomaFrequencia) -> dict:
         "sintomas": s.sintomas,
         "sintomas_nomes": [NOME_SINTOMA.get(x, x) for x in (s.sintomas or [])],
         "observacoes": s.observacoes,
+        "duracao_minutos": s.duracao_minutos,
         "medicao_id": s.medicao_id,
         "alerta_id": s.alerta_id,
         "episodio_chave": s.episodio_chave,
         "origem": "declarado",
         "origem_nome": "Declarado pelo usuário",
         "usuario": s.usuario,
+        "criado_em": s.criado_em.isoformat() if s.criado_em else None,
+        "atualizado_em": s.atualizado_em.isoformat() if getattr(s, "atualizado_em", None) else None,
+        "historico": s.historico or [],
     }
 
 
@@ -493,6 +557,24 @@ def _cobertura(desde, ate, minutos_com_medicao):
     return minutos_periodo, round(100.0 * minutos_com_medicao / minutos_periodo, 1)
 
 
+def cobertura_detalhada(desde, ate, minutos_com_medicao, lacunas):
+    minutos_periodo, cobertura = _cobertura(desde, ate, minutos_com_medicao)
+    minutos_sem = max(0, minutos_periodo - minutos_com_medicao)
+    maior = max((l["minutos"] for l in lacunas), default=0)
+    return {
+        "referencia_em": ate.isoformat(),
+        "minutos_periodo": minutos_periodo,
+        "minutos_com_medicao": minutos_com_medicao,
+        "minutos_sem_medicao": minutos_sem,
+        "cobertura_percentual": cobertura,
+        "lacunas_quantidade": len(lacunas),
+        "lacunas_minutos": round(sum(l["minutos"] for l in lacunas), 1),
+        "maior_lacuna_min": maior,
+        "criterio_lacuna": "Intervalo de 10 minutos ou mais sem medição de frequência cardíaca.",
+        "nota": NOTA_LACUNA,
+    }
+
+
 def visao_geral(pessoa: PessoaMonitorada, periodo: dict, agrupamento=5, uso_medico=False) -> dict:
     desde, ate = periodo["desde"], periodo["ate"]
     brutas = medicoes_periodo(pessoa, desde, ate, uso_medico=uso_medico)
@@ -508,6 +590,7 @@ def visao_geral(pessoa: PessoaMonitorada, periodo: dict, agrupamento=5, uso_medi
     minutos = {(timezone.localtime(m.momento).replace(second=0, microsecond=0)) for m in medicoes}
     minutos_periodo, cobertura = _cobertura(desde, ate, len(minutos))
     lacunas = _lacunas(medicoes, desde, ate)
+    cobertura_info = cobertura_detalhada(desde, ate, len(minutos), lacunas)
     ultima = Medicao.objects.filter(pessoa=pessoa, tipo="frequencia_cardiaca", valor__gt=0).order_by("-momento").first()
     ultima_no_periodo = medicoes[-1] if medicoes else None
     agora = timezone.now()
@@ -550,6 +633,7 @@ def visao_geral(pessoa: PessoaMonitorada, periodo: dict, agrupamento=5, uso_medi
             "medicoes_validas": len(brutas),
             "minutos_com_medicao": len(minutos),
             "minutos_periodo": minutos_periodo,
+            "minutos_sem_medicao": cobertura_info["minutos_sem_medicao"],
             "acima_limite": len(acima),
             "abaixo_limite": len(abaixo),
             "fora_limite": len(fora),
@@ -557,7 +641,11 @@ def visao_geral(pessoa: PessoaMonitorada, periodo: dict, agrupamento=5, uso_medi
             "percentual_fora_nota": NOTA_PERCENTUAL_FORA,
             "cobertura_percentual": cobertura,
             "lacunas_quantidade": len(lacunas),
-            "lacunas_minutos": round(sum(l["minutos"] for l in lacunas), 1),
+            "lacunas_minutos": cobertura_info["lacunas_minutos"],
+            "maior_lacuna_min": cobertura_info["maior_lacuna_min"],
+            "criterio_lacuna": cobertura_info["criterio_lacuna"],
+            "cobertura_nota": cobertura_info["nota"],
+            "referencia_em": cobertura_info["referencia_em"],
             "episodios": len(episodios),
             "episodios_sustentados": sum(1 for e in episodios if e["tipo"] == "sustentada"),
             "episodios_isolados": sum(1 for e in episodios if e["tipo"] == "isolada"),
@@ -577,6 +665,7 @@ def visao_geral(pessoa: PessoaMonitorada, periodo: dict, agrupamento=5, uso_medi
         },
         "serie": serie_agrupada(medicoes, int(agrupamento or 5), desde, ate),
         "lacunas": lacunas,
+        "cobertura": cobertura_info,
         "origens": [{"nome": k, "registros": v} for k, v in origens.most_common()],
         "origens_serie": [{"nome": k, "registros": v} for k, v in origens_canonicas.most_common()],
         "serie_nota": "A série usa um valor representativo por minuto e preserva a mínima e a máxima reais. Se o app do relógio mediu naquele minuto, vale essa amostra; senão, vale a mediana do Samsung Health. O histórico gravado não é alterado.",
@@ -638,50 +727,177 @@ def episodios_detalhados(pessoa, periodo, uso_medico=False) -> list[dict]:
             "atividade_declarada_chave": decl.atividade if decl else None,
             "repouso_declarado": bool(decl and decl.atividade in ATIVIDADES_REPOUSO),
             "sintomas": [_sintoma_dict(s) for s in janela_sintomas],
+            "sintomas_texto": texto_sintomas_episodio([_sintoma_dict(s) for s in janela_sintomas]),
             "alertas": [{"id": a.id, "tipo": a.tipo, "valor": a.valor, "em": a.criado_em.isoformat()} for a in janela_alertas],
             "qualidade": QUALIDADE_AUSENTE,
         })
     return saida
 
 
+def _intervalos_s(momentos):
+    intervalos = [(b - a).total_seconds() for a, b in zip(momentos, momentos[1:])]
+    return {
+        "medio_s": round(mean(intervalos), 1) if intervalos else None,
+        "mediano_s": round(median(intervalos), 1) if intervalos else None,
+        "maximo_s": round(max(intervalos), 1) if intervalos else None,
+    }
+
+
 def _stats_origem(medicoes, desde, ate) -> dict:
-    intervalos = [(b.momento - a.momento).total_seconds() for a, b in zip(medicoes, medicoes[1:])]
+    originais = _intervalos_s([m.momento for m in medicoes])
     atrasos = [a for a in (_atraso_min(m) for m in medicoes) if a is not None]
     canon = serie_canonica(medicoes)
-    minutos_periodo, cobertura = _cobertura(desde, ate, len(canon))
+    minutos = _intervalos_s([m.momento for m in canon])
+    lacunas = _lacunas(canon, desde, ate)
+    cobertura_info = cobertura_detalhada(desde, ate, len(canon), lacunas)
     qualidade = QUALIDADE_AUSENTE if not any((m.detalhe or "").strip() for m in medicoes) else "Há detalhe informado em parte das medições."
     return {
         "quantidade": len(medicoes),
         "minutos_com_medicao": len(canon),
-        "intervalo_medio_s": round(mean(intervalos), 1) if intervalos else None,
-        "intervalo_mediano_s": round(median(intervalos), 1) if intervalos else None,
-        "intervalo_maximo_s": round(max(intervalos), 1) if intervalos else None,
+        "intervalo_medio_s": originais["medio_s"],
+        "intervalo_mediano_s": originais["mediano_s"],
+        "intervalo_maximo_s": originais["maximo_s"],
+        "intervalo_original": originais,
+        "intervalo_minutos": minutos,
         "atraso_medio_min": round(mean(atrasos), 1) if atrasos else None,
         "atraso_mediano_min": round(median(atrasos), 1) if atrasos else None,
         "atraso_p95_min": round(_percentil(atrasos, 0.95), 1) if atrasos else None,
         "atraso_maximo_min": round(max(atrasos), 1) if atrasos else None,
-        "cobertura_percentual": cobertura,
-        "minutos_periodo": minutos_periodo,
+        "cobertura_percentual": cobertura_info["cobertura_percentual"],
+        "minutos_periodo": cobertura_info["minutos_periodo"],
+        "minutos_sem_medicao": cobertura_info["minutos_sem_medicao"],
         "qualidade": qualidade,
         "ultima_medicao": medicoes[-1].momento.isoformat() if medicoes else None,
-        "lacunas": _lacunas(canon, desde, ate),
+        "lacunas": lacunas,
+        "nota_intervalo": NOTA_INTERVALO_ORIGINAL,
+    }
+
+
+def _iso(valor):
+    return valor.isoformat() if valor else None
+
+
+def _atraso_etapa(inicio, fim):
+    if not inicio or not fim:
+        return None
+    return round((fim - inicio).total_seconds() / 60.0, 1)
+
+
+def historico_alertas_fc(pessoa, desde, ate) -> list[dict]:
+    alertas = list(
+        AlertaEnviado.objects.filter(pessoa=pessoa, tipo__in=("fc_alta", "fc_baixa"), criado_em__gte=desde, criado_em__lte=ate).order_by("criado_em")
+    )
+    saida = []
+    for alerta in alertas:
+        envios = list(EnvioNotificacao.objects.filter(alerta=alerta).order_by("id"))
+        enviado = next((e.enviado_em for e in envios if e.enviado_em), None)
+        entregue = next((e.entregue_em for e in envios if e.entregue_em), None)
+        confirmado = (
+            ConfirmacaoAcao.objects.filter(link__alerta=alerta).order_by("em").values_list("em", flat=True).first()
+        )
+        contexto = alerta.contexto or {}
+        origem = contexto.get("origem") or contexto.get("fonte") or contexto.get("aparelho") or contexto.get("dispositivo") or ""
+        if not origem and alerta.medido_em:
+            med = Medicao.objects.filter(pessoa=pessoa, tipo="frequencia_cardiaca", momento=alerta.medido_em).first()
+            origem = (med.origem or med.fonte) if med else ""
+        origem = origem or "não informada"
+        saida.append({
+            "id": alerta.id,
+            "tipo": alerta.tipo,
+            "valor": alerta.valor,
+            "origem": origem,
+            "medido_em": _iso(alerta.medido_em),
+            "recebido_em": _iso(alerta.recebido_em),
+            "gerado_em": _iso(alerta.criado_em),
+            "enviado_em": _iso(enviado),
+            "entregue_em": _iso(entregue),
+            "confirmado_em": _iso(confirmado),
+            "atraso_medicao_recebimento_min": _atraso_etapa(alerta.medido_em, alerta.recebido_em),
+            "atraso_recebimento_alerta_min": _atraso_etapa(alerta.recebido_em, alerta.criado_em),
+            "atraso_alerta_envio_min": _atraso_etapa(alerta.criado_em, enviado),
+            "atraso_envio_entrega_min": _atraso_etapa(enviado, entregue),
+            "atraso_entrega_confirmacao_min": _atraso_etapa(entregue, confirmado),
+        })
+    return saida
+
+
+def _relogio_diagnostico(pessoa) -> dict:
+    from .estado_relogio import _no_pulso, estado_relogio
+    from .resumo_service import _ultima_fc_do_app
+
+    relogio = Dispositivo.objects.filter(pessoa=pessoa, tipo="relogio", revogado_em__isnull=True).order_by("-ultimo_contato_em").first()
+    ultima_fc = _ultima_fc_do_app(pessoa)
+    ultima_fc_recebida = (
+        Medicao.objects.filter(pessoa=pessoa, tipo="frequencia_cardiaca", fonte="relogio", importacao=False, recebido_em__isnull=False)
+        .order_by("-recebido_em")
+        .first()
+    )
+    ultima_qualquer = (
+        Medicao.objects.filter(pessoa=pessoa, fonte="relogio").order_by("-momento").first()
+        if relogio
+        else None
+    )
+    diag = (getattr(relogio, "diagnostico_fc", None) or {}) if relogio else {}
+    pulso = _no_pulso(relogio.id) if relogio else None
+    return {
+        "estado": estado_relogio(pessoa),
+        "ultimo_contato_em": _iso(relogio.ultimo_contato_em) if relogio else None,
+        "ultima_fc_medida_em": _iso(ultima_fc),
+        "ultima_fc_recebida_em": _iso(ultima_fc_recebida.recebido_em) if ultima_fc_recebida else None,
+        "ultima_fc_recebida_momento": _iso(ultima_fc_recebida.momento) if ultima_fc_recebida else None,
+        "ultima_medicao_qualquer_em": _iso(ultima_qualquer.momento) if ultima_qualquer else None,
+        "ultima_medicao_qualquer_tipo": ultima_qualquer.tipo if ultima_qualquer else None,
+        "fila_pendente": diag.get("fila_pendente"),
+        "ultima_fc_no_aparelho_em": diag.get("ultima_fc_em"),
+        "leituras_fc_recebidas": diag.get("hr_recebidos"),
+        "leituras_fc_descartadas": diag.get("hr_descartados_zero"),
+        "permissao_fc": diag.get("permissao_fc"),
+        "permissao_fundo": diag.get("permissao_fundo"),
+        "qualidade_oficial": diag.get("qualidade_oficial") or "",
+        "pulso": None if not pulso else {
+            "no_pulso": pulso.get("valor"),
+            "em": _iso(pulso.get("em")),
+            "desde": _iso(pulso.get("desde")),
+        },
+        "tempo_no_pulso": None,
+        "tempo_no_pulso_nota": "O tempo contínuo de uso no pulso ainda não é gravado. O último relato do sensor de uso aparece acima, quando existir. Tempo sem medição não é tratado como fora do pulso.",
+        "nota_comunicacao": "Comunicação do relógio não comprova recebimento de frequência cardíaca. Totais de passos, distância ou calorias podem atualizar a última medição sem nova frequência.",
     }
 
 
 def diagnostico_tecnico(pessoa, periodo) -> dict:
-    from .estado_relogio import estado_relogio
-
     desde, ate = periodo["desde"], periodo["ate"]
     medicoes = medicoes_periodo(pessoa, desde, ate)
     relogio = [m for m in medicoes if m.fonte == "relogio"]
     samsung = [m for m in medicoes if m.fonte != "relogio"]
-    intervalos = [(b.momento - a.momento).total_seconds() for a, b in zip(medicoes, medicoes[1:])]
-    atrasos = [a for a in (_atraso_min(m) for m in medicoes) if a is not None]
-    dispositivos = list(Dispositivo.objects.filter(pessoa=pessoa, revogado_em__isnull=True))
-    estado = estado_relogio(pessoa)
-    suspeitas = Medicao.objects.filter(pessoa=pessoa, tipo="frequencia_cardiaca", momento__gte=desde, momento__lte=ate).filter(valor__lte=0).count()
+    originais = _intervalos_s([m.momento for m in medicoes])
     canon = serie_canonica(medicoes)
-    minutos_periodo, cobertura = _cobertura(desde, ate, len(canon))
+    minutos = _intervalos_s([m.momento for m in canon])
+    atrasos = [a for a in (_atraso_min(m) for m in medicoes) if a is not None]
+    atrasos_relogio = [a for a in (_atraso_min(m) for m in relogio) if a is not None]
+    dispositivos = list(Dispositivo.objects.filter(pessoa=pessoa, revogado_em__isnull=True))
+    monitoramento = _relogio_diagnostico(pessoa)
+    suspeitas = Medicao.objects.filter(pessoa=pessoa, tipo="frequencia_cardiaca", momento__gte=desde, momento__lte=ate).filter(valor__lte=0).count()
+    lacunas = _lacunas(canon, desde, ate)
+    cobertura_info = cobertura_detalhada(desde, ate, len(canon), lacunas)
+    etapas_atraso = {"sensor_app": [], "app_envio": [], "envio_servidor": []}
+    for m in relogio:
+        if m.lido_em and m.momento:
+            etapas_atraso["sensor_app"].append((m.lido_em - m.momento).total_seconds() / 60.0)
+        if m.lido_em and m.enviado_em:
+            etapas_atraso["app_envio"].append((m.enviado_em - m.lido_em).total_seconds() / 60.0)
+        if m.enviado_em and m.recebido_em:
+            etapas_atraso["envio_servidor"].append((m.recebido_em - m.enviado_em).total_seconds() / 60.0)
+
+    def _resumo_atraso(valores):
+        if not valores:
+            return None
+        return {
+            "medio_min": round(mean(valores), 1),
+            "mediano_min": round(median(valores), 1),
+            "maximo_min": round(max(valores), 1),
+        }
+
     return {
         "dispositivos": [{
             "tipo": d.tipo,
@@ -698,19 +914,39 @@ def diagnostico_tecnico(pessoa, periodo) -> dict:
         },
         "qualidade": QUALIDADE_AUSENTE if not any((m.detalhe or "").strip() for m in medicoes) else "Há detalhe informado em parte das medições.",
         "qualidade_nota": "bpm maior que zero só descarta leitura vazia. Não torna a medição automaticamente confiável.",
-        "estado_relogio": estado,
+        "estado_relogio": monitoramento["estado"],
+        "monitoramento": monitoramento,
         "ultima_fc": medicoes[-1].momento.isoformat() if medicoes else None,
-        "intervalo_medio_s": round(mean(intervalos), 1) if intervalos else None,
-        "intervalo_mediano_s": round(median(intervalos), 1) if intervalos else None,
-        "intervalo_maximo_s": round(max(intervalos), 1) if intervalos else None,
-        "cobertura_percentual": cobertura,
-        "minutos_periodo": minutos_periodo,
-        "lacunas": _lacunas(canon, desde, ate),
+        "intervalo_medio_s": originais["medio_s"],
+        "intervalo_mediano_s": originais["mediano_s"],
+        "intervalo_maximo_s": originais["maximo_s"],
+        "intervalo_original": originais,
+        "intervalo_minutos": minutos,
+        "nota_intervalo": NOTA_INTERVALO_ORIGINAL,
+        "cobertura_percentual": cobertura_info["cobertura_percentual"],
+        "minutos_periodo": cobertura_info["minutos_periodo"],
+        "minutos_com_medicao": cobertura_info["minutos_com_medicao"],
+        "minutos_sem_medicao": cobertura_info["minutos_sem_medicao"],
+        "cobertura": cobertura_info,
+        "lacunas": lacunas,
         "medicoes_invalidas": suspeitas,
         "atraso_medio_min": round(mean(atrasos), 1) if atrasos else None,
         "atraso_mediano_min": round(median(atrasos), 1) if atrasos else None,
         "atraso_p95_min": round(_percentil(atrasos, 0.95), 1) if atrasos else None,
         "atraso_maximo_min": round(max(atrasos), 1) if atrasos else None,
+        "atraso_relogio_etapas": {
+            "sensor_ate_app": _resumo_atraso(etapas_atraso["sensor_app"]),
+            "app_ate_envio": _resumo_atraso(etapas_atraso["app_envio"]),
+            "envio_ate_servidor": _resumo_atraso(etapas_atraso["envio_servidor"]),
+            "total": _resumo_atraso(atrasos_relogio),
+            "nota": "O atraso médio das medições diretas soma a espera do Health Services até o aplicativo e a espera do aplicativo até o envio. A rede até o servidor costuma levar segundos.",
+        },
+        "alertas": historico_alertas_fc(pessoa, desde, ate),
+        "alertas_nota": (
+            "Episódios e alertas usam regras diferentes. O episódio agrupa minutos da série canônica, inclusive pico curto no minuto. "
+            "O alerta dispara pelo valor gravado, no máximo um por tipo a cada 30 minutos, e só para medições recebidas na última hora. "
+            "Por isso pode haver mais episódios do que alertas, sem alterar os limites nem as regras."
+        ),
         "comparacoes": [{
             "id": c.id,
             "momento": c.momento.isoformat(),
@@ -722,8 +958,12 @@ def diagnostico_tecnico(pessoa, periodo) -> dict:
             "observacoes": c.observacoes,
         } for c in ComparacaoFrequencia.objects.filter(pessoa=pessoa, momento__gte=desde, momento__lte=ate)],
         "aviso_comparacao": "O registro comparativo organiza medições manuais e de aparelhos médicos. Não é validação clínica formal e não gera percentual de confiança clínica.",
-        "sensor_sdk": "A qualidade oficial (HEART_RATE_STATUS / HeartRateAccuracy) ainda não é gravada pelo aplicativo atual.",
+        "sensor_sdk": (
+            "HEART_RATE_STATUS e HeartRateAccuracy existem no Health Services, mas o aplicativo 0.4.8 ainda não grava esses campos. "
+            "A disponibilidade no Galaxy Watch precisa ser confirmada no aparelho. Não há classificação de confiança clínica."
+        ),
         "uso_relogio": uso_relogio_dict(pessoa),
+        "referencia_em": ate.isoformat(),
     }
 
 
@@ -738,6 +978,18 @@ def registrar_sintoma(pessoa, dados, usuario="") -> tuple[SintomaFrequencia | No
     sintomas = dados.get("sintomas") or []
     if not isinstance(sintomas, list) or not sintomas or any(s not in NOME_SINTOMA for s in sintomas):
         return None, "Informe ao menos um sintoma da lista."
+    if "sem_sintomas" in sintomas and len(sintomas) > 1:
+        return None, "Sem sintomas não pode ser marcado junto com outros sintomas."
+    duracao = dados.get("duracao_minutos")
+    if duracao in ("", None):
+        duracao = None
+    else:
+        try:
+            duracao = int(duracao)
+        except (TypeError, ValueError):
+            return None, "Duração aproximada inválida."
+        if duracao < 0 or duracao > 24 * 60:
+            return None, "Duração aproximada inválida."
     s = SintomaFrequencia(
         pessoa=pessoa,
         momento=momento,
@@ -745,8 +997,10 @@ def registrar_sintoma(pessoa, dados, usuario="") -> tuple[SintomaFrequencia | No
         sintomas=sintomas,
         observacoes=str(dados.get("observacoes") or "")[:2000],
         episodio_chave=str(dados.get("episodio_chave") or "")[:40],
+        duracao_minutos=duracao,
         origem="declarado",
         usuario=usuario[:150],
+        historico=[],
     )
     if dados.get("medicao_id"):
         s.medicao = Medicao.objects.filter(pessoa=pessoa, pk=dados.get("medicao_id"), tipo="frequencia_cardiaca").first()
@@ -754,6 +1008,60 @@ def registrar_sintoma(pessoa, dados, usuario="") -> tuple[SintomaFrequencia | No
         s.alerta = AlertaEnviado.objects.filter(pessoa=pessoa, pk=dados.get("alerta_id")).first()
     s.save()
     return s, None
+
+
+def atualizar_sintoma(sintoma, dados, usuario="") -> tuple[SintomaFrequencia | None, str | None]:
+    antes = _sintoma_dict(sintoma)
+    if "momento" in dados:
+        momento = parse_datetime(str(dados.get("momento") or ""))
+        if momento is None:
+            return None, "Informe a data e o horário."
+        sintoma.momento = _aware(momento)
+    if "atividade" in dados:
+        atividade = dados.get("atividade") or ""
+        if atividade not in NOME_ATIVIDADE:
+            return None, "Informe a atividade."
+        sintoma.atividade = atividade
+    if "sintomas" in dados:
+        sintomas = dados.get("sintomas") or []
+        if not isinstance(sintomas, list) or not sintomas or any(s not in NOME_SINTOMA for s in sintomas):
+            return None, "Informe ao menos um sintoma da lista."
+        if "sem_sintomas" in sintomas and len(sintomas) > 1:
+            return None, "Sem sintomas não pode ser marcado junto com outros sintomas."
+        sintoma.sintomas = sintomas
+    if "observacoes" in dados:
+        sintoma.observacoes = str(dados.get("observacoes") or "")[:2000]
+    if "episodio_chave" in dados:
+        sintoma.episodio_chave = str(dados.get("episodio_chave") or "")[:40]
+    if "duracao_minutos" in dados:
+        duracao = dados.get("duracao_minutos")
+        if duracao in ("", None):
+            sintoma.duracao_minutos = None
+        else:
+            try:
+                duracao = int(duracao)
+            except (TypeError, ValueError):
+                return None, "Duração aproximada inválida."
+            if duracao < 0 or duracao > 24 * 60:
+                return None, "Duração aproximada inválida."
+            sintoma.duracao_minutos = duracao
+    historico = list(sintoma.historico or [])
+    historico.append({
+        "em": timezone.now().isoformat(),
+        "usuario": usuario[:150],
+        "antes": {
+            "momento": antes["momento"],
+            "atividade": antes["atividade"],
+            "sintomas": antes["sintomas"],
+            "observacoes": antes["observacoes"],
+            "duracao_minutos": antes["duracao_minutos"],
+            "episodio_chave": antes["episodio_chave"],
+        },
+    })
+    sintoma.historico = historico[-20:]
+    sintoma.usuario = usuario[:150] or sintoma.usuario
+    sintoma.save()
+    return sintoma, None
 
 
 def registrar_comparacao(pessoa, dados, usuario="") -> tuple[ComparacaoFrequencia | None, str | None]:
@@ -818,13 +1126,47 @@ def uso_relogio_dict(pessoa) -> dict:
             "motivo": p.motivo,
             "motivo_nome": NOME_MOTIVO_EXCLUSAO.get(p.motivo, p.motivo),
             "observacoes": p.observacoes,
+            "usuario": p.usuario,
+            "criado_em": p.criado_em.isoformat() if p.criado_em else None,
+            "desfeito_em": p.desfeito_em.isoformat() if getattr(p, "desfeito_em", None) else None,
+            "desfeito_por": getattr(p, "desfeito_por", "") or "",
+            "ativo": getattr(p, "desfeito_em", None) is None,
         } for p in PeriodoExcluidoRelatorio.objects.filter(pessoa=pessoa)]
     desde = getattr(pessoa, "uso_exclusivo_desde", None)
     return {
         "uso_exclusivo_desde": desde.isoformat() if desde else None,
         "periodos_excluidos": periodos,
-        "nota": "Os períodos excluídos saem só dos relatórios médicos. As medições originais permanecem gravadas.",
+        "nota": "Visão geral e relatórios médicos usam os mesmos registros quando o uso exclusivo está aplicado. As medições originais permanecem gravadas.",
     }
+
+
+def desfazer_periodo_excluido(item, usuario=""):
+    if item.desfeito_em:
+        return item
+    item.desfeito_em = timezone.now()
+    item.desfeito_por = usuario[:150]
+    item.save(update_fields=["desfeito_em", "desfeito_por"])
+    return item
+
+
+def registrar_diagnostico_fc(dispositivo, dados):
+    if dispositivo is None or dispositivo.tipo != "relogio" or not isinstance(dados, dict):
+        return
+    limpo = {
+        "fila_pendente": dados.get("fila_pendente"),
+        "ultima_fc_em": dados.get("ultima_fc_em"),
+        "ultima_fc_bpm": dados.get("ultima_fc_bpm"),
+        "hr_recebidos": dados.get("hr_recebidos"),
+        "hr_descartados_zero": dados.get("hr_descartados_zero"),
+        "permissao_fc": dados.get("permissao_fc"),
+        "permissao_fundo": dados.get("permissao_fundo"),
+        "qualidade_oficial": str(dados.get("qualidade_oficial") or "")[:120],
+        "em": timezone.now().isoformat(),
+    }
+    if not hasattr(dispositivo, "diagnostico_fc"):
+        return
+    dispositivo.diagnostico_fc = limpo
+    dispositivo.save(update_fields=["diagnostico_fc"])
 
 
 def registrar_uso_exclusivo(pessoa, dados) -> tuple[PessoaMonitorada | None, str | None]:

@@ -15,6 +15,8 @@ from .frequencia_service import (
     episodios_detalhados,
     historico_item,
     medicoes_canonicas,
+    atualizar_sintoma,
+    desfazer_periodo_excluido,
     registrar_atividade_declarada,
     registrar_comparacao,
     registrar_periodo_excluido,
@@ -47,6 +49,13 @@ TIPOS_EXAME = {c for c, _ in TIPOS_EXAME_FC}
 TIPOS_PDF = {c for c, _ in TIPOS_RELATORIO_FC}
 
 
+def _uso_medico(request, padrao=False):
+    bruto = request.query_params.get("uso_medico")
+    if bruto is None or bruto == "":
+        return padrao
+    return bruto in ("1", "true", "sim")
+
+
 def _periodo_ou_erro(request):
     try:
         return resolver_periodo(request.query_params), None
@@ -66,7 +75,7 @@ class PessoaFrequenciaView(GetObjectMixin, _DonoView):
         if erro:
             return erro
         agrupamento = request.query_params.get("agrupamento") or 5
-        uso_medico = (request.query_params.get("uso_medico") or "") in ("1", "true", "sim")
+        uso_medico = _uso_medico(request, padrao=True)
         return Response(visao_geral(pessoa, periodo, agrupamento, uso_medico=uso_medico))
 
 
@@ -81,7 +90,7 @@ class PessoaFrequenciaHistoricoView(GetObjectMixin, _DonoView):
         periodo, erro = _periodo_ou_erro(request)
         if erro:
             return erro
-        uso_medico = (request.query_params.get("uso_medico") or "") in ("1", "true", "sim")
+        uso_medico = _uso_medico(request, padrao=True)
         itens = medicoes_canonicas(pessoa, periodo["desde"], periodo["ate"], uso_medico=uso_medico)
         fonte = (request.query_params.get("fonte") or "").strip()
         if fonte:
@@ -142,7 +151,7 @@ class PessoaFrequenciaEpisodiosView(GetObjectMixin, _DonoView):
         periodo, erro = _periodo_ou_erro(request)
         if erro:
             return erro
-        uso_medico = (request.query_params.get("uso_medico") or "") in ("1", "true", "sim")
+        uso_medico = _uso_medico(request, padrao=True)
         return Response({"criterios": visao_geral(pessoa, periodo, uso_medico=uso_medico)["criterios_episodio"], "episodios": episodios_detalhados(pessoa, periodo, uso_medico=uso_medico)})
 
     def post(self, request, pk):
@@ -186,6 +195,20 @@ class PessoaFrequenciaSintomasView(GetObjectMixin, _DonoView):
         if mensagem:
             return _erro(mensagem)
         return Response(_sintoma_dict(sintoma), status=status.HTTP_201_CREATED)
+
+
+class SintomaFrequenciaDetailView(GetObjectMixin, _DonoView):
+    model_class = SintomaFrequencia
+    not_found_message = "Sintoma não encontrado."
+
+    def patch(self, request, pk):
+        sintoma, erro = self.object_or_404(pk)
+        if erro:
+            return erro
+        item, mensagem = atualizar_sintoma(sintoma, request.data, _usuario(request))
+        if mensagem:
+            return _erro(mensagem)
+        return Response(_sintoma_dict(item))
 
 
 class PessoaFrequenciaExamesView(GetObjectMixin, _DonoView):
@@ -263,9 +286,18 @@ class ExameCardiacoArquivoView(GetObjectMixin, _DonoView):
         if hashlib.sha256(pdf).hexdigest() != exame.documento_sha256:
             return _erro("O arquivo guardado não confere com o original.", status.HTTP_409_CONFLICT)
         resposta = HttpResponse(pdf, content_type="application/pdf")
-        resposta["Content-Disposition"] = f'attachment; filename="{exame.nome_arquivo or "exame.pdf"}"'
+        inline = (request.query_params.get("inline") or "") in ("1", "true", "sim")
+        disposicao = "inline" if inline else "attachment"
+        resposta["Content-Disposition"] = f'{disposicao}; filename="{exame.nome_arquivo or "exame.pdf"}"'
         resposta["Cache-Control"] = "no-store"
         return resposta
+
+    def delete(self, request, pk):
+        exame, erro = self.object_or_404(pk)
+        if erro:
+            return erro
+        exame.delete()
+        return Response(status=status.HTTP_204_NO_CONTENT)
 
 
 class PessoaFrequenciaDiagnosticoView(GetObjectMixin, _DonoView):
@@ -302,7 +334,7 @@ class PessoaFrequenciaCsvView(GetObjectMixin, _DonoView):
         periodo, erro = _periodo_ou_erro(request)
         if erro:
             return erro
-        uso_medico = (request.query_params.get("uso_medico") or "") in ("1", "true", "sim")
+        uso_medico = _uso_medico(request, padrao=True)
         csv = csv_historico(pessoa, periodo, uso_medico=uso_medico)
         resposta = HttpResponse(csv, content_type="text/csv; charset=utf-8")
         resposta["Content-Disposition"] = 'attachment; filename="frequencia_cardiaca.csv"'
@@ -403,7 +435,7 @@ class PeriodoExcluidoFcView(GetObjectMixin, _DonoView):
         if erro:
             return erro
         pessoa = item.pessoa
-        item.delete()
+        desfazer_periodo_excluido(item, _usuario(request))
         return Response(uso_relogio_dict(pessoa))
 
 

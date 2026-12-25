@@ -60,6 +60,7 @@ from .frequencia_views import (
     PessoaFrequenciaView,
     PeriodoExcluidoFcView,
     RelatorioFrequenciaPdfView,
+    SintomaFrequenciaDetailView,
 )
 
 urlpatterns = [
@@ -92,6 +93,7 @@ urlpatterns = [
     path("pessoas/<int:pk>/frequencia-cardiaca/uso/", PessoaFrequenciaUsoView.as_view(), name="saude-pessoa-fc-uso"),
     path("periodos-excluidos-fc/<int:pk>/", PeriodoExcluidoFcView.as_view(), name="saude-periodo-excluido-fc"),
     path("exames-cardiacos/<int:pk>/arquivo/", ExameCardiacoArquivoView.as_view(), name="saude-exame-arquivo"),
+    path("sintomas-fc/<int:pk>/", SintomaFrequenciaDetailView.as_view(), name="saude-sintoma-fc"),
     path("relatorios-fc/<int:pk>/pdf/", RelatorioFrequenciaPdfView.as_view(), name="saude-relatorio-fc-pdf"),
     path("medicoes/<int:pk>/", MedicaoDetailView.as_view(), name="saude-medicao"),
     path("pessoas/<int:pk>/sincronizacao/", PessoaSincronizacaoView.as_view(), name="saude-pessoa-sincronizacao"),

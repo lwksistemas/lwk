@@ -437,16 +437,18 @@ export const SaudeAPI = {
     link.remove();
     setTimeout(() => URL.revokeObjectURL(url), 5000);
   },
-  frequencia: async (id: number, periodo: PeriodoFc, agrupamento = 5) =>
-    (await apiClient.get<VisaoFrequencia>(`${BASE}/pessoas/${id}/frequencia-cardiaca/`, { params: { ...paramsPeriodoFc(periodo), agrupamento } })).data,
-  frequenciaHistorico: async (id: number, periodo: PeriodoFc, extra: Record<string, string | number> = {}) =>
-    (await apiClient.get<Paginado<HistoricoFc>>(`${BASE}/pessoas/${id}/frequencia-cardiaca/historico/`, { params: { ...paramsPeriodoFc(periodo), ...extra } })).data,
-  frequenciaEpisodios: async (id: number, periodo: PeriodoFc) =>
-    (await apiClient.get<{ criterios: string[]; episodios: EpisodioFc[] }>(`${BASE}/pessoas/${id}/frequencia-cardiaca/episodios/`, { params: paramsPeriodoFc(periodo) })).data,
+  frequencia: async (id: number, periodo: PeriodoFc, agrupamento = 5, usoMedico = true) =>
+    (await apiClient.get<VisaoFrequencia>(`${BASE}/pessoas/${id}/frequencia-cardiaca/`, { params: { ...paramsPeriodoFc(periodo), agrupamento, uso_medico: usoMedico ? "1" : "0" } })).data,
+  frequenciaHistorico: async (id: number, periodo: PeriodoFc, extra: Record<string, string | number> = {}, usoMedico = true) =>
+    (await apiClient.get<Paginado<HistoricoFc>>(`${BASE}/pessoas/${id}/frequencia-cardiaca/historico/`, { params: { ...paramsPeriodoFc(periodo), uso_medico: usoMedico ? "1" : "0", ...extra } })).data,
+  frequenciaEpisodios: async (id: number, periodo: PeriodoFc, usoMedico = true) =>
+    (await apiClient.get<{ criterios: string[]; episodios: EpisodioFc[] }>(`${BASE}/pessoas/${id}/frequencia-cardiaca/episodios/`, { params: { ...paramsPeriodoFc(periodo), uso_medico: usoMedico ? "1" : "0" } })).data,
   frequenciaSintomas: async (id: number, periodo: PeriodoFc) =>
     (await apiClient.get<{ declarados: SintomaFc[]; automaticos: AtividadeAutomaticaFc[] }>(`${BASE}/pessoas/${id}/frequencia-cardiaca/sintomas/`, { params: paramsPeriodoFc(periodo) })).data,
   registrarSintomaFc: async (id: number, dados: DadosSintomaFc) =>
     (await apiClient.post<SintomaFc>(`${BASE}/pessoas/${id}/frequencia-cardiaca/sintomas/`, dados)).data,
+  corrigirSintomaFc: async (sintomaId: number, dados: Partial<DadosSintomaFc>) =>
+    (await apiClient.patch<SintomaFc>(`${BASE}/sintomas-fc/${sintomaId}/`, dados)).data,
   frequenciaExames: async (id: number) => (await apiClient.get<ExameFc[]>(`${BASE}/pessoas/${id}/frequencia-cardiaca/exames/`)).data,
   anexarExameFc: async (id: number, dados: FormData) =>
     (await apiClient.post<ExameFc>(`${BASE}/pessoas/${id}/frequencia-cardiaca/exames/`, dados)).data,
@@ -456,13 +458,13 @@ export const SaudeAPI = {
     (await apiClient.post<{ id: number }>(`${BASE}/pessoas/${id}/frequencia-cardiaca/diagnostico/`, dados)).data,
   frequenciaRelatorios: async (id: number) =>
     (await apiClient.get<RelatorioFcHistorico[]>(`${BASE}/pessoas/${id}/frequencia-cardiaca/relatorios/`)).data,
-  baixarCsvFc: async (id: number, periodo: PeriodoFc) => {
-    const resposta = await apiClient.get<Blob>(`${BASE}/pessoas/${id}/frequencia-cardiaca/csv/`, { params: paramsPeriodoFc(periodo), responseType: "blob" });
+  baixarCsvFc: async (id: number, periodo: PeriodoFc, usoMedico = true) => {
+    const resposta = await apiClient.get<Blob>(`${BASE}/pessoas/${id}/frequencia-cardiaca/csv/`, { params: { ...paramsPeriodoFc(periodo), uso_medico: usoMedico ? "1" : "0" }, responseType: "blob" });
     baixarBlob(resposta.data, "frequencia_cardiaca.csv");
   },
-  baixarPdfFc: async (id: number, periodo: PeriodoFc, tipo: string, exames = false) => {
+  baixarPdfFc: async (id: number, periodo: PeriodoFc, tipo: string, exames = false, usoMedico = true) => {
     const resposta = await apiClient.get<Blob>(`${BASE}/pessoas/${id}/frequencia-cardiaca/pdf/`, {
-      params: { ...paramsPeriodoFc(periodo), tipo, exames: exames ? "1" : "0" },
+      params: { ...paramsPeriodoFc(periodo), tipo, exames: exames ? "1" : "0", uso_medico: usoMedico ? "1" : "0" },
       responseType: "blob",
     });
     const disposicao = String(resposta.headers?.["content-disposition"] ?? "");
@@ -471,6 +473,15 @@ export const SaudeAPI = {
   baixarExameFc: async (exameId: number, nome: string) => {
     const resposta = await apiClient.get<Blob>(`${BASE}/exames-cardiacos/${exameId}/arquivo/`, { responseType: "blob" });
     baixarBlob(resposta.data, nome || "exame.pdf");
+  },
+  visualizarExameFc: async (exameId: number) => {
+    const resposta = await apiClient.get<Blob>(`${BASE}/exames-cardiacos/${exameId}/arquivo/`, { params: { inline: "1" }, responseType: "blob" });
+    const url = URL.createObjectURL(resposta.data);
+    window.open(url, "_blank", "noopener,noreferrer");
+    setTimeout(() => URL.revokeObjectURL(url), 30000);
+  },
+  excluirExameFc: async (exameId: number) => {
+    await apiClient.delete(`${BASE}/exames-cardiacos/${exameId}/arquivo/`);
   },
   baixarRelatorioFcGuardado: async (relatorioId: number, versao: number) => {
     const resposta = await apiClient.get<Blob>(`${BASE}/relatorios-fc/${relatorioId}/pdf/`, { responseType: "blob" });
@@ -506,6 +517,7 @@ export type VisaoFrequencia = {
   indicadores: {
     minimo: number | null; media: number | null; mediana: number | null; maximo: number | null;
     registros_originais: number; medicoes_validas: number; minutos_com_medicao: number; minutos_periodo: number;
+    minutos_sem_medicao?: number; maior_lacuna_min?: number; criterio_lacuna?: string; cobertura_nota?: string; referencia_em?: string;
     acima_limite: number; abaixo_limite: number;
     fora_limite: number; percentual_fora: number; percentual_fora_nota: string;
     cobertura_percentual: number; lacunas_quantidade: number; lacunas_minutos: number;
@@ -533,7 +545,7 @@ export type VisaoFrequencia = {
 
 export type UsoRelogioFc = {
   uso_exclusivo_desde: string | null;
-  periodos_excluidos: { id: number; inicio: string; fim: string; motivo: string; motivo_nome: string; observacoes: string }[];
+  periodos_excluidos: { id: number; inicio: string; fim: string; motivo: string; motivo_nome: string; observacoes: string; usuario?: string; criado_em?: string | null; desfeito_em?: string | null; desfeito_por?: string; ativo?: boolean }[];
   nota: string;
 };
 
@@ -547,8 +559,9 @@ export type EpisodioFc = {
   chave: string; lado: string; tipo: string; inicio: string; ultima_alterada: string;
   recuperacao_em: string | null; recuperacao_bpm: number | null;
   minimo: number; media: number; maximo: number; quantidade: number; duracao_s: number;
-  situacao: string; atividade: string; qualidade: string;
+  situacao: string; situacao_nome?: string; atividade: string; qualidade: string;
   atividade_automatica?: string; atividade_declarada?: string | null; atividade_declarada_chave?: string | null;
+  tipo_nome?: string; duracao_texto?: string; sintomas_texto?: string;
   repouso_declarado?: boolean; duracao_nota?: string;
   sintomas: SintomaFc[]; alertas: { id: number; tipo: string; valor: string; em: string }[];
 };
@@ -559,11 +572,13 @@ export type SintomaFc = {
   id: number; momento: string; atividade: string; atividade_nome: string;
   sintomas: string[]; sintomas_nomes: string[]; observacoes: string;
   origem_nome: string; episodio_chave: string;
+  duracao_minutos?: number | null; usuario?: string; historico?: { em: string; usuario: string }[];
 };
 
 export type DadosSintomaFc = {
   momento: string; atividade: string; sintomas: string[]; observacoes: string;
-  medicao_id?: number; alerta_id?: number; episodio_chave?: string;
+  duracao_minutos?: number | ""; episodio_chave?: string;
+  medicao_id?: number; alerta_id?: number;
 };
 
 export type ExameFc = {
@@ -574,6 +589,9 @@ export type ExameFc = {
 export type StatsOrigemFc = {
   nome: string; quantidade: number; minutos_com_medicao: number;
   intervalo_medio_s: number | null; intervalo_mediano_s: number | null; intervalo_maximo_s: number | null;
+  intervalo_original?: { medio_s: number | null; mediano_s: number | null; maximo_s: number | null };
+  intervalo_minutos?: { medio_s: number | null; mediano_s: number | null; maximo_s: number | null };
+  minutos_sem_medicao?: number; nota_intervalo?: string;
   atraso_medio_min: number | null; atraso_mediano_min: number | null; atraso_p95_min: number | null; atraso_maximo_min: number | null;
   cobertura_percentual: number; qualidade: string; ultima_medicao: string | null;
   lacunas: { desde: string; ate: string; minutos: number }[];
@@ -586,17 +604,42 @@ export type DiagnosticoFc = {
   qualidade: string;
   qualidade_nota?: string;
   estado_relogio: { estado: string; rotulo: string; ultimo_contato_em?: string | null };
+  monitoramento?: {
+    ultimo_contato_em: string | null; ultima_fc_medida_em: string | null; ultima_fc_recebida_em: string | null;
+    ultima_medicao_qualquer_em: string | null; ultima_medicao_qualquer_tipo: string | null;
+    fila_pendente: number | null; pulso: { no_pulso: boolean | null; em: string | null; desde: string | null } | null;
+    tempo_no_pulso_nota: string; nota_comunicacao: string;
+  };
   ultima_fc: string | null;
   intervalo_medio_s?: number | null;
   intervalo_mediano_s: number | null;
   intervalo_maximo_s: number | null;
+  intervalo_original?: { medio_s: number | null; mediano_s: number | null; maximo_s: number | null };
+  intervalo_minutos?: { medio_s: number | null; mediano_s: number | null; maximo_s: number | null };
+  nota_intervalo?: string;
   cobertura_percentual?: number;
+  minutos_sem_medicao?: number;
   lacunas: { desde: string; ate: string; minutos: number }[];
   medicoes_invalidas: number;
   atraso_medio_min?: number | null;
   atraso_mediano_min: number | null;
   atraso_p95_min?: number | null;
   atraso_maximo_min: number | null;
+  atraso_relogio_etapas?: {
+    sensor_ate_app: { medio_min: number; mediano_min: number; maximo_min: number } | null;
+    app_ate_envio: { medio_min: number; mediano_min: number; maximo_min: number } | null;
+    envio_ate_servidor: { medio_min: number; mediano_min: number; maximo_min: number } | null;
+    total: { medio_min: number; mediano_min: number; maximo_min: number } | null;
+    nota: string;
+  };
+  alertas?: {
+    id: number; tipo: string; valor: string; origem: string;
+    medido_em: string | null; recebido_em: string | null; gerado_em: string | null;
+    enviado_em: string | null; entregue_em: string | null; confirmado_em: string | null;
+    atraso_medicao_recebimento_min: number | null; atraso_recebimento_alerta_min: number | null;
+    atraso_alerta_envio_min: number | null; atraso_envio_entrega_min: number | null; atraso_entrega_confirmacao_min: number | null;
+  }[];
+  alertas_nota?: string;
   comparacoes: { id: number; momento: string; bpm_relogio: number | null; bpm_referencia: number; referencia: string; tipo_aparelho?: string; diferenca?: number | null; observacoes: string }[];
   aviso_comparacao: string;
   sensor_sdk: string;

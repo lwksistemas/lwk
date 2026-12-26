@@ -321,7 +321,7 @@ def _ler(dados: dict, hoje: date) -> dict:
         "primeira_fatura": primeira,
         "observacoes": str(dados.get("observacoes") or "")[:2000],
         "origem": origem,
-        "identificacao_externa": _texto(dados.get("identificacao_externa"), 80),
+        "identificacao_externa": _texto(dados.get("identificacao_externa") or dados.get("identificador_transacao"), 80),
         "anexos": dados.get("comprovantes") or [],
         "chave": _texto(dados.get("chave_idempotencia"), 64),
     }
@@ -486,10 +486,11 @@ def criar(dados: dict, hoje: date, usuario_id: int | None) -> tuple[CompraCartao
         existente = CompraCartao.objects.filter(chave_idempotencia=chave).first()
         if existente is not None:
             return existente, True
-    if (dados or {}).get("identificacao_externa"):
+    identificacao = _texto((dados or {}).get("identificacao_externa") or (dados or {}).get("identificador_transacao"), 80)
+    if identificacao:
         existente = CompraCartao.objects.filter(
             cartao_id=dados.get("cartao_id") or dados.get("cartao"),
-            identificacao_externa=_texto(dados.get("identificacao_externa"), 80),
+            identificacao_externa=identificacao,
         ).first()
         if existente is not None:
             return existente, True

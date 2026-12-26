@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { Paperclip } from "lucide-react";
 import apiClient from "@/lib/api-client";
 import { dinheiro } from "@/lib/financeiro-tipos";
 import { mascaraReais, reaisParaApi } from "@/lib/lancamento-financeiro";
@@ -16,15 +15,14 @@ import {
   type ParcelaPrevia,
 } from "@/lib/compra-financeiro";
 import { dataBr } from "@/lib/cartao-financeiro";
-import { arquivoParaAnexo, comprovanteAceito } from "@/lib/lancamento-inteligente";
+import { valorIaParaMascara, type SugestaoIa } from "@/lib/lancamento-inteligente";
 import { JanelaFinanceira } from "./JanelaFinanceira";
+import { LancamentoInteligente } from "./LancamentoInteligente";
 import { CampoCompetenciaFinanceira, CampoDataFinanceira } from "./CampoDataFinanceira";
 import { MarcaInstituicao } from "./ContaFormulario";
 import { IconeCategoria } from "./CategoriasFinanceiras";
 import { SeletorLista } from "./SeletorLista";
 import { CampoResponsavel } from "./CampoResponsavel";
-
-type Anexo = FormularioCompra["comprovantes"][number];
 
 export function CompraCartaoJanela({
   cartoes,
@@ -45,6 +43,7 @@ export function CompraCartaoJanela({
   const [erros, setErros] = useState<Record<string, string>>({});
   const [erro, setErro] = useState("");
   const [salvando, setSalvando] = useState(false);
+  const gravando = useMemo(() => ({ atual: false }), []);
   const [previa, setPrevia] = useState<ParcelaPrevia[] | null>(null);
   const [limites, setLimites] = useState<LimitesCompra | null>(null);
   const [marcaPrevia, setMarcaPrevia] = useState("");
@@ -96,6 +95,9 @@ export function CompraCartaoJanela({
       observacoes: atual.observacoes,
       comprovantes: atual.comprovantes,
       chave_idempotencia: atual.chave,
+      identificador_transacao: atual.identificador,
+      identificacao_externa: atual.identificador,
+      confirmar_duplicidade: Boolean(atual.confirmar_duplicidade),
       responsavel_usuario_id: atual.compartilhado ? "" : atual.responsavel_usuario_id,
       compartilhado: atual.compartilhado,
     };
@@ -120,6 +122,8 @@ export function CompraCartaoJanela({
       setErro("Confira a prévia das parcelas antes de gravar.");
       return;
     }
+    if (gravando.atual) return;
+    gravando.atual = true;
     setSalvando(true);
     setErro("");
     setErros({});
@@ -127,30 +131,38 @@ export function CompraCartaoJanela({
       await apiClient.post("/financeiro/compras-cartao/", corpo(formulario));
       onGravada();
     } catch (falha: unknown) {
-      const dados = (falha as { response?: { data?: Record<string, string> & { detail?: string } } }).response?.data;
-      if (dados?.detail) setErro(dados.detail);
-      else setErros((dados || {}) as Record<string, string>);
+      const dados = (falha as { response?: { status?: number; data?: { detail?: string; possiveis?: { id: number; descricao: string; valor_total: string; data_compra: string }[] } } }).response;
+      if (dados?.status === 409 && dados.data?.possiveis?.length) {
+        const primeiro = dados.data.possiveis[0];
+        setFormulario({ ...formulario, confirmar_duplicidade: true });
+        setErro(`Possível duplicidade com a compra nº ${primeiro.id}: ${primeiro.descricao}, ${primeiro.valor_total}, ${primeiro.data_compra}. Confira e clique em Salvar de novo para gravar mesmo assim.`);
+        return;
+      }
+      if (dados?.data?.detail) setErro(dados.data.detail);
+      else setErros((dados?.data || {}) as Record<string, string>);
     } finally {
+      gravando.atual = false;
       setSalvando(false);
     }
   }
 
-  async function anexar(lista: FileList | null) {
-    if (!lista) return;
-    const lidos: Anexo[] = [];
-    for (const arquivo of Array.from(lista)) {
-      if (!comprovanteAceito(arquivo)) {
-        setErro("O comprovante precisa ser PDF, JPG ou PNG de até 5 MB.");
-        continue;
-      }
-      const anexo = await arquivoParaAnexo(arquivo);
-      if (!["application/pdf", "image/jpeg", "image/png"].includes(anexo.tipo) || anexo.tamanho > 5_000_000) {
-        setErro("O comprovante precisa ser PDF, JPG ou PNG de até 5 MB.");
-        continue;
-      }
-      lidos.push(anexo);
-    }
-    setFormulario({ ...formulario, comprovantes: [...formulario.comprovantes, ...lidos].slice(0, 3) });
+  function aplicarSugestao(sugestao: SugestaoIa) {
+    setFormulario((atual) => ({
+      ...atual,
+      descricao: sugestao.descricao || atual.descricao,
+      estabelecimento: sugestao.estabelecimento || atual.estabelecimento,
+      valor: sugestao.valor ? valorIaParaMascara(sugestao.valor) : atual.valor,
+      data_compra: sugestao.data_vencimento || atual.data_compra,
+      competencia: (sugestao.data_competencia || atual.competencia).slice(0, 7),
+      categoria_id: sugestao.categoria_id ? String(sugestao.categoria_id) : atual.categoria_id,
+      subcategoria_id: sugestao.subcategoria_id ? String(sugestao.subcategoria_id) : atual.subcategoria_id,
+      tipo: sugestao.parcelas && sugestao.parcelas > 1 ? "parcelada" : atual.tipo,
+      parcelas: sugestao.parcelas && sugestao.parcelas > 1 ? String(sugestao.parcelas) : atual.parcelas,
+      observacoes: sugestao.observacoes || atual.observacoes,
+      identificador: sugestao.identificador_transacao || atual.identificador,
+      primeira_fatura: "",
+      confirmar_duplicidade: false,
+    }));
   }
 
   const visaoLimite = limitesLocais || limites;
@@ -169,6 +181,13 @@ export function CompraCartaoJanela({
         </div>
       )}
     >
+      <LancamentoInteligente
+        tipo="despesa"
+        anexos={formulario.comprovantes}
+        onAnexos={(comprovantes) => setFormulario({ ...formulario, comprovantes })}
+        onErro={setErro}
+        onSugestao={aplicarSugestao}
+      />
       <div className="grid gap-3 sm:grid-cols-2">
         <div className="sm:col-span-2">
           <SeletorLista
@@ -253,15 +272,14 @@ export function CompraCartaoJanela({
         <label className="text-sm sm:col-span-2">Observações
           <textarea value={formulario.observacoes} onChange={(e) => setFormulario({ ...formulario, observacoes: e.target.value })} className="mt-1 w-full rounded-xl border px-3 py-2" rows={2} />
         </label>
-        <div className="space-y-2 sm:col-span-2">
-          <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-slate-300 px-3 py-2 text-sm font-semibold">
-            <Paperclip className="h-4 w-4" /> Anexar comprovante
-            <input type="file" accept="application/pdf,image/jpeg,image/png" multiple className="sr-only" onChange={(e) => { void anexar(e.target.files); e.target.value = ""; }} />
-          </label>
-          {formulario.comprovantes.map((anexo) => (
-            <p key={anexo.nome} className="text-sm text-slate-600">{anexo.nome}</p>
-          ))}
-        </div>
+        {formulario.identificador ? <p className="text-xs text-slate-500 sm:col-span-2">Identificador: {formulario.identificador}</p> : null}
+        {formulario.comprovantes.length > 0 && (
+          <div className="space-y-1 sm:col-span-2">
+            {formulario.comprovantes.map((anexo) => (
+              <p key={anexo.nome} className="text-sm text-slate-600">{anexo.nome}</p>
+            ))}
+          </div>
+        )}
         {precisaPrevia && (
           <button type="button" className="rounded-xl border border-slate-300 px-3 py-2 text-sm font-semibold sm:col-span-2" onClick={() => void mostrarPrevia()}>
             {previaValida ? "Prévia conferida" : "Ver prévia das parcelas"}

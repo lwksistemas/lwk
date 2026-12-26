@@ -1,4 +1,4 @@
-"""Leitura de fatura em OFX e CSV. Excel e PDF entram nas subetapas seguintes."""
+"""Leitura de fatura em OFX, CSV e PDF. Excel entra na subetapa seguinte."""
 from __future__ import annotations
 
 import csv
@@ -8,8 +8,9 @@ from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 
 LIMITE_ARQUIVO = 2 * 1024 * 1024
-FORMATOS = {".ofx": "ofx", ".csv": "csv", ".txt": "csv"}
-PROXIMOS = {".xlsx": "Excel", ".xls": "Excel", ".pdf": "PDF"}
+LIMITE_PDF = 5 * 1024 * 1024
+FORMATOS = {".ofx": "ofx", ".csv": "csv", ".txt": "csv", ".pdf": "pdf"}
+PROXIMOS = {".xlsx": "Excel", ".xls": "Excel"}
 
 TARIFAS = ("iof", "juros", "multa", "anuidade", "tarifa", "encargo", "mora")
 CREDITOS = ("estorno", "crédito", "credito", "pagamento recebido", "descconto", "desconto")
@@ -32,13 +33,16 @@ def _extensao(nome: str) -> str:
 def validar_arquivo(nome: str, conteudo: bytes) -> str:
     if not conteudo:
         raise ArquivoInvalido({"arquivo": "Envie o arquivo da fatura."})
-    if len(conteudo) > LIMITE_ARQUIVO:
-        raise ArquivoInvalido({"arquivo": "O arquivo deve ter no máximo 2 MB."})
     extensao = _extensao(nome)
+    limite = LIMITE_PDF if extensao == ".pdf" else LIMITE_ARQUIVO
+    if len(conteudo) > limite:
+        raise ArquivoInvalido({"arquivo": "O arquivo deve ter no máximo 5 MB." if extensao == ".pdf" else "O arquivo deve ter no máximo 2 MB."})
     if extensao in PROXIMOS:
-        raise ArquivoInvalido({"arquivo": f"A importação de {PROXIMOS[extensao]} entra na próxima subetapa. Envie OFX ou CSV."})
+        raise ArquivoInvalido({"arquivo": f"A importação de {PROXIMOS[extensao]} entra na próxima subetapa. Envie PDF, OFX ou CSV."})
     if extensao not in FORMATOS:
-        raise ArquivoInvalido({"arquivo": "Envie a fatura em OFX ou CSV."})
+        raise ArquivoInvalido({"arquivo": "Envie a fatura em PDF, OFX ou CSV."})
+    if extensao == ".pdf" and not conteudo.startswith(b"%PDF"):
+        raise ArquivoInvalido({"arquivo": "O arquivo PDF da fatura é inválido."})
     if extensao == ".ofx" and b"OFX" not in conteudo.upper() and b"<STMTTRN" not in conteudo.upper():
         raise ArquivoInvalido({"arquivo": "O arquivo OFX não contém lançamentos de fatura."})
     return FORMATOS[extensao]
@@ -162,6 +166,7 @@ def ler_ofx(conteudo: bytes) -> dict:
             "linha": indice,
             "data_compra": _data(_campo_ofx(bloco, "DTPOSTED")),
             "descricao": descricao[:200],
+            "estabelecimento": descricao[:160],
             "valor": valor,
             "natureza": natureza,
             "parcela_numero": numero,
@@ -189,6 +194,7 @@ def _cabecalho(nome: str) -> str:
         "parcela": "parcela", "parcelas": "parcela",
         "cartao": "cartao", "final": "cartao", "card": "cartao",
         "id": "id", "fitid": "id", "identificador": "id",
+        "estabelecimento": "estabelecimento", "loja": "estabelecimento",
     }
     return mapa.get(texto, "")
 
@@ -243,6 +249,7 @@ def ler_csv(conteudo: bytes, mapeamento: dict | None = None) -> dict:
             "linha": numero,
             "data_compra": _data(celula("data")),
             "descricao": descricao[:200],
+            "estabelecimento": (celula("estabelecimento") or descricao)[:160],
             "valor": valor,
             "natureza": _natureza(descricao, valor),
             "parcela_numero": numero_parcela,
@@ -260,8 +267,11 @@ def ler_csv(conteudo: bytes, mapeamento: dict | None = None) -> dict:
     }
 
 
-def ler_arquivo(nome: str, conteudo: bytes, mapeamento: dict | None = None) -> dict:
+def ler_arquivo(nome: str, conteudo: bytes, mapeamento: dict | None = None, usuario_id: int | None = None) -> dict:
     formato = validar_arquivo(nome, conteudo)
     if formato == "ofx":
         return ler_ofx(conteudo)
+    if formato == "pdf":
+        from financeiro.ia_service import ler_fatura_pdf
+        return ler_fatura_pdf(conteudo, usuario_id)
     return ler_csv(conteudo, mapeamento)

@@ -1166,6 +1166,15 @@ class ComprasCartaoView(APIView):
             return recusa
 
         def gravar():
+            if not request.data.get("confirmar_duplicidade") and not request.data.get("importacao"):
+                from financeiro.conciliacao_service import procurar_compras
+                possiveis = procurar_compras(request.data)
+                if possiveis:
+                    return Response({
+                        "detail": "Há compra parecida já cadastrada. Confira antes de salvar.",
+                        "possiveis": possiveis,
+                        "exige_confirmacao": True,
+                    }, status=409)
             compra, repetida = criar(request.data, date.today(), request.user.id)
             corpo = detalhar(compra)
             corpo["repetida"] = repetida
@@ -1343,11 +1352,14 @@ class FaturaImportarPreviaView(APIView):
     permission_classes = [IsAuthenticated]
 
     def post(self, request):
-        _, erro = _acesso(request, ("registrar_compras",))
+        loja, erro = _acesso(request, ("registrar_compras",))
         if erro is not None:
             return erro
         from financeiro.importacao_service import previa
 
+        visao, recusa = _visao(request, loja)
+        if recusa is not None:
+            return recusa
         arquivo = request.FILES.get("arquivo")
         if arquivo is None:
             return Response({"arquivo": "Envie o arquivo da fatura."}, status=400)
@@ -1361,7 +1373,7 @@ class FaturaImportarPreviaView(APIView):
             "mapeamento": request.data.get("mapeamento"),
             "salvar_mapeamento": request.data.get("salvar_mapeamento") in {True, "true", "1", "True"},
         }
-        return _tratar_importacao(lambda: Response(previa(arquivo, dados, timezone.localdate(), request.user.id)))
+        return _tratar_importacao(lambda: Response(previa(arquivo, dados, timezone.localdate(), request.user.id, visao)))
 
 
 class FaturaImportacoesView(APIView):

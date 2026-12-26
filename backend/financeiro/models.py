@@ -687,6 +687,12 @@ class ImportacaoFatura(LojaIsolationMixin, models.Model):
     confirmado_em = models.DateTimeField(null=True, blank=True)
     desfeito_em = models.DateTimeField(null=True, blank=True)
     detalhe = models.TextField(blank=True, default="")
+    instituicao_lida = models.CharField(max_length=120, blank=True, default="")
+    cartao_final_lido = models.CharField(max_length=4, blank=True, default="")
+    cartao_sugerido_id = models.IntegerField(null=True, blank=True)
+    aviso_cartao = models.CharField(max_length=240, blank=True, default="")
+    paginas = models.PositiveIntegerField(default=0)
+    custo_ia = models.DecimalField(max_digits=10, decimal_places=6, default=0)
     objects = LojaIsolationManager()
 
     class Meta:
@@ -700,6 +706,7 @@ class ImportacaoFaturaItem(LojaIsolationMixin, models.Model):
     NOVA = "nova"
     EXISTENTE = "existente"
     POSSIVEL = "possivel_duplicata"
+    REVISAO = "revisao_necessaria"
     IGNORADA = "ignorada"
     CONCILIADA = "conciliada"
     CRIADA = "criada"
@@ -708,6 +715,7 @@ class ImportacaoFaturaItem(LojaIsolationMixin, models.Model):
     linha = models.PositiveIntegerField(default=1)
     data_compra = models.DateField()
     descricao = models.CharField(max_length=200)
+    estabelecimento = models.CharField(max_length=160, blank=True, default="")
     valor = models.DecimalField(max_digits=14, decimal_places=2)
     natureza = models.CharField(max_length=20, default="compra")
     parcela_numero = models.PositiveIntegerField(default=1)
@@ -716,8 +724,15 @@ class ImportacaoFaturaItem(LojaIsolationMixin, models.Model):
     cartao = models.ForeignKey(Cartao, null=True, blank=True, on_delete=models.PROTECT, related_name="itens_importados")
     identificacao_externa = models.CharField(max_length=80, blank=True, default="")
     categoria_sugerida = models.CharField(max_length=80, blank=True, default="")
+    subcategoria_sugerida = models.CharField(max_length=80, blank=True, default="")
+    categoria_id_sugerida = models.IntegerField(null=True, blank=True)
+    subcategoria_id_sugerida = models.IntegerField(null=True, blank=True)
     situacao = models.CharField(max_length=24, default=NOVA)
     acao = models.CharField(max_length=20, default="criar")
+    justificativa = models.CharField(max_length=240, blank=True, default="")
+    revisao_feita = models.BooleanField(default=False)
+    candidatas = models.JSONField(default=list, blank=True)
+    despesas_parecidas = models.JSONField(default=list, blank=True)
     compra = models.ForeignKey(CompraCartao, null=True, blank=True, on_delete=models.SET_NULL, related_name="itens_importacao")
     objects = LojaIsolationManager()
 
@@ -874,10 +889,12 @@ class UsoIaFinanceiro(LojaIsolationMixin, models.Model):
     COMPROVANTE = "comprovante"
     VOZ = "voz"
     INTERPRETACAO = "interpretacao"
+    FATURA = "fatura"
     TIPOS = (
         (COMPROVANTE, "Comprovante"),
         (VOZ, "Voz"),
         (INTERPRETACAO, "Interpretação"),
+        (FATURA, "Fatura"),
     )
 
     tipo = models.CharField(max_length=20, choices=TIPOS)

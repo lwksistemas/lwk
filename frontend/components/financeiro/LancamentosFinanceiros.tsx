@@ -328,6 +328,9 @@ export function LancamentosFinanceiros({ perfil, demonstracao, onAtualizado, rec
         parcelas: sugestao.parcelas && sugestao.parcelas > 1 ? String(sugestao.parcelas) : "2",
         observacoes: sugestao.observacoes || atual.observacoes,
         comprovantes: atual.comprovantes,
+        identificador: sugestao.identificador_transacao || atual.identificador,
+        responsavel_usuario_id: atual.responsavelId,
+        compartilhado: atual.compartilhado,
       });
       formularioRef.current = null;
       setFormulario(null);
@@ -797,7 +800,22 @@ export function LancamentosFinanceiros({ perfil, demonstracao, onAtualizado, rec
                 <div>
                   <SeletorLista rotulo={formulario.tipo === "receita" ? "Forma de recebimento" : "Forma de pagamento"} valor={formulario.forma} pesquisar rotuloBusca="Buscar forma" opcoes={opcoesForma(formulario.tipo)} onChange={(valor) => {
                     if (valor === "cartao_credito" && !formulario.id) {
-                      setSementeCompra({ descricao: formulario.descricao, valor: formulario.valor, categoria_id: formulario.categoriaId, subcategoria_id: formulario.subcategoriaId, competencia: formulario.competencia, observacoes: formulario.observacoes });
+                      setSementeCompra({
+                        descricao: formulario.descricao,
+                        estabelecimento: formulario.descricao,
+                        valor: formulario.valor,
+                        data_compra: formulario.vencimento || formulario.efetiva,
+                        categoria_id: formulario.categoriaId,
+                        subcategoria_id: formulario.subcategoriaId,
+                        competencia: formulario.competencia,
+                        observacoes: formulario.observacoes,
+                        comprovantes: formulario.comprovantes,
+                        identificador: formulario.identificador,
+                        responsavel_usuario_id: formulario.responsavelId,
+                        compartilhado: formulario.compartilhado,
+                        tipo: formulario.modalidade === "parcelado" ? "parcelada" : "avista",
+                        parcelas: formulario.quantidade || "2",
+                      });
                       setFormulario(null);
                       void apiClient.get<{ cartoes: CartaoCompraOpcao[] }>("/financeiro/cartoes/").then((resposta) => setCartoesCompra(resposta.data.cartoes || [])).catch(() => setCartoesCompra([]));
                       setCompraCartao(true);

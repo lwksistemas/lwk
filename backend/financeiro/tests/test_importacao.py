@@ -103,6 +103,9 @@ class ImportacaoFaturaTests(TestCase):
             "conta_pagamento_id": self.conta.id, "ativo": True,
         }, HOJE, self.dono.id)
         self.categoria = criar_categoria({"nome": "Mercado", "tipo": "despesa", "cor": "#0B1F3A", "icone": "doc"}, self.dono.id)
+        self.ia = patch("financeiro.ia_service.ia_disponivel", return_value=False)
+        self.ia.start()
+        self.addCleanup(self.ia.stop)
 
     def tearDown(self):
         set_current_loja_id(None)
@@ -122,12 +125,13 @@ class ImportacaoFaturaTests(TestCase):
         self.assertEqual(ofx["itens"][1]["natureza"], "credito")
         self.assertEqual(ofx["cartao_final"], "4582")
 
-    def test_excel_e_pdf_ficam_para_a_proxima_subetapa(self):
+    def test_excel_fica_para_a_proxima_subetapa_e_pdf_exige_ia(self):
         with self.assertRaises(ImportacaoInvalida) as erro:
             previa(self.arquivo("fatura.xlsx", b"PK"), {"cartao_id": self.cartao.id}, HOJE, self.dono.id)
         self.assertIn("próxima subetapa", erro.exception.erros["arquivo"])
-        with self.assertRaises(ImportacaoInvalida):
-            previa(self.arquivo("fatura.pdf", b"%PDF"), {"cartao_id": self.cartao.id}, HOJE, self.dono.id)
+        with self.assertRaises(ImportacaoInvalida) as pdf:
+            previa(self.arquivo("fatura.pdf", b"%PDF-1.4"), {"cartao_id": self.cartao.id}, HOJE, self.dono.id)
+        self.assertIn("IA", pdf.exception.erros["arquivo"])
 
     def test_previa_nao_grava_compra_nem_mexe_no_saldo(self):
         antes = listar_contas()
@@ -175,10 +179,16 @@ class ImportacaoFaturaTests(TestCase):
         }, HOJE, self.dono.id)
         resultado = previa(self.arquivo(), {"cartao_id": self.cartao.id, "competencia": "01/2027"}, HOJE, self.dono.id)
         mercado = next(item for item in resultado["itens"] if item["valor"] == "150.00")
-        self.assertEqual(mercado["situacao"], "possivel_duplicata")
+        self.assertEqual(mercado["situacao"], "revisao_necessaria")
+        self.assertEqual(mercado["acao"], "revisar")
         with self.assertRaises(ImportacaoProtegida):
             confirmar(ImportacaoFatura.objects.get(pk=resultado["id"]), {}, HOJE, self.dono.id)
-        confirmar(ImportacaoFatura.objects.get(pk=resultado["id"]), {"confirmar_creditos": True, "confirmar_divergencia": True}, HOJE, self.dono.id)
+        confirmar(ImportacaoFatura.objects.get(pk=resultado["id"]), {
+            "confirmar_divergencia": True,
+            "itens": [
+                {"id": mercado["id"], "acao": "criar", "revisao_feita": True},
+            ],
+        }, HOJE, self.dono.id)
         self.assertEqual(CompraCartao.objects.filter(valor_total=Decimal("150.00")).count(), 2)
 
     def test_fatura_fechada_recebe_importacao_somente_com_confirmacao(self):
@@ -209,9 +219,9 @@ class ImportacaoFaturaTests(TestCase):
 
     def test_credito_ofx_exige_conferencia_e_nao_vira_despesa(self):
         resultado = previa(self.arquivo("fatura.ofx", OFX), {"cartao_id": self.cartao.id, "competencia": "01/2027"}, HOJE, self.dono.id)
-        with self.assertRaises(ImportacaoProtegida):
-            confirmar(ImportacaoFatura.objects.get(pk=resultado["id"]), {}, HOJE, self.dono.id)
-        confirmar(ImportacaoFatura.objects.get(pk=resultado["id"]), {"confirmar_creditos": True}, HOJE, self.dono.id)
+        credito = next(item for item in resultado["itens"] if item["natureza"] == "credito")
+        self.assertEqual(credito["acao"], "ignorar")
+        confirmar(ImportacaoFatura.objects.get(pk=resultado["id"]), {}, HOJE, self.dono.id)
         self.assertEqual(CompraCartao.objects.count(), 1)
         self.assertEqual(CompraCartao.objects.get().descricao, "Posto Shell")
 
@@ -413,3 +423,266 @@ class ImportacaoFaturaTests(TestCase):
         self.assertEqual(anexo.arquivo_url, "https://media.lwksistemas.com.br/files/x/pdf/nota.pdf")
         self.assertEqual(bytes(anexo.conteudo), b"")
         self.assertEqual(detalhar_lancamento(lancamento)["comprovantes"][-1]["nome"], "extra.pdf")
+
+    def compra(self, descricao, valor, **extra):
+        dados = {
+            "cartao_id": extra.pop("cartao_id", self.cartao.id),
+            "descricao": descricao,
+            "valor_total": valor,
+            "data_compra": extra.pop("data_compra", "2026-12-10"),
+            "competencia": "12/2026",
+            "primeira_fatura": extra.pop("primeira_fatura", "01/2027"),
+            "chave_idempotencia": extra.pop("chave", descricao),
+            **extra,
+        }
+        compra, _ = criar_compra(dados, HOJE, self.dono.id)
+        return compra
+
+    def csv_fatura(self, linhas):
+        return ("data;descricao;valor;parcela;id\n" + "\n".join(linhas) + "\n").encode("utf-8")
+
+    def revisar(self, resultado, mapa):
+        itens = []
+        for item in resultado["itens"]:
+            extra = mapa.get(item["descricao"]) or mapa.get(item["id"]) or {}
+            if extra or item["situacao"] in {"revisao_necessaria", "possivel_duplicata"} or item.get("despesas_parecidas"):
+                itens.append({"id": item["id"], "revisao_feita": True, **extra})
+        return itens
+
+    def test_cenario_1200_descricoes_diferentes(self):
+        from financeiro.compra_service import detalhar as detalhar_compra
+        from financeiro.fatura_service import detalhar as detalhar_fatura
+
+        combustivel = self.compra(
+            "Posto Shell Centro", "200,00", estabelecimento="Posto Shell", categoria_id=self.categoria.id,
+            chave="d1", comprovantes=[{"nome": "cupom.png", "tipo": "image/png", "conteudo": "Yw=="}],
+            observacoes="cupom do posto",
+        )
+        mercado = self.compra("Compra mercado", "350,00", estabelecimento="Supermercado Extra", chave="d2")
+        farmacia = self.compra("Remedio", "100,00", estabelecimento="Drogaria", chave="d3")
+        csv = self.csv_fatura([
+            "10/12/2026;SHELL 1234;200,00;1/1;FIT-200",
+            "10/12/2026;EXTRA HIPER;350,00;1/1;FIT-350",
+            "10/12/2026;DROGASIL;100,00;1/1;FIT-100",
+            "12/12/2026;Restaurante;150,00;1/1;FIT-150",
+            "13/12/2026;Loja de roupas;400,00;1/1;FIT-400",
+        ])
+        saldo_antes = listar_contas()["contas"][0]["saldo_atual"]
+        resultado = previa(self.arquivo("fatura.csv", csv), {"cartao_id": self.cartao.id, "competencia": "01/2027"}, HOJE, self.dono.id)
+        self.assertEqual(resultado["totais"]["compras_existentes"], "650.00")
+        self.assertEqual(resultado["totais"]["compras_novas"], "550.00")
+        mapa = {}
+        for item in resultado["itens"]:
+            if item["situacao"] in {"revisao_necessaria", "possivel_duplicata"}:
+                candidata = (item.get("candidatas") or [None])[0]
+                self.assertIsNotNone(candidata)
+                mapa[item["descricao"]] = {"acao": "conciliar", "compra_id": candidata["id"]}
+        confirmar(
+            ImportacaoFatura.objects.get(pk=resultado["id"]),
+            {"itens": self.revisar(resultado, mapa), "confirmar_divergencia": True},
+            HOJE,
+            self.dono.id,
+        )
+        fatura = FaturaCartao.objects.get(competencia=date(2027, 1, 1), cartao=self.cartao)
+        combustivel.refresh_from_db()
+        mercado.refresh_from_db()
+        farmacia.refresh_from_db()
+        self.assertEqual(CompraCartao.objects.filter(cartao=self.cartao).count(), 5)
+        self.assertEqual(detalhar_fatura(fatura, HOJE)["valor_total"], "1200.00")
+        self.assertEqual(listar_contas()["contas"][0]["saldo_atual"], saldo_antes)
+        self.assertEqual(combustivel.categoria_id, self.categoria.id)
+        self.assertEqual(combustivel.observacoes, "cupom do posto")
+        self.assertEqual(combustivel.descricao, "Posto Shell Centro")
+        self.assertEqual(len(detalhar_compra(combustivel).get("comprovantes") or []), 1)
+        self.assertEqual(CompraCartao.objects.filter(descricao="SHELL 1234").count(), 0)
+
+    def test_diferenca_de_datas_concilia_na_janela(self):
+        self.compra("Mercado Central", "150,00", data_compra="2026-12-21", chave="janela")
+        csv = self.csv_fatura(["22/12/2026;Mercado Central;150,00;1/1;FIT-150"])
+        resultado = previa(self.arquivo("fatura.csv", csv), {"cartao_id": self.cartao.id, "competencia": "01/2027"}, HOJE, self.dono.id)
+        self.assertEqual(resultado["itens"][0]["situacao"], "existente")
+        confirmar(ImportacaoFatura.objects.get(pk=resultado["id"]), {}, HOJE, self.dono.id)
+        self.assertEqual(CompraCartao.objects.filter(descricao="Mercado Central").count(), 1)
+
+    def test_compras_legitimas_com_valores_iguais_nao_conciliam_so_pelo_valor(self):
+        self.compra("Padaria Sao Jose", "45,00", chave="p1")
+        csv = self.csv_fatura(["10/12/2026;Livraria Cultura;45,00;1/1;FIT-45"])
+        resultado = previa(self.arquivo("fatura.csv", csv), {"cartao_id": self.cartao.id, "competencia": "01/2027"}, HOJE, self.dono.id)
+        self.assertEqual(resultado["itens"][0]["situacao"], "revisao_necessaria")
+        self.assertEqual(resultado["itens"][0]["acao"], "revisar")
+        with self.assertRaises(ImportacaoProtegida):
+            confirmar(ImportacaoFatura.objects.get(pk=resultado["id"]), {}, HOJE, self.dono.id)
+        confirmar(ImportacaoFatura.objects.get(pk=resultado["id"]), {
+            "itens": [{"id": resultado["itens"][0]["id"], "acao": "criar", "revisao_feita": True}],
+        }, HOJE, self.dono.id)
+        self.assertEqual(CompraCartao.objects.filter(valor_total=Decimal("45.00")).count(), 2)
+
+    def test_cartoes_diferentes_nao_conciliam(self):
+        outro = criar_cartao({
+            "nome": "Outro cartao", "instituicao_codigo": "nubank", "bandeira": "mastercard",
+            "titular": "Felix", "final": "9999", "tipo": "principal", "limite_modo": "individual",
+            "limite": "5000,00", "dia_fechamento": 25, "dia_vencimento": 5, "cor": "#820AD1",
+            "conta_pagamento_id": self.conta.id, "ativo": True,
+        }, HOJE, self.dono.id)
+        self.compra("Mercado Central", "150,00", cartao_id=outro.id, chave="outro-cartao")
+        csv = self.csv_fatura(["10/12/2026;Mercado Central;150,00;1/1;FIT-150"])
+        resultado = previa(self.arquivo("fatura.csv", csv), {"cartao_id": self.cartao.id, "competencia": "01/2027"}, HOJE, self.dono.id)
+        self.assertEqual(resultado["itens"][0]["situacao"], "nova")
+        confirmar(ImportacaoFatura.objects.get(pk=resultado["id"]), {}, HOJE, self.dono.id)
+        self.assertEqual(CompraCartao.objects.filter(descricao="Mercado Central").count(), 2)
+
+    def test_cartao_virtual_do_mesmo_grupo_concilia(self):
+        virtual = criar_cartao({
+            "nome": "Itaú virtual", "instituicao_codigo": "itau", "bandeira": "mastercard",
+            "titular": "Felix", "final": "0123", "tipo": "virtual", "principal_id": self.cartao.id,
+            "limite_modo": "compartilhado", "limite": "10000,00", "dia_fechamento": 25, "dia_vencimento": 5,
+            "cor": "#EC7000", "conta_pagamento_id": self.conta.id, "ativo": True,
+        }, HOJE, self.dono.id)
+        self.compra("Mercado Central", "150,00", cartao_id=virtual.id, chave="virtual")
+        csv = self.csv_fatura(["10/12/2026;Mercado Central;150,00;1/1;FIT-150"])
+        resultado = previa(self.arquivo("fatura.csv", csv), {"cartao_id": self.cartao.id, "competencia": "01/2027"}, HOJE, self.dono.id)
+        self.assertEqual(resultado["itens"][0]["situacao"], "existente")
+        confirmar(ImportacaoFatura.objects.get(pk=resultado["id"]), {}, HOJE, self.dono.id)
+        self.assertEqual(CompraCartao.objects.filter(descricao="Mercado Central").count(), 1)
+
+    def test_parcela_compara_valor_da_parcela(self):
+        compra = self.compra("Notebook", "600,00", tipo_compra="parcelada", parcelas=3, chave="parc")
+        csv = self.csv_fatura(["10/12/2026;Notebook 02/03;200,00;02/03;FIT-200"])
+        resultado = previa(self.arquivo("fatura.csv", csv), {"cartao_id": self.cartao.id, "competencia": "02/2027"}, HOJE, self.dono.id)
+        self.assertEqual(resultado["itens"][0]["situacao"], "existente")
+        confirmar(ImportacaoFatura.objects.get(pk=resultado["id"]), {}, HOJE, self.dono.id)
+        self.assertEqual(CompraCartao.objects.filter(descricao="Notebook").count(), 1)
+        self.assertEqual(compra.parcelas.count(), 3)
+
+    def test_pix_parecido_exige_revisao_sem_alterar_despesa(self):
+        criar_lancamento({
+            "tipo": "despesa", "descricao": "Posto Shell", "valor": "90,00", "data_competencia": "2026-12-22",
+            "data_vencimento": "2026-12-22", "data_pagamento": "2026-12-22", "categoria_id": self.categoria.id, "forma": "pix", "situacao": "pago",
+            "conta_id": self.conta.id,
+        }, HOJE, self.dono.id)
+        csv = self.csv_fatura(["22/12/2026;Posto Shell;90,00;1/1;FIT-90"])
+        resultado = previa(self.arquivo("fatura.csv", csv), {"cartao_id": self.cartao.id, "competencia": "01/2027"}, HOJE, self.dono.id)
+        self.assertTrue(resultado["itens"][0]["despesas_parecidas"])
+        with self.assertRaises(ImportacaoProtegida):
+            confirmar(ImportacaoFatura.objects.get(pk=resultado["id"]), {}, HOJE, self.dono.id)
+        confirmar(ImportacaoFatura.objects.get(pk=resultado["id"]), {
+            "confirmar_divergencia": True,
+            "itens": [{"id": resultado["itens"][0]["id"], "acao": "criar", "revisao_feita": True}],
+        }, HOJE, self.dono.id)
+        pix = Lancamento.objects.get(descricao="Posto Shell", forma="pix")
+        self.assertEqual(pix.status, Lancamento.REALIZADO)
+        self.assertEqual(CompraCartao.objects.filter(descricao="Posto Shell").count(), 1)
+
+    def test_pdf_mockado_usa_o_mesmo_motor(self):
+        lido = {
+            "formato": "pdf",
+            "itens": [{
+                "linha": 1, "data_compra": date(2026, 12, 22), "descricao": "Padaria", "estabelecimento": "Padaria",
+                "valor": Decimal("10.50"), "natureza": "compra", "parcela_numero": 1, "parcela_total": 1,
+                "cartao_final": "4582", "identificacao_externa": "",
+            }],
+            "valor_informado": Decimal("10.50"),
+            "cartao_final": "4582",
+            "instituicao": "Itau",
+            "competencia": "2027-01-01",
+            "fechamento": "2026-12-25",
+            "vencimento": "2027-01-05",
+            "paginas": 3,
+            "custo_ia": "0.006000",
+        }
+        with patch("financeiro.ia_service.ler_fatura_pdf", return_value=lido):
+            resultado = previa(self.arquivo("fatura.pdf", b"%PDF-1.4 mock"), {"cartao_id": self.cartao.id}, HOJE, self.dono.id)
+        self.assertEqual(resultado["formato"], "pdf")
+        self.assertEqual(resultado["paginas"], 3)
+        self.assertEqual(resultado["custo_ia"], "0.006000")
+        self.assertIn("serviço externo", resultado["aviso_ia"])
+        confirmar(ImportacaoFatura.objects.get(pk=resultado["id"]), {}, HOJE, self.dono.id)
+        self.assertEqual(CompraCartao.objects.get().descricao, "Padaria")
+
+    def test_pdf_digitalizado_le_todas_as_paginas(self):
+        from financeiro.ia_service import _paginas_pdf
+        try:
+            import pypdfium2 as pdfium
+        except ImportError:
+            self.skipTest("pypdfium2 indisponível")
+        documento = pdfium.PdfDocument.new()
+        documento.new_page(200, 200)
+        documento.new_page(200, 200)
+        saida = __import__("io").BytesIO()
+        documento.save(saida)
+        imagens, textos = _paginas_pdf(saida.getvalue())
+        self.assertEqual(len(imagens), 2)
+        self.assertEqual(len(textos), 2)
+
+    def test_tarifas_e_creditos_entram_nos_totais(self):
+        csv = (
+            "data;descricao;valor\n"
+            "22/12/2026;Anuidade;30,00\n"
+            "22/12/2026;Estorno posto;-10,00\n"
+            "22/12/2026;Padaria;20,00\n"
+        ).encode("utf-8")
+        resultado = previa(self.arquivo("fatura.csv", csv), {"cartao_id": self.cartao.id, "competencia": "01/2027"}, HOJE, self.dono.id)
+        self.assertEqual(resultado["totais"]["tarifas"], "30.00")
+        self.assertEqual(resultado["totais"]["creditos"], "10.00")
+        confirmar(ImportacaoFatura.objects.get(pk=resultado["id"]), {"confirmar_divergencia": True}, HOJE, self.dono.id)
+        self.assertEqual(CompraCartao.objects.filter(descricao="Padaria").count(), 1)
+        self.assertEqual(CompraCartao.objects.filter(descricao="Anuidade").count(), 1)
+        self.assertFalse(CompraCartao.objects.filter(descricao="Estorno posto").exists())
+
+    def test_classificacao_usa_categoria_da_loja_e_permite_troca(self):
+        csv = self.csv_fatura(["22/12/2026;Mercado Central;150,00;1/1;FIT-150"])
+        with patch("financeiro.ia_service.classificar_compras", side_effect=lambda itens, usuario_id: [
+            {**item, "categoria_id": self.categoria.id, "categoria_sugerida": "Mercado"} for item in itens
+        ]):
+            resultado = previa(self.arquivo("fatura.csv", csv), {"cartao_id": self.cartao.id, "competencia": "01/2027"}, HOJE, self.dono.id)
+        self.assertEqual(resultado["itens"][0]["categoria_id"], self.categoria.id)
+        outra = criar_categoria({"nome": "Padaria", "tipo": "despesa", "cor": "#0B1F3A", "icone": "doc"}, self.dono.id)
+        confirmar(ImportacaoFatura.objects.get(pk=resultado["id"]), {
+            "itens": [{"id": resultado["itens"][0]["id"], "categoria_id": outra.id}],
+        }, HOJE, self.dono.id)
+        self.assertEqual(CompraCartao.objects.get().categoria_id, outra.id)
+
+    def test_falha_da_ia_na_classificacao_nao_impede_a_previa(self):
+        csv = self.csv_fatura(["22/12/2026;Padaria;10,00;1/1;FIT-10"])
+        with patch("financeiro.ia_service.ia_disponivel", return_value=True), patch(
+            "financeiro.ia_service._chamar_classificacao", side_effect=RuntimeError("ia fora"),
+        ):
+            resultado = previa(self.arquivo("fatura.csv", csv), {"cartao_id": self.cartao.id, "competencia": "01/2027"}, HOJE, self.dono.id)
+        self.assertEqual(resultado["situacao"], "previa")
+        self.assertEqual(len(resultado["itens"]), 1)
+
+    def test_ignorar_duplicidade_exige_justificativa(self):
+        self.compra("Outro mercado", "150,00", data_compra="2026-12-22", chave="ign")
+        resultado = previa(self.arquivo(), {"cartao_id": self.cartao.id, "competencia": "01/2027"}, HOJE, self.dono.id)
+        mercado = next(item for item in resultado["itens"] if item["valor"] == "150.00")
+        with self.assertRaises(ImportacaoProtegida):
+            confirmar(ImportacaoFatura.objects.get(pk=resultado["id"]), {
+                "itens": [{"id": mercado["id"], "acao": "ignorar", "revisao_feita": True}],
+            }, HOJE, self.dono.id)
+        confirmar(ImportacaoFatura.objects.get(pk=resultado["id"]), {
+            "confirmar_divergencia": True,
+            "itens": [{"id": mercado["id"], "acao": "ignorar", "revisao_feita": True, "justificativa": "Linha repetida no arquivo"}],
+        }, HOJE, self.dono.id)
+        self.assertFalse(CompraCartao.objects.filter(descricao="Mercado Central").exists())
+
+    def test_cadastro_de_compra_alerta_duplicidade_na_api(self):
+        from financeiro.views import ComprasCartaoView
+
+        self.compra("Padaria", "15,00", data_compra="2026-12-22", chave="api-dup")
+        sessao = criar_sessao(self.dono.id, "token-dono-imp", self.loja.id)
+        pedido = APIRequestFactory().post("/api/financeiro/compras-cartao/", {
+            "cartao_id": self.cartao.id, "descricao": "Padaria", "valor_total": "15,00",
+            "data_compra": "2026-12-22", "competencia": "12/2026", "primeira_fatura": "01/2027",
+        }, format="json", HTTP_X_SESSION_ID=sessao)
+        force_authenticate(pedido, user=self.dono)
+        resposta = ComprasCartaoView.as_view()(pedido)
+        self.assertEqual(resposta.status_code, 409)
+        self.assertTrue(resposta.data["possiveis"])
+        confirmar_pedido = APIRequestFactory().post("/api/financeiro/compras-cartao/", {
+            "cartao_id": self.cartao.id, "descricao": "Padaria", "valor_total": "15,00",
+            "data_compra": "2026-12-22", "competencia": "12/2026", "primeira_fatura": "01/2027",
+            "confirmar_duplicidade": True, "chave_idempotencia": "segunda-padaria",
+        }, format="json", HTTP_X_SESSION_ID=sessao)
+        force_authenticate(confirmar_pedido, user=self.dono)
+        self.assertEqual(ComprasCartaoView.as_view()(confirmar_pedido).status_code, 201)
+        self.assertEqual(CompraCartao.objects.filter(descricao="Padaria").count(), 2)

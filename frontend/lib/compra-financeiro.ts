@@ -11,6 +11,8 @@ export type CartaoCompraOpcao = {
   limite_utilizado?: string;
   limite_disponivel?: string;
   ativo?: boolean;
+  responsavel_usuario_id?: number | null;
+  compartilhado?: boolean;
 };
 
 export type CategoriaCompra = {

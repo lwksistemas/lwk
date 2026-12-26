@@ -17,7 +17,7 @@ import {
 import { dataBr } from "@/lib/cartao-financeiro";
 import { valorIaParaMascara, type SugestaoIa } from "@/lib/lancamento-inteligente";
 import { JanelaFinanceira } from "./JanelaFinanceira";
-import { LancamentoInteligente } from "./LancamentoInteligente";
+import { ComprovantesAnexados, LancamentoInteligente } from "./LancamentoInteligente";
 import { CampoCompetenciaFinanceira, CampoDataFinanceira } from "./CampoDataFinanceira";
 import { MarcaInstituicao } from "./ContaFormulario";
 import { IconeCategoria } from "./CategoriasFinanceiras";
@@ -56,17 +56,18 @@ export function CompraCartaoJanela({
   const previaValida = Boolean(previa && marcaPrevia === assinatura);
 
   const limitesLocais = useMemo(() => {
-    if (!cartao?.limite && !cartao?.limite_disponivel) return limites;
-    const total = Number(cartao.limite || cartao.sublimite || 0);
-    const usado = Number(cartao.limite_utilizado || 0);
-    const disponivel = Number(cartao.limite_disponivel || total - usado);
+    const base = limites;
+    const total = Number(base?.limite_total || cartao?.limite || cartao?.sublimite || 0);
+    const usado = Number(base?.limite_utilizado || cartao?.limite_utilizado || 0);
+    const disponivel = Number(base?.limite_disponivel || cartao?.limite_disponivel || total - usado);
+    if (!base && !cartao?.limite && !cartao?.limite_disponivel) return limites;
     const compromete = formulario.tipo !== "recorrente" || formulario.data_compra <= formularioCompraVazio().data_compra;
     return {
       limite_total: total.toFixed(2),
       limite_utilizado: usado.toFixed(2),
       limite_disponivel: disponivel.toFixed(2),
       limite_apos: (disponivel - (compromete ? valorNumero : 0)).toFixed(2),
-      sublimite: Boolean(cartao.sublimite),
+      sublimite: Boolean(base?.sublimite || cartao?.sublimite),
     };
   }, [cartao, formulario.data_compra, formulario.tipo, limites, valorNumero]);
 
@@ -78,6 +79,23 @@ export function CompraCartaoJanela({
       if ((resposta.data as { limites?: LimitesCompra }).limites) setLimites((resposta.data as { limites?: LimitesCompra }).limites || null);
     }).catch(() => undefined);
   }, [formulario.cartao_id, formulario.data_compra]);
+
+  useEffect(() => {
+    if (formulario.compartilhado || formulario.responsavel_usuario_id) return;
+    if (cartao?.compartilhado) {
+      setFormulario((atual) => atual.compartilhado || atual.responsavel_usuario_id ? atual : { ...atual, compartilhado: true, responsavel_usuario_id: "" });
+      return;
+    }
+    if (cartao?.responsavel_usuario_id) {
+      setFormulario((atual) => atual.compartilhado || atual.responsavel_usuario_id ? atual : { ...atual, responsavel_usuario_id: String(cartao.responsavel_usuario_id) });
+      return;
+    }
+    void apiClient.get<{ id?: number; visao?: { usuario_id?: number } }>("/financeiro/eu/").then((resposta) => {
+      const usuarioId = resposta.data.id || resposta.data.visao?.usuario_id;
+      if (!usuarioId) return;
+      setFormulario((atual) => atual.compartilhado || atual.responsavel_usuario_id ? atual : { ...atual, responsavel_usuario_id: String(usuarioId) });
+    }).catch(() => undefined);
+  }, [cartao?.compartilhado, cartao?.responsavel_usuario_id, formulario.compartilhado, formulario.responsavel_usuario_id]);
 
   function corpo(atual: FormularioCompra, rascunho = false) {
     return {
@@ -135,7 +153,7 @@ export function CompraCartaoJanela({
       if (dados?.status === 409 && dados.data?.possiveis?.length) {
         const primeiro = dados.data.possiveis[0];
         setFormulario({ ...formulario, confirmar_duplicidade: true });
-        setErro(`Possível duplicidade com a compra nº ${primeiro.id}: ${primeiro.descricao}, ${primeiro.valor_total}, ${primeiro.data_compra}. Confira e clique em Salvar de novo para gravar mesmo assim.`);
+        setErro(`Possível duplicidade com a compra nº ${primeiro.id}: ${primeiro.descricao}, ${dinheiro(primeiro.valor_total)}, ${dataBr(primeiro.data_compra)}. Confira e clique em Salvar de novo para gravar mesmo assim.`);
         return;
       }
       if (dados?.data?.detail) setErro(dados.data.detail);
@@ -274,10 +292,12 @@ export function CompraCartaoJanela({
         </label>
         {formulario.identificador ? <p className="text-xs text-slate-500 sm:col-span-2">Identificador: {formulario.identificador}</p> : null}
         {formulario.comprovantes.length > 0 && (
-          <div className="space-y-1 sm:col-span-2">
-            {formulario.comprovantes.map((anexo) => (
-              <p key={anexo.nome} className="text-sm text-slate-600">{anexo.nome}</p>
-            ))}
+          <div className="sm:col-span-2">
+            <ComprovantesAnexados
+              anexos={formulario.comprovantes}
+              onChange={(comprovantes) => setFormulario({ ...formulario, comprovantes })}
+              onInvalido={setErro}
+            />
           </div>
         )}
         {precisaPrevia && (

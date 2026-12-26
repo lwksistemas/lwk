@@ -804,7 +804,7 @@ export function LancamentosFinanceiros({ perfil, demonstracao, onAtualizado, rec
                         descricao: formulario.descricao,
                         estabelecimento: formulario.descricao,
                         valor: formulario.valor,
-                        data_compra: formulario.vencimento || formulario.efetiva,
+                        data_compra: formulario.efetiva || formulario.vencimento,
                         categoria_id: formulario.categoriaId,
                         subcategoria_id: formulario.subcategoriaId,
                         competencia: formulario.competencia,

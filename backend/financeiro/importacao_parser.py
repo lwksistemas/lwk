@@ -43,6 +43,8 @@ def validar_arquivo(nome: str, conteudo: bytes) -> str:
         raise ArquivoInvalido({"arquivo": "Envie a fatura em PDF, OFX ou CSV."})
     if extensao == ".pdf" and not conteudo.startswith(b"%PDF"):
         raise ArquivoInvalido({"arquivo": "O arquivo PDF da fatura é inválido."})
+    if extensao == ".pdf" and b"/Encrypt" in (conteudo[: min(len(conteudo), 250000)] + conteudo[-20000:]):
+        raise ArquivoInvalido({"arquivo": "O PDF está protegido por senha. Remova a senha no dispositivo e envie novamente."})
     if extensao == ".ofx" and b"OFX" not in conteudo.upper() and b"<STMTTRN" not in conteudo.upper():
         raise ArquivoInvalido({"arquivo": "O arquivo OFX não contém lançamentos de fatura."})
     return FORMATOS[extensao]

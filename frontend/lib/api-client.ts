@@ -262,11 +262,15 @@ function applyLojaInterceptors(instance: AxiosInstance) {
       const status = error.response?.status;
       const code = error.response?.data?.code;
       const noResponseDetail = `${error.code || 'ERR'} ${error.message || 'sem resposta (rede/CORS ou URL da API)'}`.trim();
-      logger.error(
-        'API Error:',
-        error.response != null ? status : noResponseDetail,
-        error.response != null ? (code ?? '') : ''
-      );
+      if (status === 409) {
+        logger.warn('API conflict:', status, code ?? '');
+      } else {
+        logger.error(
+          'API Error:',
+          error.response != null ? status : noResponseDetail,
+          error.response != null ? (code ?? '') : ''
+        );
+      }
       if (handle507(error)) return Promise.reject(error);
       if (error.response?.status === 403 && code === 'STORE_BLOCKED_INADIMPLENCIA') {
         if (typeof window !== 'undefined') {

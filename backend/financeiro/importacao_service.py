@@ -182,6 +182,11 @@ def _apresentar_item(item: ImportacaoFaturaItem) -> dict:
         "compra_descricao": item.compra.descricao if item.compra_id else "",
         "compra_categoria": item.compra.categoria.nome if item.compra_id and item.compra.categoria_id else "",
         "compra_subcategoria": item.compra.subcategoria.nome if item.compra_id and item.compra.subcategoria_id else "",
+        "compra_responsavel": (
+            __import__("financeiro.visao_service", fromlist=["rotulo_responsavel"]).rotulo_responsavel(
+                item.compra.responsavel_usuario_id, item.compra.compartilhado,
+            ) if item.compra_id else ""
+        ),
     }
 
 
@@ -227,6 +232,7 @@ def apresentar(importacao: ImportacaoFatura) -> dict:
     fatura = importacao.fatura
     return {
         "id": importacao.id,
+        "hash_arquivo": importacao.hash_arquivo,
         "cartao_id": importacao.cartao_id,
         "cartao": importacao.cartao.nome,
         "final": importacao.cartao.final,
@@ -256,6 +262,7 @@ def apresentar(importacao: ImportacaoFatura) -> dict:
         "paginas": importacao.paginas,
         "custo_ia": f"{importacao.custo_ia:.6f}",
         "aviso_ia": "A fatura em PDF foi processada por um serviço externo de IA. Confira e confirme antes de gravar." if importacao.formato == "pdf" else "",
+        "aviso_classificacao": (importacao.totais or {}).get("aviso_classificacao") or "",
         "retencao": "O arquivo original fica no servidor de mídia da loja enquanto o histórico existir. A exclusão do arquivo não apaga o histórico.",
     }
 
@@ -331,10 +338,19 @@ def previa(arquivo, dados: dict, hoje: date, usuario_id: int | None, visao=None)
     from financeiro.ia_service import aproximar_estabelecimentos, classificar_compras
     from financeiro.models import CompraCartao as CompraModelo
 
-    classificados = {item.get("linha"): item for item in classificar_compras([
+    classificados_lista = classificar_compras([
         {**bruto, "categoria_sugerida": bruto.get("categoria_sugerida") or _sugerir_categoria(bruto["descricao"])}
         for bruto in lido["itens"]
-    ], usuario_id)}
+    ], usuario_id)
+    classificados = {item.get("linha"): item for item in classificados_lista}
+    from financeiro.ia_service import ia_disponivel
+    aviso_classificacao = ""
+    if not ia_disponivel() or (
+        ia_disponivel()
+        and classificados_lista
+        and all(item.get("classificacao_automatica") is False for item in classificados_lista)
+    ):
+        aviso_classificacao = "A classificação automática não foi realizada. Você pode classificar as compras novas manualmente."
     pendentes_ia = []
     for bruto in lido["itens"]:
         usado = grupo.get(bruto.get("cartao_final") or "") or cartao
@@ -374,6 +390,12 @@ def previa(arquivo, dados: dict, hoje: date, usuario_id: int | None, visao=None)
         linha["acao"] = "conciliar"
     faltando = compras_nao_encontradas(cartao, fatura, usados)
     totais = _totais(fatura, itens_lidos, dados.get("valor_informado") or lido.get("valor_informado"), faltando)
+    if lido.get("leitura_incompleta"):
+        totais["leitura_incompleta"] = True
+        totais["divergente"] = True
+        totais.setdefault("origem_divergencia", []).append("A leitura do documento ficou incompleta. A confirmação permanece bloqueada.")
+    if aviso_classificacao:
+        totais["aviso_classificacao"] = aviso_classificacao
     with _atomico():
         ImportacaoFatura.objects.filter(hash_arquivo=hash_arquivo, situacao=ImportacaoFatura.PREVIA).delete()
         url = guardar_midia(nome, conteudo, "docs")
@@ -435,10 +457,16 @@ def _categoria(nome: str):
 def confirmar(importacao: ImportacaoFatura, dados: dict, hoje: date, usuario_id: int | None) -> dict:
     if importacao.situacao != ImportacaoFatura.PREVIA:
         raise ImportacaoProtegida({"detail": "Esta importação já foi confirmada ou desfeita."})
+    if dados.get("previa_id") and int(dados.get("previa_id")) != importacao.id:
+        raise ImportacaoProtegida({"detail": "A prévia está desatualizada. Leia o arquivo novamente."})
+    if dados.get("hash_arquivo") and str(dados.get("hash_arquivo")) != importacao.hash_arquivo:
+        raise ImportacaoProtegida({"detail": "A prévia está desatualizada. Leia o arquivo novamente."})
     fatura = importacao.fatura
     if fatura is None:
         raise ImportacaoInvalida({"fatura_id": "Escolha a fatura correspondente."})
     _bloquear_pagamento(fatura)
+    if (importacao.totais or {}).get("leitura_incompleta"):
+        raise ImportacaoProtegida({"detail": "A leitura do documento ficou incompleta. Envie o arquivo novamente."})
     if importacao.aviso_cartao and not dados.get("confirmar_cartao"):
         raise ImportacaoProtegida({
             "detail": importacao.aviso_cartao,
@@ -493,7 +521,10 @@ def confirmar(importacao: ImportacaoFatura, dados: dict, hoje: date, usuario_id:
         })
     antes = _foto(fatura)
     with _atomico():
-        ImportacaoFatura.objects.select_for_update().filter(pk=importacao.pk).first()
+        travada = ImportacaoFatura.objects.select_for_update().filter(pk=importacao.pk).first()
+        if travada is None or travada.situacao != ImportacaoFatura.PREVIA:
+            raise ImportacaoProtegida({"detail": "Esta importação já foi confirmada ou desfeita."})
+        importacao = travada
         repetida = ImportacaoFatura.objects.select_for_update().filter(
             hash_arquivo=importacao.hash_arquivo, situacao=ImportacaoFatura.CONFIRMADA,
         ).exclude(pk=importacao.pk).first()

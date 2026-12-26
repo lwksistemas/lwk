@@ -686,3 +686,25 @@ class ImportacaoFaturaTests(TestCase):
         force_authenticate(confirmar_pedido, user=self.dono)
         self.assertEqual(ComprasCartaoView.as_view()(confirmar_pedido).status_code, 201)
         self.assertEqual(CompraCartao.objects.filter(descricao="Padaria").count(), 2)
+
+    def test_previa_desatualizada_e_pdf_protegido_sao_bloqueados(self):
+        resultado = previa(self.arquivo(), {"cartao_id": self.cartao.id, "competencia": "01/2027"}, HOJE, self.dono.id)
+        with self.assertRaises(ImportacaoProtegida) as stale:
+            confirmar(ImportacaoFatura.objects.get(pk=resultado["id"]), {"hash_arquivo": "outro"}, HOJE, self.dono.id)
+        self.assertIn("desatualizada", stale.exception.detalhe["detail"])
+        with self.assertRaises(ImportacaoInvalida) as senha:
+            previa(self.arquivo("fatura.pdf", b"%PDF-1.4 /Encrypt"), {"cartao_id": self.cartao.id}, HOJE, self.dono.id)
+        self.assertIn("senha", senha.exception.erros["arquivo"])
+
+    def test_classificacao_indisponivel_avisa_e_permite_manual(self):
+        resultado = previa(self.arquivo(), {"cartao_id": self.cartao.id, "competencia": "01/2027"}, HOJE, self.dono.id)
+        self.assertIn("classificação automática não foi realizada", resultado["aviso_classificacao"])
+        self.assertEqual(resultado["itens"][0]["categoria_id"], None)
+
+    def test_reimportar_arquivo_confirmado_nao_cria_compra(self):
+        resultado = previa(self.arquivo(), {"cartao_id": self.cartao.id, "competencia": "01/2027"}, HOJE, self.dono.id)
+        confirmar(ImportacaoFatura.objects.get(pk=resultado["id"]), {"hash_arquivo": resultado["hash_arquivo"]}, HOJE, self.dono.id)
+        quantidade = CompraCartao.objects.count()
+        with self.assertRaises(ImportacaoProtegida):
+            previa(self.arquivo(), {"cartao_id": self.cartao.id, "competencia": "01/2027"}, HOJE, self.dono.id)
+        self.assertEqual(CompraCartao.objects.count(), quantidade)

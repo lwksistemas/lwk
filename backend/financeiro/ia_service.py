@@ -555,13 +555,27 @@ IGNORAR_FATURA = (
 )
 
 
+def _pdf_protegido(conteudo: bytes) -> bool:
+    amostra = conteudo[: min(len(conteudo), 250000)] + conteudo[-20000:]
+    return b"/Encrypt" in amostra
+
+
 def _paginas_pdf(conteudo: bytes) -> tuple[list[bytes], list[str]]:
     import pypdfium2 as pdfium
+    from financeiro.importacao_parser import ArquivoInvalido
 
-    documento = pdfium.PdfDocument(conteudo)
+    if _pdf_protegido(conteudo):
+        raise ArquivoInvalido({"arquivo": "O PDF está protegido por senha. Remova a senha no dispositivo e envie novamente."})
+    try:
+        documento = pdfium.PdfDocument(conteudo)
+    except Exception as exc:
+        if "password" in str(exc).lower() or "senha" in str(exc).lower():
+            raise ArquivoInvalido({"arquivo": "O PDF está protegido por senha. Remova a senha no dispositivo e envie novamente."}) from None
+        raise IaFinanceiraErro("Não foi possível ler o PDF da fatura.") from None
+    paginas = len(documento)
     imagens = []
     textos = []
-    for indice in range(len(documento)):
+    for indice in range(paginas):
         pagina = documento[indice]
         texto = ""
         try:
@@ -569,12 +583,15 @@ def _paginas_pdf(conteudo: bytes) -> tuple[list[bytes], list[str]]:
         except Exception:
             texto = ""
         textos.append(_limpar_sensiveis(texto)[:4000])
-        imagem = pagina.render(scale=1.6).to_pil()
+        try:
+            imagem = pagina.render(scale=1.6).to_pil()
+        except Exception as exc:
+            raise ArquivoInvalido({"arquivo": "A leitura do PDF ficou incompleta. Envie o arquivo novamente."}) from exc
         saida = BytesIO()
         imagem.convert("RGB").save(saida, format="JPEG", quality=75)
         imagens.append(saida.getvalue())
-    if not imagens:
-        raise IaFinanceiraErro("Não foi possível ler o PDF da fatura.")
+    if not imagens or len(imagens) != paginas:
+        raise ArquivoInvalido({"arquivo": "A leitura do PDF ficou incompleta. Envie o arquivo novamente."})
     return imagens, textos
 
 
@@ -721,6 +738,7 @@ def ler_fatura_pdf(conteudo: bytes, usuario_id: int | None) -> dict:
             "vencimento": _data_iso(bruto.get("vencimento")),
             "paginas": len(imagens),
             "custo_ia": f"{custo:f}",
+            "leitura_incompleta": False,
             "aviso_ia": "A fatura em PDF foi processada por um serviço externo de IA. Confira e confirme antes de gravar.",
         }
     except ArquivoInvalido:
@@ -838,11 +856,14 @@ def classificar_compras(itens: list[dict], usuario_id: int | None) -> list[dict]
             "categoria_id": categoria_id,
             "subcategoria_id": subcategoria_id,
             "classificacao_da_memoria": veio_memoria,
+            "classificacao_automatica": False,
         })
     if not ia_disponivel():
         return saida
     pendentes = [item for item in saida if not item.get("categoria_id")]
     if not pendentes:
+        for item in saida:
+            item["classificacao_automatica"] = True
         return saida
     try:
         _exigir_limite(UsoIaFinanceiro.FATURA)
@@ -865,7 +886,12 @@ def classificar_compras(itens: list[dict], usuario_id: int | None) -> list[dict]
             item["subcategoria_id"] = subcategoria_id
             item["categoria_sugerida"] = str(extra.get("categoria") or item.get("categoria_sugerida") or "")
             item["subcategoria_sugerida"] = str(extra.get("subcategoria") or item.get("subcategoria_sugerida") or "")
+            item["classificacao_automatica"] = True
+        for item in saida:
+            item["classificacao_automatica"] = True
         _registrar(UsoIaFinanceiro.FATURA, usado, True, usuario_id, tokens_entrada=entrada, tokens_saida=saida_tokens, custo=Decimal("0.0004"))
     except Exception:
         logger.warning("Classificação de compras da fatura falhou")
+        for item in saida:
+            item["classificacao_automatica"] = False
     return saida

@@ -45,13 +45,23 @@ export function useSessionMonitor() {
         const headers: Record<string, string> = {};
         if (accessToken) headers['Authorization'] = `Bearer ${accessToken}`;
         if (sid) headers['X-Session-ID'] = sid;
-        await axios.get(`${base}/superadmin/lojas/heartbeat/${sid ? `?sid=${sid}` : ''}`, {
+        const caminhoLoja = window.location.pathname.match(/^\/loja\/([^/]+)/);
+        const lojaSlug = caminhoLoja?.[1] || sessionStorage.getItem('loja_slug') || '';
+        const lojaId = sessionStorage.getItem('current_loja_id') || '';
+        if (lojaSlug) headers['X-Tenant-Slug'] = lojaSlug;
+        if (lojaId) headers['X-Loja-ID'] = lojaId;
+        const financeiro = document.cookie.split(';').some((parte) => parte.trim() === 'loja_usa_financeiro=1')
+          || window.location.pathname.includes('/financeiro');
+        const url = financeiro
+          ? `${base}/financeiro/eu/?visao=minha`
+          : `${base}/superadmin/lojas/heartbeat/${sid ? `?sid=${sid}` : ''}`;
+        await axios.get(url, {
           headers,
           withCredentials: USE_JWT_HTTPONLY_COOKIES,
         });
       } catch (err: unknown) {
         const code = (err as { response?: { data?: { code?: string } } })?.response?.data?.code;
-        if (code === 'SESSION_REPLACED') {
+        if (code === 'SESSION_REPLACED' || code === 'DIFFERENT_SESSION') {
           void clearSessionAndRedirect(
             getLoginUrlForRedirect(),
             'Sessão encerrada — login realizado em outro dispositivo. Faça login novamente.',

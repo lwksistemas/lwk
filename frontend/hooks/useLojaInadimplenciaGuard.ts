@@ -27,6 +27,12 @@ function hasLojaSession(): boolean {
   return Boolean(sessionStorage.getItem('session_id') || sessionStorage.getItem('access_token'));
 }
 
+function sessaoSomenteFinanceiro(): boolean {
+  if (typeof window === 'undefined') return false;
+  const cookieFinanceiro = document.cookie.split(';').some((parte) => parte.trim() === 'loja_usa_financeiro=1');
+  return cookieFinanceiro || window.location.pathname.includes('/financeiro');
+}
+
 /**
  * Bloqueio por inadimplência + aviso de vencimento (5 dias antes).
  * Na rota /assinatura não redireciona nem consulta heartbeat (evita loop e 429).
@@ -118,6 +124,11 @@ export function useLojaInadimplenciaGuard(slug: string) {
       const redirected = await checkInfoPublicaBlocked(urlSlug);
       if (redirected) return;
 
+      if (sessaoSomenteFinanceiro()) {
+        clearStoreBlockedMark();
+        return;
+      }
+
       const { data } = await apiClient.get('/superadmin/lojas/heartbeat/', {
         params: { slug: urlSlug },
       });
@@ -140,7 +151,7 @@ export function useLojaInadimplenciaGuard(slug: string) {
       const status = (err as { response?: { status?: number } })?.response?.status;
       if (status === 429) return;
       const redirected = await checkInfoPublicaBlocked(urlSlug);
-      if (!redirected) {
+      if (!redirected && !sessaoSomenteFinanceiro()) {
         await fetchViaFinanceiro(urlSlug);
       }
     } finally {

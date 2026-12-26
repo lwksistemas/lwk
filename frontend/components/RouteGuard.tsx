@@ -122,7 +122,11 @@ export default function RouteGuard({ children, allowedUserType, requiredSlug }: 
         }
 
         // Senha provisória: redirecionar antes de acessar o dashboard
-        if (!pathname.includes('/trocar-senha')) {
+        const sessaoFinanceira = typeof document !== 'undefined' && (
+          document.cookie.split(';').some((parte) => parte.trim() === 'loja_usa_financeiro=1')
+          || pathname.includes('/financeiro')
+        );
+        if (!pathname.includes('/trocar-senha') && !sessaoFinanceira) {
           apiClient
             .get(`/superadmin/lojas/verificar_senha_provisoria/?slug=${encodeURIComponent(requiredSlug)}`)
             .then((res) => {

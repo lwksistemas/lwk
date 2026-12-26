@@ -197,6 +197,8 @@ export function LancamentosFinanceiros({ perfil, demonstracao, onAtualizado, rec
   const [motivoCancelamento, setMotivoCancelamento] = useState("");
   const [motivo, setMotivo] = useState("");
   const gravacao = useRef(false);
+  const formularioRef = useRef<Formulario | null>(null);
+  formularioRef.current = formulario;
   const [dataEstorno, setDataEstorno] = useState(hoje());
   const [erro, setErro] = useState("");
   const [aviso, setAviso] = useState("");
@@ -311,21 +313,23 @@ export function LancamentosFinanceiros({ perfil, demonstracao, onAtualizado, rec
   }
 
   function aplicarSugestaoNoFormulario(sugestao: SugestaoIa) {
-    if (!formulario || formulario.tipo === "transferencia") return;
-    if (sugestao.destino === "cartao" && formulario.tipo === "despesa") {
+    const atual = formularioRef.current;
+    if (!atual || atual.tipo === "transferencia") return;
+    if (sugestao.destino === "cartao" && atual.tipo === "despesa") {
       setSementeCompra({
-        descricao: sugestao.descricao || formulario.descricao,
+        descricao: sugestao.descricao || atual.descricao,
         estabelecimento: sugestao.estabelecimento || "",
-        valor: sugestao.valor ? valorIaParaMascara(sugestao.valor) : formulario.valor,
-        categoria_id: sugestao.categoria_id ? String(sugestao.categoria_id) : formulario.categoriaId,
-        subcategoria_id: sugestao.subcategoria_id ? String(sugestao.subcategoria_id) : formulario.subcategoriaId,
-        competencia: (sugestao.data_competencia || formulario.competencia).slice(0, 7),
-        data_compra: sugestao.data_vencimento || formulario.vencimento,
+        valor: sugestao.valor ? valorIaParaMascara(sugestao.valor) : atual.valor,
+        categoria_id: sugestao.categoria_id ? String(sugestao.categoria_id) : atual.categoriaId,
+        subcategoria_id: sugestao.subcategoria_id ? String(sugestao.subcategoria_id) : atual.subcategoriaId,
+        competencia: (sugestao.data_competencia || atual.competencia).slice(0, 7),
+        data_compra: sugestao.data_vencimento || atual.vencimento,
         tipo: sugestao.parcelas && sugestao.parcelas > 1 ? "parcelada" : "avista",
         parcelas: sugestao.parcelas && sugestao.parcelas > 1 ? String(sugestao.parcelas) : "2",
-        observacoes: sugestao.observacoes || formulario.observacoes,
-        comprovantes: formulario.comprovantes,
+        observacoes: sugestao.observacoes || atual.observacoes,
+        comprovantes: atual.comprovantes,
       });
+      formularioRef.current = null;
       setFormulario(null);
       void apiClient.get<{ cartoes: CartaoCompraOpcao[] }>("/financeiro/cartoes/").then((resposta) => setCartoesCompra(resposta.data.cartoes || [])).catch(() => setCartoesCompra([]));
       setCompraCartao(true);
@@ -333,23 +337,25 @@ export function LancamentosFinanceiros({ perfil, demonstracao, onAtualizado, rec
       return;
     }
     const base = {
-      descricao: formulario.descricao, valor: formulario.valor, competencia: formulario.competencia, vencimento: formulario.vencimento,
-      efetiva: formulario.efetiva, situacao: formulario.situacao, contaId: formulario.contaId, categoriaId: formulario.categoriaId,
-      subcategoriaId: formulario.subcategoriaId, forma: formulario.forma, observacoes: formulario.observacoes,
-      modalidade: formulario.modalidade, quantidade: formulario.quantidade, frequencia: formulario.frequencia,
+      descricao: atual.descricao, valor: atual.valor, competencia: atual.competencia, vencimento: atual.vencimento,
+      efetiva: atual.efetiva, situacao: atual.situacao, contaId: atual.contaId, categoriaId: atual.categoriaId,
+      subcategoriaId: atual.subcategoriaId, forma: atual.forma, observacoes: atual.observacoes,
+      modalidade: atual.modalidade, quantidade: atual.quantidade, frequencia: atual.frequencia,
     };
-    let resultado = aplicarSugestao(base, sugestao, formulario.tipo, false);
+    let resultado = aplicarSugestao(base, sugestao, atual.tipo, false);
     if (resultado.conflitos.length) {
       const aceitar = window.confirm("Alguns campos já preenchidos são diferentes da sugestão da IA. Deseja substituir esses campos?");
-      resultado = aplicarSugestao(base, sugestao, formulario.tipo, aceitar);
+      resultado = aplicarSugestao(base, sugestao, atual.tipo, aceitar);
     }
-    setFormulario({
-      ...formulario,
+    const proximo = {
+      ...atual,
       ...resultado.proximo,
-      identificador: sugestao.identificador_transacao || formulario.identificador,
-      memoriaChave: sugestao.memoria_chave || formulario.memoriaChave,
+      identificador: sugestao.identificador_transacao || atual.identificador,
+      memoriaChave: sugestao.memoria_chave || atual.memoriaChave,
       confirmarDuplicidade: false,
-    });
+    };
+    formularioRef.current = proximo;
+    setFormulario(proximo);
   }
 
   async function salvar(confirmarNegativo = false) {
@@ -721,7 +727,12 @@ export function LancamentosFinanceiros({ perfil, demonstracao, onAtualizado, rec
             <LancamentoInteligente
               tipo={formulario.tipo}
               anexos={formulario.comprovantes}
-              onAnexos={(anexos) => setFormulario({ ...formulario, comprovantes: anexos })}
+              onAnexos={(anexos) => setFormulario((atual) => {
+                if (!atual) return atual;
+                const proximo = { ...atual, comprovantes: anexos };
+                formularioRef.current = proximo;
+                return proximo;
+              })}
               onErro={setErro}
               onSugestao={(sugestao) => aplicarSugestaoNoFormulario(sugestao)}
             />

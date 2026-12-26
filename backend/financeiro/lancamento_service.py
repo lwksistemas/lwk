@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import base64
 import binascii
+import hashlib
 from datetime import date, datetime, timedelta
 
 from django.db import IntegrityError, transaction
@@ -209,6 +210,7 @@ def _anexar(item: Lancamento, anexos, usuario_id: int | None, baixa=None):
             lancamento=item, baixa=baixa, nome=nome, tipo=tipo,
             conteudo=b"" if url else conteudo, arquivo_url=url,
             tamanho=len(conteudo), usuario_id=usuario_id,
+            hash_arquivo=hashlib.sha256(conteudo).hexdigest(),
         )
 
 
@@ -310,6 +312,7 @@ def _montar(dados, hoje: date):
         "categoria_nome": nome,
         "forma": forma,
         "observacoes": str(dados.get("observacoes") or "")[:2000],
+        "identificador_transacao": " ".join(str(dados.get("identificador_transacao") or "").split())[:80],
         "anexos": dados.get("comprovantes") or [],
         "confirmar_negativo": bool(dados.get("confirmar_negativo")),
         "responsavel_usuario_id": dados.get("_responsavel_usuario_id"),
@@ -407,8 +410,16 @@ def criar(dados, hoje: date, usuario_id: int | None) -> tuple[Lancamento, bool]:
                 conta=limpo["conta"], conta_destino=limpo["conta_destino"], forma=limpo["forma"],
                 observacoes=limpo["observacoes"], chave_idempotencia=chave, usuario_id=usuario_id,
                 responsavel_usuario_id=limpo["responsavel_usuario_id"], compartilhado=limpo["compartilhado"],
+                identificador_transacao=limpo["identificador_transacao"],
             )
             _anexar(item, limpo["anexos"], usuario_id)
+            if dados.get("memoria_chave") and limpo["categoria"] is not None:
+                from financeiro.ia_service import gravar_memoria
+                gravar_memoria(
+                    dados.get("memoria_chave"), limpo["tipo"], limpo["categoria"].id,
+                    limpo["subcategoria"].id if limpo["subcategoria"] is not None else None,
+                    limpo["responsavel_usuario_id"] or usuario_id,
+                )
             if dados.get("serie_id"):
                 item.serie_id = int(dados.get("serie_id"))
                 item.ocorrencia = int(dados.get("ocorrencia") or 0) or None
@@ -476,7 +487,7 @@ def atualizar(item: Lancamento, dados, hoje: date, usuario_id: int | None) -> La
         for campo in (
             "descricao", "valor", "status", "valor_pago", "data_competencia", "data_vencimento", "data_pagamento",
             "categoria", "subcategoria", "categoria_nome", "conta", "conta_destino", "forma", "observacoes",
-            "responsavel_usuario_id", "compartilhado",
+            "responsavel_usuario_id", "compartilhado", "identificador_transacao",
         ):
             setattr(item, campo, limpo[campo])
         item.save()

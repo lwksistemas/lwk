@@ -20,10 +20,12 @@ import { ItemMenu, MenuFlutuante } from "./MenuFlutuante";
 import { SeletorLista, type OpcaoSeletor } from "./SeletorLista";
 import { CalendarioFinanceiro } from "./CalendarioFinanceiro";
 import { CompraCartaoJanela } from "./CompraCartaoJanela";
+import { ComprovantesAnexados, LancamentoInteligente } from "./LancamentoInteligente";
+import { aplicarSugestao, valorIaParaMascara, type SugestaoIa } from "@/lib/lancamento-inteligente";
 import { CampoResponsavel } from "./CampoResponsavel";
 import { combinaFiltroResponsavel } from "@/lib/financeiro-visao";
 import { FiltroResponsavel } from "./FiltroResponsavel";
-import type { CartaoCompraOpcao } from "@/lib/compra-financeiro";
+import type { CartaoCompraOpcao, FormularioCompra } from "@/lib/compra-financeiro";
 
 type ContaOpcao = {
   id: number; nome: string; instituicao: string; instituicao_codigo: string; tipo: string;
@@ -82,6 +84,9 @@ type Formulario = {
   confirmarNegativo: boolean;
   travado: boolean;
   comprovantes: Anexo[];
+  identificador: string;
+  memoriaChave: string;
+  confirmarDuplicidade: boolean;
   modalidade: "unico" | "recorrente" | "parcelado";
   frequencia: string;
   intervalo: string;
@@ -98,7 +103,7 @@ type Formulario = {
   responsavelId: string;
   compartilhado: boolean;
 };
-type Anexo = { nome: string; tipo: string; conteudo: string; tamanho: number };
+type Anexo = { nome: string; tipo: string; conteudo: string; tamanho: number; hash_arquivo?: string };
 type Baixa = {
   item: LancamentoLinha;
   data: string;
@@ -139,6 +144,7 @@ function novo(tipo: Formulario["tipo"]): Formulario {
     tipo, id: null, origemId: null, chave: crypto.randomUUID(), descricao: "", valor: "", competencia: dia.slice(0, 7), vencimento: dia,
     efetiva: "", situacao: tipo === "transferencia" ? "programada" : "previsto", contaId: "", destinoId: "",
     categoriaId: "", subcategoriaId: "", forma: "a_definir", observacoes: "", confirmarNegativo: false, travado: false, comprovantes: [],
+    identificador: "", memoriaChave: "", confirmarDuplicidade: false,
     responsavelId: "", compartilhado: false,
     ...serieInicial(),
   });
@@ -180,7 +186,7 @@ export function LancamentosFinanceiros({ perfil, demonstracao, onAtualizado, rec
   const [formulario, setFormulario] = useState<Formulario | null>(null);
   const [compraCartao, setCompraCartao] = useState(false);
   const [cartoesCompra, setCartoesCompra] = useState<CartaoCompraOpcao[]>([]);
-  const [sementeCompra, setSementeCompra] = useState<{ descricao?: string; valor?: string; categoria_id?: string; subcategoria_id?: string; competencia?: string; observacoes?: string }>({});
+  const [sementeCompra, setSementeCompra] = useState<Partial<FormularioCompra>>({});
   const [formularioBase, setFormularioBase] = useState("");
   const [conflito, setConflito] = useState(false);
   const [descartar, setDescartar] = useState(false);
@@ -285,6 +291,7 @@ export function LancamentosFinanceiros({ perfil, demonstracao, onAtualizado, rec
       categoria_id: atual.categoriaId || null, subcategoria_id: atual.subcategoriaId || null,
       forma: atual.tipo === "transferencia" ? "" : atual.forma, observacoes: atual.observacoes,
       comprovantes: atual.comprovantes, confirmar_negativo: atual.confirmarNegativo, chave_idempotencia: atual.chave,
+      identificador_transacao: atual.identificador, memoria_chave: atual.memoriaChave,
       origem_id: atual.origemId || undefined, versao: atual.id ? atual.versao : undefined,
     };
   }
@@ -303,6 +310,48 @@ export function LancamentosFinanceiros({ perfil, demonstracao, onAtualizado, rec
     setMarcaPrevia(assinaturaSerie(formulario));
   }
 
+  function aplicarSugestaoNoFormulario(sugestao: SugestaoIa) {
+    if (!formulario || formulario.tipo === "transferencia") return;
+    if (sugestao.destino === "cartao" && formulario.tipo === "despesa") {
+      setSementeCompra({
+        descricao: sugestao.descricao || formulario.descricao,
+        estabelecimento: sugestao.estabelecimento || "",
+        valor: sugestao.valor ? valorIaParaMascara(sugestao.valor) : formulario.valor,
+        categoria_id: sugestao.categoria_id ? String(sugestao.categoria_id) : formulario.categoriaId,
+        subcategoria_id: sugestao.subcategoria_id ? String(sugestao.subcategoria_id) : formulario.subcategoriaId,
+        competencia: (sugestao.data_competencia || formulario.competencia).slice(0, 7),
+        data_compra: sugestao.data_vencimento || formulario.vencimento,
+        tipo: sugestao.parcelas && sugestao.parcelas > 1 ? "parcelada" : "avista",
+        parcelas: sugestao.parcelas && sugestao.parcelas > 1 ? String(sugestao.parcelas) : "2",
+        observacoes: sugestao.observacoes || formulario.observacoes,
+        comprovantes: formulario.comprovantes,
+      });
+      setFormulario(null);
+      void apiClient.get<{ cartoes: CartaoCompraOpcao[] }>("/financeiro/cartoes/").then((resposta) => setCartoesCompra(resposta.data.cartoes || [])).catch(() => setCartoesCompra([]));
+      setCompraCartao(true);
+      setAviso("A IA identificou compra no cartão. Confira o cartão e as parcelas no fluxo de compras.");
+      return;
+    }
+    const base = {
+      descricao: formulario.descricao, valor: formulario.valor, competencia: formulario.competencia, vencimento: formulario.vencimento,
+      efetiva: formulario.efetiva, situacao: formulario.situacao, contaId: formulario.contaId, categoriaId: formulario.categoriaId,
+      subcategoriaId: formulario.subcategoriaId, forma: formulario.forma, observacoes: formulario.observacoes,
+      modalidade: formulario.modalidade, quantidade: formulario.quantidade, frequencia: formulario.frequencia,
+    };
+    let resultado = aplicarSugestao(base, sugestao, formulario.tipo, false);
+    if (resultado.conflitos.length) {
+      const aceitar = window.confirm("Alguns campos já preenchidos são diferentes da sugestão da IA. Deseja substituir esses campos?");
+      resultado = aplicarSugestao(base, sugestao, formulario.tipo, aceitar);
+    }
+    setFormulario({
+      ...formulario,
+      ...resultado.proximo,
+      identificador: sugestao.identificador_transacao || formulario.identificador,
+      memoriaChave: sugestao.memoria_chave || formulario.memoriaChave,
+      confirmarDuplicidade: false,
+    });
+  }
+
   async function salvar(confirmarNegativo = false) {
     if (!formulario || gravacao.current) return;
     gravacao.current = true;
@@ -310,6 +359,15 @@ export function LancamentosFinanceiros({ perfil, demonstracao, onAtualizado, rec
     setErro("");
     try {
       const corpo = payload({ confirmarNegativo });
+      if (!formulario.id && formulario.tipo !== "transferencia" && !formulario.confirmarDuplicidade) {
+        const duplicidade = await apiClient.post<{ possiveis: { id: number; descricao: string; valor: string; data_vencimento: string }[] }>("/financeiro/ia/duplicidades/", corpo);
+        if (duplicidade.data.possiveis?.length) {
+          const primeiro = duplicidade.data.possiveis[0];
+          setFormulario({ ...formulario, confirmarDuplicidade: true });
+          setErro(`Possível duplicidade com o lançamento nº ${primeiro.id}: ${primeiro.descricao}, ${primeiro.valor}, ${primeiro.data_vencimento}. Confira e clique em Salvar de novo para gravar mesmo assim.`);
+          return;
+        }
+      }
       if (!formulario.id && formulario.modalidade !== "unico" && formulario.tipo !== "transferencia") {
         if (marcaPrevia !== assinaturaSerie(formulario)) {
           setErro("Confira a prévia antes de gravar. Se você alterou valor, frequência, vencimento, competência, quantidade ou término, abra a prévia de novo.");
@@ -657,9 +715,18 @@ export function LancamentosFinanceiros({ perfil, demonstracao, onAtualizado, rec
         />
       )}
       {formulario && (
-        <Janela titulo={formulario.id ? (formulario.tipo === "transferencia" ? "Editar transferência" : "Editar lançamento") : formulario.tipo === "receita" ? "Nova receita" : formulario.tipo === "despesa" ? "Nova despesa" : "Nova transferência"} onFechar={pedirFecharFormulario} rodape={<div className="flex justify-end gap-2"><button type="button" className="rounded-xl border border-slate-300 px-4 py-2.5 text-sm font-semibold" onClick={pedirFecharFormulario}>Cancelar</button><button type="button" disabled={salvando || conflito || (serieNova && !previaValida)} className={`rounded-xl px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-60 ${formulario.tipo === "receita" ? "bg-emerald-600" : formulario.tipo === "despesa" ? "bg-rose-600" : "bg-blue-700"}`} onClick={() => void salvar(formulario.confirmarNegativo || negativo)}>{textoGravar}</button></div>}>
+        <Janela ampla={formulario.tipo !== "transferencia"} titulo={formulario.id ? (formulario.tipo === "transferencia" ? "Editar transferência" : "Editar lançamento") : formulario.tipo === "receita" ? "Nova receita" : formulario.tipo === "despesa" ? "Nova despesa" : "Nova transferência"} onFechar={pedirFecharFormulario} rodape={<div className="flex justify-end gap-2"><button type="button" className="rounded-xl border border-slate-300 px-4 py-2.5 text-sm font-semibold" onClick={pedirFecharFormulario}>Cancelar</button><button type="button" disabled={salvando || conflito || (serieNova && !previaValida)} className={`rounded-xl px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-60 ${formulario.tipo === "receita" ? "bg-emerald-600" : formulario.tipo === "despesa" ? "bg-rose-600" : "bg-blue-700"}`} onClick={() => void salvar(formulario.confirmarNegativo || negativo)}>{textoGravar}</button></div>}>
           {formulario.origemId ? <p className="mb-3 rounded-xl bg-slate-50 px-3 py-2 text-sm text-slate-600">Cópia do lançamento nº {formulario.origemId}. Nada é gravado até salvar, e o novo registro nasce {formulario.tipo === "transferencia" ? "programado" : "previsto"}.</p> : null}
-          <div className="grid gap-3 sm:grid-cols-2">
+          {formulario.tipo !== "transferencia" && !formulario.id && (
+            <LancamentoInteligente
+              tipo={formulario.tipo}
+              anexos={formulario.comprovantes}
+              onAnexos={(anexos) => setFormulario({ ...formulario, comprovantes: anexos })}
+              onErro={setErro}
+              onSugestao={(sugestao) => aplicarSugestaoNoFormulario(sugestao)}
+            />
+          )}
+          <div className={`grid gap-3 ${formulario.tipo === "transferencia" ? "sm:grid-cols-2" : "sm:grid-cols-2 lg:grid-cols-3"}`}>
             <Campo rotulo="Descrição"><input value={formulario.descricao} onChange={(evento) => setFormulario({ ...formulario, descricao: evento.target.value })} className={seletor} /></Campo>
             <Campo rotulo={formulario.modalidade === "parcelado" ? "Valor total" : formulario.valorModo === "variavel" ? "Valor estimado" : "Valor"}><input inputMode="numeric" aria-label="Valor" value={formulario.valor} disabled={formulario.travado} onChange={(evento) => setFormulario({ ...formulario, valor: mascaraReais(evento.target.value) })} className={seletor} /></Campo>
             {formulario.tipo !== "transferencia" ? (
@@ -713,9 +780,7 @@ export function LancamentosFinanceiros({ perfil, demonstracao, onAtualizado, rec
                 <SeletorLista rotulo="Situação" valor={formulario.situacao} desabilitado={formulario.travado || Boolean(formulario.origemId)} opcoes={opcoesSituacao(formulario.tipo)} onChange={(valor) => setFormulario({ ...formulario, situacao: valor, efetiva: valor === "previsto" ? formulario.efetiva : (formulario.efetiva || hoje()) })} />
                 {realizado(formulario) && <Campo rotulo={formulario.tipo === "receita" ? "Recebido em" : "Pago em"}><CampoDataFinanceira rotulo="Data efetiva" valor={formulario.efetiva} desabilitado={formulario.travado} onChange={(valor) => setFormulario({ ...formulario, efetiva: valor })} className={seletor} /></Campo>}
                 <SeletorConta rotulo="Conta bancária" contas={resumo.contas} valor={formulario.contaId} desabilitado={formulario.travado} onChange={(valor) => setFormulario({ ...formulario, contaId: valor })} />
-                {formulario.tipo !== "transferencia" && (
-                  <CampoResponsavel valor={formulario.responsavelId} compartilhado={formulario.compartilhado} preservarVazio={Boolean(formulario.id && !formulario.responsavelId && !formulario.compartilhado)} onChange={(proximo) => setFormulario({ ...formulario, responsavelId: proximo.responsavel_usuario_id, compartilhado: proximo.compartilhado })} />
-                )}
+                <CampoResponsavel valor={formulario.responsavelId} compartilhado={formulario.compartilhado} preservarVazio={Boolean(formulario.id && !formulario.responsavelId && !formulario.compartilhado)} onChange={(proximo) => setFormulario({ ...formulario, responsavelId: proximo.responsavel_usuario_id, compartilhado: proximo.compartilhado })} />
                 <SeletorLista rotulo="Categoria" valor={formulario.categoriaId} placeholder="Sem classificação" pesquisar rotuloBusca="Buscar categoria" opcoes={opcoesCategoria(categoriasDoTipo, "Sem classificação")} onChange={(valor) => setFormulario({ ...formulario, categoriaId: valor, subcategoriaId: "" })} />
                 <SeletorLista rotulo="Subcategoria" valor={formulario.subcategoriaId} placeholder={formulario.categoriaId ? "Opcional" : "Selecione a categoria"} pesquisar rotuloBusca="Buscar subcategoria" desabilitado={!formulario.categoriaId} opcoes={opcoesSubcategoria(subsFormulario, categoriasDoTipo.find((item) => String(item.id) === formulario.categoriaId)?.cor || "", "Opcional")} onChange={(valor) => setFormulario({ ...formulario, subcategoriaId: valor })} />
                 <div>
@@ -745,9 +810,11 @@ export function LancamentosFinanceiros({ perfil, demonstracao, onAtualizado, rec
                 </div>
               </>
             )}
-            <label className="block text-sm sm:col-span-2">Observações<textarea value={formulario.observacoes} onChange={(evento) => setFormulario({ ...formulario, observacoes: evento.target.value })} rows={2} className={`${seletor} mt-1`} /></label>
+            <label className={`block text-sm ${formulario.tipo === "transferencia" ? "sm:col-span-2" : "sm:col-span-2 lg:col-span-3"}`}>Observações<textarea value={formulario.observacoes} onChange={(evento) => setFormulario({ ...formulario, observacoes: evento.target.value })} rows={2} className={`${seletor} mt-1`} /></label>
             {formulario.tipo !== "transferencia" && (
-              <ComprovantesCampo anexos={formulario.comprovantes} onChange={(anexos) => setFormulario({ ...formulario, comprovantes: anexos })} onInvalido={setErro} />
+              formulario.id
+                ? <ComprovantesCampo anexos={formulario.comprovantes} onChange={(anexos) => setFormulario({ ...formulario, comprovantes: anexos })} onInvalido={setErro} />
+                : <ComprovantesAnexados anexos={formulario.comprovantes} onChange={(anexos) => setFormulario({ ...formulario, comprovantes: anexos })} onInvalido={setErro} />
             )}
           </div>
           {formulario.travado && <p className="mt-3 rounded-xl bg-slate-50 px-3 py-2 text-sm text-slate-600">Valor, conta e datas de um lançamento realizado permanecem. A correção do dinheiro é feita pelo estorno.</p>}
@@ -1114,8 +1181,8 @@ function MenuAcoes({ item, aberto, onAbrir, onFechar, onDetalhe, onEditar, onCon
   );
 }
 
-function Janela({ titulo, onFechar, children, estreita = false, rodape }: { titulo: string; onFechar: () => void; children: ReactNode; estreita?: boolean; rodape?: ReactNode }) {
-  return <JanelaFinanceira titulo={titulo} onFechar={onFechar} estreita={estreita} rodape={rodape}>{children}</JanelaFinanceira>;
+function Janela({ titulo, onFechar, children, estreita = false, ampla = false, rodape }: { titulo: string; onFechar: () => void; children: ReactNode; estreita?: boolean; ampla?: boolean; rodape?: ReactNode }) {
+  return <JanelaFinanceira titulo={titulo} onFechar={onFechar} estreita={estreita} ampla={ampla} rodape={rodape}>{children}</JanelaFinanceira>;
 }
 
 function prepararEdicao(item: LancamentoLinha, definir: (valor: Formulario) => void, fecharMenu: (valor: number | null) => void) {
@@ -1128,6 +1195,7 @@ function prepararEdicao(item: LancamentoLinha, definir: (valor: Formulario) => v
     categoriaId: item.categoria_id ? String(item.categoria_id) : "", subcategoriaId: item.subcategoria_id ? String(item.subcategoria_id) : "",
     forma: item.forma || "a_definir", observacoes: item.observacoes || "", confirmarNegativo: false,
     travado: item.status === "realizado" || Number(item.valor_pago || 0) > 0, comprovantes: [],
+    identificador: "", memoriaChave: "", confirmarDuplicidade: false,
     responsavelId: item.responsavel_usuario_id ? String(item.responsavel_usuario_id) : "", compartilhado: Boolean(item.compartilhado),
     ...serieInicial(), competenciaManual: true, serieId: item.serie_id || null,
   }, item.versao || ""));
@@ -1142,6 +1210,7 @@ function prepararDuplicacao(item: LancamentoLinha, definir: (valor: Formulario) 
     contaId: item.conta_id ? String(item.conta_id) : "", destinoId: item.conta_destino_id ? String(item.conta_destino_id) : "",
     categoriaId: item.categoria_id ? String(item.categoria_id) : "", subcategoriaId: item.subcategoria_id ? String(item.subcategoria_id) : "",
     forma: item.forma || "a_definir", observacoes: item.observacoes || "", confirmarNegativo: false, travado: false, comprovantes: [],
+    identificador: "", memoriaChave: "", confirmarDuplicidade: false,
     responsavelId: item.responsavel_usuario_id ? String(item.responsavel_usuario_id) : "", compartilhado: Boolean(item.compartilhado),
     ...serieInicial(), competenciaManual: true,
   }));

@@ -472,6 +472,12 @@ MEMED_AUTO_CADASTRO = os.environ.get("MEMED_AUTO_CADASTRO", "false").strip().low
 # Chave sk-... usa OpenAI; as demais usam Gemini.
 LWK_TEXTO_IA_API_KEY = os.environ.get("LWK_TEXTO_IA_API_KEY", "")
 LWK_TEXTO_IA_MODELO = os.environ.get("LWK_TEXTO_IA_MODELO", "")
+LWK_FINANCEIRO_IA_API_KEY = os.environ.get("LWK_FINANCEIRO_IA_API_KEY", "") or LWK_TEXTO_IA_API_KEY
+LWK_FINANCEIRO_IA_MODELO = os.environ.get("LWK_FINANCEIRO_IA_MODELO", "") or "gpt-6-luna"
+LWK_FINANCEIRO_IA_MODELO_RESERVA = os.environ.get("LWK_FINANCEIRO_IA_MODELO_RESERVA", "") or "gpt-6.1-terra"
+LWK_FINANCEIRO_IA_TRANSCRICAO = os.environ.get("LWK_FINANCEIRO_IA_TRANSCRICAO", "") or "gpt-transcribe"
+LWK_FINANCEIRO_IA_LIMITE_COMPROVANTE = int(os.environ.get("LWK_FINANCEIRO_IA_LIMITE_COMPROVANTE", "80") or 80)
+LWK_FINANCEIRO_IA_LIMITE_VOZ = int(os.environ.get("LWK_FINANCEIRO_IA_LIMITE_VOZ", "40") or 40)
 
 # LOGGING
 LOGGING = {

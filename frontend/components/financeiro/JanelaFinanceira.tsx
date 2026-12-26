@@ -34,6 +34,7 @@ export function JanelaFinanceira({
   rodape,
   estreita = false,
   larga = false,
+  ampla = false,
 }: {
   titulo: string;
   onFechar: () => void;
@@ -41,9 +42,10 @@ export function JanelaFinanceira({
   rodape?: ReactNode;
   estreita?: boolean;
   larga?: boolean;
+  ampla?: boolean;
 }) {
   useTravarFundo();
-  const largura = larga || !estreita ? "sm:max-w-3xl" : "sm:max-w-xl";
+  const largura = ampla ? "sm:max-w-5xl" : larga || !estreita ? "sm:max-w-3xl" : "sm:max-w-xl";
   return (
     <div className="fixed inset-0 z-[70] flex items-end justify-center overflow-hidden overscroll-none bg-slate-900/50 sm:items-center sm:p-4">
       <div role="dialog" aria-modal="true" aria-label={titulo} className={`flex max-h-[100dvh] w-full flex-col overflow-hidden rounded-t-3xl bg-white shadow-2xl sm:max-h-[min(92dvh,860px)] sm:rounded-3xl ${estreita ? "sm:max-w-xl" : largura}`}>

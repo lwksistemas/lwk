@@ -167,6 +167,7 @@ class Lancamento(LojaIsolationMixin, models.Model):
     forma = models.CharField(max_length=20, blank=True, default="")
     observacoes = models.TextField(blank=True, default="")
     chave_idempotencia = models.CharField(max_length=64, blank=True, default="")
+    identificador_transacao = models.CharField(max_length=80, blank=True, default="", db_index=True)
     valor_desconto = models.DecimalField(max_digits=14, decimal_places=2, default=0)
     valor_juros = models.DecimalField(max_digits=14, decimal_places=2, default=0)
     valor_multa = models.DecimalField(max_digits=14, decimal_places=2, default=0)
@@ -414,6 +415,7 @@ class Comprovante(LojaIsolationMixin, models.Model):
     conteudo = models.BinaryField(blank=True, default=b"")
     arquivo_url = models.CharField(max_length=500, blank=True, default="")
     tamanho = models.PositiveIntegerField()
+    hash_arquivo = models.CharField(max_length=64, blank=True, default="", db_index=True)
     usuario_id = models.IntegerField(null=True, blank=True)
     criado_em = models.DateTimeField(auto_now_add=True)
     objects = LojaIsolationManager()
@@ -840,3 +842,56 @@ class PermissaoUsuario(LojaIsolationMixin, models.Model):
         constraints = [
             models.UniqueConstraint(fields=["loja_id", "user_id"], name="financeiro_permissao_usuario"),
         ]
+
+
+class MemoriaClassificacao(LojaIsolationMixin, models.Model):
+    """Preferência de categoria da loja. Não sai para outra loja."""
+
+    chave = models.CharField(max_length=120)
+    tipo = models.CharField(max_length=20)
+    categoria = models.ForeignKey(Categoria, on_delete=models.CASCADE, related_name="memorias")
+    subcategoria = models.ForeignKey(
+        Categoria, null=True, blank=True, on_delete=models.CASCADE, related_name="memorias_detalhe",
+    )
+    responsavel_usuario_id = models.IntegerField(null=True, blank=True)
+    usos = models.PositiveIntegerField(default=1)
+    atualizado_em = models.DateTimeField(auto_now=True)
+    objects = LojaIsolationManager()
+
+    class Meta:
+        db_table = "financeiro_memoria_classificacao"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["loja_id", "chave", "tipo", "responsavel_usuario_id"],
+                name="financeiro_memoria_classificacao_unica",
+            ),
+        ]
+
+
+class UsoIaFinanceiro(LojaIsolationMixin, models.Model):
+    """Contagem de uso da IA. Não guarda o comprovante, o áudio nem o texto lido."""
+
+    COMPROVANTE = "comprovante"
+    VOZ = "voz"
+    INTERPRETACAO = "interpretacao"
+    TIPOS = (
+        (COMPROVANTE, "Comprovante"),
+        (VOZ, "Voz"),
+        (INTERPRETACAO, "Interpretação"),
+    )
+
+    tipo = models.CharField(max_length=20, choices=TIPOS)
+    modelo = models.CharField(max_length=80, blank=True, default="")
+    sucesso = models.BooleanField(default=False)
+    tokens_entrada = models.PositiveIntegerField(default=0)
+    tokens_saida = models.PositiveIntegerField(default=0)
+    segundos_audio = models.PositiveIntegerField(default=0)
+    custo_estimado = models.DecimalField(max_digits=10, decimal_places=6, default=0)
+    falha = models.CharField(max_length=40, blank=True, default="")
+    usuario_id = models.IntegerField(null=True, blank=True)
+    criado_em = models.DateTimeField(auto_now_add=True)
+    objects = LojaIsolationManager()
+
+    class Meta:
+        db_table = "financeiro_uso_ia"
+        ordering = ["-criado_em", "-id"]

@@ -1496,3 +1496,111 @@ class AdequacaoHistoricoView(APIView):
         from financeiro.adequacao_service import historico
 
         return Response(historico())
+
+
+def _tipo_ia(request):
+    tipo = str((request.data or {}).get("tipo") or "").strip().lower()
+    if tipo not in {"receita", "despesa"}:
+        return None, Response({"tipo": "Informe se o lançamento é receita ou despesa."}, status=400)
+    return tipo, None
+
+
+class IaEstadoView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        loja, erro = _acesso(request, ("cadastrar_receitas", "cadastrar_despesas"))
+        if erro is not None:
+            return erro
+        from financeiro.ia_service import ia_disponivel
+
+        return Response({
+            "disponivel": ia_disponivel(),
+            "aviso": "Os dados do comprovante ou da fala são processados por um serviço externo de IA. Confira e confirme antes de salvar.",
+        })
+
+
+class IaComprovanteView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        tipo, recusa_tipo = _tipo_ia(request)
+        if recusa_tipo is not None:
+            return recusa_tipo
+        codigo = "cadastrar_despesas" if tipo == "despesa" else "cadastrar_receitas"
+        loja, erro = _acesso(request, (codigo,))
+        if erro is not None:
+            return erro
+        if not pode(request.user, loja, "anexar_comprovantes"):
+            return Response({"detail": "Sem permissão para anexar comprovantes."}, status=403)
+        from financeiro.ia_service import IaFinanceiraErro, IaFinanceiraIndisponivel, IaFinanceiraLimite, ler_comprovante
+
+        try:
+            return Response(ler_comprovante(request.data.get("comprovante") or request.data, tipo, request.user.id))
+        except IaFinanceiraIndisponivel as exc:
+            return Response({"detail": exc.mensagem, "manual": True}, status=503)
+        except IaFinanceiraLimite as exc:
+            return Response({"detail": exc.mensagem, "manual": True}, status=429)
+        except IaFinanceiraErro as exc:
+            return Response({"detail": exc.mensagem, "manual": True}, status=400)
+
+
+class IaVozView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        tipo, recusa_tipo = _tipo_ia(request)
+        if recusa_tipo is not None:
+            return recusa_tipo
+        codigo = "cadastrar_despesas" if tipo == "despesa" else "cadastrar_receitas"
+        _, erro = _acesso(request, (codigo,))
+        if erro is not None:
+            return erro
+        from financeiro.ia_service import IaFinanceiraErro, IaFinanceiraIndisponivel, IaFinanceiraLimite, ler_voz
+
+        try:
+            return Response(ler_voz(request.data.get("audio") or request.data, tipo, request.user.id))
+        except IaFinanceiraIndisponivel as exc:
+            return Response({"detail": exc.mensagem, "manual": True}, status=503)
+        except IaFinanceiraLimite as exc:
+            return Response({"detail": exc.mensagem, "manual": True}, status=429)
+        except IaFinanceiraErro as exc:
+            return Response({"detail": exc.mensagem, "manual": True}, status=400)
+
+
+class IaInterpretarView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        tipo, recusa_tipo = _tipo_ia(request)
+        if recusa_tipo is not None:
+            return recusa_tipo
+        codigo = "cadastrar_despesas" if tipo == "despesa" else "cadastrar_receitas"
+        _, erro = _acesso(request, (codigo,))
+        if erro is not None:
+            return erro
+        from financeiro.ia_service import IaFinanceiraErro, IaFinanceiraIndisponivel, interpretar_fala
+
+        try:
+            return Response(interpretar_fala(request.data.get("texto") or "", tipo, request.user.id))
+        except IaFinanceiraIndisponivel as exc:
+            return Response({"detail": exc.mensagem, "manual": True}, status=503)
+        except IaFinanceiraErro as exc:
+            return Response({"detail": exc.mensagem, "manual": True}, status=400)
+
+
+class IaDuplicidadeView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        tipo = str((request.data or {}).get("tipo") or "")
+        codigo = {"receita": "cadastrar_receitas", "despesa": "cadastrar_despesas"}.get(tipo, "ver_lancamentos")
+        loja, erro = _acesso(request, (codigo, "ver_lancamentos"))
+        if erro is not None:
+            return erro
+        visao, recusa = _visao(request, loja)
+        if recusa is not None:
+            return recusa
+        from financeiro.duplicidade_service import procurar
+
+        return Response({"possiveis": procurar(request.data, visao)})

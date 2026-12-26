@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { alteraSaldo, classeSituacao, classeValor, filtrosAdicionaisAtivos, formasDoTipo, mascaraReais, mensagemSaldo, rotuloSituacao, saldoDepois, subcategoriasDa } from "./lancamento-financeiro";
+import { alteraSaldo, classeSituacao, classeValor, filtrosAdicionaisAtivos, formasDoTipo, mascaraReais, mensagemSaldo, mesDoCalendario, rotuloSituacao, saldoDepois, subcategoriasDa } from "./lancamento-financeiro";
 
 describe("lançamentos", () => {
   it("formata o valor em reais e avisa o efeito no saldo", () => {
@@ -28,5 +28,8 @@ describe("lançamentos", () => {
     expect(classeValor("cancelado", "receita")).toContain("slate");
     expect(rotuloSituacao({ status: "previsto", tipo: "receita", data_vencimento: "2026-12-20" }, "2026-12-21")).toBe("Vencido");
     expect(rotuloSituacao({ status: "realizado", tipo: "transferencia" }, "2026-12-21")).toBe("Transferido");
+    expect(mesDoCalendario("2026-12-01")).toEqual({ ano: 2026, mes: 12 });
+    expect(mesDoCalendario("2026-12")).toEqual({ ano: 2026, mes: 12 });
+    expect(mesDoCalendario("", new Date(2026, 11, 26))).toEqual({ ano: 2026, mes: 12 });
   });
 });

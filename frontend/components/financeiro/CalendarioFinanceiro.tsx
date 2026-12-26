@@ -1,22 +1,20 @@
 "use client";
 
-import { classeSituacao } from "@/lib/lancamento-financeiro";
+import { classeSituacao, mesDoCalendario } from "@/lib/lancamento-financeiro";
 
 type Item = { id: number; descricao: string; tipo: string; situacao: string; data_vencimento: string; valor: string };
 
 export function CalendarioFinanceiro({ referencia, itens, onAbrir }: { referencia: string; itens: Item[]; onAbrir: (id: number) => void }) {
-  const base = new Date(`${(referencia || new Date().toISOString().slice(0, 7))}-01T12:00:00`);
-  const ano = base.getFullYear();
-  const mes = base.getMonth();
-  const primeiro = new Date(ano, mes, 1).getDay();
-  const dias = new Date(ano, mes + 1, 0).getDate();
+  const { ano, mes } = mesDoCalendario(referencia);
+  const primeiro = new Date(ano, mes - 1, 1).getDay();
+  const dias = new Date(ano, mes, 0).getDate();
   const casas = Array.from({ length: primeiro + dias }, (_, indice) => indice < primeiro ? 0 : indice - primeiro + 1);
   const porDia = new Map<number, Item[]>();
+  const mesGrade = `${ano}-${String(mes).padStart(2, "0")}`;
   itens.forEach((item) => {
-    const dia = Number(item.data_vencimento.slice(8, 10));
-    const mesItem = item.data_vencimento.slice(0, 7);
-    const mesGrade = `${ano}-${String(mes + 1).padStart(2, "0")}`;
-    if (mesItem !== mesGrade) return;
+    const vencimento = (item.data_vencimento || "").slice(0, 10);
+    const dia = Number(vencimento.slice(8, 10));
+    if (vencimento.slice(0, 7) !== mesGrade || !dia) return;
     porDia.set(dia, [...(porDia.get(dia) || []), item]);
   });
   return (

@@ -62,6 +62,16 @@ export function rotuloNavegacaoPeriodo(periodo: string, ano: number, mes: number
   return rotuloMesAno(ano, mes);
 }
 
+export function mesDoCalendario(referencia: string, agora = new Date()): { ano: number; mes: number } {
+  const texto = (referencia || "").trim();
+  const ano = Number(texto.slice(0, 4));
+  const mes = Number(texto.slice(5, 7));
+  if (Number.isInteger(ano) && ano >= 1 && Number.isInteger(mes) && mes >= 1 && mes <= 12) {
+    return { ano, mes };
+  }
+  return { ano: agora.getFullYear(), mes: agora.getMonth() + 1 };
+}
+
 export function limitesDoMes(ano: number, mes: number): { inicio: string; fim: string } {
   const ultimo = new Date(Date.UTC(ano, mes, 0)).getUTCDate();
   const mm = String(mes).padStart(2, "0");

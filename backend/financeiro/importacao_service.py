@@ -620,11 +620,8 @@ def confirmar(importacao: ImportacaoFatura, dados: dict, hoje: date, usuario_id:
             fatura.save(update_fields=["situacao", "atualizado_em"])
         importacao.situacao = ImportacaoFatura.CONFIRMADA
         importacao.confirmado_em = timezone.now()
-        importacao.totais = _totais(fatura, [
-            {"valor": item.valor, "natureza": item.natureza, "situacao": item.situacao, "acao": item.acao}
-            for item in importacao.itens.all()
-        ], importacao.valor_informado)
-        importacao.save(update_fields=["situacao", "confirmado_em", "totais"])
+        # Mantém os totais da conferência. Recalcular depois de gravar somaria de novo as compras novas.
+        importacao.save(update_fields=["situacao", "confirmado_em"])
         AuditoriaFatura.objects.create(
             fatura=fatura, fatura_rotulo=f"{fatura.cartao.nome} · {fatura.competencia.month:02d}/{fatura.competencia.year}",
             acao="importada", antes=antes, depois=_foto(fatura), usuario_id=usuario_id,

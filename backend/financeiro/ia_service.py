@@ -606,7 +606,9 @@ def _instrucao_fatura() -> str:
         "Use somente categorias da lista enviada. Se não houver categoria compatível, deixe categoria vazia. "
         "Responda somente JSON com as chaves: instituicao, cartao_final, competencia, fechamento, vencimento, "
         "valor_total, itens. Cada item tem data, descricao, estabelecimento, valor, parcela_numero, parcela_total, "
-        "natureza, categoria, subcategoria, identificacao."
+        "natureza, categoria, subcategoria, cartao_final, identificacao. "
+        "O cartao_final de cada item são os quatro últimos dígitos do cartão daquela linha, inclusive adicional ou virtual. "
+        "Não coloque o final do cartão em identificacao."
     )
 
 
@@ -706,6 +708,14 @@ def ler_fatura_pdf(conteudo: bytes, usuario_id: int | None) -> dict:
                 "despesa", str(linha.get("categoria") or ""), str(linha.get("subcategoria") or ""),
                 _chave_memoria(estabelecimento or descricao), usuario_id,
             )
+            identificacao = " ".join(str(linha.get("identificacao") or "").split())[:80]
+            final_item = "".join(ch for ch in str(linha.get("cartao_final") or "") if ch.isdigit())[-4:]
+            ident_digitos = "".join(ch for ch in identificacao if ch.isdigit())
+            if not final_item and len(ident_digitos) == 4 and identificacao.replace(" ", "") == ident_digitos:
+                final_item = ident_digitos
+                identificacao = ""
+            if not final_item:
+                final_item = "".join(ch for ch in str(bruto.get("cartao_final") or "") if ch.isdigit())[-4:]
             itens.append({
                 "linha": indice,
                 "data_compra": data_compra,
@@ -715,8 +725,8 @@ def ler_fatura_pdf(conteudo: bytes, usuario_id: int | None) -> dict:
                 "natureza": natureza,
                 "parcela_numero": numero,
                 "parcela_total": total,
-                "cartao_final": "".join(ch for ch in str(linha.get("cartao_final") or bruto.get("cartao_final") or "") if ch.isdigit())[-4:],
-                "identificacao_externa": " ".join(str(linha.get("identificacao") or "").split())[:80],
+                "cartao_final": final_item,
+                "identificacao_externa": identificacao,
                 "categoria_id": categoria_id,
                 "subcategoria_id": subcategoria_id,
                 "categoria_sugerida": str(linha.get("categoria") or ""),

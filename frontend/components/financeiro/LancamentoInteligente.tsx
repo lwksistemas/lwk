@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Camera, Image as ImageIcon, Mic, Paperclip, Sparkles } from "lucide-react";
 import apiClient from "@/lib/api-client";
-import { arquivoParaAnexo, type PerguntaIa, type SugestaoIa } from "@/lib/lancamento-inteligente";
+import { arquivoParaAnexo, comprovanteAceito, mensagemFalhaLeitura, type PerguntaIa, type SugestaoIa } from "@/lib/lancamento-inteligente";
 
 type Anexo = { nome: string; tipo: string; conteudo: string; tamanho: number; hash_arquivo?: string };
 
@@ -48,8 +48,7 @@ export function LancamentoInteligente({
 
   async function incluir(arquivo: File | undefined, usarIa: boolean) {
     if (!arquivo) return;
-    const tipoArquivo = arquivo.type === "image/jpg" ? "image/jpeg" : arquivo.type;
-    if (!["application/pdf", "image/jpeg", "image/png"].includes(tipoArquivo) || arquivo.size > 5_000_000) {
+    if (!comprovanteAceito(arquivo)) {
       onErro("O comprovante precisa ser PDF, JPG ou PNG de até 5 MB.");
       return;
     }
@@ -58,6 +57,10 @@ export function LancamentoInteligente({
       return;
     }
     const anexo = await arquivoParaAnexo(arquivo);
+    if (!["application/pdf", "image/jpeg", "image/png"].includes(anexo.tipo) || anexo.tamanho > 5_000_000) {
+      onErro("O comprovante precisa ser PDF, JPG ou PNG de até 5 MB.");
+      return;
+    }
     const proximos = [...anexos, anexo].slice(0, 3);
     onAnexos(proximos);
     setEscolherAnexo(false);
@@ -73,8 +76,7 @@ export function LancamentoInteligente({
       setLeituraOk(true);
       onSugestao(resposta.data);
     } catch (falha: unknown) {
-      const detalhe = (falha as { response?: { data?: { detail?: string } } }).response?.data?.detail;
-      onErro(detalhe || "Não foi possível ler o comprovante. O arquivo ficou anexado e você pode preencher manualmente.");
+      onErro(mensagemFalhaLeitura(falha, "Não foi possível ler o comprovante. O arquivo ficou anexado e você pode preencher manualmente."));
     } finally {
       setProcessando("");
     }
@@ -142,8 +144,7 @@ export function LancamentoInteligente({
       setPerguntas(resposta.data.perguntas || []);
       onSugestao(resposta.data);
     } catch (falha: unknown) {
-      const detalhe = (falha as { response?: { data?: { detail?: string } } }).response?.data?.detail;
-      onErro(detalhe || "Não foi possível interpretar a fala. Preencha o lançamento manualmente.");
+      onErro(mensagemFalhaLeitura(falha, "Não foi possível interpretar a fala. Preencha o lançamento manualmente."));
     } finally {
       setProcessando("");
     }
@@ -157,8 +158,7 @@ export function LancamentoInteligente({
       setPerguntas(resposta.data.perguntas || []);
       onSugestao({ ...resposta.data, transcricao });
     } catch (falha: unknown) {
-      const detalhe = (falha as { response?: { data?: { detail?: string } } }).response?.data?.detail;
-      onErro(detalhe || "Não foi possível interpretar o texto. Preencha manualmente.");
+      onErro(mensagemFalhaLeitura(falha, "Não foi possível interpretar o texto. Preencha manualmente."));
     } finally {
       setProcessando("");
     }
@@ -252,12 +252,15 @@ export function ComprovantesAnexados({
     const indice = indiceTroca.current;
     indiceTroca.current = null;
     if (!arquivo || indice === null) return;
-    const tipo = arquivo.type === "image/jpg" ? "image/jpeg" : arquivo.type;
-    if (!["application/pdf", "image/jpeg", "image/png"].includes(tipo) || arquivo.size > 5_000_000) {
+    if (!comprovanteAceito(arquivo)) {
       onInvalido?.("O comprovante precisa ser PDF, JPG ou PNG de até 5 MB.");
       return;
     }
     const anexo = await arquivoParaAnexo(arquivo);
+    if (!["application/pdf", "image/jpeg", "image/png"].includes(anexo.tipo) || anexo.tamanho > 5_000_000) {
+      onInvalido?.("O comprovante precisa ser PDF, JPG ou PNG de até 5 MB.");
+      return;
+    }
     onChange(anexos.map((item, posicao) => posicao === indice ? anexo : item));
   }
   function ver(anexo: Anexo) {

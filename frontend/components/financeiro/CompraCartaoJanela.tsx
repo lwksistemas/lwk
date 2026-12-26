@@ -16,6 +16,7 @@ import {
   type ParcelaPrevia,
 } from "@/lib/compra-financeiro";
 import { dataBr } from "@/lib/cartao-financeiro";
+import { arquivoParaAnexo, comprovanteAceito } from "@/lib/lancamento-inteligente";
 import { JanelaFinanceira } from "./JanelaFinanceira";
 import { CampoCompetenciaFinanceira, CampoDataFinanceira } from "./CampoDataFinanceira";
 import { MarcaInstituicao } from "./ContaFormulario";
@@ -138,18 +139,16 @@ export function CompraCartaoJanela({
     if (!lista) return;
     const lidos: Anexo[] = [];
     for (const arquivo of Array.from(lista)) {
-      const tipo = arquivo.type === "image/jpg" ? "image/jpeg" : arquivo.type;
-      if (!["application/pdf", "image/jpeg", "image/png"].includes(tipo) || arquivo.size > 5_000_000) {
+      if (!comprovanteAceito(arquivo)) {
         setErro("O comprovante precisa ser PDF, JPG ou PNG de até 5 MB.");
         continue;
       }
-      const conteudo = await new Promise<string>((resolver, rejeitar) => {
-        const leitor = new FileReader();
-        leitor.onload = () => resolver(String(leitor.result).split(",")[1] || "");
-        leitor.onerror = () => rejeitar(leitor.error);
-        leitor.readAsDataURL(arquivo);
-      });
-      lidos.push({ nome: arquivo.name, tipo, conteudo, tamanho: arquivo.size });
+      const anexo = await arquivoParaAnexo(arquivo);
+      if (!["application/pdf", "image/jpeg", "image/png"].includes(anexo.tipo) || anexo.tamanho > 5_000_000) {
+        setErro("O comprovante precisa ser PDF, JPG ou PNG de até 5 MB.");
+        continue;
+      }
+      lidos.push(anexo);
     }
     setFormulario({ ...formulario, comprovantes: [...formulario.comprovantes, ...lidos].slice(0, 3) });
   }

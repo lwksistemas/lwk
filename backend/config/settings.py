@@ -14,6 +14,9 @@ SECRET_KEY = config("SECRET_KEY", default="django-insecure-dev-key-change-in-pro
 if not DEBUG and "insecure" in SECRET_KEY:
     raise ValueError("SEGURANÇA: SECRET_KEY de produção não pode conter valor default inseguro. Defina SECRET_KEY no ambiente.")
 ALLOWED_HOSTS = config("ALLOWED_HOSTS", default="localhost,127.0.0.1").split(",")
+# Comprovante e áudio do financeiro viajam em JSON base64. Três arquivos de 5 MB
+# passam de 20 MB depois da conversão. O padrão do Django é 2,5 MB.
+DATA_UPLOAD_MAX_MEMORY_SIZE = 24 * 1024 * 1024
 
 INSTALLED_APPS = [
     "django.contrib.admin",

@@ -1,6 +1,7 @@
 from datetime import date
 from unittest.mock import patch
 
+from django.conf import settings
 from django.contrib.auth.models import User
 from django.test import TestCase, override_settings
 
@@ -50,6 +51,9 @@ class IaFinanceiroTests(TestCase):
     def tearDown(self):
         set_current_loja_id(None)
         set_current_tenant_db("default")
+
+    def test_pedido_json_cabe_comprovante_em_base64(self):
+        self.assertGreaterEqual(int(settings.DATA_UPLOAD_MAX_MEMORY_SIZE or 0), 21 * 1024 * 1024)
 
     def test_boleto_nao_nasce_pago(self):
         sugestao = montar_sugestao({

@@ -21,7 +21,7 @@ import { SeletorLista, type OpcaoSeletor } from "./SeletorLista";
 import { CalendarioFinanceiro } from "./CalendarioFinanceiro";
 import { CompraCartaoJanela } from "./CompraCartaoJanela";
 import { ComprovantesAnexados, LancamentoInteligente } from "./LancamentoInteligente";
-import { aplicarSugestao, valorIaParaMascara, type SugestaoIa } from "@/lib/lancamento-inteligente";
+import { aplicarSugestao, arquivoParaAnexo, comprovanteAceito, valorIaParaMascara, type SugestaoIa } from "@/lib/lancamento-inteligente";
 import { CampoResponsavel } from "./CampoResponsavel";
 import { combinaFiltroResponsavel } from "@/lib/financeiro-visao";
 import { FiltroResponsavel } from "./FiltroResponsavel";
@@ -1074,18 +1074,16 @@ function ComprovantesCampo({ anexos, onChange, onInvalido, legenda = "PDF, JPG o
     troca.current = null;
     const lidos: Anexo[] = [];
     for (const arquivo of Array.from(lista)) {
-      const tipoArquivo = arquivo.type === "image/jpg" ? "image/jpeg" : arquivo.type;
-      if (!["application/pdf", "image/jpeg", "image/png"].includes(tipoArquivo) || arquivo.size > 5_000_000) {
+      if (!comprovanteAceito(arquivo)) {
         onInvalido?.("O comprovante precisa ser PDF, JPG ou PNG de até 5 MB.");
         continue;
       }
-      const conteudo = await new Promise<string>((resolver, rejeitar) => {
-        const leitor = new FileReader();
-        leitor.onload = () => resolver(String(leitor.result).split(",")[1] || "");
-        leitor.onerror = () => rejeitar(leitor.error);
-        leitor.readAsDataURL(arquivo);
-      });
-      lidos.push({ nome: arquivo.name, tipo: tipoArquivo, conteudo, tamanho: arquivo.size });
+      const anexo = await arquivoParaAnexo(arquivo);
+      if (!["application/pdf", "image/jpeg", "image/png"].includes(anexo.tipo) || anexo.tamanho > 5_000_000) {
+        onInvalido?.("O comprovante precisa ser PDF, JPG ou PNG de até 5 MB.");
+        continue;
+      }
+      lidos.push(anexo);
     }
     if (indice !== null && lidos[0]) onChange(anexos.map((anexo, posicao) => posicao === indice ? lidos[0] : anexo));
     else onChange([...anexos, ...lidos].slice(0, 3));

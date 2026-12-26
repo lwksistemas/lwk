@@ -32,6 +32,9 @@ DEBUG = False
 ALLOWED_HOSTS = [h.strip() for h in os.environ.get("ALLOWED_HOSTS", "").split(",") if h.strip()]
 if not ALLOWED_HOSTS:
     raise ValueError("ALLOWED_HOSTS deve estar configurada nas variáveis de ambiente!")
+# Comprovante e áudio do financeiro viajam em JSON base64. Três arquivos de 5 MB
+# passam de 20 MB depois da conversão. O padrão do Django é 2,5 MB.
+DATA_UPLOAD_MAX_MEMORY_SIZE = 24 * 1024 * 1024
 # Atrás do edge TLS do Magalu, confiar em X-Forwarded-Proto
 # para que request.is_secure() reflita HTTPS externo e habilite HSTS.
 _use_forwarded_ssl = os.environ.get("USE_FORWARDED_SSL", "").lower() in ("true", "1", "yes")

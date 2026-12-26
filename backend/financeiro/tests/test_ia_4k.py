@@ -136,6 +136,28 @@ class IaFinanceiroTests(TestCase):
         self.assertEqual(uso.falha, "")
         self.assertFalse(hasattr(uso, "conteudo"))
 
+    @override_settings(LWK_FINANCEIRO_IA_API_KEY="sk-teste", LWK_FINANCEIRO_IA_LIMITE_COMPROVANTE=1)
+    def test_limite_de_comprovante_reserva_antes_da_leitura(self):
+        from financeiro.ia_service import IaFinanceiraLimite
+
+        bruto = {
+            "descricao": "Supermercado",
+            "valor": "87,40",
+            "forma": "pix",
+            "data_pagamento": "2026-12-21",
+            "pago_com_seguranca": True,
+            "instituicao": "Sicoob",
+            "estabelecimento": "Mercado Fictício",
+        }
+        with patch("financeiro.ia_service._chamar_visao", return_value=(bruto, "gpt-6-luna", 10, 20)):
+            ler_comprovante({"tipo": "image/png", "conteudo": PNG, "nome": "cupom.png"}, "despesa", self.user.id)
+        self.assertEqual(UsoIaFinanceiro.objects.filter(tipo=UsoIaFinanceiro.COMPROVANTE).count(), 1)
+        with patch("financeiro.ia_service._chamar_visao", return_value=(bruto, "gpt-6-luna", 10, 20)) as chamada:
+            with self.assertRaises(IaFinanceiraLimite):
+                ler_comprovante({"tipo": "image/png", "conteudo": PNG, "nome": "cupom.png"}, "despesa", self.user.id)
+        chamada.assert_not_called()
+        self.assertEqual(UsoIaFinanceiro.objects.filter(tipo=UsoIaFinanceiro.COMPROVANTE).count(), 1)
+
     def test_duplicidade_por_hash_e_valor(self):
         item, _ = criar({
             "tipo": "despesa", "descricao": "Mercado Fictício", "valor": "87,40", "situacao": "previsto",

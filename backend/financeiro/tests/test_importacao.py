@@ -20,7 +20,7 @@ from financeiro.importacao_service import ImportacaoInvalida, ImportacaoProtegid
 from financeiro.lancamento_service import criar as criar_lancamento
 from financeiro.lancamento_service import detalhar as detalhar_lancamento
 from financeiro.lancamento_service import listar as listar_lancamentos
-from financeiro.models import CompraCartao, Comprovante, FaturaCartao, ImportacaoFatura, Lancamento, MapeamentoFaturaCsv, ParcelaCompra, PermissaoUsuario
+from financeiro.models import CompraCartao, Comprovante, FaturaCartao, ImportacaoFatura, Lancamento, MapeamentoFaturaCsv, ParcelaCompra, PermissaoUsuario, UsoIaFinanceiro
 from financeiro.painel_service import montar_painel
 from financeiro.views import _lancamentos_painel
 from financeiro.permissao import marcas_do_perfil
@@ -708,3 +708,26 @@ class ImportacaoFaturaTests(TestCase):
         with self.assertRaises(ImportacaoProtegida):
             previa(self.arquivo(), {"cartao_id": self.cartao.id, "competencia": "01/2027"}, HOJE, self.dono.id)
         self.assertEqual(CompraCartao.objects.count(), quantidade)
+
+    def test_limite_diario_de_pdf_recusa_com_429_e_nao_ultrapassa(self):
+        from django.test import override_settings
+        from financeiro.ia_service import IaFinanceiraLimite, _reservar_uso
+
+        for _ in range(20):
+            UsoIaFinanceiro.objects.create(tipo=UsoIaFinanceiro.FATURA, modelo="gpt-6-luna", sucesso=True)
+        sessao = criar_sessao(self.dono.id, "token-dono-limite", self.loja.id)
+        pedido = APIRequestFactory().post(
+            "/api/financeiro/faturas/importar/previa/",
+            {"cartao_id": self.cartao.id, "competencia": "01/2027", "arquivo": self.arquivo("fatura.pdf", b"%PDF-1.4 limite")},
+            format="multipart",
+            HTTP_X_SESSION_ID=sessao,
+        )
+        force_authenticate(pedido, user=self.dono)
+        with override_settings(LWK_FINANCEIRO_IA_API_KEY="sk-teste"), patch("financeiro.ia_service.ia_disponivel", return_value=True):
+            resposta = FaturaImportarPreviaView.as_view()(pedido)
+        self.assertEqual(resposta.status_code, 429)
+        self.assertIn("limite", resposta.data["detail"].lower())
+        self.assertEqual(UsoIaFinanceiro.objects.filter(tipo=UsoIaFinanceiro.FATURA).count(), 20)
+        with self.assertRaises(IaFinanceiraLimite):
+            _reservar_uso(UsoIaFinanceiro.FATURA, "gpt-6-luna", self.dono.id)
+        self.assertEqual(UsoIaFinanceiro.objects.filter(tipo=UsoIaFinanceiro.FATURA).count(), 20)

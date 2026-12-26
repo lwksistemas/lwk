@@ -294,6 +294,11 @@ def previa(arquivo, dados: dict, hoje: date, usuario_id: int | None, visao=None)
         lido = ler_arquivo(nome, conteudo, _mapeamento(dados, cartao), usuario_id)
     except ArquivoInvalido as exc:
         raise ImportacaoInvalida(exc.erros) from exc
+    except Exception as exc:
+        from financeiro.ia_service import IaFinanceiraLimite
+        if isinstance(exc, IaFinanceiraLimite):
+            raise ImportacaoProtegida({"detail": exc.mensagem, "manual": True}, codigo=429) from exc
+        raise
     if lido.get("precisa_mapeamento"):
         lido["instituicao_codigo"] = cartao.instituicao_codigo if cartao else ""
         return lido

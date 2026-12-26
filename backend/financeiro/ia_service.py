@@ -15,6 +15,7 @@ from io import BytesIO
 
 import requests
 from django.conf import settings
+from django.db import connection, transaction
 from django.utils import timezone
 
 from .models import Categoria, Conta, MemoriaClassificacao, UsoIaFinanceiro
@@ -172,15 +173,49 @@ def _uso_hoje(tipo: str) -> int:
     return UsoIaFinanceiro.objects.filter(tipo=tipo, criado_em__date=inicio).count()
 
 
-def _exigir_limite(tipo: str):
+def _teto(tipo: str) -> int:
     if tipo == UsoIaFinanceiro.COMPROVANTE:
-        teto = int(getattr(settings, "LWK_FINANCEIRO_IA_LIMITE_COMPROVANTE", 80) or 80)
-    elif tipo == UsoIaFinanceiro.FATURA:
-        teto = int(getattr(settings, "LWK_FINANCEIRO_IA_LIMITE_FATURA", 20) or 20)
-    else:
-        teto = int(getattr(settings, "LWK_FINANCEIRO_IA_LIMITE_VOZ", 40) or 40)
-    if _uso_hoje(tipo) >= teto:
-        raise IaFinanceiraLimite("O limite de uso da IA desta loja foi atingido hoje. Preencha o lançamento manualmente.")
+        return int(getattr(settings, "LWK_FINANCEIRO_IA_LIMITE_COMPROVANTE", 80) or 80)
+    if tipo == UsoIaFinanceiro.FATURA:
+        return int(getattr(settings, "LWK_FINANCEIRO_IA_LIMITE_FATURA", 20) or 20)
+    return int(getattr(settings, "LWK_FINANCEIRO_IA_LIMITE_VOZ", 40) or 40)
+
+
+def _travar_uso_ia():
+    if connection.vendor == "postgresql":
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT pg_advisory_xact_lock(%s)", [872314])
+        return
+    Categoria.objects.select_for_update().order_by("id").first()
+
+
+def _reservar_uso(tipo: str, modelo: str, usuario_id: int | None) -> UsoIaFinanceiro:
+    with transaction.atomic():
+        _travar_uso_ia()
+        if _uso_hoje(tipo) >= _teto(tipo):
+            raise IaFinanceiraLimite("O limite de uso da IA desta loja foi atingido hoje. Preencha o lançamento manualmente.")
+        return UsoIaFinanceiro.objects.create(
+            tipo=tipo,
+            modelo=(modelo or "")[:80],
+            sucesso=False,
+            falha="reservado",
+            usuario_id=usuario_id,
+        )
+
+
+def _concluir_uso(reserva: UsoIaFinanceiro, modelo: str, sucesso: bool, usuario_id: int | None, falha: str = "", tokens_entrada=0, tokens_saida=0, segundos=0, custo=0):
+    reserva.modelo = (modelo or "")[:80]
+    reserva.sucesso = sucesso
+    reserva.tokens_entrada = tokens_entrada or 0
+    reserva.tokens_saida = tokens_saida or 0
+    reserva.segundos_audio = segundos or 0
+    reserva.custo_estimado = custo or 0
+    reserva.falha = (falha or "")[:40]
+    reserva.usuario_id = usuario_id
+    reserva.save(update_fields=[
+        "modelo", "sucesso", "tokens_entrada", "tokens_saida", "segundos_audio",
+        "custo_estimado", "falha", "usuario_id",
+    ])
 
 
 def _catalogo(tipo: str) -> list[dict]:
@@ -443,7 +478,6 @@ def montar_sugestao(bruto: dict, tipo: str, usuario_id: int | None) -> dict:
 def ler_comprovante(arquivo: dict, tipo: str, usuario_id: int | None) -> dict:
     if not ia_disponivel():
         raise IaFinanceiraIndisponivel("A leitura por IA ainda não está configurada neste servidor. Preencha o lançamento manualmente.")
-    _exigir_limite(UsoIaFinanceiro.COMPROVANTE)
     tipo_arquivo = str((arquivo or {}).get("tipo") or "")
     if tipo_arquivo == "image/jpg":
         tipo_arquivo = "image/jpeg"
@@ -457,6 +491,7 @@ def ler_comprovante(arquivo: dict, tipo: str, usuario_id: int | None) -> dict:
         raise IaFinanceiraErro("O comprovante precisa ter até 5 MB.")
     modelo = (getattr(settings, "LWK_FINANCEIRO_IA_MODELO", "") or "gpt-6-luna").strip()
     reserva = (getattr(settings, "LWK_FINANCEIRO_IA_MODELO_RESERVA", "") or "gpt-6.1-terra").strip()
+    uso = _reservar_uso(UsoIaFinanceiro.COMPROVANTE, modelo, usuario_id)
     try:
         mime, imagem = _imagem_para_envio(tipo_arquivo, conteudo)
         catalogo = _catalogo(tipo)
@@ -467,14 +502,14 @@ def ler_comprovante(arquivo: dict, tipo: str, usuario_id: int | None) -> dict:
             bruto, usado, entrada, saida = _chamar_visao(imagem, mime, tipo, catalogo, contas, reserva)
         sugestao = montar_sugestao(bruto if isinstance(bruto, dict) else {}, tipo, usuario_id)
         sugestao["hash_arquivo"] = hash_arquivo(conteudo)
-        _registrar(UsoIaFinanceiro.COMPROVANTE, usado, True, usuario_id, tokens_entrada=entrada, tokens_saida=saida, custo=Decimal("0.001"))
+        _concluir_uso(uso, usado, True, usuario_id, tokens_entrada=entrada, tokens_saida=saida, custo=Decimal("0.001"))
         return sugestao
     except IaFinanceiraErro:
-        _registrar(UsoIaFinanceiro.COMPROVANTE, modelo, False, usuario_id, falha="leitura")
+        _concluir_uso(uso, modelo, False, usuario_id, falha="leitura")
         raise
     except Exception:
         logger.warning("Leitura de comprovante financeiro falhou")
-        _registrar(UsoIaFinanceiro.COMPROVANTE, modelo, False, usuario_id, falha="leitura")
+        _concluir_uso(uso, modelo, False, usuario_id, falha="leitura")
         raise IaFinanceiraErro("Não foi possível ler o comprovante agora. Preencha o lançamento manualmente.") from None
 
 
@@ -503,7 +538,6 @@ def interpretar_fala(texto: str, tipo: str, usuario_id: int | None) -> dict:
 def ler_voz(arquivo: dict, tipo: str, usuario_id: int | None) -> dict:
     if not ia_disponivel():
         raise IaFinanceiraIndisponivel("O lançamento por voz ainda não está configurado neste servidor. Preencha manualmente.")
-    _exigir_limite(UsoIaFinanceiro.VOZ)
     tipo_arquivo = str((arquivo or {}).get("tipo") or "audio/webm")
     if tipo_arquivo not in TIPOS_AUDIO and not tipo_arquivo.startswith("audio/"):
         raise IaFinanceiraErro("Envie o áudio da gravação.")
@@ -513,11 +547,12 @@ def ler_voz(arquivo: dict, tipo: str, usuario_id: int | None) -> dict:
         raise IaFinanceiraErro("Não foi possível ler o áudio.") from exc
     if not conteudo or len(conteudo) > LIMITE_AUDIO:
         raise IaFinanceiraErro("O áudio precisa ter até 5 MB.")
+    uso = _reservar_uso(UsoIaFinanceiro.VOZ, "gpt-transcribe", usuario_id)
     try:
         texto, modelo = transcrever(conteudo, tipo_arquivo, str((arquivo or {}).get("nome") or "fala.webm"))
-        _registrar(UsoIaFinanceiro.VOZ, modelo, True, usuario_id, segundos=1, custo=Decimal("0.0045"))
+        _concluir_uso(uso, modelo, True, usuario_id, segundos=1, custo=Decimal("0.0045"))
     except IaFinanceiraErro:
-        _registrar(UsoIaFinanceiro.VOZ, "gpt-transcribe", False, usuario_id, falha="transcricao")
+        _concluir_uso(uso, "gpt-transcribe", False, usuario_id, falha="transcricao")
         raise
     finally:
         conteudo = b""
@@ -669,9 +704,9 @@ def ler_fatura_pdf(conteudo: bytes, usuario_id: int | None) -> dict:
         raise ArquivoInvalido({"arquivo": "A leitura de PDF com IA ainda não está configurada neste servidor. Envie OFX ou CSV, ou preencha as compras manualmente."})
     if not conteudo or len(conteudo) > LIMITE_PDF_FATURA:
         raise ArquivoInvalido({"arquivo": "O PDF da fatura precisa ter até 5 MB."})
-    _exigir_limite(UsoIaFinanceiro.FATURA)
     modelo = (getattr(settings, "LWK_FINANCEIRO_IA_MODELO", "") or "gpt-6-luna").strip()
     reserva = (getattr(settings, "LWK_FINANCEIRO_IA_MODELO_RESERVA", "") or "gpt-6.1-terra").strip()
+    uso = _reservar_uso(UsoIaFinanceiro.FATURA, modelo, usuario_id)
     try:
         imagens, textos = _paginas_pdf(conteudo)
         catalogo = _catalogo("despesa")
@@ -736,7 +771,7 @@ def ler_fatura_pdf(conteudo: bytes, usuario_id: int | None) -> dict:
             raise ArquivoInvalido({"arquivo": "O PDF não trouxe compras da fatura."})
         informado = bruto.get("valor_total")
         custo = (CUSTO_PAGINA_FATURA * len(imagens)).quantize(Decimal("0.000001"))
-        _registrar(UsoIaFinanceiro.FATURA, usado, True, usuario_id, tokens_entrada=entrada, tokens_saida=saida, custo=custo)
+        _concluir_uso(uso, usado, True, usuario_id, tokens_entrada=entrada, tokens_saida=saida, custo=custo)
         return {
             "formato": "pdf",
             "itens": itens,
@@ -752,13 +787,13 @@ def ler_fatura_pdf(conteudo: bytes, usuario_id: int | None) -> dict:
             "aviso_ia": "A fatura em PDF foi processada por um serviço externo de IA. Confira e confirme antes de gravar.",
         }
     except ArquivoInvalido:
-        _registrar(UsoIaFinanceiro.FATURA, modelo, False, usuario_id, falha="leitura")
+        _concluir_uso(uso, modelo, False, usuario_id, falha="leitura")
         raise
     except IaFinanceiraLimite:
         raise
     except Exception:
         logger.warning("Leitura de fatura PDF falhou")
-        _registrar(UsoIaFinanceiro.FATURA, modelo, False, usuario_id, falha="leitura")
+        _concluir_uso(uso, modelo, False, usuario_id, falha="leitura")
         raise ArquivoInvalido({"arquivo": "Não foi possível ler o PDF da fatura agora. Envie OFX ou CSV, ou tente de novo."}) from None
 
 
@@ -832,8 +867,8 @@ def aproximar_estabelecimentos(itens: list[dict], usuario_id: int | None) -> dic
     if not pendentes or not ia_disponivel():
         return {}
     try:
-        _exigir_limite(UsoIaFinanceiro.FATURA)
         modelo = (getattr(settings, "LWK_FINANCEIRO_IA_MODELO", "") or "gpt-6-luna").strip()
+        uso = _reservar_uso(UsoIaFinanceiro.FATURA, modelo, usuario_id)
         bruto, usado, entrada, saida_tokens = _chamar_correspondencia(pendentes, modelo)
         mapa = {}
         permitidos = {int(item["linha"]): int(item["compra_id"]) for item in pendentes if item.get("compra_id")}
@@ -844,10 +879,14 @@ def aproximar_estabelecimentos(itens: list[dict], usuario_id: int | None) -> dic
             compra_id = int(linha["compra_id"])
             if permitidos.get(numero) == compra_id:
                 mapa[numero] = compra_id
-        _registrar(UsoIaFinanceiro.FATURA, usado, True, usuario_id, tokens_entrada=entrada, tokens_saida=saida_tokens, custo=Decimal("0.0003"))
+        _concluir_uso(uso, usado, True, usuario_id, tokens_entrada=entrada, tokens_saida=saida_tokens, custo=Decimal("0.0003"))
         return mapa
+    except IaFinanceiraLimite:
+        return {}
     except Exception:
         logger.warning("Comparação de estabelecimentos da fatura falhou")
+        if "uso" in locals():
+            _concluir_uso(uso, modelo, False, usuario_id, falha="correspondencia")
         return {}
 
 
@@ -876,8 +915,8 @@ def classificar_compras(itens: list[dict], usuario_id: int | None) -> list[dict]
             item["classificacao_automatica"] = True
         return saida
     try:
-        _exigir_limite(UsoIaFinanceiro.FATURA)
         modelo = (getattr(settings, "LWK_FINANCEIRO_IA_MODELO", "") or "gpt-6-luna").strip()
+        uso = _reservar_uso(UsoIaFinanceiro.FATURA, modelo, usuario_id)
         catalogo = _catalogo("despesa")
         bruto, usado, entrada, saida_tokens = _chamar_classificacao(pendentes, catalogo, modelo)
         mapa = {}
@@ -899,9 +938,14 @@ def classificar_compras(itens: list[dict], usuario_id: int | None) -> list[dict]
             item["classificacao_automatica"] = True
         for item in saida:
             item["classificacao_automatica"] = True
-        _registrar(UsoIaFinanceiro.FATURA, usado, True, usuario_id, tokens_entrada=entrada, tokens_saida=saida_tokens, custo=Decimal("0.0004"))
+        _concluir_uso(uso, usado, True, usuario_id, tokens_entrada=entrada, tokens_saida=saida_tokens, custo=Decimal("0.0004"))
+    except IaFinanceiraLimite:
+        for item in saida:
+            item["classificacao_automatica"] = False
     except Exception:
         logger.warning("Classificação de compras da fatura falhou")
+        if "uso" in locals():
+            _concluir_uso(uso, modelo, False, usuario_id, falha="classificacao")
         for item in saida:
             item["classificacao_automatica"] = False
     return saida

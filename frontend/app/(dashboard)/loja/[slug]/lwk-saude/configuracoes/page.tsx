@@ -2,7 +2,7 @@
 
 import { useParams } from "next/navigation";
 import { useState } from "react";
-import { CircleHelp, CreditCard, KeyRound, LifeBuoy, Mail, MessageCircle, Users } from "lucide-react";
+import { CircleHelp, CreditCard, KeyRound, LifeBuoy, Mail, MessageCircle, MessageSquare, Users } from "lucide-react";
 import { ComoFunciona } from "@/components/lwk-saude/ComoFunciona";
 import { GruposConfiguracao, type GrupoConfiguracao } from "@/components/lwk-saude/CardsConfiguracao";
 import { Titulo } from "@/components/lwk-saude/SaudeShell";
@@ -17,6 +17,7 @@ export default function ConfiguracoesSaudePage() {
       nome: "Envio dos alertas",
       itens: [
         { href: `/loja/${slug}/configuracoes/whatsapp`, icone: MessageCircle, titulo: "WhatsApp", texto: "O número que envia os alertas de todas as pessoas (QR code)." },
+        { href: `${base}/configuracoes/mensagens`, icone: MessageSquare, titulo: "Mensagens do WhatsApp", texto: "Botões, banner institucional e teste do canal." },
         { icone: Mail, titulo: "E-mail", texto: "Remetente e assinatura dos e-mails de alerta e relatório.", emBreve: true },
       ],
     },

@@ -72,8 +72,10 @@ _SALAO_CABELEIREIRO_PUBLIC_PREFIXES = (
 )
 
 # Celular pareado do LWK Saúde: sem JWT; a view exige o token do aparelho.
+# Banner institucional: a Evolution busca a imagem sem JWT; não leva dado de pessoa.
 _LWK_SAUDE_PUBLIC_PREFIXES = (
     "/api/lwk-saude/celular/",
+    "/api/lwk-saude/banner.png",
 )
 _NFSE_PUBLIC_PREFIXES = (
     "/api/nfse/documento-pdf/",

@@ -11,7 +11,8 @@ name: evolution-saude
 
 services:
   evolution:
-    image: evoapicloud/evolution-api:v2.3.8@sha256:b2712c06caf333c7a7ade3bbbdd25f70c32abb74537ec75f786c24c99675deb3
+    # 2.4.0 (18/12/2026). Não existe tag v2.4.0 no Docker Hub; o digest abaixo é a latest dessa data.
+    image: evoapicloud/evolution-api:latest@sha256:781a7240beae1d98b290b0ff3ff58194b5f4bebdb6cf8b50228072d428d97643
     container_name: evolution-saude-api
     restart: always
     # Log sem texto de conversa, nome, telefone, mídia ou chave do protocolo.

@@ -72,20 +72,14 @@ def _config_whatsapp(loja):
         return None
 
 
-def _enviar_whatsapp(config, telefone: str, mensagem: str) -> tuple[bool, str]:
+def _enviar_whatsapp(config, telefone: str, mensagem: str, *, teste: bool = False) -> tuple[bool, str]:
     if config is None:
         return False, "WhatsApp não conectado. Conecte em Configurações → WhatsApp."
     try:
-        from whatsapp.services import send_whatsapp
-        from whatsapp.sync_context import whatsapp_sync_only
+        from .interativa_service import enviar_whatsapp_saude
 
         # Envio direto à Evolution (sem a fila do app WhatsApp): o "ok" passa a ser a resposta do provedor.
-        marca = whatsapp_sync_only.set(True)
-        try:
-            ok, erro = send_whatsapp(telefone=telefone, mensagem=mensagem, config=config)
-        finally:
-            whatsapp_sync_only.reset(marca)
-        return bool(ok), erro or ""
+        return enviar_whatsapp_saude(config, telefone, mensagem, teste=teste)
     except Exception as exc:
         logger.exception("LWK Saúde: WhatsApp falhou: %s", exc)
         return False, "Falha ao enviar pelo WhatsApp."
@@ -114,7 +108,7 @@ def _enviar_email(email: str, assunto: str, mensagem: str, html: str | None = No
         return False, "Falha ao enviar o e-mail."
 
 
-def entregar(loja, destinos, mensagem: str, assunto: str, html: str | None = None) -> list[dict]:
+def entregar(loja, destinos, mensagem: str, assunto: str, html: str | None = None, *, teste: bool = False) -> list[dict]:
     """Manda a mensagem para cada destino, em ordem. Devolve o resultado de cada envio.
     WhatsApp de todos primeiro (chega na hora); o e-mail é mais lento e vai depois."""
     ativos = [d for d in destinos if d.contato.ativo]
@@ -125,7 +119,7 @@ def entregar(loja, destinos, mensagem: str, assunto: str, html: str | None = Non
         if destino.por_whatsapp and contato.whatsapp:
             if config is None:
                 config = _config_whatsapp(loja) or False
-            ok, erro = _enviar_whatsapp(config or None, contato.whatsapp, mensagem)
+            ok, erro = _enviar_whatsapp(config or None, contato.whatsapp, mensagem, teste=teste)
             envios.append({"contato": contato.nome, "canal": "whatsapp", "ok": ok, "erro": erro})
     for destino in ativos:
         contato = destino.contato

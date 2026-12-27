@@ -5,7 +5,7 @@ Celular (sem JWT): pareamento pelo código do QR e envio de medições com o tok
 """
 import logging
 
-from django.http import HttpResponse
+from django.http import FileResponse, HttpResponse
 from django.utils import timezone
 from rest_framework import status
 from rest_framework.permissions import AllowAny, IsAuthenticated
@@ -453,7 +453,7 @@ class ContatoTesteView(GetObjectMixin, _DonoView):
         )
         extra = {"contato": contato.nome, "teste": True, **extra_ultima_posicao(pessoa)}
         m = construir(pessoa, "teste", conta=loja.nome, extra=extra)
-        envios = entregar(loja, [destino], texto_whatsapp(m), assunto(m, pessoa.nome), html_email(m))
+        envios = entregar(loja, [destino], texto_whatsapp(m), assunto(m, pessoa.nome), html_email(m), teste=True)
         return Response({"envios": envios})
 
 
@@ -1206,3 +1206,87 @@ class RelatorioEnviadoNovaVersaoView(GetObjectMixin, _DonoView):
         except Exception as exc:
             return resposta_erro_interno(logger, "Nova versão de relatório LWK Saúde", exc, error=MSG_ERRO_PDF)
         return Response(registro_dict(nova), status=status.HTTP_201_CREATED)
+
+
+class BannerPublicoView(_CelularView):
+    """Banner institucional do WhatsApp. Sem dado de pessoa; a Evolution busca esta URL."""
+
+    def get(self, request):
+        from .interativa_service import BANNER_ARQUIVO
+
+        if not BANNER_ARQUIVO.is_file():
+            return HttpResponse(status=404)
+        resp = FileResponse(BANNER_ARQUIVO.open("rb"), content_type="image/png")
+        resp["Cache-Control"] = "public, max-age=86400"
+        return resp
+
+
+class ConfiguracaoMensagemView(_DonoView):
+    """Liga ou desliga botões e banner. Alertas reais só saem com botão depois da homologação."""
+
+    def get(self, request):
+        from .interativa_service import ler_config, url_banner
+
+        loja = contexto_saude(request)
+        cfg = ler_config(loja.id)
+        return Response({
+            "mensagens_interativas": cfg.mensagens_interativas,
+            "banner": cfg.banner,
+            "somente_teste": cfg.somente_teste,
+            "banner_url": url_banner(),
+        })
+
+    def patch(self, request):
+        from .interativa_service import salvar_config, url_banner
+
+        loja = contexto_saude(request)
+        dados = request.data if isinstance(request.data, dict) else {}
+        cfg = salvar_config(loja.id, dados)
+        return Response({
+            "mensagens_interativas": cfg.mensagens_interativas,
+            "banner": cfg.banner,
+            "somente_teste": cfg.somente_teste,
+            "banner_url": url_banner(),
+        })
+
+
+class MensagemReferenciaView(_DonoView):
+    """Prévia da mensagem de teste: texto tradicional e o que o WhatsApp recebe com botão."""
+
+    def get(self, request):
+        from .interativa_service import ler_config, preparar, url_banner
+        from .mensagem_service import construir, texto_whatsapp
+
+        loja = contexto_saude(request)
+        pessoa = PessoaMonitorada.objects.filter(ativo=True).first() or PessoaMonitorada(nome="pessoa monitorada")
+        extra = {"contato": "contato de alerta", "teste": True}
+        try:
+            from .localizacao_service import extra_ultima_posicao
+
+            extra.update(extra_ultima_posicao(pessoa) if getattr(pessoa, "id", None) else {})
+        except Exception:
+            pass
+        texto = texto_whatsapp(construir(pessoa, "teste", conta=loja.nome, extra=extra))
+        corpo, botoes = preparar(texto)
+        cfg = ler_config(loja.id)
+        return Response({
+            "texto": texto,
+            "texto_botao": corpo,
+            "botoes": botoes,
+            "banner": cfg.banner,
+            "banner_url": url_banner(),
+            "somente_teste": cfg.somente_teste,
+            "mensagens_interativas": cfg.mensagens_interativas,
+        })
+
+
+class MensagemTesteContaView(_DonoView):
+    """Envia a mensagem de teste para um contato autorizado."""
+
+    def post(self, request):
+        contato_id = (request.data or {}).get("contato_id") if isinstance(request.data, dict) else None
+        try:
+            contato_id = int(contato_id)
+        except (TypeError, ValueError):
+            return _erro("Escolha o contato que vai receber o teste.")
+        return ContatoTesteView().post(request, contato_id)

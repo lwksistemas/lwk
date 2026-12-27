@@ -685,21 +685,45 @@ def send_url_button(instance_name, number, *, title, body_text, button_label, ur
     button_label: texto exibido no botão (ex.: '📝 Ler e Assinar')
     url: URL completa que abre ao tocar o botão
     """
+    return send_url_buttons(
+        instance_name,
+        number,
+        title=title,
+        body_text=str(body_text)[:1024],
+        buttons=[{"displayText": button_label, "url": url}],
+        footer=footer,
+    )
+
+
+def send_url_buttons(instance_name, number, *, title, body_text, buttons, footer="", thumbnail_url=""):
+    """Até 2 botões de URL. description sem corte curto: o LWK Saúde precisa do texto inteiro do alerta.
+    thumbnailUrl: banner institucional (URL HTTPS pública). Tempo esgotado = resultado incerto.
+    """
     resolved = resolve_recipient_number(instance_name, number)
     body = {
         "number": resolved,
         "title": str(title)[:60],
-        "description": str(body_text)[:1024],
+        "description": str(body_text)[:4096],
         "footer": str(footer)[:60] if footer else "",
         "buttons": [
             {
                 "type": "url",
-                "displayText": str(button_label)[:25],
-                "url": str(url),
-            },
+                "displayText": str(b.get("displayText", ""))[:25],
+                "url": str(b.get("url", "")),
+            }
+            for b in (buttons or [])[:2]
         ],
     }
-    return _request("POST", f"/message/sendButtons/{instance_name}", json_body=body)
+    if thumbnail_url:
+        body["thumbnailUrl"] = str(thumbnail_url)
+    try:
+        return _request("POST", f"/message/sendButtons/{instance_name}", json_body=body)
+    except EvolutionAPIError as exc:
+        if isinstance(exc.__cause__, requests.exceptions.ReadTimeout):
+            raise EvolutionAPIError(
+                "Tempo esgotado aguardando a Evolution: resultado incerto (a mensagem pode ter saído).",
+            ) from exc
+        raise
 
 
 def evolution_webhook_url():

@@ -791,6 +791,24 @@ class PeriodoExcluidoRelatorio(LojaIsolationMixin, models.Model):
         ordering = ["-inicio"]
 
 
+class ConfiguracaoMensagem(LojaIsolationMixin, models.Model):
+    """Como o WhatsApp da conta envia alertas. Padrão do piloto: botão só no teste."""
+
+    mensagens_interativas = models.BooleanField(default=True)
+    banner = models.BooleanField(default=True)
+    # True = alertas reais continuam com o link visível até a homologação dos botões.
+    somente_teste = models.BooleanField(default=True)
+    atualizado_em = models.DateTimeField(auto_now=True)
+
+    objects = LojaIsolationManager()
+
+    class Meta:
+        verbose_name = "Configuração de mensagem"
+        constraints = [
+            models.UniqueConstraint(fields=["loja_id"], name="lwk_saude_config_mensagem_loja"),
+        ]
+
+
 class AtividadeDeclarada(LojaIsolationMixin, models.Model):
     """Atividade informada depois do episódio. Não altera os dados originais do dispositivo."""
 

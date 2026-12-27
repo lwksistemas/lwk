@@ -127,6 +127,8 @@ def is_store_api_path(path: str) -> bool:
         return False
     if path.startswith("/api/lwk-saude/celular/"):
         return False
+    if path.startswith("/api/lwk-saude/banner.png"):
+        return False
     if path.startswith("/api/crm-vendas/"):
         public = (
             "/api/crm-vendas/webhooks/",

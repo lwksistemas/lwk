@@ -715,6 +715,25 @@ export const AlertasAPI = {
     (await apiClient.get<Paginado<AlertaSaude>>(`${BASE}/alertas/`, { params: { page_size: 30, ...params } })).data,
   /** Mesma API de WhatsApp da clínica e do CRM. */
   whatsapp: async () => (await apiClient.get<ConexaoWhatsApp>("/whatsapp/config/connection/")).data,
+  configMensagem: async () => (await apiClient.get<ConfigMensagemSaude>(`${BASE}/configuracao-mensagem/`)).data,
+  salvarConfigMensagem: async (dados: Partial<ConfigMensagemSaude>) =>
+    (await apiClient.patch<ConfigMensagemSaude>(`${BASE}/configuracao-mensagem/`, dados)).data,
+  mensagemReferencia: async () => (await apiClient.get<MensagemReferenciaSaude>(`${BASE}/mensagem-referencia/`)).data,
+  enviarTesteMensagem: async (contatoId: number) =>
+    (await apiClient.post<{ envios: EnvioAlerta[] }>(`${BASE}/mensagem-teste/`, { contato_id: contatoId, canal: "whatsapp" })).data.envios,
+};
+
+export type ConfigMensagemSaude = {
+  mensagens_interativas: boolean;
+  banner: boolean;
+  somente_teste: boolean;
+  banner_url: string;
+};
+
+export type MensagemReferenciaSaude = ConfigMensagemSaude & {
+  texto: string;
+  texto_botao: string;
+  botoes: { displayText: string; url: string }[];
 };
 
 export function whatsappConectado(c: ConexaoWhatsApp | null): boolean {

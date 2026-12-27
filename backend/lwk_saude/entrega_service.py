@@ -387,7 +387,8 @@ def _tentar(loja, envio: EnvioNotificacao, config) -> None:
 
             marca = ultima_resposta_evolution.set(None)
             try:
-                ok, erro = _enviar_whatsapp(config, envio.destino, texto)
+                teste = bool((alerta.contexto or {}).get("teste")) or alerta.tipo == "teste" or "[TESTE]" in (texto or "")
+                ok, erro = _enviar_whatsapp(config, envio.destino, texto, teste=teste)
                 resposta = ultima_resposta_evolution.get()
             finally:
                 ultima_resposta_evolution.reset(marca)

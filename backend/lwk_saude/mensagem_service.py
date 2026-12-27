@@ -497,7 +497,10 @@ def construir(pessoa, tipo: str, valor: str = "", medido_em=None, conta: str = "
 
     _informar_atraso(m, tipo, medido_em, x)
     # Localização só onde é relevante: queda e área segura.
-    if tipo in ("queda", "queda_atrasada", "queda_historica", "queda_local", "fora_area", "parou_fora", "trajeto_fora", "relogio_sem_sinal", "sem_comunicacao", "teste"):
+    if tipo in (
+        "queda", "queda_atrasada", "queda_historica", "queda_local", "fora_area", "parou_fora", "trajeto_fora",
+        "voltou_area", "sem_localizacao", "localizacao_ok", "relogio_sem_sinal", "sem_comunicacao", "teste",
+    ):
         m.endereco, m.mapa = endereco or x.get("endereco", ""), mapa or x.get("mapa", "")
         if not (m.endereco or m.mapa) and tipo in ("queda", "queda_atrasada", "queda_historica"):
             # Sem posição: diz claramente (não deixa a família supor um local).

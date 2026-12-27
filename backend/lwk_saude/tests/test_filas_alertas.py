@@ -1309,6 +1309,25 @@ class SaidaAtrasadaEParadaTests(SimpleTestCase):
             modelo_alerta.objects = alertas
             self.assertEqual(ar.trajeto_fora(pessoa, pos, agora, set()), [])
 
+    def test_indisponivel_retorno_e_restabelecida_levam_o_link(self):
+        from lwk_saude.mensagem_service import construir, texto_whatsapp
+
+        agora = timezone.now()
+        mapa = "https://www.google.com/maps/search/?api=1&query=-21.1,-48.2"
+        for tipo, titulo in (
+            ("sem_localizacao", "Localização indisponível"),
+            ("voltou_area", "Retorno à área segura"),
+            ("localizacao_ok", "Localização restabelecida"),
+        ):
+            wa = texto_whatsapp(construir(SimpleNamespace(id=1, nome="P"), tipo, "", agora, extra={
+                "area": "CASA", "mapa": mapa, "endereco": "", "precisao_m": 20,
+                "latitude": -21.1, "longitude": -48.2, "posicao_em": agora - timedelta(minutes=20),
+                "posicao_antiga": tipo == "sem_localizacao", "desde": agora - timedelta(minutes=20),
+                "prazo_min": 15, "modo": "Padrão",
+            }))
+            self.assertIn(titulo, wa)
+            self.assertIn("google.com/maps", wa)
+
     def test_relogio_sem_sinal_leva_ultima_localizacao(self):
         from lwk_saude.mensagem_service import construir, texto_whatsapp
 

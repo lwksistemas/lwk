@@ -577,11 +577,21 @@ def sem_localizacao(pessoa, agora) -> list[tuple]:
                 causas.append("permissão de localização desligada no relógio")
             if energia_dispositivo(relogio.id).get("economia"):
                 causas.append("economia de energia ligada no relógio (informado pelo relógio)")
-            return [("sem_localizacao", "", momento or chegada, None, {
+            extra = {
                 "desde": momento or chegada, "prazo_min": round(prazo.total_seconds() / 60), "modo": modo(pessoa)["nome"],
                 "causas": causas, "ultimo_contato": relogio.ultimo_contato_em, "dispositivo_ids": [relogio.id],
-            })]
+            }
+            if pos is not None:
+                from .localizacao_service import dados_posicao
+
+                # O relógio ainda fala, mas a posição parou: o contato recebe o último lugar conhecido.
+                extra.update(dados_posicao(pos, agora, buscar_endereco=False))
+            return [("sem_localizacao", "", momento or chegada, None, extra)]
     elif decisao == "ok" and pos is not None:
         if PessoaMonitorada.objects.filter(id=pessoa.id, sem_localizacao_avisado_em=avisado).update(sem_localizacao_avisado_em=None):
-            return [("localizacao_ok", "", pos.momento, pos.recebido_em, {"desde": avisado, "dispositivo_ids": [relogio.id]})]
+            from .localizacao_service import dados_posicao
+
+            extra = {"desde": avisado, "dispositivo_ids": [relogio.id]}
+            extra.update(dados_posicao(pos, pos.momento, buscar_endereco=False))
+            return [("localizacao_ok", "", pos.momento, pos.recebido_em, extra)]
     return []

@@ -26,7 +26,48 @@ class _SemCacheLibera:
             return True
 
 
-class DispositivoThrottle(_SemCacheLibera, SimpleRateThrottle):
+class _CotaAtomica:
+    """Janela fixa com INCR. Evita a corrida get/set do SimpleRateThrottle em pedidos simultâneos."""
+
+    def allow_request(self, request, view):
+        if self.rate is None:
+            return True
+        self.key = self.get_cache_key(request, view)
+        if self.key is None:
+            return True
+        self.now = self.timer()
+        chave_n = self.key
+        chave_t = f"{self.key}:inicio"
+        if self.cache.add(chave_n, 1, self.duration):
+            # Nova janela: o início acompanha a chave do contador, com o mesmo prazo.
+            self.cache.set(chave_t, self.now, self.duration)
+            self._inicio = self.now
+            self.history = [self.now]
+            return True
+        try:
+            atual = self.cache.incr(chave_n)
+        except ValueError:
+            if self.cache.add(chave_n, 1, self.duration):
+                self.cache.set(chave_t, self.now, self.duration)
+                self._inicio = self.now
+                self.history = [self.now]
+                return True
+            atual = self.cache.incr(chave_n)
+        self._inicio = self.cache.get(chave_t) or self.now
+        self.history = [self.now] * min(atual, self.num_requests)
+        if atual > self.num_requests:
+            return self.throttle_failure()
+        return True
+
+    def wait(self):
+        inicio = getattr(self, "_inicio", None)
+        if inicio is None:
+            return self.duration
+        restante = self.duration - (self.now - inicio)
+        return max(1, restante)
+
+
+class DispositivoThrottle(_SemCacheLibera, _CotaAtomica, SimpleRateThrottle):
     """Envio de medições: o app manda a cada 15 min; 120/h cobre reenvios e o histórico inicial."""
 
     scope = "saude_dispositivo"
@@ -68,7 +109,7 @@ class ConfirmacaoThrottle(SimpleRateThrottle):
         return self.cache_format % {"scope": self.scope, "ident": _get_client_ip(request)}
 
 
-class PrioridadeThrottle(_SemCacheLibera, SimpleRateThrottle):
+class PrioridadeThrottle(_SemCacheLibera, _CotaAtomica, SimpleRateThrottle):
     """Reserva cardíaca: FC alta/baixa. Independente das medições normais, da localização e da bateria.
 
     120/h por aparelho cobre o intervalo mínimo de 30 s do envio urgente, sem abrir um canal ilimitado.
@@ -84,7 +125,7 @@ class PrioridadeThrottle(_SemCacheLibera, SimpleRateThrottle):
         return self.cache_format % {"scope": self.scope, "ident": ident}
 
 
-class LocalizacaoEventoThrottle(_SemCacheLibera, SimpleRateThrottle):
+class LocalizacaoEventoThrottle(_SemCacheLibera, _CotaAtomica, SimpleRateThrottle):
     """Eventos de localização: reserva própria, para o trajeto não esgotar a capacidade cardíaca."""
 
     scope = "saude_local_evento"
@@ -96,7 +137,7 @@ class LocalizacaoEventoThrottle(_SemCacheLibera, SimpleRateThrottle):
         return self.cache_format % {"scope": self.scope, "ident": ident}
 
 
-class BateriaCriticaThrottle(_SemCacheLibera, SimpleRateThrottle):
+class BateriaCriticaThrottle(_SemCacheLibera, _CotaAtomica, SimpleRateThrottle):
     """Bateria crítica: reserva própria, separada da FC e da localização."""
 
     scope = "saude_bateria"
@@ -108,7 +149,7 @@ class BateriaCriticaThrottle(_SemCacheLibera, SimpleRateThrottle):
         return self.cache_format % {"scope": self.scope, "ident": ident}
 
 
-class EventoThrottle(_SemCacheLibera, SimpleRateThrottle):
+class EventoThrottle(_SemCacheLibera, _CotaAtomica, SimpleRateThrottle):
     """Evento do relógio (queda): limite próprio, separado das medições, e alto.
     Um evento de segurança não pode ser recusado porque o aparelho mandou muitas medições."""
 

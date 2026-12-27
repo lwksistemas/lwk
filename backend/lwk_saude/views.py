@@ -671,12 +671,23 @@ class CelularMedicoesView(_CelularAutenticadoView):
         def acao(dispositivo):
             from .estado_relogio import registrar_rede
             from .localizacao_service import receber as receber_posicoes
+            from .prioridade_service import _evento_localizacao
+
+            dados_envio = getattr(request, "_lwk_dados", None)
+            if not isinstance(dados_envio, dict):
+                dados_envio = dados
+                if _evento_localizacao(dispositivo.pessoa, dados_envio.get("localizacoes")):
+                    dados_envio, pendentes, bloqueio = _filtrar_categorias(
+                        request, self, dispositivo.pessoa, dados_envio, ["area"],
+                    )
+                    request._lwk_pendentes = pendentes
+                    request._lwk_bloqueio = bloqueio
 
             # Rota usada e período sem conexão relatado pelo relógio: antes dos alertas (motivo do atraso).
-            rede = dados.get("rede") if isinstance(dados.get("rede"), dict) else {}
+            rede = dados_envio.get("rede") if isinstance(dados_envio.get("rede"), dict) else {}
             registrar_rede(dispositivo.id, rede.get("rota"), rede.get("sem_conexao_desde"), timezone.now())
             # FC simulada pelo relógio de teste: alerta de teste, não vira medição.
-            itens = dados.get("medicoes") if isinstance(dados.get("medicoes"), list) else []
+            itens = dados_envio.get("medicoes") if isinstance(dados_envio.get("medicoes"), list) else []
             simulados = [i for i in itens if isinstance(i, dict) and i.get("simulado") is True]
             if simulados:
                 from .dispositivo_service import _data as _d
@@ -685,30 +696,30 @@ class CelularMedicoesView(_CelularAutenticadoView):
                 loja_t = loja_saude_por_slug(request.headers.get("X-Lwk-Loja") or "")
                 for item in simulados:
                     if loja_t is not None and item.get("tipo") == "frequencia_cardiaca":
-                        fc_simulada(loja_t, dispositivo, item, _d(dados.get("enviado_em")))
+                        fc_simulada(loja_t, dispositivo, item, _d(dados_envio.get("enviado_em")))
                 itens = [i for i in itens if i not in simulados]
             resultado = receber_medicoes(
                 dispositivo,
                 itens,
-                str(dados.get("versao_app") or ""),
-                dados.get("bateria"),
-                dados.get("enviado_em"),
-                aparelho=dados.get("aparelho"),
-                modelo=dados.get("modelo"),
+                str(dados_envio.get("versao_app") or ""),
+                dados_envio.get("bateria"),
+                dados_envio.get("enviado_em"),
+                aparelho=dados_envio.get("aparelho"),
+                modelo=dados_envio.get("modelo"),
             )
             from .frequencia_service import registrar_diagnostico_fc
 
-            diag = dict(dados.get("diagnostico_fc") or {}) if isinstance(dados.get("diagnostico_fc"), dict) else {}
+            diag = dict(dados_envio.get("diagnostico_fc") or {}) if isinstance(dados_envio.get("diagnostico_fc"), dict) else {}
             for campo in ("version_code", "fabricante", "sistema"):
-                if dados.get(campo) not in (None, ""):
-                    diag[campo] = dados.get(campo)
-            confirmacao = dados.get("confirmacao_limites") if isinstance(dados.get("confirmacao_limites"), dict) else None
+                if dados_envio.get(campo) not in (None, ""):
+                    diag[campo] = dados_envio.get(campo)
+            confirmacao = dados_envio.get("confirmacao_limites") if isinstance(dados_envio.get("confirmacao_limites"), dict) else None
             if confirmacao:
                 diag["confirmacao_limites"] = confirmacao
             # Encaminhamento pelo celular manda o lote sem diagnóstico: não apaga o último registro do relógio.
             if diag:
                 registrar_diagnostico_fc(dispositivo, diag)
-            resultado["posicoes"] = receber_posicoes(dispositivo, dados.get("localizacoes"))
+            resultado["posicoes"] = receber_posicoes(dispositivo, dados_envio.get("localizacoes"))
             from .area_service import config_relogio, pedir_se_incerta, precisa_posicao
             from .localizacao_service import ultima
 
@@ -728,7 +739,7 @@ class CelularMedicoesView(_CelularAutenticadoView):
             if pessoa.localizacao_ativa:
                 resultado["localizacao_config"] = config_relogio(pessoa)
             resultado["pedir_posicao"] = bool(pedir)
-            aplicada = dados.get("config_localizacao")
+            aplicada = dados_envio.get("config_localizacao")
             if isinstance(aplicada, dict) and isinstance(aplicada.get("versao"), str):
                 dispositivo.config_local_aplicada = {
                     "versao": aplicada["versao"][:20],
@@ -738,7 +749,7 @@ class CelularMedicoesView(_CelularAutenticadoView):
                     "em": timezone.now().isoformat(),
                 }
                 dispositivo.save(update_fields=["config_local_aplicada"])
-            permissoes = dados.get("permissoes")
+            permissoes = dados_envio.get("permissoes")
             permitida = permissoes.get("localizacao") if isinstance(permissoes, dict) else None
             if isinstance(permitida, bool) and dispositivo.localizacao_permitida is not permitida:
                 dispositivo.localizacao_permitida = permitida
@@ -746,7 +757,14 @@ class CelularMedicoesView(_CelularAutenticadoView):
             from .alerta_service import agendar_verificacao
             from .dispositivo_service import _data as _data_iso
 
-            agendar_verificacao(dispositivo.pessoa, enviado_aparelho_em=_data_iso(dados.get("enviado_em")))
+            agendar_verificacao(dispositivo.pessoa, enviado_aparelho_em=_data_iso(dados_envio.get("enviado_em")))
+            parcial = _resposta_parcial(
+                getattr(request, "_lwk_bloqueio", None),
+                resultado,
+                getattr(request, "_lwk_pendentes", []),
+            )
+            if parcial is not None:
+                return parcial
             return Response(resultado)
 
         return self.executar(request, acao)
@@ -797,6 +815,59 @@ def _limite_estourado(request, view, throttle_cls):
     return resposta
 
 
+def _copiar_dados(dados):
+    return dict(dados) if isinstance(dados, dict) else {}
+
+
+def _filtrar_categorias(request, view, pessoa, dados, categorias):
+    """Consome a cota de cada categoria e retira do lote o que não couber.
+
+    A FC fora do limite segue mesmo se localização ou bateria estiverem esgotadas.
+    Localização e bateria respeitam as próprias cotas. O que não foi gravado
+    permanece pendente: a resposta não pode ser 200 enquanto as versões antigas
+    apagam o lote inteiro nesse código.
+    """
+    from .prioridade_service import _bpm_fora
+
+    throttles = {
+        "fc": PrioridadeThrottle,
+        "bateria": BateriaCriticaThrottle,
+        "area": LocalizacaoEventoThrottle,
+    }
+    filtrado = _copiar_dados(dados)
+    bloqueio = None
+    pendentes = []
+    for cat in categorias:
+        throttle_cls = throttles.get(cat)
+        if throttle_cls is None:
+            continue
+        atual = _limite_estourado(request, view, throttle_cls)
+        if atual is None:
+            continue
+        pendentes.append(cat)
+        if bloqueio is None:
+            bloqueio = atual
+        if cat == "fc":
+            medicoes = filtrado.get("medicoes") if isinstance(filtrado.get("medicoes"), list) else []
+            filtrado["medicoes"] = [item for item in medicoes if not _bpm_fora(pessoa, item)]
+        elif cat == "area":
+            filtrado["localizacoes"] = []
+        elif cat == "bateria":
+            filtrado["bateria"] = None
+    return filtrado, pendentes, bloqueio
+
+
+def _resposta_parcial(bloqueio, resultado, pendentes):
+    """HTTP 429: versões antigas mantêm a fila. aceitas informa o que já foi gravado."""
+    if bloqueio is None:
+        return None
+    dados = dict(resultado or {})
+    dados["error"] = "Muitos envios seguidos; tenta de novo depois."
+    dados["pendentes"] = list(pendentes)
+    bloqueio.data = dados
+    return bloqueio
+
+
 class CelularPrioridadeView(CelularMedicoesView):
     """FC alta/baixa, bateria crítica e evento de localização. Cada tipo usa a própria reserva."""
 
@@ -814,30 +885,20 @@ class CelularPrioridadeView(CelularMedicoesView):
                 resposta.data["usar_rota"] = "/api/lwk-saude/celular/medicoes/"
                 return resposta
             cats = categorias_prioritarias(dispositivo.pessoa, dados)
-            throttles = {
-                "fc": PrioridadeThrottle,
-                "bateria": BateriaCriticaThrottle,
-                "area": LocalizacaoEventoThrottle,
-            }
-            primaria = throttles.get(motivo)
-            if primaria is None:
+            if not cats:
                 return _erro("Este envio não é um evento prioritário.", status.HTTP_400_BAD_REQUEST)
-            bloqueio = _limite_estourado(request, self, primaria)
-            if bloqueio is not None:
+            filtrado, pendentes, bloqueio = _filtrar_categorias(
+                request, self, dispositivo.pessoa, dados, cats,
+            )
+            request._lwk_dados = filtrado
+            request._lwk_pendentes = pendentes
+            request._lwk_bloqueio = bloqueio
+            if pendentes and not (
+                (filtrado.get("medicoes") or [])
+                or (filtrado.get("localizacoes") or [])
+                or filtrado.get("bateria")
+            ):
                 return bloqueio
-            # Lote misto sem FC: cada categoria presente consome a própria reserva.
-            # Com FC fora do limite, a reserva cardíaca admite o lote; localização e
-            # bateria no mesmo envio não bloqueiam o evento cardíaco.
-            if "fc" not in cats:
-                for cat in cats:
-                    if cat == motivo:
-                        continue
-                    extra = throttles.get(cat)
-                    if extra is None:
-                        continue
-                    bloqueio_extra = _limite_estourado(request, self, extra)
-                    if bloqueio_extra is not None:
-                        return bloqueio_extra
             return super(CelularPrioridadeView, self).post(request)
 
         return self.executar(request, acao)

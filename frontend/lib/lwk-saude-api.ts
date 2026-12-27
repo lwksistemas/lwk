@@ -598,17 +598,33 @@ export type StatsOrigemFc = {
 };
 
 export type DiagnosticoFc = {
-  dispositivos: { tipo: string; modelo: string; nome: string; versao_app: string; ultimo_contato_em: string | null; ultima_medicao_em: string | null }[];
+  dispositivos: {
+    tipo: string; modelo: string; nome: string; versao_app: string; ultimo_contato_em: string | null; ultima_medicao_em: string | null;
+    informado_pelo_dispositivo?: {
+      fabricante: string | null; modelo: string | null; sistema: string | null; versao_app: string | null; version_code: number | string | null;
+      ultima_comunicacao: string | null;
+      recursos?: { qualidade_oficial: string | null; permissao_fc: boolean | null; permissao_fundo: boolean | null; localizacao_permitida: boolean | null };
+    };
+    controle_interno?: { commit: string | null; compilado_em: string | null; instalado_ou_atualizado_em: string | null; ambiente: string | null; distribuicao: string | null; homologacao: string | null };
+  }[];
   origens: Record<string, number>;
   por_origem?: { lwk_relogio: StatsOrigemFc; samsung_health: StatsOrigemFc };
   qualidade: string;
   qualidade_nota?: string;
   estado_relogio: { estado: string; rotulo: string; ultimo_contato_em?: string | null };
   monitoramento?: {
-    ultimo_contato_em: string | null; ultima_fc_medida_em: string | null; ultima_fc_recebida_em: string | null;
+    ultimo_contato_em: string | null; ultima_fc_medida_em: string | null; ultima_fc_bpm?: number | null; minutos_desde_ultima_fc?: number | null; ultima_fc_recebida_em: string | null;
     ultima_medicao_qualquer_em: string | null; ultima_medicao_qualquer_tipo: string | null;
-    fila_pendente: number | null; pulso: { no_pulso: boolean | null; em: string | null; desde: string | null } | null;
+    fila_pendente: number | null; fila_mais_antiga_em?: string | null;
+    pulso: { no_pulso: boolean | null; em: string | null; desde: string | null } | null;
     tempo_no_pulso_nota: string; nota_comunicacao: string;
+    sincronizacao_limites?: {
+      limites_servidor: { fc_minima: number; fc_maxima: number; versao: string; alterado_em: string };
+      limites_relogio: { fc_minima: number | null; fc_maxima: number | null; versao: string | null; recebido_em: string | null; aplicado_em: string | null };
+      versao: string; ultima_sincronizacao: string | null; situacao: string; situacao_rotulo: string;
+      medicoes_pendentes: number | null; ultimo_envio_bem_sucedido: string | null;
+      ultimo_429_em: string | null; bloqueios_recentes: number | null;
+    };
   };
   ultima_fc: string | null;
   intervalo_medio_s?: number | null;

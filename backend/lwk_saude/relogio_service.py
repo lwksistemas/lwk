@@ -79,7 +79,10 @@ def vincular(loja, pessoa: PessoaMonitorada, codigo) -> Dispositivo:
     # O token fica no cache só até o relógio buscar (ele pergunta a cada poucos segundos).
     cache.set(
         chave,
-        {**dados, "status": "pareado", "token": token, "loja": loja.slug, "pessoa": pessoa.nome, "conta": loja.nome},
+        {
+            **dados, "status": "pareado", "token": token, "loja": loja.slug,
+            "pessoa": pessoa.nome, "pessoa_id": pessoa.id, "conta": loja.nome,
+        },
         int(VALIDADE.total_seconds()),
     )
     logger.info("LWK Saúde: relógio pareado loja=%s pessoa=%s", loja.id, pessoa.id)
@@ -101,8 +104,24 @@ def consultar(codigo, segredo) -> dict:
         "loja": dados["loja"],
         "token": dados["token"],
         "pessoa": dados.get("pessoa", ""),
+        "pessoa_id": dados.get("pessoa_id"),
         "conta": dados.get("conta", ""),
+        "limites": _limites_pareamento(dados),
     }
+
+
+def _limites_pareamento(dados) -> dict:
+    """Limites da pessoa no instante do pareamento. Sem pessoa, o relógio não inventa valor clínico."""
+    from .dispositivo_service import contexto_da_loja, limites_da_pessoa
+    from .dispositivo_service import loja_saude_por_slug
+
+    loja = loja_saude_por_slug(dados.get("loja") or "")
+    pessoa_id = dados.get("pessoa_id")
+    if loja is None or not pessoa_id:
+        return {}
+    with contexto_da_loja(loja):
+        pessoa = PessoaMonitorada.objects.filter(id=pessoa_id, ativo=True).first()
+        return limites_da_pessoa(pessoa) if pessoa is not None else {}
 
 
 EVENTOS = {"queda": "queda"}

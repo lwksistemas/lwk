@@ -821,6 +821,49 @@ def historico_alertas_fc(pessoa, desde, ate) -> list[dict]:
     return saida
 
 
+def _sincronizacao_limites(pessoa, relogio, diag) -> dict:
+    """Situação da configuração no relógio. Sem confirmação do aparelho, não marca sincronizado."""
+    from .dispositivo_service import limites_da_pessoa
+
+    servidor = limites_da_pessoa(pessoa)
+    confirmacao = diag.get("confirmacao_limites") if isinstance(diag.get("confirmacao_limites"), dict) else {}
+    contato = getattr(relogio, "ultimo_contato_em", None) if relogio else None
+    sem_comunicacao = contato is None or (timezone.now() - contato) > timedelta(minutes=30)
+    conhecidos = bool(diag.get("limites_conhecidos"))
+    versao_relogio = str(confirmacao.get("versao") or diag.get("limites_versao") or "")
+    confirmado = bool(confirmacao.get("versao") or confirmacao.get("aplicado_em"))
+    if sem_comunicacao:
+        situacao, rotulo = "relogio_sem_comunicacao", "Relógio sem comunicação"
+    elif not conhecidos and not confirmado:
+        situacao, rotulo = "limites_desconhecidos", "Limites desconhecidos"
+    elif not confirmado:
+        situacao, rotulo = "aguardando_sincronizacao", "Aguardando sincronização"
+    elif versao_relogio and versao_relogio != servidor["versao"]:
+        situacao, rotulo = "configuracao_desatualizada", "Configuração desatualizada"
+    elif confirmado and versao_relogio == servidor["versao"]:
+        situacao, rotulo = "sincronizado", "Sincronizado"
+    else:
+        situacao, rotulo = "aguardando_sincronizacao", "Aguardando sincronização"
+    return {
+        "limites_servidor": {"fc_minima": servidor["fc_minima"], "fc_maxima": servidor["fc_maxima"], "versao": servidor["versao"], "alterado_em": servidor["alterado_em"]},
+        "limites_relogio": {
+            "fc_minima": confirmacao.get("fc_minima") or diag.get("limites_min"),
+            "fc_maxima": confirmacao.get("fc_maxima") or diag.get("limites_max"),
+            "versao": versao_relogio or None,
+            "recebido_em": confirmacao.get("recebido_em") or diag.get("limites_recebido_em"),
+            "aplicado_em": confirmacao.get("aplicado_em") or diag.get("limites_aplicado_em"),
+        },
+        "versao": servidor["versao"],
+        "ultima_sincronizacao": confirmacao.get("aplicado_em") or diag.get("limites_aplicado_em"),
+        "situacao": situacao,
+        "situacao_rotulo": rotulo,
+        "medicoes_pendentes": diag.get("fila_pendente"),
+        "ultimo_envio_bem_sucedido": contato.isoformat() if contato else None,
+        "ultimo_429_em": diag.get("ultimo_429_em") or None,
+        "bloqueios_recentes": diag.get("bloqueios_recentes"),
+    }
+
+
 def _relogio_diagnostico(pessoa) -> dict:
     from .estado_relogio import _no_pulso, estado_relogio
     from .resumo_service import _ultima_fc_do_app
@@ -843,12 +886,22 @@ def _relogio_diagnostico(pessoa) -> dict:
         "estado": estado_relogio(pessoa),
         "ultimo_contato_em": _iso(relogio.ultimo_contato_em) if relogio else None,
         "ultima_fc_medida_em": _iso(ultima_fc),
+        "ultima_fc_bpm": (
+            Medicao.objects.filter(pessoa=pessoa, tipo="frequencia_cardiaca", fonte="relogio", importacao=False, momento=ultima_fc)
+            .values_list("valor", flat=True)
+            .first()
+            if ultima_fc
+            else None
+        ),
+        "minutos_desde_ultima_fc": int((timezone.now() - ultima_fc).total_seconds() // 60) if ultima_fc else None,
         "ultima_fc_recebida_em": _iso(ultima_fc_recebida.recebido_em) if ultima_fc_recebida else None,
         "ultima_fc_recebida_momento": _iso(ultima_fc_recebida.momento) if ultima_fc_recebida else None,
         "ultima_medicao_qualquer_em": _iso(ultima_qualquer.momento) if ultima_qualquer else None,
         "ultima_medicao_qualquer_tipo": ultima_qualquer.tipo if ultima_qualquer else None,
         "fila_pendente": diag.get("fila_pendente"),
+        "fila_mais_antiga_em": diag.get("fila_mais_antiga_em"),
         "ultima_fc_no_aparelho_em": diag.get("ultima_fc_em"),
+        "sincronizacao_limites": _sincronizacao_limites(pessoa, relogio, diag),
         "leituras_fc_recebidas": diag.get("hr_recebidos"),
         "leituras_fc_descartadas": diag.get("hr_descartados_zero"),
         "permissao_fc": diag.get("permissao_fc"),
@@ -906,6 +959,28 @@ def diagnostico_tecnico(pessoa, periodo) -> dict:
             "versao_app": d.versao_app,
             "ultimo_contato_em": d.ultimo_contato_em.isoformat() if d.ultimo_contato_em else None,
             "ultima_medicao_em": d.ultima_medicao_em.isoformat() if d.ultima_medicao_em else None,
+            "informado_pelo_dispositivo": {
+                "fabricante": (d.diagnostico_fc or {}).get("fabricante") or None,
+                "modelo": d.modelo or None,
+                "sistema": (d.diagnostico_fc or {}).get("sistema") or None,
+                "versao_app": d.versao_app or None,
+                "version_code": (d.diagnostico_fc or {}).get("version_code"),
+                "ultima_comunicacao": d.ultimo_contato_em.isoformat() if d.ultimo_contato_em else None,
+                "recursos": {
+                    "qualidade_oficial": (d.diagnostico_fc or {}).get("qualidade_oficial") or None,
+                    "permissao_fc": (d.diagnostico_fc or {}).get("permissao_fc"),
+                    "permissao_fundo": (d.diagnostico_fc or {}).get("permissao_fundo"),
+                    "localizacao_permitida": d.localizacao_permitida,
+                },
+            },
+            "controle_interno": {
+                "commit": None,
+                "compilado_em": None,
+                "instalado_ou_atualizado_em": None,
+                "ambiente": None,
+                "distribuicao": None,
+                "homologacao": "não homologada",
+            },
         } for d in dispositivos],
         "origens": Counter((m.origem or m.fonte) for m in medicoes),
         "por_origem": {
@@ -1161,12 +1236,47 @@ def registrar_diagnostico_fc(dispositivo, dados):
         "permissao_fc": dados.get("permissao_fc"),
         "permissao_fundo": dados.get("permissao_fundo"),
         "qualidade_oficial": str(dados.get("qualidade_oficial") or "")[:120],
+        "version_code": dados.get("version_code"),
+        "fabricante": str(dados.get("fabricante") or "")[:60],
+        "sistema": str(dados.get("sistema") or "")[:60],
+        "limites_conhecidos": dados.get("limites_conhecidos"),
+        "limites_versao": str(dados.get("limites_versao") or "")[:32],
+        "limites_min": dados.get("limites_min"),
+        "limites_max": dados.get("limites_max"),
+        "limites_alterado_em": str(dados.get("limites_alterado_em") or "")[:40],
+        "limites_recebido_em": str(dados.get("limites_recebido_em") or "")[:40],
+        "limites_aplicado_em": str(dados.get("limites_aplicado_em") or "")[:40],
+        "ultimo_429_em": str(dados.get("ultimo_429_em") or "")[:40],
+        "bloqueios_recentes": dados.get("bloqueios_recentes"),
+        "retry_after_s": dados.get("retry_after_s"),
+        "fila_mais_antiga_em": dados.get("fila_mais_antiga_em"),
+        "situacao_limites": str(dados.get("situacao_limites") or "")[:40],
+        "confirmacao_limites": _confirmacao_limites(dados.get("confirmacao_limites")),
+        "fila_bytes": dados.get("fila_bytes"),
+        "fila_descartados": dados.get("fila_descartados"),
+        "fila_por_tipo": dados.get("fila_por_tipo") if isinstance(dados.get("fila_por_tipo"), dict) else None,
+        "fila_prioridade_pendente": dados.get("fila_prioridade_pendente"),
+        "situacao_fc": str(dados.get("situacao_fc") or "")[:40],
         "em": timezone.now().isoformat(),
     }
     if not hasattr(dispositivo, "diagnostico_fc"):
         return
     dispositivo.diagnostico_fc = limpo
     dispositivo.save(update_fields=["diagnostico_fc"])
+
+
+def _confirmacao_limites(bruto):
+    if not isinstance(bruto, dict):
+        return None
+    return {
+        "pessoa_id": bruto.get("pessoa_id"),
+        "fc_minima": bruto.get("fc_minima"),
+        "fc_maxima": bruto.get("fc_maxima"),
+        "versao": str(bruto.get("versao") or "")[:32],
+        "alterado_em": str(bruto.get("alterado_em") or "")[:40],
+        "recebido_em": str(bruto.get("recebido_em") or "")[:40],
+        "aplicado_em": str(bruto.get("aplicado_em") or "")[:40],
+    }
 
 
 def registrar_uso_exclusivo(pessoa, dados) -> tuple[PessoaMonitorada | None, str | None]:

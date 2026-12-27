@@ -34,7 +34,7 @@ TIPOS_INTERVALO = frozenset({
 TOLERANCIA_FUTURO_INTERVALO = timedelta(hours=24)
 # O app manda no máximo 30 dias de histórico no primeiro envio.
 JANELA_PASSADO = timedelta(days=31)
-CAMPOS_ATUALIZAVEIS = ["inicio", "fim", "momento", "valor", "valor2", "valor_min", "valor_max", "detalhe", "gravado_no_hc", "lido_em", "enviado_em"]
+CAMPOS_ATUALIZAVEIS = ["inicio", "fim", "momento", "valor", "valor2", "valor_min", "valor_max", "detalhe", "observacao", "gravado_no_hc", "lido_em", "enviado_em"]
 # App antigo não marca a importação: chegou mais de 1 h depois de ir ao Health Connect = histórico.
 LIMITE_IMPORTACAO = timedelta(hours=1)
 
@@ -234,7 +234,8 @@ def _medicao_valida(item, agora):
         "valor2": valor2,
         "valor_min": valor_min,
         "valor_max": valor_max,
-        "detalhe": _texto(item.get("detalhe"), 120),
+        "detalhe": _texto(item.get("detalhe") or item.get("qualidade"), 120),
+        "observacao": _observacao_fc(item) if tipo == "frequencia_cardiaca" else "",
         "origem": _nome_origem(_texto(item.get("origem"), 80)),
         "aparelho": _texto(item.get("aparelho"), 120),
         "gravado_no_hc": gravado,
@@ -243,6 +244,20 @@ def _medicao_valida(item, agora):
         "importacao": importacao,
         "fonte": "bluetooth" if tipo == "pressao" and _nome_origem(_texto(item.get("origem"), 80)) in APPS_APARELHO_PRESSAO else "health_connect",
     }
+
+
+def _observacao_fc(item) -> str:
+    """Guarda só o que o relógio informou: horário e qualidade da mínima/máxima, contagens e origem."""
+    partes = []
+    for chave in (
+        "inicio_min", "inicio_max", "qualidade_min", "qualidade_max",
+        "amostras_validas", "amostras_invalidas", "origem",
+    ):
+        valor = item.get(chave)
+        if valor in (None, ""):
+            continue
+        partes.append(f"{chave}={valor}")
+    return _texto("; ".join(partes), 300)
 
 
 def _gravidade_fc(valor, pessoa) -> float:
@@ -254,6 +269,13 @@ def _gravidade_fc(valor, pessoa) -> float:
     if minima and valor < minima:
         return minima - valor
     return 0.0
+
+
+def _gravidade_campos_fc(campos, pessoa) -> float:
+    """Usa o valor e os extremos válidos, para um minuto já agrupado não esconder o pico."""
+    valores = [campos.get("valor"), campos.get("valor_min"), campos.get("valor_max")]
+    graves = [_gravidade_fc(v, pessoa) for v in valores if v is not None and v > 0]
+    return max(graves) if graves else 0.0
 
 
 def _preferir_fc(atual: dict, nova: dict, pessoa) -> dict:
@@ -553,11 +575,38 @@ def receber_medicoes(
         # O relógio só coleta posição quando o responsável autorizou no painel.
         "localizacao": bool(pessoa.localizacao_ativa),
         # O relógio confere cada leitura e, fora destes limites, envia na hora (sem esperar os 15 min).
-        "limites": {
-            "fc_maxima": pessoa.fc_maxima, "fc_minima": pessoa.fc_minima, "spo2_minima": pessoa.spo2_minima,
-            # Níveis de bateria: o relógio avisa na própria tela e envia na hora ao entrar em cada faixa.
-            "bateria": _niveis_bateria_relogio(pessoa),
+        "limites": limites_da_pessoa(pessoa),
+    }
+
+
+def limites_da_pessoa(pessoa) -> dict:
+    """Limites vigentes, com versão estável dos valores e horário da última alteração da pessoa."""
+    import hashlib
+    import json as _json
+
+    bateria = _niveis_bateria_relogio(pessoa)
+    base = _json.dumps(
+        {
+            "pessoa_id": pessoa.id,
+            "fc_minima": pessoa.fc_minima,
+            "fc_maxima": pessoa.fc_maxima,
+            "spo2_minima": pessoa.spo2_minima,
+            "bateria": bateria,
         },
+        sort_keys=True,
+        default=str,
+    )
+    versao = hashlib.sha256(base.encode()).hexdigest()[:16]
+    alterado = getattr(pessoa, "atualizado_em", None)
+    return {
+        "pessoa_id": pessoa.id,
+        "fc_maxima": pessoa.fc_maxima,
+        "fc_minima": pessoa.fc_minima,
+        "spo2_minima": pessoa.spo2_minima,
+        "versao": versao,
+        "alterado_em": alterado.isoformat() if alterado else "",
+        # Níveis de bateria: o relógio avisa na própria tela e envia na hora ao entrar em cada faixa.
+        "bateria": bateria,
     }
 
 

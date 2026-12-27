@@ -47,7 +47,8 @@ O script `mobile/lwk-saude-descoberta/registrar-versao.sh` grava o registro loca
 |---|---|---|---|---|---|---|---|---|
 | Relógio no Git `main` antes desta branch | 0.4.1 | 16 | Desenvolvimento antigo | `40ca6e5f4` | Não há APK desta versão | — | Desenvolvimento | Não instalada |
 | Relógio no SM-L340 | 0.4.8 | 23 | Instalada | Código não commitado | Atualização no aparelho em 24/12/2026 20:16:51 | APK ainda não extraído | Aparelho de teste | Não homologada, não publicada |
-| Relógio local | 0.4.10 | 25 | Desenvolvimento e compilada | `216c627ff` | 24/12/2026 22:31:35 | `bd062353e6c6645baaf2a8fdda903ed2f7b3be2b60fc4d3451ff2746a53fc38c` | Máquina local | Não instalada |
+| Relógio local | 0.4.10 | 25 | Compilada e preservada | `216c627ff` | 24/12/2026 22:31:35 | `bd062353e6c6645baaf2a8fdda903ed2f7b3be2b60fc4d3451ff2746a53fc38c` | Máquina local | Não instalada |
+| Relógio local | 0.4.11 | 26 | Desenvolvimento e compilada | pendente de commit nesta branch | 27/12/2026 11:04 | `b3e5f52adacfd254db8ea62909bcf6a68d395f767bb66f432a0f628182485104` | Máquina local | Não instalada, não homologada |
 | Celular local | 0.4.6 | 12 | Desenvolvimento e compilada | `216c627ff` | 24/12/2026 22:30:36 | `bcd93ead6f5b98ec02f8ecd2624c5151c1b494aebd4b2f7c4258a19c0eba6b8e` | Máquina local | App de descoberta |
 | Relógio debug antigo | 0.4.6 | 21 | Compilada | Sem código correspondente no Git | 19/12/2026 | `c62f8efe957996ca62b6ae6ad1a53b8b2466b39112a96ca7ddb87ebd55a62607` | Máquina local | Não instalada |
 | Pacote comercial | — | — | Não compilado | — | — | — | — | Não publicado |
@@ -55,7 +56,7 @@ O script `mobile/lwk-saude-descoberta/registrar-versao.sh` grava o registro loca
 
 Assinatura da 0.4.10 compilada: certificado de depuração Android, SHA-256 `83278fb760d024c43777c1fa8211c0969cf958d9f3256997c644a658a659ed3e`. A chave comercial permanece fora deste fluxo.
 
-Testes de 27/12/2026: `manage.py check` sem erro novo do LWK Saúde; 127 testes de `lwk_saude` aprovados, incluindo o aviso de localização.
+Testes de 27/12/2026: `manage.py check` sem erro novo do LWK Saúde; 153 testes de `lwk_saude` aprovados, incluindo os cenários de alerta cardíaco.
 
 ## Diagnóstico técnico
 

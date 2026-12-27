@@ -17,6 +17,19 @@ Nenhuma versão do LWK Saúde está homologada nem publicada comercialmente nest
 
 ## Relógio
 
+### 0.4.11 — versionCode 26 — desenvolvimento e compilada, não instalada
+
+- APK gerado em 27/12/2026 11:04.
+- SHA-256: `b3e5f52adacfd254db8ea62909bcf6a68d395f767bb66f432a0f628182485104`.
+- Certificado de depuração Android, SHA-256 `83278fb760d024c43777c1fa8211c0969cf958d9f3256997c644a658a659ed3e`.
+- Cópia em `~/.lwk-saude-versoes/relogio-0.4.11-release.apk`.
+- Correção em desenvolvimento: o servidor passa a avaliar mínima e máxima válidas do minuto, além do valor representativo.
+- Qualidade oficial segue em cada medição do relógio, sem percentual de confiança clínica.
+- Qualidade sem contato não confirma a medição.
+- O relógio envia versionCode, fabricante e sistema para o diagnóstico em desenvolvimento.
+- Testes: 153 testes de `lwk_saude` aprovados.
+- Homologação: não homologada. O relógio instalado continua em 0.4.8. A 0.4.10 compilada permanece preservada.
+
 ### 0.4.10 — versionCode 25 — desenvolvimento e compilada, não instalada
 
 - Código preservado no commit `216c627ff` da branch `seguranca/lwk-saude-versoes-20261227`.

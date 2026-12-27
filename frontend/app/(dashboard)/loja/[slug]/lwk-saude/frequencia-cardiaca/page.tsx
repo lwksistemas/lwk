@@ -717,7 +717,18 @@ function AbaDiagnostico({ pessoaId, dados, aoSalvar }: { pessoaId: number; dados
         {dados.atraso_relogio_etapas ? <p className="text-sm">Atraso direto do relógio: sensor até o app {dados.atraso_relogio_etapas.sensor_ate_app?.medio_min ?? "—"} min · app até o envio {dados.atraso_relogio_etapas.app_ate_envio?.medio_min ?? "—"} min · envio até o servidor {dados.atraso_relogio_etapas.envio_ate_servidor?.medio_min ?? "—"} min. {dados.atraso_relogio_etapas.nota}</p> : null}
         <p className="text-sm">Medições com bpm ≤ 0: {dados.medicoes_invalidas}</p>
         <p className="text-sm text-gray-600">{dados.sensor_sdk}</p>
-        {dados.dispositivos.map((d) => <p key={d.tipo + d.modelo} className="text-sm">{d.tipo}: {d.modelo} · app {d.versao_app} · contato {d.ultimo_contato_em ? quando(d.ultimo_contato_em) : "—"} · última medição {d.ultima_medicao_em ? quando(d.ultima_medicao_em) : "—"}</p>)}
+        {dados.dispositivos.map((d) => {
+          const aparelho = d.informado_pelo_dispositivo;
+          const interno = d.controle_interno;
+          const visto = (v: string | number | null | undefined) => (v === null || v === undefined || v === "" ? "não informado" : String(v));
+          return (
+            <div key={d.tipo + d.modelo} className="rounded border border-gray-200 p-2 text-sm space-y-1">
+              <p>{d.tipo}: {d.modelo || "não informado"} · app {d.versao_app || "não informado"} · contato {d.ultimo_contato_em ? quando(d.ultimo_contato_em) : "não informado"}</p>
+              <p>Informado pelo dispositivo: fabricante {visto(aparelho?.fabricante)} · sistema {visto(aparelho?.sistema)} · versionCode {visto(aparelho?.version_code)} · versão {visto(aparelho?.versao_app)}</p>
+              <p>Controle interno: commit {visto(interno?.commit)} · compilação {visto(interno?.compilado_em)} · ambiente {visto(interno?.ambiente)} · distribuição {visto(interno?.distribuicao)} · homologação {visto(interno?.homologacao)}</p>
+            </div>
+          );
+        })}
       </Cartao>
       {dados.por_origem ? (
         <div className="grid gap-3 md:grid-cols-2">

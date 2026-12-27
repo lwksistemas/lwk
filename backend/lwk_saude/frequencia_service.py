@@ -906,6 +906,28 @@ def diagnostico_tecnico(pessoa, periodo) -> dict:
             "versao_app": d.versao_app,
             "ultimo_contato_em": d.ultimo_contato_em.isoformat() if d.ultimo_contato_em else None,
             "ultima_medicao_em": d.ultima_medicao_em.isoformat() if d.ultima_medicao_em else None,
+            "informado_pelo_dispositivo": {
+                "fabricante": (d.diagnostico_fc or {}).get("fabricante") or None,
+                "modelo": d.modelo or None,
+                "sistema": (d.diagnostico_fc or {}).get("sistema") or None,
+                "versao_app": d.versao_app or None,
+                "version_code": (d.diagnostico_fc or {}).get("version_code"),
+                "ultima_comunicacao": d.ultimo_contato_em.isoformat() if d.ultimo_contato_em else None,
+                "recursos": {
+                    "qualidade_oficial": (d.diagnostico_fc or {}).get("qualidade_oficial") or None,
+                    "permissao_fc": (d.diagnostico_fc or {}).get("permissao_fc"),
+                    "permissao_fundo": (d.diagnostico_fc or {}).get("permissao_fundo"),
+                    "localizacao_permitida": d.localizacao_permitida,
+                },
+            },
+            "controle_interno": {
+                "commit": None,
+                "compilado_em": None,
+                "instalado_ou_atualizado_em": None,
+                "ambiente": None,
+                "distribuicao": None,
+                "homologacao": "não homologada",
+            },
         } for d in dispositivos],
         "origens": Counter((m.origem or m.fonte) for m in medicoes),
         "por_origem": {
@@ -1161,6 +1183,9 @@ def registrar_diagnostico_fc(dispositivo, dados):
         "permissao_fc": dados.get("permissao_fc"),
         "permissao_fundo": dados.get("permissao_fundo"),
         "qualidade_oficial": str(dados.get("qualidade_oficial") or "")[:120],
+        "version_code": dados.get("version_code"),
+        "fabricante": str(dados.get("fabricante") or "")[:60],
+        "sistema": str(dados.get("sistema") or "")[:60],
         "em": timezone.now().isoformat(),
     }
     if not hasattr(dispositivo, "diagnostico_fc"):

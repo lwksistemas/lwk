@@ -598,7 +598,15 @@ export type StatsOrigemFc = {
 };
 
 export type DiagnosticoFc = {
-  dispositivos: { tipo: string; modelo: string; nome: string; versao_app: string; ultimo_contato_em: string | null; ultima_medicao_em: string | null }[];
+  dispositivos: {
+    tipo: string; modelo: string; nome: string; versao_app: string; ultimo_contato_em: string | null; ultima_medicao_em: string | null;
+    informado_pelo_dispositivo?: {
+      fabricante: string | null; modelo: string | null; sistema: string | null; versao_app: string | null; version_code: number | string | null;
+      ultima_comunicacao: string | null;
+      recursos?: { qualidade_oficial: string | null; permissao_fc: boolean | null; permissao_fundo: boolean | null; localizacao_permitida: boolean | null };
+    };
+    controle_interno?: { commit: string | null; compilado_em: string | null; instalado_ou_atualizado_em: string | null; ambiente: string | null; distribuicao: string | null; homologacao: string | null };
+  }[];
   origens: Record<string, number>;
   por_origem?: { lwk_relogio: StatsOrigemFc; samsung_health: StatsOrigemFc };
   qualidade: string;

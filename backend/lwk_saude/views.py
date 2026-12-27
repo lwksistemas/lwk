@@ -688,7 +688,11 @@ class CelularMedicoesView(_CelularAutenticadoView):
             )
             from .frequencia_service import registrar_diagnostico_fc
 
-            registrar_diagnostico_fc(dispositivo, dados.get("diagnostico_fc"))
+            diag = dict(dados.get("diagnostico_fc") or {}) if isinstance(dados.get("diagnostico_fc"), dict) else {}
+            for campo in ("version_code", "fabricante", "sistema"):
+                if dados.get(campo) not in (None, ""):
+                    diag[campo] = dados.get(campo)
+            registrar_diagnostico_fc(dispositivo, diag)
             resultado["posicoes"] = receber_posicoes(dispositivo, dados.get("localizacoes"))
             from .area_service import config_relogio, pedir_se_incerta, precisa_posicao
             from .localizacao_service import ultima

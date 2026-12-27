@@ -4,7 +4,8 @@ from unittest.mock import MagicMock, patch
 
 from django.test import SimpleTestCase
 
-from lwk_saude.prioridade_service import pedido_prioritario
+from lwk_saude.dispositivo_service import _aceitas_persistidas
+from lwk_saude.prioridade_service import categorias_prioritarias, pedido_prioritario
 from lwk_saude.throttles import DispositivoThrottle, EventoThrottle, PrioridadeThrottle
 
 
@@ -35,11 +36,84 @@ class PrioridadeValidacaoTests(SimpleTestCase):
         self.assertTrue(ok)
         self.assertEqual(motivo, "bateria")
 
+    def test_economia_de_energia_nao_e_prioritaria(self):
+        ok, _ = pedido_prioritario(
+            _pessoa(),
+            {
+                "medicoes": [{"tipo": "frequencia_cardiaca", "valor": 86}],
+                "bateria": {"relogio": {"nivel": 80, "economia": True}},
+            },
+        )
+        self.assertFalse(ok)
+
+    def test_fora_da_area_sem_posicao_nao_e_prioritario(self):
+        ok, _ = pedido_prioritario(
+            _pessoa(localizacao_ativa=True, area_estado="fora"),
+            {"medicoes": [{"tipo": "frequencia_cardiaca", "valor": 86}]},
+        )
+        self.assertFalse(ok)
+
+    def test_permanecer_fora_com_fc_normal_nao_e_prioritario(self):
+        area = SimpleNamespace(id=1, raio_m=100, latitude=-21.0, longitude=-48.0, avisar_retorno=True)
+        with patch("lwk_saude.models.AreaSegura") as Area, \
+                patch("lwk_saude.area_service.vigente", return_value=True), \
+                patch("lwk_saude.area_service._fora_com_certeza", return_value=(500, area)), \
+                patch("lwk_saude.area_service.reforco_ativo", return_value=False):
+            Area.objects.filter.return_value = [area]
+            ok, _ = pedido_prioritario(
+                _pessoa(localizacao_ativa=True, area_estado="fora"),
+                {
+                    "medicoes": [{"tipo": "frequencia_cardiaca", "valor": 86}],
+                    "localizacoes": [{"latitude": -21.1, "longitude": -48.1, "precisao_m": 10}],
+                },
+            )
+        self.assertFalse(ok)
+
+    def test_nova_saida_e_prioritaria(self):
+        area = SimpleNamespace(id=1, raio_m=100, latitude=-21.0, longitude=-48.0, avisar_retorno=True)
+        with patch("lwk_saude.models.AreaSegura") as Area, \
+                patch("lwk_saude.area_service.vigente", return_value=True), \
+                patch("lwk_saude.area_service._fora_com_certeza", return_value=(500, area)), \
+                patch("lwk_saude.area_service.reforco_ativo", return_value=False):
+            Area.objects.filter.return_value = [area]
+            ok, motivo = pedido_prioritario(
+                _pessoa(localizacao_ativa=True, area_estado="dentro"),
+                {"localizacoes": [{"latitude": -21.1, "longitude": -48.1, "precisao_m": 10}]},
+            )
+        self.assertTrue(ok)
+        self.assertEqual(motivo, "area")
+
+    def test_fc_normal_nao_entra_nas_categorias(self):
+        cats = categorias_prioritarias(
+            _pessoa(),
+            {"medicoes": [{"tipo": "frequencia_cardiaca", "valor": 86}], "prioritario": True},
+        )
+        self.assertEqual(cats, [])
+
     def test_limites_independentes(self):
         self.assertEqual(DispositivoThrottle.rate, "120/hour")
         self.assertEqual(PrioridadeThrottle.rate, "120/hour")
         self.assertEqual(EventoThrottle.rate, "600/hour")
         self.assertEqual(len({DispositivoThrottle.scope, PrioridadeThrottle.scope, EventoThrottle.scope}), 3)
+
+
+class AceitasPersistidasTests(SimpleTestCase):
+    def test_registro_ja_existente_volta_como_aceito(self):
+        pessoa = SimpleNamespace(id=1)
+        gravada = SimpleNamespace(tipo="frequencia_cardiaca", chave="relogio-fc-m-1")
+        campos = {"tipo": "frequencia_cardiaca", "chave": "relogio-fc-m-1", "inicio": None}
+        with patch("lwk_saude.dispositivo_service.Medicao") as Med:
+            Med.objects.filter.return_value = [gravada]
+            aceitas = _aceitas_persistidas(pessoa, [campos], [campos])
+        self.assertEqual(aceitas, ["frequencia_cardiaca:relogio-fc-m-1"])
+
+    def test_chave_ainda_nao_gravada_nao_e_confirmada(self):
+        pessoa = SimpleNamespace(id=1)
+        campos = {"tipo": "frequencia_cardiaca", "chave": "relogio-fc-m-2", "inicio": None}
+        with patch("lwk_saude.dispositivo_service.Medicao") as Med:
+            Med.objects.filter.return_value = []
+            aceitas = _aceitas_persistidas(pessoa, [campos], [campos])
+        self.assertEqual(aceitas, [])
 
 
 class LocalizacaoDedupTests(SimpleTestCase):

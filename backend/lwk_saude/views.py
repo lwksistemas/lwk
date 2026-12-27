@@ -43,9 +43,11 @@ from .permissions import IsSaudeDono, contexto_saude
 from .pessoa_service import aplicar_dados
 from .resumo_service import painel, pessoa_dict, resumo_pessoa
 from .throttles import (
+    BateriaCriticaThrottle,
     ConfirmacaoThrottle,
     DispositivoThrottle,
     EventoThrottle,
+    LocalizacaoEventoThrottle,
     PareamentoThrottle,
     PrioridadeThrottle,
     RelatorioLinkThrottle,
@@ -780,20 +782,62 @@ class RelogioConsultarView(_CelularView):
         return Response(consultar(dados.get("codigo"), dados.get("segredo")))
 
 
-class CelularPrioridadeView(CelularMedicoesView):
-    """FC alta/baixa, bateria crítica e saída da área. Não usa as 120 medições normais por hora."""
+def _limite_estourado(request, view, throttle_cls):
+    """Aplica a reserva do tipo já validado. 429 com Retry-After; o canal normal não entra aqui."""
+    throttle = throttle_cls()
+    if throttle.allow_request(request, view):
+        return None
+    espera = throttle.wait()
+    resposta = Response(
+        {"error": "Muitos envios seguidos; tenta de novo depois."},
+        status=status.HTTP_429_TOO_MANY_REQUESTS,
+    )
+    if espera:
+        resposta["Retry-After"] = str(max(1, int(espera)))
+    return resposta
 
-    throttle_classes = [PrioridadeThrottle]
+
+class CelularPrioridadeView(CelularMedicoesView):
+    """FC alta/baixa, bateria crítica e evento de localização. Cada tipo usa a própria reserva."""
+
+    throttle_classes = []
 
     def post(self, request):
         dados = request.data if isinstance(request.data, dict) else {}
 
         def acao(dispositivo):
-            from .prioridade_service import pedido_prioritario
+            from .prioridade_service import categorias_prioritarias, pedido_prioritario
 
             ok, motivo = pedido_prioritario(dispositivo.pessoa, dados)
             if not ok:
-                return _erro(motivo, status.HTTP_400_BAD_REQUEST)
+                resposta = _erro(motivo, status.HTTP_400_BAD_REQUEST)
+                resposta.data["usar_rota"] = "/api/lwk-saude/celular/medicoes/"
+                return resposta
+            cats = categorias_prioritarias(dispositivo.pessoa, dados)
+            throttles = {
+                "fc": PrioridadeThrottle,
+                "bateria": BateriaCriticaThrottle,
+                "area": LocalizacaoEventoThrottle,
+            }
+            primaria = throttles.get(motivo)
+            if primaria is None:
+                return _erro("Este envio não é um evento prioritário.", status.HTTP_400_BAD_REQUEST)
+            bloqueio = _limite_estourado(request, self, primaria)
+            if bloqueio is not None:
+                return bloqueio
+            # Lote misto sem FC: cada categoria presente consome a própria reserva.
+            # Com FC fora do limite, a reserva cardíaca admite o lote; localização e
+            # bateria no mesmo envio não bloqueiam o evento cardíaco.
+            if "fc" not in cats:
+                for cat in cats:
+                    if cat == motivo:
+                        continue
+                    extra = throttles.get(cat)
+                    if extra is None:
+                        continue
+                    bloqueio_extra = _limite_estourado(request, self, extra)
+                    if bloqueio_extra is not None:
+                        return bloqueio_extra
             return super(CelularPrioridadeView, self).post(request)
 
         return self.executar(request, acao)

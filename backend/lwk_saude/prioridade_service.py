@@ -3,8 +3,9 @@
 Aceita só o que o servidor consegue conferir:
 - frequência cardíaca fora dos limites da pessoa (valor, mínima ou máxima);
 - bateria do relógio na faixa crítica ou pior;
-- posição fora da área segura, quando a localização está autorizada.
+- evento de localização: nova saída, retorno configurado ou atualização do reforço.
 
+O estado atual area_estado=fora, sozinho, não autoriza prioridade.
 Pedido marcado como urgente sem esses sinais é recusado. Queda continua em /celular/evento/.
 """
 from __future__ import annotations
@@ -39,41 +40,88 @@ def _bateria_critica(pessoa, bateria) -> bool:
     return nivel <= int(critica)
 
 
-def _fora_da_area(pessoa, itens) -> bool:
+def _posicoes_do_pedido(itens):
     from types import SimpleNamespace
 
-    from .area_service import _fora_com_certeza, vigente
     from .dispositivo_service import _numero
     from .localizacao_service import _coordenadas
-    from .models import AreaSegura
 
-    if not getattr(pessoa, "localizacao_ativa", False):
-        return False
-    if getattr(pessoa, "area_estado", "") == "fora":
-        return True
+    saida = []
     if not isinstance(itens, list):
-        return False
-    areas = [a for a in AreaSegura.objects.filter(pessoa=pessoa) if vigente(a)]
+        return saida
     for item in itens:
         if not isinstance(item, dict):
             continue
         coord = _coordenadas(item.get("latitude"), item.get("longitude"))
         if coord is None:
             continue
-        pos = SimpleNamespace(latitude=coord[0], longitude=coord[1], precisao_m=_numero(item.get("precisao_m")))
-        if _fora_com_certeza(pos, areas):
-            return True
+        saida.append(SimpleNamespace(
+            latitude=coord[0], longitude=coord[1], precisao_m=_numero(item.get("precisao_m")),
+        ))
+    return saida
+
+
+def _evento_localizacao(pessoa, itens) -> bool:
+    """Prioridade de localização só com posição no pedido e evento previsto."""
+    from .area_service import _fora_com_certeza, reforco_ativo, vigente
+    from .localizacao_service import distancia_m
+    from .models import AreaSegura
+
+    if not getattr(pessoa, "localizacao_ativa", False):
+        return False
+    posicoes = _posicoes_do_pedido(itens)
+    if not posicoes:
+        return False
+    areas = [a for a in AreaSegura.objects.filter(pessoa=pessoa) if vigente(a)]
+    if not areas:
+        return False
+    estado = getattr(pessoa, "area_estado", "") or ""
+    fora = any(_fora_com_certeza(pos, areas) for pos in posicoes)
+    dentro = False
+    for pos in posicoes:
+        erro = pos.precisao_m or 0
+        if any(
+            distancia_m(pos.latitude, pos.longitude, a.latitude, a.longitude) <= a.raio_m and erro <= a.raio_m / 2
+            for a in areas
+        ):
+            dentro = True
+            break
+    if fora and estado != "fora":
+        return True
+    if dentro and estado == "fora" and any(getattr(a, "avisar_retorno", False) for a in areas):
+        return True
+    if reforco_ativo(pessoa):
+        return True
     return False
+
+
+def categorias_prioritarias(pessoa, dados) -> list[str]:
+    """Categorias efetivamente presentes no lote, conferidas pelo servidor.
+
+    Os limites cardíacos usados são os gravados na pessoa. O relógio não autoriza
+    prioridade só por marcar o lote como urgente ou por limites locais desatualizados.
+    """
+    if not isinstance(dados, dict):
+        return []
+    cats = []
+    medicoes = dados.get("medicoes") if isinstance(dados.get("medicoes"), list) else []
+    if any(_bpm_fora(pessoa, item) for item in medicoes):
+        cats.append("fc")
+    if _bateria_critica(pessoa, dados.get("bateria")):
+        cats.append("bateria")
+    if _evento_localizacao(pessoa, dados.get("localizacoes")):
+        cats.append("area")
+    return cats
 
 
 def pedido_prioritario(pessoa, dados) -> tuple[bool, str]:
     if not isinstance(dados, dict):
         return False, "Pedido inválido."
-    medicoes = dados.get("medicoes") if isinstance(dados.get("medicoes"), list) else []
-    if any(_bpm_fora(pessoa, item) for item in medicoes):
+    cats = categorias_prioritarias(pessoa, dados)
+    if "fc" in cats:
         return True, "fc"
-    if _bateria_critica(pessoa, dados.get("bateria")):
+    if "bateria" in cats:
         return True, "bateria"
-    if _fora_da_area(pessoa, dados.get("localizacoes")):
+    if "area" in cats:
         return True, "area"
     return False, "Este envio não é um evento prioritário."

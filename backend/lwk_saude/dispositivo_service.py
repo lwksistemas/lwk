@@ -459,6 +459,32 @@ def aplicar_bateria(dispositivo: Dispositivo, dados, agora) -> list[str]:
     return campos
 
 
+def _aceitas_persistidas(pessoa, limpas, originais) -> list[str]:
+    """Confirma só o que está gravado. Registro já existente também volta, para a fila não ficar presa."""
+    candidatos = list(limpas) + list(originais)
+    if not candidatos:
+        return []
+    gravadas = {
+        (m.tipo, m.chave)
+        for m in Medicao.objects.filter(pessoa=pessoa, chave__in=[c["chave"] for c in candidatos])
+    }
+    saida = []
+    vistos = set()
+    for campos in list(originais) + list(limpas):
+        chave_ok = (campos["tipo"], campos["chave"]) in gravadas
+        if not chave_ok and campos.get("tipo") == "frequencia_cardiaca" and campos.get("inicio") is not None:
+            minuto = campos["inicio"].replace(second=0, microsecond=0)
+            chave_ok = ("frequencia_cardiaca", f"relogio-fc-m-{int(minuto.timestamp())}") in gravadas
+        if not chave_ok:
+            continue
+        ident = f"{campos['tipo']}:{campos['chave']}"
+        if ident in vistos:
+            continue
+        vistos.add(ident)
+        saida.append(ident)
+    return saida
+
+
 def receber_medicoes(
     dispositivo: Dispositivo, itens, versao_app: str = "", bateria=None, enviado_em=None, aparelho=None, modelo=None
 ) -> dict:
@@ -473,9 +499,15 @@ def receber_medicoes(
         enviado = None
     # Mesma chave repetida no envio (ex.: total de passos do dia lido várias vezes): vale a leitura mais nova.
     por_chave = {}
+    rejeitadas = []
     for item in itens:
         campos = _medicao_valida(item, agora)
         if campos is None:
+            if isinstance(item, dict):
+                tipo = _texto(item.get("tipo"), 40)
+                chave = _texto(item.get("chave"), 160)
+                if tipo and chave:
+                    rejeitadas.append(f"{tipo}:{chave}")
             continue
         campos["enviado_em"] = enviado
         if dispositivo.tipo == "relogio":
@@ -502,7 +534,8 @@ def receber_medicoes(
             maxs = [v for v in (atual.get("valor_max"), atual.get("valor"), campos.get("valor_max"), campos.get("valor")) if v is not None]
             atual["valor_min"] = min(mins) if mins else atual.get("valor")
             atual["valor_max"] = max(maxs) if maxs else atual.get("valor")
-    limpas = _resumir_fc_relogio(list(por_chave.values()), dispositivo.pessoa)
+    originais = list(por_chave.values())
+    limpas = _resumir_fc_relogio(originais, dispositivo.pessoa)
 
     pessoa = dispositivo.pessoa
     novas = 0
@@ -567,11 +600,14 @@ def receber_medicoes(
             campos_update.append(campo)
     dispositivo.save(update_fields=campos_update)
     _apagar_fc_solta(pessoa, limpas)
+    aceitas = _aceitas_persistidas(pessoa, limpas, originais)
     return {
         "recebidas": len(itens),
         "validas": len(limpas),
         "novas": novas,
         "atualizadas": atualizadas,
+        "aceitas": aceitas,
+        "rejeitadas": rejeitadas,
         # O relógio só coleta posição quando o responsável autorizou no painel.
         "localizacao": bool(pessoa.localizacao_ativa),
         # O relógio confere cada leitura e, fora destes limites, envia na hora (sem esperar os 15 min).

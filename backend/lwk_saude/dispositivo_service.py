@@ -540,6 +540,29 @@ def receber_medicoes(
     pessoa = dispositivo.pessoa
     novas = 0
     atualizadas = 0
+    from .atomicidade import atomic_loja
+
+    with atomic_loja(dispositivo):
+        novas, atualizadas = _gravar_medicoes(dispositivo, pessoa, limpas, agora, bateria, versao_app, aparelho, modelo)
+    _apagar_fc_solta(pessoa, limpas)
+    aceitas = _aceitas_persistidas(pessoa, limpas, originais)
+    return {
+        "recebidas": len(itens),
+        "validas": len(limpas),
+        "novas": novas,
+        "atualizadas": atualizadas,
+        "aceitas": aceitas,
+        "rejeitadas": rejeitadas,
+        # O relógio só coleta posição quando o responsável autorizou no painel.
+        "localizacao": bool(pessoa.localizacao_ativa),
+        # O relógio confere cada leitura e, fora destes limites, envia na hora (sem esperar os 15 min).
+        "limites": limites_da_pessoa(pessoa),
+    }
+
+
+def _gravar_medicoes(dispositivo, pessoa, limpas, agora, bateria, versao_app, aparelho, modelo):
+    novas = 0
+    atualizadas = 0
     if limpas:
         existentes = {
             (m.tipo, m.chave): m
@@ -605,20 +628,7 @@ def receber_medicoes(
         observar_pessoa(pessoa)
     except Exception:
         pass
-    _apagar_fc_solta(pessoa, limpas)
-    aceitas = _aceitas_persistidas(pessoa, limpas, originais)
-    return {
-        "recebidas": len(itens),
-        "validas": len(limpas),
-        "novas": novas,
-        "atualizadas": atualizadas,
-        "aceitas": aceitas,
-        "rejeitadas": rejeitadas,
-        # O relógio só coleta posição quando o responsável autorizou no painel.
-        "localizacao": bool(pessoa.localizacao_ativa),
-        # O relógio confere cada leitura e, fora destes limites, envia na hora (sem esperar os 15 min).
-        "limites": limites_da_pessoa(pessoa),
-    }
+    return novas, atualizadas
 
 
 def limites_da_pessoa(pessoa) -> dict:

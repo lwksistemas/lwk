@@ -5,6 +5,11 @@ A memória do processo só entra se o arquivo falhar. O tráfego comum divide o
 teto pelo número efetivo de processos. FC, localização, bateria, queda e
 limites ausentes conservam a própria reserva, para a proteção comum não
 segurar o evento prioritário.
+
+Limites da memória: o contador some se o processo reinicia; cada processo
+conta só o próprio teto reduzido; se arquivo e Redis falham juntos, a soma
+entre processos pode passar do teto publicado. A memória é proteção de
+emergência, não garantia absoluta.
 """
 from __future__ import annotations
 
@@ -486,7 +491,29 @@ def painel() -> dict:
     except Exception:
         pendentes = None
         idade = None
+    agora_ts = _agora()
+    atualizado_em = None
+    desatualizado = False
+    try:
+        caminho_estado = _arquivo_estado()
+        if caminho_estado.exists():
+            atualizado_em = caminho_estado.stat().st_mtime
+            desatualizado = (agora_ts - atualizado_em) > 180 and bool(info.get("ativo"))
+    except OSError:
+        desatualizado = True
+    recuperado_em = info.get("recuperado_em")
+    if desatualizado:
+        situacao = "desatualizado"
+    elif info.get("ativo"):
+        situacao = "contingencia"
+    elif redis_cotas != "disponivel" or redis_filas != "disponivel":
+        situacao = "indisponivel"
+    elif recuperado_em and (agora_ts - float(recuperado_em)) < 3600:
+        situacao = "recuperado"
+    else:
+        situacao = "disponivel"
     return {
+        "situacao": situacao,
         "redis_cotas": redis_cotas,
         "redis_filas": redis_filas,
         "contingencia_ativa": bool(info.get("ativo")),
@@ -500,7 +527,10 @@ def painel() -> dict:
         "alertas_prioritarios_pendentes": pendentes,
         "alerta_pendente_mais_antigo_s": idade,
         "falhas_alternativo": info.get("falhas") or 0,
-        "recuperado_em": info.get("recuperado_em"),
+        "recuperado_em": recuperado_em,
+        "atualizado_em": atualizado_em,
+        "desatualizado": desatualizado,
         "espera_trava_ms_max": info.get("espera_trava_ms_max") or 0,
         "processos": info.get("processos") or processos_web(),
+        "memoria_garantia_absoluta": False,
     }

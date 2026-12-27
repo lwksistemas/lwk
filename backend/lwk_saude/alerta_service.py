@@ -233,10 +233,14 @@ def disparar(
         ocorrencia=ocorrencia, enviado_aparelho_em=enviado_aparelho_em, loja_id=pessoa.loja_id,
         contexto=_contexto(pessoa, extra, ocorrencia),
     )
-    alerta.save()
+    from .atomicidade import apos_commit, atomic_loja
+
+    with atomic_loja(pessoa):
+        alerta.save()
+        envios = criar_envios(alerta, destinos) if enviar else []
     if enviar:
-        # Gravado o alerta e as tarefas, cada envio vai para a fila na hora (sem esperar rodada).
-        despachar(loja, alerta, criar_envios(alerta, destinos))
+        # A fila só começa depois da confirmação no schema da loja.
+        apos_commit(lambda: despachar(loja, alerta, envios), alerta)
     return alerta
 
 
@@ -757,17 +761,21 @@ def _verificar_pessoa_agora(loja_id: int, pessoa_id: int, enviado_aparelho_em: s
 
 def agendar_verificacao(pessoa: PessoaMonitorada, enviado_aparelho_em=None) -> None:
     """Chama ao gravar medição: não espera a rodada de 1 min para avisar os contatos."""
+    from .atomicidade import apos_commit
     from .filas import FILA_SAUDE_ALERTAS, enfileirar
 
-    try:
-        enfileirar(
-            FILA_SAUDE_ALERTAS,
-            f"lwk-saude-alerta-{pessoa.loja_id}-{pessoa.id}",
-            "lwk_saude.alerta_service.verificar_pessoa_agora",
-            pessoa.loja_id,
-            pessoa.id,
-            enviado_aparelho_em.isoformat() if enviado_aparelho_em else None,
-        )
-    except Exception:
-        # A rodada de 1 min continua cobrindo; a medição já está gravada.
-        logger.exception("LWK Saúde: não enfileirou verificação imediata pessoa=%s", pessoa.id)
+    def _enfileirar():
+        try:
+            enfileirar(
+                FILA_SAUDE_ALERTAS,
+                f"lwk-saude-alerta-{pessoa.loja_id}-{pessoa.id}",
+                "lwk_saude.alerta_service.verificar_pessoa_agora",
+                pessoa.loja_id,
+                pessoa.id,
+                enviado_aparelho_em.isoformat() if enviado_aparelho_em else None,
+            )
+        except Exception:
+            # A rodada de 1 min continua cobrindo; a medição já está gravada.
+            logger.exception("LWK Saúde: não enfileirou verificação imediata pessoa=%s", pessoa.id)
+
+    apos_commit(_enfileirar, pessoa)

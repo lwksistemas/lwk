@@ -40,9 +40,13 @@ type Fila = {
 
 type Contingencia = {
   erro?: string;
+  situacao?: 'disponivel' | 'indisponivel' | 'contingencia' | 'recuperado' | 'desatualizado';
   redis_cotas?: string;
   redis_filas?: string;
   contingencia_ativa?: boolean;
+  desatualizado?: boolean;
+  atualizado_em?: number | null;
+  memoria_garantia_absoluta?: boolean;
   inicio?: number | null;
   duracao_s?: number | null;
   controle?: string;
@@ -219,6 +223,13 @@ export default function ServicosCriticos({ servidorId }: { servidorId: string })
   const lim = sd.limites_s;
   const cg = sd.contingencia;
   const hora = (v?: number | null) => (v ? new Date(v * 1000).toLocaleString('pt-BR') : '—');
+  const situacaoContingencia = {
+    disponivel: 'Disponível',
+    indisponivel: 'Indisponibilidade real',
+    contingencia: 'Contingência ativa',
+    recuperado: 'Recuperado',
+    desatualizado: 'Informação desatualizada',
+  } as const;
   return (
     <section className="space-y-3">
       <h2 className="text-sm font-semibold text-gray-900 dark:text-white">Filas e processos do LWK Saúde</h2>
@@ -226,9 +237,15 @@ export default function ServicosCriticos({ servidorId }: { servidorId: string })
         <div className={cartao}>
           <p className="text-sm font-semibold text-gray-900 dark:text-white mb-2">Contingência das cotas e das filas</p>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-6">
+            <Linha
+              rotulo="Situação"
+              valor={situacaoContingencia[cg.situacao || 'disponivel']}
+              alerta={cg.situacao === 'indisponivel' || cg.situacao === 'contingencia' || cg.situacao === 'desatualizado'}
+            />
             <Linha rotulo="Redis das cotas" valor={cg.redis_cotas === 'disponivel' ? 'Disponível' : 'Indisponível'} alerta={cg.redis_cotas !== 'disponivel'} />
             <Linha rotulo="Redis das filas" valor={cg.redis_filas === 'disponivel' ? 'Disponível' : 'Indisponível'} alerta={cg.redis_filas !== 'disponivel'} />
             <Linha rotulo="Contingência" valor={cg.contingencia_ativa ? 'Ativa' : 'Inativa'} alerta={!!cg.contingencia_ativa} />
+            <Linha rotulo="Atualizado" valor={hora(cg.atualizado_em)} alerta={!!cg.desatualizado} />
             <Linha rotulo="Início" valor={hora(cg.inicio)} />
             <Linha rotulo="Duração" valor={cg.duracao_s == null ? '—' : `${cg.duracao_s} s`} />
             <Linha rotulo="Controle" valor={cg.controle || 'redis'} />
@@ -240,6 +257,7 @@ export default function ServicosCriticos({ servidorId }: { servidorId: string })
             <Linha rotulo="Recuperação" valor={hora(cg.recuperado_em)} />
             <Linha rotulo="Espera máxima da trava" valor={cg.espera_trava_ms_max == null ? '—' : `${cg.espera_trava_ms_max} ms`} />
             <Linha rotulo="Processos considerados" valor={n(cg.processos)} />
+            <Linha rotulo="Memória após falha do arquivo" valor="Proteção de emergência; o contador se perde se o processo reinicia" />
           </div>
         </div>
       ) : null}

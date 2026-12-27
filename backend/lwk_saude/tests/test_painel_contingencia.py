@@ -16,9 +16,12 @@ class PainelContingenciaTests(IsolaContingenciaMixin, SimpleTestCase):
             "redis_cotas", "redis_filas", "contingencia_ativa", "inicio", "duracao_s",
             "controle", "recebidas", "aceitas", "limitadas", "prioritarias",
             "alertas_prioritarios_pendentes", "alerta_pendente_mais_antigo_s",
-            "falhas_alternativo", "recuperado_em",
+            "falhas_alternativo", "recuperado_em", "situacao", "desatualizado",
+            "memoria_garantia_absoluta",
         ):
             self.assertIn(chave, dados)
+        self.assertIn(dados["situacao"], ("disponivel", "indisponivel", "contingencia", "recuperado", "desatualizado"))
+        self.assertFalse(dados["memoria_garantia_absoluta"])
         texto = " ".join(str(k) for k in dados).lower()
         for proibido in PROIBIDOS:
             self.assertNotIn(proibido, texto)

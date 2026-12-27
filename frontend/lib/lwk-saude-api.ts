@@ -452,8 +452,8 @@ export const SaudeAPI = {
   frequenciaExames: async (id: number) => (await apiClient.get<ExameFc[]>(`${BASE}/pessoas/${id}/frequencia-cardiaca/exames/`)).data,
   anexarExameFc: async (id: number, dados: FormData) =>
     (await apiClient.post<ExameFc>(`${BASE}/pessoas/${id}/frequencia-cardiaca/exames/`, dados)).data,
-  frequenciaDiagnostico: async (id: number, periodo: PeriodoFc) =>
-    (await apiClient.get<DiagnosticoFc>(`${BASE}/pessoas/${id}/frequencia-cardiaca/diagnostico/`, { params: paramsPeriodoFc(periodo) })).data,
+  frequenciaDiagnostico: async (id: number, periodo: PeriodoFc, tecnico?: { grupo?: string; periodo?: string; desde?: string; ate?: string; pagina?: number }) =>
+    (await apiClient.get<DiagnosticoFc>(`${BASE}/pessoas/${id}/frequencia-cardiaca/diagnostico/`, { params: { ...paramsPeriodoFc(periodo), grupo_tecnico: tecnico?.grupo, periodo_tecnico: tecnico?.periodo, desde_tecnico: tecnico?.desde, ate_tecnico: tecnico?.ate, pagina_tecnica: tecnico?.pagina } })).data,
   registrarComparacaoFc: async (id: number, dados: DadosComparacaoFc) =>
     (await apiClient.post<{ id: number }>(`${BASE}/pessoas/${id}/frequencia-cardiaca/diagnostico/`, dados)).data,
   frequenciaRelatorios: async (id: number) =>
@@ -611,11 +611,15 @@ export type DiagnosticoFc = {
   por_origem?: { lwk_relogio: StatsOrigemFc; samsung_health: StatsOrigemFc };
   qualidade: string;
   qualidade_nota?: string;
-  estado_relogio: { estado: string; rotulo: string; ultimo_contato_em?: string | null };
+  estado_relogio: { estado: string; rotulo: string; ultimo_contato_em?: string | null; desde?: string | null; bateria?: number | null; bateria_em?: string | null; bateria_atual?: boolean; rota?: string };
+  historico_tecnico?: {
+    itens: { id: string; grupo: string; titulo: string; efetivo: string | null; identificacao: string | null; recebido: string | null; origem: string }[];
+    pagina: number; total_paginas: number; total: number; retencao_dias: number;
+  };
   monitoramento?: {
     ultimo_contato_em: string | null; ultima_fc_medida_em: string | null; ultima_fc_bpm?: number | null; minutos_desde_ultima_fc?: number | null; ultima_fc_recebida_em: string | null;
     ultima_medicao_qualquer_em: string | null; ultima_medicao_qualquer_tipo: string | null;
-    fila_pendente: number | null; fila_mais_antiga_em?: string | null;
+    fila_pendente: number | null; fila_mais_antiga_em?: string | null; fila_atualizada_em?: string | null;
     pulso: { no_pulso: boolean | null; em: string | null; desde: string | null } | null;
     tempo_no_pulso_nota: string; nota_comunicacao: string;
     sincronizacao_limites?: {
@@ -623,7 +627,7 @@ export type DiagnosticoFc = {
       limites_relogio: { fc_minima: number | null; fc_maxima: number | null; versao: string | null; recebido_em: string | null; aplicado_em: string | null };
       versao: string; ultima_sincronizacao: string | null; situacao: string; situacao_rotulo: string;
       medicoes_pendentes: number | null; ultimo_envio_bem_sucedido: string | null;
-      ultimo_429_em: string | null; bloqueios_recentes: number | null;
+      ultimo_429_em: string | null; bloqueios_recentes: number | null; retry_after_s?: number | null;
     };
   };
   ultima_fc: string | null;

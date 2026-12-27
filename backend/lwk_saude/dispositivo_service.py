@@ -599,6 +599,12 @@ def receber_medicoes(
             setattr(dispositivo, campo, texto)
             campos_update.append(campo)
     dispositivo.save(update_fields=campos_update)
+    try:
+        from .historico_tecnico_service import observar_pessoa
+
+        observar_pessoa(pessoa)
+    except Exception:
+        pass
     _apagar_fc_solta(pessoa, limpas)
     aceitas = _aceitas_persistidas(pessoa, limpas, originais)
     return {

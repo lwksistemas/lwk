@@ -861,6 +861,8 @@ def _sincronizacao_limites(pessoa, relogio, diag) -> dict:
         "ultimo_envio_bem_sucedido": contato.isoformat() if contato else None,
         "ultimo_429_em": diag.get("ultimo_429_em") or None,
         "bloqueios_recentes": diag.get("bloqueios_recentes"),
+        "retry_after_s": diag.get("retry_after_s"),
+        "limites_conhecidos": diag.get("limites_conhecidos"),
     }
 
 
@@ -900,6 +902,7 @@ def _relogio_diagnostico(pessoa) -> dict:
         "ultima_medicao_qualquer_tipo": ultima_qualquer.tipo if ultima_qualquer else None,
         "fila_pendente": diag.get("fila_pendente"),
         "fila_mais_antiga_em": diag.get("fila_mais_antiga_em"),
+        "fila_atualizada_em": diag.get("em") or None,
         "ultima_fc_no_aparelho_em": diag.get("ultima_fc_em"),
         "sincronizacao_limites": _sincronizacao_limites(pessoa, relogio, diag),
         "leituras_fc_recebidas": diag.get("hr_recebidos"),
@@ -918,7 +921,7 @@ def _relogio_diagnostico(pessoa) -> dict:
     }
 
 
-def diagnostico_tecnico(pessoa, periodo) -> dict:
+def diagnostico_tecnico(pessoa, periodo, params=None) -> dict:
     desde, ate = periodo["desde"], periodo["ate"]
     medicoes = medicoes_periodo(pessoa, desde, ate)
     relogio = [m for m in medicoes if m.fonte == "relogio"]
@@ -1039,7 +1042,14 @@ def diagnostico_tecnico(pessoa, periodo) -> dict:
         ),
         "uso_relogio": uso_relogio_dict(pessoa),
         "referencia_em": ate.isoformat(),
+        "historico_tecnico": _historico_tecnico(pessoa, params),
     }
+
+
+def _historico_tecnico(pessoa, params):
+    from .historico_tecnico_service import listar
+
+    return listar(pessoa, params)
 
 
 def registrar_sintoma(pessoa, dados, usuario="") -> tuple[SintomaFrequencia | None, str | None]:
@@ -1243,6 +1253,7 @@ def registrar_diagnostico_fc(dispositivo, dados):
         )
     ):
         return
+    anterior = dispositivo.diagnostico_fc if isinstance(getattr(dispositivo, "diagnostico_fc", None), dict) else {}
     limpo = {
         "fila_pendente": dados.get("fila_pendente"),
         "ultima_fc_em": dados.get("ultima_fc_em"),
@@ -1277,8 +1288,20 @@ def registrar_diagnostico_fc(dispositivo, dados):
     }
     if not hasattr(dispositivo, "diagnostico_fc"):
         return
+    # Campo ausente no lote novo não apaga a última confirmação já gravada.
+    for campo, valor in list(limpo.items()):
+        if campo == "em":
+            continue
+        if valor in (None, "", {}, []) and anterior.get(campo) not in (None, "", {}, []):
+            limpo[campo] = anterior.get(campo)
     dispositivo.diagnostico_fc = limpo
     dispositivo.save(update_fields=["diagnostico_fc"])
+    try:
+        from .historico_tecnico_service import observar_pessoa
+
+        observar_pessoa(getattr(dispositivo, "pessoa", None))
+    except Exception:
+        pass
 
 
 def _confirmacao_limites(bruto):

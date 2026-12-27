@@ -311,7 +311,7 @@ class PessoaFrequenciaDiagnosticoView(GetObjectMixin, _DonoView):
         periodo, erro = _periodo_ou_erro(request)
         if erro:
             return erro
-        return Response(diagnostico_tecnico(pessoa, periodo))
+        return Response(diagnostico_tecnico(pessoa, periodo, request.query_params))
 
     def post(self, request, pk):
         pessoa, erro = self.object_or_404(pk)

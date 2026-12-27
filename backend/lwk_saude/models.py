@@ -809,6 +809,34 @@ class ConfiguracaoMensagem(LojaIsolationMixin, models.Model):
         ]
 
 
+class TransicaoTecnica(LojaIsolationMixin, models.Model):
+    """Mudança efetiva de estado técnico. Retenção de 90 dias. Não guarda cada comunicação."""
+
+    pessoa = models.ForeignKey(PessoaMonitorada, on_delete=models.CASCADE, related_name="transicoes_tecnicas")
+    dispositivo = models.ForeignKey(Dispositivo, on_delete=models.SET_NULL, null=True, blank=True, related_name="transicoes_tecnicas")
+    grupo = models.CharField(max_length=20, db_index=True)
+    tipo = models.CharField(max_length=40)
+    titulo = models.CharField(max_length=120)
+    efetivo_em = models.DateTimeField(null=True, blank=True)
+    identificado_em = models.DateTimeField()
+    recebido_em = models.DateTimeField()
+    origem = models.CharField(max_length=80, blank=True, default="")
+    chave = models.CharField(max_length=80)
+    criado_em = models.DateTimeField(auto_now_add=True)
+
+    objects = LojaIsolationManager()
+
+    class Meta:
+        verbose_name = "Transição técnica"
+        ordering = ["-recebido_em", "-id"]
+        constraints = [
+            models.UniqueConstraint(fields=["loja_id", "pessoa", "chave"], name="saude_transicao_chave_unica"),
+        ]
+        indexes = [
+            models.Index(fields=["pessoa", "recebido_em"], name="saude_transicao_pessoa_rec_idx"),
+        ]
+
+
 class AtividadeDeclarada(LojaIsolationMixin, models.Model):
     """Atividade informada depois do episódio. Não altera os dados originais do dispositivo."""
 

@@ -17,13 +17,30 @@ class PareamentoThrottle(SimpleRateThrottle):
 
 
 class _SemCacheLibera:
-    """Cache (Redis) fora do ar: libera a requisição em vez de responder erro ao aparelho."""
+    """Redis fora: aplica a cota local. Não libera o envio comum sem limite."""
 
     def allow_request(self, request, view):
+        from .contingencia_redis import (
+            admitir_throttle,
+            espelhar_apos_redis,
+            marcar_redis_disponivel,
+            semear_redis,
+        )
+
+        self._request = request
         try:
-            return super().allow_request(request, view)
+            if getattr(self, "key", None) is None:
+                self.key = self.get_cache_key(request, view)
+            semear_redis(self)
+            ok = super().allow_request(request, view)
         except Exception:
-            return True
+            return admitir_throttle(self, request, view)
+        marcar_redis_disponivel()
+        try:
+            espelhar_apos_redis(self)
+        except Exception:
+            pass
+        return ok
 
 
 class _CotaAtomica:
@@ -142,6 +159,23 @@ class BateriaCriticaThrottle(_SemCacheLibera, _CotaAtomica, SimpleRateThrottle):
 
     scope = "saude_bateria"
     rate = "30/hour"
+
+    def get_cache_key(self, request, view):
+        token = (request.headers.get("X-Dispositivo-Token") or "").strip()
+        ident = hashlib.sha256(token.encode()).hexdigest()[:32] if token else _get_client_ip(request)
+        return self.cache_format % {"scope": self.scope, "ident": ident}
+
+
+class LimitesAusentesThrottle(_SemCacheLibera, _CotaAtomica, SimpleRateThrottle):
+    """Contingência de homologação: FC fora do limite real quando o relógio ainda não tem limites.
+
+    120/h cobre a cadência urgente. Só entra depois que o servidor confirma FC fora
+    dos limites da pessoa e o canal normal já recusou. Medição normal não consome esta cota.
+    A contingência deixa de valer quando o relógio confirma a sincronização.
+    """
+
+    scope = "saude_limites_ausentes"
+    rate = "120/hour"
 
     def get_cache_key(self, request, view):
         token = (request.headers.get("X-Dispositivo-Token") or "").strip()

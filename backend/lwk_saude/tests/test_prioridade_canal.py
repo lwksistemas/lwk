@@ -1,4 +1,5 @@
 """Validação local do canal prioritário. Não fala com produção."""
+import threading
 from contextlib import contextmanager
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -8,6 +9,7 @@ from django.test import SimpleTestCase, override_settings
 from rest_framework.test import APIRequestFactory
 
 from lwk_saude.prioridade_service import pedido_prioritario
+from lwk_saude.tests.isola_contingencia import IsolaContingenciaMixin
 from lwk_saude.throttles import (
     BateriaCriticaThrottle,
     DispositivoThrottle,
@@ -20,6 +22,7 @@ from lwk_saude.views import CelularEventoView, CelularMedicoesView, CelularPrior
 CACHE = {"default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache", "LOCATION": "prio-canal"}}
 TOKEN = "token-relogio-teste"
 LOJA = "loja-teste"
+_POST_TRAVA = threading.Lock()
 
 
 @contextmanager
@@ -44,8 +47,9 @@ def _dispositivo(**pessoa_kw):
 
 
 @override_settings(CACHES=CACHE)
-class CanalPrioritarioTests(SimpleTestCase):
+class CanalPrioritarioTests(IsolaContingenciaMixin, SimpleTestCase):
     def setUp(self):
+        super().setUp()
         cache.clear()
         self.factory = APIRequestFactory()
         self.disp = _dispositivo()
@@ -58,7 +62,7 @@ class CanalPrioritarioTests(SimpleTestCase):
             HTTP_X_DISPOSITIVO_TOKEN=token,
             HTTP_X_LWK_LOJA=loja,
         )
-        with patch("lwk_saude.views.loja_saude_por_slug", return_value=SimpleNamespace(id=1, database_name="x")), \
+        with _POST_TRAVA, patch("lwk_saude.views.loja_saude_por_slug", return_value=SimpleNamespace(id=1, database_name="x")), \
                 patch("lwk_saude.views.contexto_da_loja", _ctx), \
                 patch("lwk_saude.views.dispositivo_pelo_token", return_value=self.disp if token == TOKEN else None), \
                 patch("lwk_saude.views.receber_medicoes", return_value={"recebidas": 1, "validas": 1, "novas": 1, "atualizadas": 0, "aceitas": ["frequencia_cardiaca:x"], "limites": {"versao": "abc"}}), \
@@ -298,7 +302,7 @@ class CanalPrioritarioTests(SimpleTestCase):
             HTTP_X_DISPOSITIVO_TOKEN=token,
             HTTP_X_LWK_LOJA=LOJA,
         )
-        with patch("lwk_saude.views.loja_saude_por_slug", return_value=SimpleNamespace(id=1, database_name="x")), \
+        with _POST_TRAVA, patch("lwk_saude.views.loja_saude_por_slug", return_value=SimpleNamespace(id=1, database_name="x")), \
                 patch("lwk_saude.views.contexto_da_loja", _ctx), \
                 patch("lwk_saude.views.dispositivo_pelo_token", return_value=self.disp if token == TOKEN else None), \
                 patch("lwk_saude.views.receber_medicoes", side_effect=_receber), \
@@ -516,6 +520,12 @@ class CanalPrioritarioTests(SimpleTestCase):
         pendente, _ = self._post_rastreado(CelularPrioridadeView, "/api/lwk-saude/celular/prioridade/", corpo)
         self.assertEqual(pendente.status_code, 429)
         cache.clear()
+        ainda, _ = self._post_rastreado(CelularPrioridadeView, "/api/lwk-saude/celular/prioridade/", corpo)
+        self.assertEqual(ainda.status_code, 429)
+        from lwk_saude import contingencia_redis as cont
+
+        cont.reiniciar(self._cont_tmp.name)
+        cache.clear()
         final, visto = self._post_rastreado(CelularPrioridadeView, "/api/lwk-saude/celular/prioridade/", corpo)
         self.assertEqual(final.status_code, 200)
         self.assertEqual(visto["medicoes"][0]["valor"], 140)
@@ -602,6 +612,12 @@ class CanalPrioritarioTests(SimpleTestCase):
             self.assertEqual(self._post(CelularMedicoesView, "/api/lwk-saude/celular/medicoes/", corpo).status_code, 200)
         self.assertEqual(self._post(CelularMedicoesView, "/api/lwk-saude/celular/medicoes/", corpo).status_code, 429)
         cache.clear()
+        # O arquivo conserva a cota: limpar só o Redis não reabre a janela.
+        self.assertEqual(self._post(CelularMedicoesView, "/api/lwk-saude/celular/medicoes/", corpo).status_code, 429)
+        from lwk_saude import contingencia_redis as cont
+
+        cont.reiniciar(self._cont_tmp.name)
+        cache.clear()
         self.assertEqual(self._post(CelularMedicoesView, "/api/lwk-saude/celular/medicoes/", corpo).status_code, 200)
 
     def test_reenvio_da_mesma_fc_nao_muda_a_chave(self):
@@ -642,6 +658,12 @@ class CanalPrioritarioTests(SimpleTestCase):
         self.assertEqual(depois_reboot.status_code, 429)
         self.assertEqual(visto2["medicoes"][0]["chave"], "fc-140")
         self.assertFalse(visto2["posicoes"])
+        cache.clear()
+        ainda, _ = self._post_rastreado(CelularPrioridadeView, "/api/lwk-saude/celular/prioridade/", corpo)
+        self.assertEqual(ainda.status_code, 429)
+        from lwk_saude import contingencia_redis as cont
+
+        cont.reiniciar(self._cont_tmp.name)
         cache.clear()
         final, visto3 = self._post_rastreado(CelularPrioridadeView, "/api/lwk-saude/celular/prioridade/", corpo)
         self.assertEqual(final.status_code, 200)

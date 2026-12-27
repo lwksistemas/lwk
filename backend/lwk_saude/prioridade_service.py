@@ -114,6 +114,50 @@ def categorias_prioritarias(pessoa, dados) -> list[str]:
     return cats
 
 
+def _sincronizacao_limites_valida(dispositivo) -> bool:
+    """True quando o relógio já confirmou a versão vigente dos limites da pessoa."""
+    from .dispositivo_service import limites_da_pessoa
+
+    pessoa = getattr(dispositivo, "pessoa", None)
+    diag = getattr(dispositivo, "diagnostico_fc", None)
+    if pessoa is None or not isinstance(diag, dict):
+        return False
+    confirmacao = diag.get("confirmacao_limites") if isinstance(diag.get("confirmacao_limites"), dict) else {}
+    versao = str(confirmacao.get("versao") or diag.get("limites_versao") or "")
+    if not versao:
+        return False
+    try:
+        return versao == str(limites_da_pessoa(pessoa).get("versao") or "")
+    except Exception:
+        return False
+
+
+def limites_ausentes(dispositivo, dados) -> bool:
+    """True só com indicação explícita de que o relógio ainda não tem limites.
+
+    O servidor não presume valor clínico. Sem essa indicação, o envio segue o canal normal.
+    Depois da sincronização válida, a contingência deixa de valer.
+    """
+    if _sincronizacao_limites_valida(dispositivo):
+        return False
+    diag = {}
+    if isinstance(dados, dict) and isinstance(dados.get("diagnostico_fc"), dict):
+        diag = dados.get("diagnostico_fc") or {}
+    elif isinstance(getattr(dispositivo, "diagnostico_fc", None), dict):
+        diag = dispositivo.diagnostico_fc
+    if isinstance(dados, dict) and dados.get("limites_ausentes") is True:
+        return True
+    if diag.get("limites_conhecidos") is False:
+        return True
+    situacao = str(diag.get("situacao_limites") or "")
+    return situacao in ("limites_desconhecidos", "limites_ausentes")
+
+
+def fc_fora_no_lote(pessoa, dados) -> bool:
+    medicoes = dados.get("medicoes") if isinstance(dados, dict) and isinstance(dados.get("medicoes"), list) else []
+    return any(_bpm_fora(pessoa, item) for item in medicoes)
+
+
 def pedido_prioritario(pessoa, dados) -> tuple[bool, str]:
     if not isinstance(dados, dict):
         return False, "Pedido inválido."

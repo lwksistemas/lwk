@@ -443,6 +443,13 @@ def capacidade_servicos(request):
     except Exception as e:
         logger.warning("capacidade_servicos lwk_saude: %s", e)
         saude = {"erro": "Indicadores do LWK Saúde indisponíveis"}
+    try:
+        from lwk_saude.contingencia_redis import painel
+
+        saude["contingencia"] = painel()
+    except Exception as e:
+        logger.warning("capacidade_servicos contingencia: %s", e)
+        saude["contingencia"] = {"erro": "Contingência indisponível"}
     return Response({"evolution": coletar_servicos_whatsappnova(), "lwk_saude": saude})
 
 

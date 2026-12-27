@@ -47,6 +47,7 @@ from .throttles import (
     ConfirmacaoThrottle,
     DispositivoThrottle,
     EventoThrottle,
+    LimitesAusentesThrottle,
     LocalizacaoEventoThrottle,
     PareamentoThrottle,
     PrioridadeThrottle,
@@ -664,7 +665,25 @@ class CelularPressaoView(_CelularAutenticadoView):
         return self.executar(request, acao)
 
 
+def _admitir_canal_normal(request, view, dispositivo, dados):
+    """Canal normal; se ele recusar, FC fora do limite real com limites_ausentes usa a contingência.
+
+    A contingência não consome a reserva cardíaca nem a normal. Medição normal
+    com limites ausentes continua no canal normal e não esgota a reserva de 120/h.
+    """
+    from .prioridade_service import fc_fora_no_lote, limites_ausentes
+
+    bloqueio = _limite_estourado(request, view, DispositivoThrottle)
+    if bloqueio is None:
+        return None
+    if limites_ausentes(dispositivo, dados) and fc_fora_no_lote(dispositivo.pessoa, dados):
+        return _limite_estourado(request, view, LimitesAusentesThrottle)
+    return bloqueio
+
+
 class CelularMedicoesView(_CelularAutenticadoView):
+    throttle_classes = []
+
     def post(self, request):
         dados = request.data if isinstance(request.data, dict) else {}
 
@@ -676,6 +695,9 @@ class CelularMedicoesView(_CelularAutenticadoView):
             dados_envio = getattr(request, "_lwk_dados", None)
             if not isinstance(dados_envio, dict):
                 dados_envio = dados
+                bloqueio_normal = _admitir_canal_normal(request, self, dispositivo, dados_envio)
+                if bloqueio_normal is not None:
+                    return bloqueio_normal
                 if _evento_localizacao(dispositivo.pessoa, dados_envio.get("localizacoes")):
                     dados_envio, pendentes, bloqueio = _filtrar_categorias(
                         request, self, dispositivo.pessoa, dados_envio, ["area"],

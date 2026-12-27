@@ -1,0 +1,24 @@
+"""Painel técnico da contingência. Sem dado clínico ou pessoal."""
+from django.test import SimpleTestCase, override_settings
+
+from lwk_saude.contingencia_redis import painel
+from lwk_saude.tests.isola_contingencia import IsolaContingenciaMixin
+
+CACHE = {"default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache", "LOCATION": "painel-contingencia"}}
+PROIBIDOS = ("nome", "cpf", "telefone", "fc", "bpm", "pessoa", "token", "mensagem")
+
+
+@override_settings(CACHES=CACHE)
+class PainelContingenciaTests(IsolaContingenciaMixin, SimpleTestCase):
+    def test_painel_traz_indicadores_tecnicos_sem_dado_pessoal(self):
+        dados = painel()
+        for chave in (
+            "redis_cotas", "redis_filas", "contingencia_ativa", "inicio", "duracao_s",
+            "controle", "recebidas", "aceitas", "limitadas", "prioritarias",
+            "alertas_prioritarios_pendentes", "alerta_pendente_mais_antigo_s",
+            "falhas_alternativo", "recuperado_em",
+        ):
+            self.assertIn(chave, dados)
+        texto = " ".join(str(k) for k in dados).lower()
+        for proibido in PROIBIDOS:
+            self.assertNotIn(proibido, texto)

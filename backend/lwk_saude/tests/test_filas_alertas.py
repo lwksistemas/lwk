@@ -219,8 +219,15 @@ class ClassificacaoProvedorTests(SimpleTestCase):
 
 class ContingenciaTests(SimpleTestCase):
     def setUp(self):
+        import tempfile
+
+        from lwk_saude import contingencia_redis as cont
+
         filas._redis_falhou_em = 0.0
         self.addCleanup(setattr, filas, "_redis_falhou_em", 0.0)
+        self._cont_tmp = tempfile.TemporaryDirectory()
+        cont.reiniciar(self._cont_tmp.name)
+        self.addCleanup(self._cont_tmp.cleanup)
 
     def test_fila_fora_do_ar_nao_prende_quem_chamou(self):
         import threading
@@ -262,7 +269,10 @@ class ContingenciaTests(SimpleTestCase):
         req = MagicMock()
         req.headers = {"X-Dispositivo-Token": "abc"}
         with patch.object(t, "cache") as c:
+            c.add.side_effect = ConnectionError("redis")
             c.get.side_effect = ConnectionError("redis")
+            c.incr.side_effect = ConnectionError("redis")
+            c.set.side_effect = ConnectionError("redis")
             self.assertTrue(t.allow_request(req, None))
 
 

@@ -38,6 +38,26 @@ type Fila = {
   servidor: string | null;
 };
 
+type Contingencia = {
+  erro?: string;
+  redis_cotas?: string;
+  redis_filas?: string;
+  contingencia_ativa?: boolean;
+  inicio?: number | null;
+  duracao_s?: number | null;
+  controle?: string;
+  recebidas?: number;
+  aceitas?: number;
+  limitadas?: number;
+  prioritarias?: number;
+  alertas_prioritarios_pendentes?: number | null;
+  alerta_pendente_mais_antigo_s?: number | null;
+  falhas_alternativo?: number;
+  recuperado_em?: number | null;
+  espera_trava_ms_max?: number;
+  processos?: number;
+};
+
 type Saude = {
   erro?: string;
   servidor?: string;
@@ -56,6 +76,7 @@ type Saude = {
   recuperadas_entregues?: number;
   tempos?: Record<string, Percentis>;
   filas?: Fila[];
+  contingencia?: Contingencia;
 };
 
 type Resposta = {
@@ -196,9 +217,32 @@ export default function ServicosCriticos({ servidorId }: { servidorId: string })
   }
   const t = sd.tempos || {};
   const lim = sd.limites_s;
+  const cg = sd.contingencia;
+  const hora = (v?: number | null) => (v ? new Date(v * 1000).toLocaleString('pt-BR') : '—');
   return (
     <section className="space-y-3">
       <h2 className="text-sm font-semibold text-gray-900 dark:text-white">Filas e processos do LWK Saúde</h2>
+      {cg && !cg.erro ? (
+        <div className={cartao}>
+          <p className="text-sm font-semibold text-gray-900 dark:text-white mb-2">Contingência das cotas e das filas</p>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-6">
+            <Linha rotulo="Redis das cotas" valor={cg.redis_cotas === 'disponivel' ? 'Disponível' : 'Indisponível'} alerta={cg.redis_cotas !== 'disponivel'} />
+            <Linha rotulo="Redis das filas" valor={cg.redis_filas === 'disponivel' ? 'Disponível' : 'Indisponível'} alerta={cg.redis_filas !== 'disponivel'} />
+            <Linha rotulo="Contingência" valor={cg.contingencia_ativa ? 'Ativa' : 'Inativa'} alerta={!!cg.contingencia_ativa} />
+            <Linha rotulo="Início" valor={hora(cg.inicio)} />
+            <Linha rotulo="Duração" valor={cg.duracao_s == null ? '—' : `${cg.duracao_s} s`} />
+            <Linha rotulo="Controle" valor={cg.controle || 'redis'} />
+            <Linha rotulo="Recebidas / aceitas / limitadas" valor={`${n(cg.recebidas)} / ${n(cg.aceitas)} / ${n(cg.limitadas)}`} />
+            <Linha rotulo="Prioritários processados" valor={n(cg.prioritarias)} />
+            <Linha rotulo="Alertas prioritários pendentes" valor={n(cg.alertas_prioritarios_pendentes)} />
+            <Linha rotulo="Pendente mais antigo" valor={seg(cg.alerta_pendente_mais_antigo_s)} />
+            <Linha rotulo="Falhas do mecanismo alternativo" valor={n(cg.falhas_alternativo)} alerta={(cg.falhas_alternativo ?? 0) > 0} />
+            <Linha rotulo="Recuperação" valor={hora(cg.recuperado_em)} />
+            <Linha rotulo="Espera máxima da trava" valor={cg.espera_trava_ms_max == null ? '—' : `${cg.espera_trava_ms_max} ms`} />
+            <Linha rotulo="Processos considerados" valor={n(cg.processos)} />
+          </div>
+        </div>
+      ) : null}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
         <div className={cartao}>
           <p className="text-xs uppercase tracking-wide text-gray-500">Prioritários aguardando início</p>

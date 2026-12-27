@@ -244,6 +244,81 @@ def _pior(medicoes, chave, reverso=False):
     return sorted(medicoes, key=chave, reverse=reverso)[0] if medicoes else None
 
 
+# Qualidade oficial que indica ausência de contato. Não é percentual clínico.
+QUALIDADE_SEM_CONTATO = frozenset({
+    "NO_CONTACT", "UNRELIABLE", "OFF_BODY", "DATA_TYPE_NO_CONTACT",
+    "ACCURACY_LOW_NO_CONTACT",
+})
+
+
+def fc_confirmada(valor, qualidade="") -> bool:
+    """bpm maior que zero. Qualidade sem contato não confirma a medição."""
+    try:
+        bpm = float(valor)
+    except (TypeError, ValueError):
+        return False
+    if bpm <= 0:
+        return False
+    marca = str(qualidade or "").strip().upper()
+    return marca not in QUALIDADE_SEM_CONTATO
+
+
+def _qualidade_do_valor(medicao, valor) -> str:
+    """Qualidade gravada na medição, só quando o bpm avaliado é o valor dessa linha.
+
+    O agrupamento por minuto guarda a qualidade da batida escolhida, não a de cada
+    extremo. A última qualidade do relógio (diagnóstico) não entra aqui.
+    """
+    if valor is None:
+        return ""
+    representativo = getattr(medicao, "valor", None)
+    try:
+        if representativo is None or float(valor) != float(representativo):
+            return ""
+    except (TypeError, ValueError):
+        return ""
+    return getattr(medicao, "detalhe", "") or ""
+
+
+def extremos_fc_validos(medicao) -> tuple[float | None, float | None, float | None]:
+    """Valor representativo, mínima e máxima válidos. Extremo inválido não entra."""
+    valor = getattr(medicao, "valor", None)
+    vmin = getattr(medicao, "valor_min", None)
+    vmax = getattr(medicao, "valor_max", None)
+    return (
+        float(valor) if fc_confirmada(valor, _qualidade_do_valor(medicao, valor)) else None,
+        float(vmin) if vmin is not None and fc_confirmada(vmin, _qualidade_do_valor(medicao, vmin)) else None,
+        float(vmax) if vmax is not None and fc_confirmada(vmax, _qualidade_do_valor(medicao, vmax)) else None,
+    )
+
+
+def candidatos_fc(pessoa, medicoes) -> list[tuple]:
+    """Alerta cardíaco pelos limites da pessoa, usando valor, mínima e máxima válidos.
+
+    O agrupamento por minuto continua nos relatórios. Aqui um pico ou uma queda
+    registrados só no extremo do minuto também geram candidato. O horário usado
+    continua o da linha gravada: o extremo não traz horário próprio.
+    """
+    altas = []
+    baixas = []
+    for m in medicoes:
+        valor, vmin, vmax = extremos_fc_validos(m)
+        altos = [v for v in (valor, vmax) if v is not None and v > pessoa.fc_maxima]
+        baixos = [v for v in (valor, vmin) if v is not None and v < pessoa.fc_minima]
+        if altos:
+            altas.append((m, max(altos)))
+        if baixos:
+            baixas.append((m, min(baixos)))
+    alta = _pior(altas, lambda par: par[1], reverso=True)
+    baixa = _pior(baixas, lambda par: par[1])
+    saida = []
+    if alta:
+        saida.append(("fc_alta", alta[0], alta[1]))
+    if baixa:
+        saida.append(("fc_baixa", baixa[0], baixa[1]))
+    return saida
+
+
 REPETE_A_CADA_30_MIN = frozenset({"fc_alta", "fc_baixa", "spo2_baixa", "pa_alta", "pa_baixa"})
 # Leitura de bateria mais velha que isso não dispara (o relógio pode ter morrido: quem avisa é "sem medir").
 BATERIA_VALIDA = timedelta(hours=1)
@@ -498,22 +573,21 @@ def verificar_pessoa(loja, pessoa: PessoaMonitorada, agora=None, enviado_aparelh
             tipo__in=("frequencia_cardiaca", "spo2", "pressao"),
             importacao=False,
             momento__gte=agora - JANELA_ALERTA,
-        ).only("tipo", "valor", "valor2", "momento", "recebido_em", "origem", "aparelho"),
+        ).only(
+            "tipo", "valor", "valor2", "valor_min", "valor_max", "detalhe",
+            "momento", "recebido_em", "origem", "aparelho", "lido_em", "fonte",
+        ),
     )
     recebidas.filter(verificado_em__isnull=True).update(verificado_em=agora)
     fc = [m for m in novas if m.tipo == "frequencia_cardiaca"]
     spo2 = [m for m in novas if m.tipo == "spo2"]
     candidatos = []
-    alta = _pior([m for m in fc if m.valor > pessoa.fc_maxima], lambda m: m.valor, reverso=True)
     def origem(m):
         # lido_app_em: quando o app recebeu a medição do sistema do relógio (explica atraso de lote).
         return {"dispositivo_origem": m.aparelho or m.origem, **({"lido_app_em": m.lido_em} if m.lido_em else {})}
 
-    if alta:
-        candidatos.append(("fc_alta", formatar_valor("frequencia_cardiaca", alta.valor), alta.momento, alta.recebido_em, origem(alta)))
-    baixa = _pior([m for m in fc if m.valor < pessoa.fc_minima], lambda m: m.valor)
-    if baixa:
-        candidatos.append(("fc_baixa", formatar_valor("frequencia_cardiaca", baixa.valor), baixa.momento, baixa.recebido_em, origem(baixa)))
+    for tipo_fc, medicao, bpm in candidatos_fc(pessoa, fc):
+        candidatos.append((tipo_fc, formatar_valor("frequencia_cardiaca", bpm), medicao.momento, medicao.recebido_em, origem(medicao)))
     oxi = _pior([m for m in spo2 if m.valor < pessoa.spo2_minima], lambda m: m.valor)
     if oxi:
         candidatos.append(("spo2_baixa", formatar_valor("spo2", oxi.valor), oxi.momento, oxi.recebido_em, origem(oxi)))

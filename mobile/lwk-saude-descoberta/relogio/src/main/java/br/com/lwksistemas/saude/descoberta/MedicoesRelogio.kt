@@ -15,6 +15,7 @@ import androidx.health.services.client.data.DataType
 import androidx.health.services.client.data.DeltaDataType
 import androidx.health.services.client.data.HealthEvent
 import androidx.health.services.client.data.IntervalDataPoint
+import androidx.health.services.client.data.HeartRateAccuracy
 import androidx.health.services.client.data.PassiveListenerConfig
 import androidx.work.BackoffPolicy
 import androidx.work.Constraints
@@ -143,6 +144,103 @@ fun pedidoUrgente(builder: OneTimeWorkRequest.Builder): OneTimeWorkRequest {
     return builder.build()
 }
 
+/**
+ * O Health Services entrega cada batida. Fica uma por minuto: a que saiu do limite, se houve;
+ * senão a mais nova. A mínima e a máxima do minuto seguem na mesma linha.
+ * A chave estável faz o servidor atualizar a mesma linha.
+ */
+internal fun resumirFrequencia(c: Context, itens: List<JSONObject>): List<JSONObject> {
+    if (itens.none { it.optString("tipo") == "frequencia_cardiaca" }) return itens
+    val outras = mutableListOf<JSONObject>()
+    val porMinuto = linkedMapOf<Long, JSONObject>()
+    val minPorMinuto = mutableMapOf<Long, Double>()
+    val maxPorMinuto = mutableMapOf<Long, Double>()
+    for (item in itens) {
+        if (item.optString("tipo") != "frequencia_cardiaca") {
+            outras += item
+            continue
+        }
+        val em = runCatching { Instant.parse(item.optString("inicio")) }.getOrNull() ?: continue
+        val minuto = em.epochSecond / 60
+        val bpm = item.optDouble("valor")
+        val minimo = minOf(bpm, item.optDouble("valor_min", bpm))
+        val maximo = maxOf(bpm, item.optDouble("valor_max", bpm))
+        minPorMinuto[minuto] = minOf(minPorMinuto[minuto] ?: minimo, minimo)
+        maxPorMinuto[minuto] = maxOf(maxPorMinuto[minuto] ?: maximo, maximo)
+        val atual = porMinuto[minuto]
+        porMinuto[minuto] = if (atual == null) item else preferirFrequencia(c, atual, item)
+    }
+    porMinuto.forEach { (minuto, item) ->
+        item.put("chave", "relogio-fc-m-$minuto")
+        item.put("valor_min", minPorMinuto[minuto])
+        item.put("valor_max", maxPorMinuto[minuto])
+    }
+    return outras + porMinuto.values
+}
+
+internal fun preferirFrequencia(c: Context, atual: JSONObject, nova: JSONObject): JSONObject {
+    fun gravidade(bpm: Double): Double {
+        val prefs = c.getSharedPreferences("estado_relogio", Context.MODE_PRIVATE)
+        val maxima = prefs.getInt("fc_maxima", 0)
+        val minima = prefs.getInt("fc_minima", 0)
+        return when {
+            maxima > 0 && bpm > maxima -> bpm - maxima
+            minima > 0 && bpm < minima -> minima - bpm
+            else -> 0.0
+        }
+    }
+    val ga = gravidade(atual.optDouble("valor"))
+    val gn = gravidade(nova.optDouble("valor"))
+    if (gn != ga) return if (gn > ga) nova else atual
+    return if (nova.optString("inicio") >= atual.optString("inicio")) nova else atual
+}
+
+internal fun qualidadeOficial(ponto: androidx.health.services.client.data.SampleDataPoint<Double>): String? {
+    val acc = ponto.accuracy as? HeartRateAccuracy ?: return null
+    return acc.sensorStatus.toString()
+}
+
+/** Contadores locais da frequência. Comunicação do relógio não entra aqui. */
+object DiagnosticoFc {
+    private const val PREFS = "diagnostico_fc"
+
+    fun registrarFc(c: Context, em: Instant, bpm: Double, qualidade: String) {
+        c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putString("ultima_fc_em", em.toString())
+            .putString("ultima_fc_bpm", bpm.toString())
+            .putString("qualidade_oficial", qualidade)
+            .apply()
+    }
+
+    fun somarLeituras(c: Context, recebidos: Int, descartados: Int) {
+        val p = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        p.edit()
+            .putInt("hr_recebidos", p.getInt("hr_recebidos", 0) + recebidos)
+            .putInt("hr_descartados_zero", p.getInt("hr_descartados_zero", 0) + descartados)
+            .apply()
+    }
+
+    fun religarSeFcParada(c: Context) {
+        val ultima = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("ultima_fc_em", null) ?: return
+        val em = runCatching { Instant.parse(ultima) }.getOrNull() ?: return
+        if (Instant.now().epochSecond - em.epochSecond < 10 * 60) return
+        kotlinx.coroutines.runBlocking { runCatching { Sensores.registrar(c) } }
+    }
+
+    fun paraEnvio(c: Context): JSONObject {
+        val p = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        return JSONObject()
+            .put("fila_pendente", FilaRelogio(c).tamanho())
+            .put("ultima_fc_em", p.getString("ultima_fc_em", null) ?: JSONObject.NULL)
+            .put("ultima_fc_bpm", p.getString("ultima_fc_bpm", null)?.toDoubleOrNull() ?: JSONObject.NULL)
+            .put("hr_recebidos", p.getInt("hr_recebidos", 0))
+            .put("hr_descartados_zero", p.getInt("hr_descartados_zero", 0))
+            .put("permissao_fc", Permissoes.sensores(c))
+            .put("permissao_fundo", Permissoes.tem(c, if (Build.VERSION.SDK_INT >= 36) "android.permission.health.READ_HEALTH_DATA_IN_BACKGROUND" else "android.permission.BODY_SENSORS_BACKGROUND"))
+            .put("qualidade_oficial", p.getString("qualidade_oficial", "") ?: "")
+    }
+}
+
 /** Recebe as medições do Health Services e põe na fila de envio. */
 class MedicoesService : PassiveListenerService() {
 
@@ -167,14 +265,25 @@ class MedicoesService : PassiveListenerService() {
         val rota = Rede.rota(this)
         val itens = mutableListOf<JSONObject>()
         var urgente = false
+        var recebidos = 0
+        var descartados = 0
+        var qualidade = ""
         for (ponto in dataPoints.getData(DataType.HEART_RATE_BPM)) {
             val em = ponto.getTimeInstant(boot)
+            recebidos += 1
+            qualidade = qualidadeOficial(ponto) ?: qualidade
             // 0 = sensor sem leitura (fora do pulso).
             if (ponto.value > 0) {
                 itens += item("frequencia_cardiaca", "relogio-fc-${em.toEpochMilli()}", em, em, ponto.value, agora).put("rede_na_leitura", rota)
+                DiagnosticoFc.registrarFc(this, em, ponto.value, qualidade)
                 if (Estado.fcForaDoLimite(this, ponto.value)) urgente = true
+            } else {
+                descartados += 1
             }
         }
+        if (recebidos > 0 || descartados > 0) DiagnosticoFc.somarLeituras(this, recebidos, descartados)
+        // Totais do dia podem chegar sem frequência. Religa o listener se a FC parou.
+        if (recebidos == 0) DiagnosticoFc.religarSeFcParada(this)
         fun <T : Number> totalDoDia(tipo: DeltaDataType<T, IntervalDataPoint<T>>, chaveTipo: String) {
             for (ponto in dataPoints.getData(tipo)) {
                 if (ponto.value.toDouble() <= 0.0) continue
@@ -190,7 +299,15 @@ class MedicoesService : PassiveListenerService() {
         totalDoDia(DataType.DISTANCE_DAILY, "distancia")
         totalDoDia(DataType.FLOORS_DAILY, "andares")
         totalDoDia(DataType.ELEVATION_GAIN_DAILY, "elevacao")
-        FilaRelogio(this).adicionar(itens)
+        // O sensor manda cada batida (cerca de 1 por segundo). A fila e o banco guardam uma por minuto.
+        val paraFila = resumirFrequencia(this, itens)
+        FilaRelogio(this).adicionar(paraFila)
+        FilaRelogio(this).enxugar()
+        // Sem Wi-Fi do relógio: frequência e demais medições seguem pelo app do celular, como a queda.
+        if (rota != "wifi" && paraFila.isNotEmpty()) {
+            if (rota == "sem_conexao") Estado.marcarSemConexao(this)
+            PonteEnvio.pedir(this, null)
+        }
         // A cada lote de medições (alguns minutos): faixa de bateria e economia, sem esperar os 15 min.
         if (runCatching { EnergiaRelogio.verificar(this) }.getOrDefault(false) && !urgente) EnvioWorker.agora(this, urgente = true)
         // Fora do limite: manda já para o servidor avisar os contatos (não espera os 15 min).
@@ -202,6 +319,7 @@ class MedicoesService : PassiveListenerService() {
             if (rota == "sem_conexao") {
                 Estado.marcarSemConexao(this)
                 WifiUrgenteWorker.pedir(this)
+                PonteEnvio.pedir(this, null)
             }
         }
     }
@@ -230,9 +348,11 @@ fun lerPosicao(c: Context): JSONObject? {
         .setMaxUpdateAgeMillis(2 * 60 * 1000)
         .setDurationMillis(30_000)
         .build()
-    val local = runCatching { Tasks.await(cliente.getCurrentLocation(pedido, null), 40, TimeUnit.SECONDS) }.getOrNull()
-        ?: runCatching { Tasks.await(cliente.lastLocation, 10, TimeUnit.SECONDS) }.getOrNull()
-        ?: return null
+    val agoraMs = System.currentTimeMillis()
+    val atual = runCatching { Tasks.await(cliente.getCurrentLocation(pedido, null), 40, TimeUnit.SECONDS) }.getOrNull()
+    val guardada = runCatching { Tasks.await(cliente.lastLocation, 10, TimeUnit.SECONDS) }.getOrNull()
+    // A última guardada, sem limite de idade, gerou aviso de saída depois que a pessoa já tinha voltado.
+    val local = listOfNotNull(atual, guardada).firstOrNull { agoraMs - it.time <= 2 * 60 * 1000 } ?: return null
     return JSONObject()
         .put("latitude", local.latitude)
         .put("longitude", local.longitude)
@@ -269,6 +389,7 @@ class EnvioWorker(contexto: Context, parametros: WorkerParameters) : CoroutineWo
     override suspend fun doWork(): Result {
         val c = applicationContext
         val conta = Contas.ler(c) ?: return Result.success()
+        FilaRelogio(c).enxugar()
         // Garante a medição ligada (o Android pode desfazer após atualização do app).
         runCatching { Sensores.registrar(c) }
         runCatching { EnergiaRelogio.verificar(c) }
@@ -313,6 +434,8 @@ class EnvioWorker(contexto: Context, parametros: WorkerParameters) : CoroutineWo
             if (Rede.rota(c) == "sem_conexao") Estado.marcarSemConexao(c)
             Estado.envioFalhou(c, "Sem internet no relógio.")
             Diario.registrar(c, "envio_sem_rede", detalhe = e.javaClass.simpleName)
+            // Sem Wi-Fi do relógio a frequência também segue pelo celular, não só a queda.
+            PonteEnvio.pedir(c, posicoes)
             Result.retry()
         }
     }
@@ -457,6 +580,8 @@ class EventoWorker(contexto: Context, parametros: WorkerParameters) : CoroutineW
             FilaRelogio(c, FILA_EVENTOS).adicionar(listOf(evento))
             Diario.registrar(c, "evento_guardado", id, "fila ${FilaRelogio(c, FILA_EVENTOS).tamanho()}")
             agora(c)
+            // O celular entrega a mesma queda se o relógio estiver sem internet. Sem celular, o envio de cima basta.
+            PonteQueda.pedir(c)
             // Sem nenhuma rota: pede o Wi-Fi ao sistema (o envio comum só roda quando houver rede).
             if (rota == "sem_conexao") WifiUrgenteWorker.pedir(c)
         }

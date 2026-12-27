@@ -5,6 +5,7 @@ import android.os.Build
 import org.json.JSONObject
 import java.io.File
 import java.security.SecureRandom
+import java.time.Instant
 
 /** Conta em que o relógio foi pareado. O token só existe aqui (no servidor fica o hash). */
 data class ContaRelogio(val api: String, val loja: String, val token: String, val pessoa: String, val conta: String)
@@ -131,7 +132,8 @@ fun modeloRelogio(): String = "${Build.MANUFACTURER.replaceFirstChar { it.upperc
  * Fila em disco (uma linha JSON por item). Sobrevive a relógio sem internet: o servidor ignora
  * medições repetidas, então reenviar é seguro.
  */
-class FilaRelogio(contexto: Context, nome: String = "fila_medicoes.jsonl") {
+class FilaRelogio(private val contexto: Context, nome: String = "fila_medicoes.jsonl") {
+    fun contexto() = contexto
     private val arquivo = File(contexto.filesDir, nome)
 
     fun adicionar(itens: List<JSONObject>) = synchronized(TRAVA) {
@@ -141,8 +143,50 @@ class FilaRelogio(contexto: Context, nome: String = "fila_medicoes.jsonl") {
         if (linhas.size > MAXIMO) arquivo.writeText(linhas.takeLast(MAXIMO).joinToString("\n", postfix = "\n"))
     }
 
+    /** Uma frequência cardíaca por minuto, com a mínima e a máxima daquele minuto. */
+    fun enxugar() = synchronized(TRAVA) {
+        if (!arquivo.exists()) return@synchronized
+        val linhas = arquivo.readLines().filter { it.isNotBlank() }
+        val outras = mutableListOf<String>()
+        val porMinuto = linkedMapOf<Long, JSONObject>()
+        val minPorMinuto = mutableMapOf<Long, Double>()
+        val maxPorMinuto = mutableMapOf<Long, Double>()
+        for (linha in linhas) {
+            val json = runCatching { JSONObject(linha) }.getOrNull()
+            if (json == null || json.optString("tipo") != "frequencia_cardiaca") {
+                outras += linha
+                continue
+            }
+            val inicio = runCatching { Instant.parse(json.optString("inicio")).epochSecond }.getOrNull() ?: continue
+            val minuto = inicio / 60
+            val bpm = json.optDouble("valor")
+            val minimo = minOf(bpm, json.optDouble("valor_min", bpm))
+            val maximo = maxOf(bpm, json.optDouble("valor_max", bpm))
+            minPorMinuto[minuto] = minOf(minPorMinuto[minuto] ?: minimo, minimo)
+            maxPorMinuto[minuto] = maxOf(maxPorMinuto[minuto] ?: maximo, maximo)
+            val atual = porMinuto[minuto]
+            porMinuto[minuto] = if (atual == null) json else preferirFrequencia(contexto, atual, json)
+        }
+        val fc = porMinuto.map { (minuto, json) ->
+            json.put("chave", "relogio-fc-m-$minuto")
+            json.put("valor_min", minPorMinuto[minuto])
+            json.put("valor_max", maxPorMinuto[minuto])
+            json.toString()
+        }
+        val resto = outras + fc
+        if (resto == linhas) return@synchronized
+        if (resto.isEmpty()) arquivo.delete() else arquivo.writeText(resto.joinToString("\n", postfix = "\n"))
+    }
+
     fun primeiras(n: Int): List<String> = synchronized(TRAVA) {
         if (arquivo.exists()) arquivo.readLines().filter { it.isNotBlank() }.take(n) else emptyList()
+    }
+
+    fun removerIguais(linhas: Collection<String>) = synchronized(TRAVA) {
+        if (!arquivo.exists() || linhas.isEmpty()) return@synchronized
+        val tirar = linhas.toSet()
+        val resto = arquivo.readLines().filter { it.isNotBlank() && it !in tirar }
+        if (resto.isEmpty()) arquivo.delete() else arquivo.writeText(resto.joinToString("\n", postfix = "\n"))
     }
 
     fun remover(n: Int) = synchronized(TRAVA) {
@@ -157,7 +201,7 @@ class FilaRelogio(contexto: Context, nome: String = "fila_medicoes.jsonl") {
 
     companion object {
         private val TRAVA = Any()
-        // ~2 dias de frequência cardíaca a cada minuto.
-        private const val MAXIMO = 20_000
+        // Dois dias de frequência cardíaca, uma por minuto, com folga para os totais do dia.
+        private const val MAXIMO = 3_000
     }
 }

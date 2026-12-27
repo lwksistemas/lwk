@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
   LWK Saúde no relógio (envio direto): mede frequência, passos, calorias, distância, andares, elevação e queda pelo Health Services
-  do Wear OS e envia para o LWK pelo Wi-Fi/4G do relógio, sem depender do Samsung Health nem do celular.
+  do Wear OS e envia para o LWK pelo Wi-Fi/4G do relógio. Sem Wi-Fi no relógio, frequência e queda seguem pelo app do celular.
   A localização só é coletada quando o responsável autoriza no painel.
   Continua mandando a bateria para o app do celular pelo Bluetooth, quando houver.
 -->
@@ -63,6 +63,23 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- Confirmação do celular: a queda foi gravada no app e vai ao servidor pela internet dele. -->
+        <service
+            android:name=".PonteAckService"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="com.google.android.gms.wearable.MESSAGE_RECEIVED" />
+                <data
+                    android:host="*"
+                    android:pathPrefix="/lwk-saude/queda-ok"
+                    android:scheme="wear" />
+                <data
+                    android:host="*"
+                    android:pathPrefix="/lwk-saude/envio-ok"
+                    android:scheme="wear" />
+            </intent-filter>
+        </service>
 
         <!-- Recebe as medições do Health Services mesmo com o app fechado -->
         <service

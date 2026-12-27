@@ -79,7 +79,10 @@ class RelogioActivity : Activity() {
         super.onResume()
         atualizar()
         // Abrir o app já envia e traz do painel se a localização foi ligada.
-        if (Contas.ler(this) != null) EnvioWorker.agora(this)
+        if (Contas.ler(this) != null) {
+            EnvioWorker.agora(this)
+            ligarSensores()
+        }
         // Com o app na frente o Android deixa iniciar o serviço de localização (modo segurança reforçada).
         if (Contas.ler(this) != null) ConfigLocal.garantirServico(this)
         if (Contas.ler(this) != null && !pediuNestaAbertura) {

@@ -17,10 +17,8 @@ import android.os.Looper
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
-import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingWorkPolicy
-import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
@@ -66,6 +64,10 @@ object ConfigLocal {
     fun estadoGeofence(c: Context) = p(c).getString("geofence", "").orEmpty()
     fun marcarGeofence(c: Context, estado: String) = p(c).edit().putString("geofence", estado.take(60)).apply()
 
+    /** Fora da cerca: o envio periódico vira prioritário até a entrada, para o visor apagado não adiar a posição. */
+    fun foraDaCerca(c: Context) = p(c).getBoolean("fora_da_cerca", false)
+    fun marcarFora(c: Context, fora: Boolean) = p(c).edit().putBoolean("fora_da_cerca", fora).apply()
+
     /** Fim do reforço local (relógio começou sozinho na saída) ou do servidor, o que for maior. */
     fun reforcoAte(c: Context): Long {
         val doServidor = json(c)?.optJSONObject("reforco")?.optString("ate")?.let { runCatching { Instant.parse(it).toEpochMilli() }.getOrNull() } ?: 0L
@@ -105,7 +107,7 @@ object ConfigLocal {
     /** Localização desligada no painel: tira as cercas e para o serviço. */
     fun limpar(c: Context) {
         if (json(c) == null) return
-        p(c).edit().remove("config").remove("reforco_local_ate").commit()
+        p(c).edit().remove("config").remove("reforco_local_ate").putBoolean("fora_da_cerca", false).commit()
         Diario.registrar(c, "config_local_removida")
         aplicarEmSegundoPlano(c)
     }
@@ -132,6 +134,8 @@ object ConfigLocal {
 
     fun garantirServico(c: Context) {
         if (precisaServico(c)) LocalizacaoService.iniciar(c) else LocalizacaoService.parar(c)
+        // Se o Android impedir o serviço em segundo plano, o trabalho periódico continua mandando a posição.
+        PosicaoWorker.agendarProxima(c)
     }
 
     /** O que vai de volta ao servidor para o painel mostrar "aplicada no relógio". */
@@ -236,6 +240,7 @@ class CercaReceiver : BroadcastReceiver() {
         val ids = evento.triggeringGeofences?.joinToString(",") { it.requestId }.orEmpty()
         val local = evento.triggeringLocation
         Diario.registrar(c, "cerca_$tipo", detalhe = "$ids precisao ${local?.accuracy?.toInt() ?: -1}m em ${local?.time?.let { Instant.ofEpochMilli(it) } ?: "-"}")
+        ConfigLocal.marcarFora(c, tipo == "saida")
         if (tipo == "saida") {
             // Acompanhamento reforçado já na saída (sem esperar o servidor), se configurado para esta área.
             val area = ids.split(",").firstOrNull()?.removePrefix("area-")?.toIntOrNull()
@@ -247,6 +252,9 @@ class CercaReceiver : BroadcastReceiver() {
             JSONObject().put("latitude", it.latitude).put("longitude", it.longitude)
                 .put("precisao_m", if (it.hasAccuracy()) it.accuracy.toDouble() else JSONObject.NULL).put("em", Instant.ofEpochMilli(it.time).toString())
         })
+        // Saída e permanência dentro: o envio periódico continua prioritário.
+        // Dentro, o intervalo volta ao configurado (5 min no padrão).
+        PosicaoWorker.agendarProxima(c)
     }
 }
 
@@ -260,6 +268,18 @@ class PosicaoWorker(contexto: Context, parametros: WorkerParameters) : Coroutine
         inputData.getString(POSICAO_EVENTO)?.let { runCatching { posicoes.put(JSONObject(it)) } }
         lerPosicao(c)?.let { posicoes.put(it) }
         Diario.registrar(c, "posicao_capturada", detalhe = "$motivo: ${posicoes.length()} posição(ões)")
+        if (posicoes.length() == 0 && ConfigLocal.foraDaCerca(c)) {
+            // Sem GPS novo: não manda a última posição guardada. Tenta de novo em 1 min, ainda prioritário.
+            Diario.registrar(c, "posicao_sem_gps_fresco", detalhe = motivo)
+            agendarProxima(c, 60)
+            return Result.success()
+        }
+        if (Rede.rota(c) == "sem_conexao") {
+            PonteEnvio.pedir(c, posicoes)
+            Diario.registrar(c, "posicao_pelo_celular", detalhe = motivo)
+            if (motivo == "periodico" || motivo == "reforco") agendarProxima(c)
+            return Result.success()
+        }
         return try {
             if (posicoes.length() > 0) {
                 ApiRelogio.enviar(conta, FilaRelogio(c), bateriaParaEnvio(c), posicoes, Permissoes.localizacaoCompleta(c), redeParaEnvio(c, Estado.semConexaoDesde(c)), ConfigLocal.confirmacao(c)) {
@@ -268,12 +288,14 @@ class PosicaoWorker(contexto: Context, parametros: WorkerParameters) : Coroutine
                 }
                 Diario.registrar(c, "posicao_enviada", detalhe = motivo)
             }
-            if (motivo == "periodico") agendarProxima(c)
+            if (motivo == "periodico" || motivo == "reforco") agendarProxima(c)
             Result.success()
         } catch (e: Exception) {
             Diario.registrar(c, "posicao_falhou", detalhe = e.javaClass.simpleName)
-            if (motivo == "periodico") agendarProxima(c)
-            if (motivo.startsWith("cerca") && runAttemptCount < 5) Result.retry() else Result.success()
+            if (e !is ErroApi) PonteEnvio.pedir(c, posicoes)
+            if (motivo == "periodico" || motivo == "reforco") agendarProxima(c)
+            val limite = e is ErroApi && e.limite
+            if (motivo.startsWith("cerca") && runAttemptCount < 5 && !limite) Result.retry() else Result.success()
         }
     }
 
@@ -281,21 +303,35 @@ class PosicaoWorker(contexto: Context, parametros: WorkerParameters) : Coroutine
         const val MOTIVO = "motivo"
         const val POSICAO_EVENTO = "posicao_evento"
         private const val PERIODICO = "lwk-saude-posicao-periodica"
-        private val rede = Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
 
-        /** Modo padrão (5 min): encadeia trabalhos. Econômico usa o envio de 15 min; reforçado usa o serviço. */
-        fun agendarProxima(c: Context) {
+        /**
+         * Modo padrão (5 min): encadeia trabalhos. Econômico usa o envio de 15 min.
+         * Reforço e segurança reforçada usam o serviço. Se ele não subiu (o Android barra
+         * serviço em segundo plano na saída da cerca), o trabalho segue no intervalo curto.
+         */
+        fun agendarProxima(c: Context, atrasoForcado: Long? = null) {
             val wm = WorkManager.getInstance(c)
-            if (!Estado.localizacaoLigada(c) || ConfigLocal.modo(c) != "padrao" || ConfigLocal.precisaServico(c)) {
+            if (!Estado.localizacaoLigada(c)) {
                 wm.cancelUniqueWork(PERIODICO)
                 return
             }
-            wm.enqueueUniqueWork(
-                PERIODICO, ExistingWorkPolicy.REPLACE,
-                OneTimeWorkRequestBuilder<PosicaoWorker>().setConstraints(rede)
-                    .setInitialDelay(ConfigLocal.intervaloS(c).toLong(), TimeUnit.SECONDS)
-                    .setInputData(workDataOf(MOTIVO to "periodico")).build(),
-            )
+            val reforcoSemServico = ConfigLocal.precisaServico(c) && !LocalizacaoService.rodando()
+            if (ConfigLocal.precisaServico(c) && LocalizacaoService.rodando()) {
+                wm.cancelUniqueWork(PERIODICO)
+                return
+            }
+            val fora = ConfigLocal.foraDaCerca(c)
+            if (!reforcoSemServico && !fora && ConfigLocal.modo(c) != "padrao") {
+                wm.cancelUniqueWork(PERIODICO)
+                return
+            }
+            val atraso = atrasoForcado
+                ?: if (reforcoSemServico) ConfigLocal.reforcoIntervaloS(c).toLong() else ConfigLocal.intervaloS(c).toLong()
+            val pedido = OneTimeWorkRequestBuilder<PosicaoWorker>()
+                .setInitialDelay(atraso.coerceAtLeast(15), TimeUnit.SECONDS)
+                .setInputData(workDataOf(MOTIVO to if (reforcoSemServico) "reforco" else "periodico"))
+            // Trabalho com atraso não pode ser prioritário: o Android recusa e o app fecha ao abrir.
+            wm.enqueueUniqueWork(PERIODICO, ExistingWorkPolicy.REPLACE, pedido.build())
         }
 
         /** Envio prioritário (saída da cerca, pedido do servidor). */
@@ -303,7 +339,7 @@ class PosicaoWorker(contexto: Context, parametros: WorkerParameters) : Coroutine
             WorkManager.getInstance(c).enqueueUniqueWork(
                 "lwk-saude-posicao-$motivo", ExistingWorkPolicy.REPLACE,
                 pedidoUrgente(
-                    OneTimeWorkRequestBuilder<PosicaoWorker>().setConstraints(rede).tentativaRapida()
+                    OneTimeWorkRequestBuilder<PosicaoWorker>().tentativaRapida()
                         .setInputData(workDataOf(MOTIVO to motivo, POSICAO_EVENTO to posicaoEvento?.toString())),
                 ),
             )
@@ -336,20 +372,34 @@ class LocalizacaoService : Service() {
                 stopSelf()
                 return
             }
-            val situacao = ConfigLocal.situacao(c, local.latitude, local.longitude, if (local.hasAccuracy()) local.accuracy.toDouble() else 0.0)
-            if (situacao == "fora" && ultimaSituacao == "dentro") Diario.registrar(c, "saida_detectada_servico", detalhe = "precisao ${local.accuracy.toInt()}m")
+            val precisao = if (local.hasAccuracy()) local.accuracy.toDouble() else 0.0
+            val situacao = ConfigLocal.situacao(c, local.latitude, local.longitude, precisao)
+            if (situacao == "fora" && ultimaSituacao == "dentro") {
+                Diario.registrar(c, "saida_detectada_servico", detalhe = "precisao ${local.accuracy.toInt()}m")
+                ConfigLocal.areas(c).firstOrNull { a ->
+                    ConfigLocal.distanciaM(local.latitude, local.longitude, a.lat, a.lon) - precisao > a.raio
+                }?.let { ConfigLocal.iniciarReforcoLocal(c, it.id) }
+            }
             if (situacao.isNotEmpty()) ultimaSituacao = situacao
             val pos = JSONObject().put("latitude", local.latitude).put("longitude", local.longitude)
                 .put("precisao_m", if (local.hasAccuracy()) local.accuracy.toDouble() else JSONObject.NULL)
                 .put("em", Instant.ofEpochMilli(local.time).toString())
             envio.execute {
                 val conta = Contas.ler(c) ?: return@execute
+                val lote = JSONArray().put(pos)
+                if (Rede.rota(c) == "sem_conexao") {
+                    PonteEnvio.pedir(c, lote)
+                    return@execute
+                }
                 runCatching {
-                    ApiRelogio.enviar(conta, FilaRelogio(c), bateriaParaEnvio(c), JSONArray().put(pos), Permissoes.localizacaoCompleta(c), redeParaEnvio(c, Estado.semConexaoDesde(c)), ConfigLocal.confirmacao(c)) {
+                    ApiRelogio.enviar(conta, FilaRelogio(c), bateriaParaEnvio(c), lote, Permissoes.localizacaoCompleta(c), redeParaEnvio(c, Estado.semConexaoDesde(c)), ConfigLocal.confirmacao(c)) {
                         Estado.guardarLimites(c, it)
                         respostaLocalizacao(c, it)
                     }
-                }.onFailure { Diario.registrar(c, "servico_envio_falhou", detalhe = it.javaClass.simpleName) }
+                }.onFailure {
+                    Diario.registrar(c, "servico_envio_falhou", detalhe = it.javaClass.simpleName)
+                    if (it !is ErroApi) PonteEnvio.pedir(c, lote)
+                }
             }
             ajustarIntervalo()
         }
@@ -370,7 +420,9 @@ class LocalizacaoService : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
+        emExecucao = true
         ajustarIntervalo(forcar = true)
+        PosicaoWorker.agendarProxima(this)
         Diario.registrar(this, "servico_localizacao_ativo", detalhe = "a cada ${intervaloAtual / 1000}s")
         return START_STICKY
     }
@@ -387,9 +439,11 @@ class LocalizacaoService : Service() {
     }
 
     override fun onDestroy() {
+        emExecucao = false
         cliente.removeLocationUpdates(callback)
         envio.shutdown()
         Diario.registrar(this, "servico_localizacao_parado")
+        PosicaoWorker.agendarProxima(this)
         super.onDestroy()
     }
 
@@ -410,6 +464,11 @@ class LocalizacaoService : Service() {
     companion object {
         private const val CANAL = "lwk-saude-localizacao"
         private const val ID = 3001
+
+        @Volatile
+        private var emExecucao = false
+
+        fun rodando() = emExecucao
 
         fun iniciar(c: Context) {
             if (ContextCompat.checkSelfPermission(c, Manifest.permission.ACCESS_FINE_LOCATION) != android.content.pm.PackageManager.PERMISSION_GRANTED) return

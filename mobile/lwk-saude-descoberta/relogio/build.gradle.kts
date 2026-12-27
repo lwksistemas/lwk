@@ -15,8 +15,8 @@ android {
         // Wear OS 3 (Galaxy Watch4) em diante.
         minSdk = 30
         targetSdk = 36
-        versionCode = 16
-        versionName = "0.4.1"
+        versionCode = 25
+        versionName = "0.4.10"
         // O relógio fala direto com a API de produção (sem QR: o endereço não vem do pareamento).
         buildConfigField("String", "API_LWK", "\"https://api.lwksistemas.com.br\"")
     }
@@ -24,9 +24,21 @@ android {
         buildConfig = true
     }
 
+    signingConfigs {
+        // O relógio já tem o app de depuração. A atualização precisa da mesma assinatura.
+        create("relogioAtualizacao") {
+            storeFile = file("${System.getProperty("user.home")}/.android/debug.keystore")
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = false
+            isDebuggable = false
+            signingConfig = signingConfigs.getByName("relogioAtualizacao")
         }
     }
 

@@ -7,7 +7,7 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.time.Instant
 
-class ErroApi(mensagem: String, val desconectado: Boolean = false) : IOException(mensagem)
+class ErroApi(mensagem: String, val desconectado: Boolean = false, val limite: Boolean = false) : IOException(mensagem)
 
 /** Chamadas do relógio à API do LWK. Bloqueiam: usar fora da thread principal. */
 object ApiRelogio {
@@ -41,7 +41,7 @@ object ApiRelogio {
 
     private fun erro(codigo: Int, resposta: JSONObject): ErroApi = when (codigo) {
         401 -> ErroApi("Relógio desconectado no painel.", desconectado = true)
-        429 -> ErroApi("Muitos envios seguidos; tenta de novo depois.")
+        429 -> ErroApi("Muitos envios seguidos; tenta de novo depois.", limite = true)
         else -> ErroApi(resposta.optString("error").ifBlank { "Servidor respondeu $codigo." })
     }
 
@@ -119,6 +119,7 @@ object ApiRelogio {
                 .put("modelo", android.os.Build.MODEL)
                 .put("enviado_em", Instant.now().toString())
                 .put("permissoes", JSONObject().put("localizacao", localizacaoPermitida))
+                .put("diagnostico_fc", DiagnosticoFc.paraEnvio(fila.contexto()))
             if (primeira) {
                 if (bateria != null) corpo.put("bateria", JSONObject().put("relogio", bateria))
                 if (rede != null) corpo.put("rede", rede)

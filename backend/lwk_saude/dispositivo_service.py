@@ -234,7 +234,7 @@ def _medicao_valida(item, agora):
         "valor2": valor2,
         "valor_min": valor_min,
         "valor_max": valor_max,
-        "detalhe": _texto(item.get("detalhe"), 120),
+        "detalhe": _texto(item.get("detalhe") or item.get("qualidade"), 120),
         "origem": _nome_origem(_texto(item.get("origem"), 80)),
         "aparelho": _texto(item.get("aparelho"), 120),
         "gravado_no_hc": gravado,
@@ -256,13 +256,31 @@ def _gravidade_fc(valor, pessoa) -> float:
     return 0.0
 
 
+def _gravidade_campos_fc(campos, pessoa) -> float:
+    """Usa o valor e os extremos válidos, para um minuto já agrupado não esconder o pico."""
+    valores = [campos.get("valor"), campos.get("valor_min"), campos.get("valor_max")]
+    graves = [_gravidade_fc(v, pessoa) for v in valores if v is not None and v > 0]
+    return max(graves) if graves else 0.0
+
+
 def _preferir_fc(atual: dict, nova: dict, pessoa) -> dict:
     """No mesmo minuto fica a batida fora da faixa; se as duas estão normais, a mais nova."""
-    ga = _gravidade_fc(atual["valor"], pessoa)
-    gn = _gravidade_fc(nova["valor"], pessoa)
+    ga = _gravidade_campos_fc(atual, pessoa)
+    gn = _gravidade_campos_fc(nova, pessoa)
     if gn != ga:
-        return nova if gn > ga else atual
-    return nova if (nova["inicio"], nova["valor"]) >= (atual["inicio"], atual["valor"]) else atual
+        escolhida = nova if gn > ga else atual
+    else:
+        escolhida = nova if (nova["inicio"], nova["valor"]) >= (atual["inicio"], atual["valor"]) else atual
+    # O valor representativo do relatório continua o da linha escolhida.
+    # Se só o extremo saiu da faixa, o valor gravado passa a ser esse extremo válido,
+    # para o alerta e o histórico não dependerem só da batida mais nova.
+    if _gravidade_fc(escolhida.get("valor") or 0, pessoa) == 0:
+        extremos = [v for v in (escolhida.get("valor_min"), escolhida.get("valor_max"), nova.get("valor_min"), nova.get("valor_max"), atual.get("valor_min"), atual.get("valor_max")) if v is not None and v > 0]
+        fora = [v for v in extremos if _gravidade_fc(v, pessoa) > 0]
+        if fora:
+            escolhida = dict(escolhida)
+            escolhida["valor"] = max(fora, key=lambda v: _gravidade_fc(v, pessoa))
+    return escolhida
 
 
 def _resumir_fc_relogio(limpas: list, pessoa) -> list:
@@ -291,6 +309,10 @@ def _resumir_fc_relogio(limpas: list, pessoa) -> list:
         ) if v is not None]
         escolhida["valor_min"] = min(mins) if mins else escolhida.get("valor")
         escolhida["valor_max"] = max(maxs) if maxs else escolhida.get("valor")
+        if _gravidade_fc(escolhida.get("valor") or 0, pessoa) == 0:
+            fora = [v for v in (escolhida["valor_min"], escolhida["valor_max"]) if v is not None and _gravidade_fc(v, pessoa) > 0]
+            if fora:
+                escolhida["valor"] = max(fora, key=lambda v: _gravidade_fc(v, pessoa))
         grupos[minuto] = escolhida
     for minuto, campos in grupos.items():
         campos["chave"] = f"relogio-fc-m-{int(minuto.timestamp())}"

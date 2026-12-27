@@ -19,6 +19,7 @@ Nenhuma versão do LWK Saúde está homologada nem publicada comercialmente nest
 
 ### 0.4.11 — versionCode 26 — desenvolvimento e compilada, não instalada
 
+- Código no commit `0ed0afaa8`. Correção do alerta no commit `98bf9e54a`.
 - APK gerado em 27/12/2026 11:04.
 - SHA-256: `b3e5f52adacfd254db8ea62909bcf6a68d395f767bb66f432a0f628182485104`.
 - Certificado de depuração Android, SHA-256 `83278fb760d024c43777c1fa8211c0969cf958d9f3256997c644a658a659ed3e`.

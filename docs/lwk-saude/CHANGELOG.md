@@ -1,0 +1,115 @@
+# Changelog do LWK Saúde
+
+Este arquivo registra o que dá para comprovar no Git, nos APKs locais e na última leitura do relógio. Versões intermediárias que nunca foram commitadas não têm código-fonte recuperável.
+
+Pacote de desenvolvimento: `br.com.lwksistemas.saude.descoberta`.
+Pacote comercial aprovado: `br.com.lwksistemas.saude` (ainda não instalado).
+
+## Como ler as situações
+
+- **Desenvolvimento**: código no repositório ou na árvore local.
+- **Compilada**: APK gerado, com data e SHA-256.
+- **Instalada**: versão vista no aparelho.
+- **Homologada**: versão aprovada depois dos testes combinados.
+- **Publicada comercialmente**: versão na loja, com a assinatura comercial.
+
+Nenhuma versão do LWK Saúde está homologada nem publicada comercialmente nesta data.
+
+## Relógio
+
+### 0.4.10 — versionCode 25 — desenvolvimento e compilada, não instalada
+
+- Código preservado no commit `216c627ff` da branch `seguranca/lwk-saude-versoes-20261227`.
+- APK `relogio-release.apk` gerado em 24/12/2026 22:31:35.
+- SHA-256: `bd062353e6c6645baaf2a8fdda903ed2f7b3be2b60fc4d3451ff2746a53fc38c`.
+- Assinatura: certificado de depuração Android (`CN=Android Debug`), SHA-256 `83278fb760d024c43777c1fa8211c0969cf958d9f3256997c644a658a659ed3e`.
+- Cópia preservada fora do Git em `~/.lwk-saude-versoes/relogio-0.4.10-release.apk`.
+- Não está no relógio. A instalação fica bloqueada até apresentar a diferença em relação à 0.4.8.
+
+Alterações acumuladas em relação à 0.4.1 commitada (o Git não guarda um corte por versão intermediária):
+
+- Uma frequência cardíaca por minuto, com mínima e máxima do minuto e chave estável.
+- Fila local reduzida e enxugada para caber dois dias nesse ritmo.
+- Leitura da qualidade oficial `HeartRateAccuracy` e envio de `diagnostico_fc`.
+- Religa os sensores se a frequência ficar parada por 10 minutos.
+- Sem Wi-Fi no relógio, frequência, posição e queda seguem pelo aplicativo do celular.
+- Confirmação do celular pelos caminhos `/lwk-saude/queda-ok` e `/lwk-saude/envio-ok`.
+- Fora da cerca, o envio de posição permanece prioritário; sem GPS novo, não reenvia a última posição guardada.
+- HTTP 429 passa a ser tratado como limite de envio, sem nova tentativa imediata na cerca.
+- Assinatura de atualização do relógio usa o keystore de depuração, para coincidir com o app já instalado.
+
+### 0.4.9 — sem artefato
+
+Não há código, APK nem registro de instalação desta versão.
+
+### 0.4.8 — versionCode 23 — instalada no SM-L340
+
+- Última leitura ADB: 24/12/2026 20:16:51, Galaxy Watch9 SM-L340.
+- Primeira instalação do pacote: 14/12/2026 08:37:20.
+- Hash de assinatura visto no `dumpsys`: `7327440c`.
+- O código-fonte desta versão nunca entrou no Git.
+- Não há APK 0.4.8 guardado. A extração pelo ADB parou em 44% quando o relógio saiu da rede.
+- O servidor ainda descreve a 0.4.8 como versão que não grava `HEART_RATE_STATUS` nem `HeartRateAccuracy`.
+- Reconstrução a partir do Git: impossível hoje. A 0.4.1 commitada é anterior; a árvore local já é 0.4.10.
+- Quando o relógio voltar ao ADB: extrair o APK, guardar cópia, registrar SHA-256 e certificado, e comparar com a 0.4.10. Não atualizar o aplicativo antes dessa comparação.
+
+### 0.4.7 — sem artefato
+
+Não há código, APK nem registro de instalação desta versão.
+
+### 0.4.6 — versionCode 21 — compilada em modo debug, não é a instalada
+
+- APK `relogio-debug.apk` de 19/12/2026.
+- SHA-256: `c62f8efe957996ca62b6ae6ad1a53b8b2466b39112a96ca7ddb87ebd55a62607`.
+- Não substitui a 0.4.8 instalada.
+
+### 0.4.2 a 0.4.5 — sem artefato
+
+Não há código, APK nem registro de instalação destas versões.
+
+### 0.4.1 — versionCode 16 — última versão do relógio no Git `main` antes desta regularização
+
+- Commit `40ca6e5f4` de 18/12/2026: o relógio e o Samsung Health passam a enviar a atividade do dia.
+- Só o módulo do relógio estava rastreado. Celular, ponte e wrapper Gradle ficaram fora do Git.
+
+## Celular
+
+### 0.4.6 — versionCode 12 — desenvolvimento e compilada
+
+- Código local do aplicativo do celular, antes fora do Git.
+- APK `app-debug.apk` gerado em 24/12/2026 22:30:36.
+- SHA-256: `bcd93ead6f5b98ec02f8ecd2624c5151c1b494aebd4b2f7c4258a19c0eba6b8e`.
+- Cópia preservada fora do Git em `~/.lwk-saude-versoes/celular-0.4.6-debug.apk`.
+- Funções atuais: Health Connect, pareamento, ponte com o relógio, relatório e privacidade local do teste.
+
+## Servidor
+
+Commits já em `main` depois da 0.4.1 do relógio:
+
+- `206a6d7b0` o resumo deixa de tratar o relógio fora do pulso como em dia.
+- `839589e87` não apaga batimento que encerrou uma ocorrência.
+- `72386519b` guarda uma frequência cardíaca por minuto.
+- `49aa9ce4a` módulo de frequência cardíaca com relatório para o médico.
+- `2b4b7c3b5` um valor por minuto na série de frequência cardíaca.
+- `993e980d7` relatório médico de frequência cardíaca.
+- `d03a6ba33` ajustes funcionais do monitoramento cardíaco.
+- `50c1c5a38` botão no WhatsApp de teste, com volta ao texto se o envio falhar.
+- `f392191d7` botão em todos os alertas do WhatsApp.
+
+Alteração commitada na branch de segurança, ainda não publicada:
+
+- Commit `5e35c67ad`: avisos `sem_localizacao` e `localizacao_ok` passam a levar o último local conhecido.
+- O link de localização no WhatsApp também entra em `voltou_area`, `sem_localizacao` e `localizacao_ok`.
+
+## Protótipo Sensor SDK
+
+- Pacote isolado `br.com.lwksistemas.saude.sensor.prototipo`.
+- Código no commit `c7ac8400b`, sem o AAR oficial e sem instalação no relógio.
+- Não envia alerta e não fala com a API.
+
+## O que esta regularização não faz
+
+- Não atualiza o relógio.
+- Não publica páginas legais.
+- Não gera chave comercial nova.
+- Não altera produção, limites cardíacos, alertas, históricos nem relatórios.

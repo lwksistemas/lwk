@@ -27,18 +27,19 @@ data_apk() {
   if [ -f "$apk" ]; then date -r "$apk" '+%Y-%m-%d %H:%M:%S'; else printf ''; fi
 }
 
-COMMIT="$(git -C "$REPO" rev-parse --short HEAD 2>/dev/null || printf 'sem-commit')"
 AGORA="$(date '+%Y-%m-%d %H:%M:%S')"
 
 registrar() {
   local artefato="$1" gradle="$2" apk="$3" situacao="$4"
-  local nome codigo sha data
+  local nome codigo sha data commit
   read -r nome codigo <<<"$(versao_gradle "$gradle")"
   sha="$(sha_apk "$apk")"
   data="$(data_apk "$apk")"
+  commit="$(git -C "$REPO" log -1 --format=%h -- "$gradle" 2>/dev/null || true)"
+  commit="${commit:-sem-commit}"
   printf '{"quando":"%s","artefato":"%s","versao":"%s","versionCode":"%s","commit":"%s","compilado_em":"%s","sha256":"%s","ambiente":"%s","situacao":"%s"}\n' \
-    "$AGORA" "$artefato" "$nome" "$codigo" "$COMMIT" "$data" "$sha" "$AMBIENTE" "$situacao" >> "$REGISTRO"
-  echo "$artefato $nome ($codigo) commit=$COMMIT situacao=$situacao sha256=${sha:-sem-apk}"
+    "$AGORA" "$artefato" "$nome" "$codigo" "$commit" "$data" "$sha" "$AMBIENTE" "$situacao" >> "$REGISTRO"
+  echo "$artefato $nome ($codigo) commit=$commit situacao=$situacao sha256=${sha:-sem-apk}"
 }
 
 registrar "relogio" "$RAIZ/relogio/build.gradle.kts" \

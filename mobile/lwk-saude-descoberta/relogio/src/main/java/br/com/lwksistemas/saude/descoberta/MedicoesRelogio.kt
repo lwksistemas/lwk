@@ -174,6 +174,7 @@ internal fun resumirFrequencia(c: Context, itens: List<JSONObject>): List<JSONOb
         item.put("chave", "relogio-fc-m-$minuto")
         item.put("valor_min", minPorMinuto[minuto])
         item.put("valor_max", maxPorMinuto[minuto])
+        item.put("amostras_validas", itens.count { it.optString("tipo") == "frequencia_cardiaca" && runCatching { Instant.parse(it.optString("inicio")).epochSecond / 60 }.getOrNull() == minuto })
     }
     return outras + porMinuto.values
 }
@@ -274,7 +275,10 @@ class MedicoesService : PassiveListenerService() {
             qualidade = qualidadeOficial(ponto) ?: qualidade
             // 0 = sensor sem leitura (fora do pulso).
             if (ponto.value > 0) {
-                itens += item("frequencia_cardiaca", "relogio-fc-${em.toEpochMilli()}", em, em, ponto.value, agora).put("rede_na_leitura", rota)
+                itens += item("frequencia_cardiaca", "relogio-fc-${em.toEpochMilli()}", em, em, ponto.value, agora)
+                    .put("rede_na_leitura", rota)
+                    .put("detalhe", qualidade)
+                    .put("qualidade", qualidade)
                 DiagnosticoFc.registrarFc(this, em, ponto.value, qualidade)
                 if (Estado.fcForaDoLimite(this, ponto.value)) urgente = true
             } else {

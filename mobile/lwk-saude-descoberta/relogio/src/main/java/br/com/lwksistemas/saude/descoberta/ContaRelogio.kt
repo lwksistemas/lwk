@@ -8,7 +8,14 @@ import java.security.SecureRandom
 import java.time.Instant
 
 /** Conta em que o relógio foi pareado. O token só existe aqui (no servidor fica o hash). */
-data class ContaRelogio(val api: String, val loja: String, val token: String, val pessoa: String, val conta: String)
+data class ContaRelogio(
+    val api: String,
+    val loja: String,
+    val token: String,
+    val pessoa: String,
+    val conta: String,
+    val pessoaId: Int = 0,
+)
 
 object Contas {
     private const val ARQUIVO = "conta_relogio"
@@ -22,6 +29,7 @@ object Contas {
             token,
             p.getString("pessoa", "") ?: "",
             p.getString("conta", "") ?: "",
+            p.getInt("pessoa_id", 0),
         )
     }
 
@@ -32,13 +40,16 @@ object Contas {
             .putString("token", conta.token)
             .putString("pessoa", conta.pessoa)
             .putString("conta", conta.conta)
+            .putInt("pessoa_id", conta.pessoaId)
             .apply()
+        if (!LimitesRelogio.conhecidos(contexto)) LimitesRelogio.limpar(contexto)
     }
 
     /** Desconectado no painel: apaga a conta, a fila e volta a mostrar o código. */
     fun apagar(contexto: Context) {
         contexto.getSharedPreferences(ARQUIVO, Context.MODE_PRIVATE).edit().clear().apply()
         Estado.limpar(contexto)
+        LimitesRelogio.limpar(contexto)
         FilaRelogio(contexto).limpar()
     }
 }
@@ -74,20 +85,16 @@ object Estado {
         if (enviado != 0L && p(c).getLong("sem_conexao_desde", 0) == enviado) p(c).edit().remove("sem_conexao_desde").apply()
     }
 
-    /** Limites da pessoa que o servidor devolve a cada envio (0 = ainda não sabe). */
+    /** Limites da pessoa que o servidor devolve a cada envio. Sem limites válidos, não classifica. */
     fun guardarLimites(c: Context, resposta: org.json.JSONObject) {
-        val limites = resposta.optJSONObject("limites") ?: return
-        EnergiaRelogio.guardarNiveis(c, limites.optJSONArray("bateria"))
-        p(c).edit()
-            .putInt("fc_maxima", limites.optInt("fc_maxima", 0))
-            .putInt("fc_minima", limites.optInt("fc_minima", 0))
-            .apply()
+        LimitesRelogio.aplicar(c, resposta.optJSONObject("limites"))
     }
 
     fun fcForaDoLimite(c: Context, bpm: Double): Boolean {
-        val maxima = p(c).getInt("fc_maxima", 0)
-        val minima = p(c).getInt("fc_minima", 0)
-        return (maxima > 0 && bpm > maxima) || (minima > 0 && bpm < minima)
+        if (!LimitesRelogio.conhecidos(c)) return false
+        val maxima = LimitesRelogio.maxima(c)
+        val minima = LimitesRelogio.minima(c)
+        return bpm > maxima || bpm < minima
     }
 
     /** Intervalo mínimo entre envios urgentes (o servidor já evita repetir o mesmo alerta; isto poupa a bateria). */
@@ -139,8 +146,29 @@ class FilaRelogio(private val contexto: Context, nome: String = "fila_medicoes.j
     fun adicionar(itens: List<JSONObject>) = synchronized(TRAVA) {
         if (itens.isEmpty()) return@synchronized
         arquivo.appendText(itens.joinToString("\n", postfix = "\n") { it.toString() })
+        reduzirSePreciso()
+    }
+
+    /** Acima de 3.000 linhas, tira primeiro medição normal antiga. Evento prioritário não sai em silêncio. */
+    private fun reduzirSePreciso() {
+        if (!arquivo.exists()) return
         val linhas = arquivo.readLines().filter { it.isNotBlank() }
-        if (linhas.size > MAXIMO) arquivo.writeText(linhas.takeLast(MAXIMO).joinToString("\n", postfix = "\n"))
+        if (linhas.size <= MAXIMO) return
+        val prioridade = mutableListOf<String>()
+        val normais = mutableListOf<String>()
+        for (linha in linhas) {
+            val json = runCatching { JSONObject(linha) }.getOrNull()
+            if (json != null && json.optBoolean("prioritario")) prioridade += linha else normais += linha
+        }
+        val vagasNormais = (MAXIMO - prioridade.size).coerceAtLeast(0)
+        val manterNormais = if (normais.size > vagasNormais) normais.takeLast(vagasNormais) else normais
+        val descartados = linhas.size - (prioridade.size + manterNormais.size)
+        if (descartados > 0) {
+            val prefs = contexto.getSharedPreferences("fila_relogio", Context.MODE_PRIVATE)
+            prefs.edit().putInt("descartados", prefs.getInt("descartados", 0) + descartados).apply()
+        }
+        val resto = manterNormais + prioridade
+        if (resto.isEmpty()) arquivo.delete() else arquivo.writeText(resto.joinToString("\n", postfix = "\n"))
     }
 
     /** Uma frequência cardíaca por minuto, com a mínima e a máxima daquele minuto. */
@@ -197,11 +225,35 @@ class FilaRelogio(private val contexto: Context, nome: String = "fila_medicoes.j
 
     fun tamanho(): Int = synchronized(TRAVA) { if (arquivo.exists()) arquivo.readLines().count { it.isNotBlank() } else 0 }
 
+    fun maisAntigaEm(): String? = synchronized(TRAVA) {
+        if (!arquivo.exists()) return@synchronized null
+        arquivo.readLines().firstOrNull { it.isNotBlank() }?.let { linha ->
+            runCatching { JSONObject(linha).optString("inicio").ifBlank { JSONObject(linha).optString("momento") } }.getOrNull()
+        }?.ifBlank { null }
+    }
+
+    fun bytes(): Long = synchronized(TRAVA) { if (arquivo.exists()) arquivo.length() else 0L }
+
+    fun porTipo(): Map<String, Int> = synchronized(TRAVA) {
+        if (!arquivo.exists()) return@synchronized emptyMap()
+        val contagem = mutableMapOf<String, Int>()
+        for (linha in arquivo.readLines()) {
+            if (linha.isBlank()) continue
+            val tipo = runCatching { JSONObject(linha).optString("tipo") }.getOrNull().orEmpty().ifBlank { "outro" }
+            contagem[tipo] = (contagem[tipo] ?: 0) + 1
+        }
+        contagem
+    }
+
+    fun descartados(): Int =
+        contexto.getSharedPreferences("fila_relogio", Context.MODE_PRIVATE).getInt("descartados", 0)
+
     fun limpar() = synchronized(TRAVA) { arquivo.delete() }
 
     companion object {
         private val TRAVA = Any()
         // Dois dias de frequência cardíaca, uma por minuto, com folga para os totais do dia.
-        private const val MAXIMO = 3_000
+        const val MAXIMO = 3_000
+        const val FILA_PRIORIDADE = "fila_prioridade.jsonl"
     }
 }

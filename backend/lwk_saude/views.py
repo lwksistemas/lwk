@@ -42,7 +42,15 @@ from .models import (
 from .permissions import IsSaudeDono, contexto_saude
 from .pessoa_service import aplicar_dados
 from .resumo_service import painel, pessoa_dict, resumo_pessoa
-from .throttles import ConfirmacaoThrottle, DispositivoThrottle, EventoThrottle, PareamentoThrottle, RelatorioLinkThrottle, RelogioConsultaThrottle
+from .throttles import (
+    ConfirmacaoThrottle,
+    DispositivoThrottle,
+    EventoThrottle,
+    PareamentoThrottle,
+    PrioridadeThrottle,
+    RelatorioLinkThrottle,
+    RelogioConsultaThrottle,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -692,6 +700,9 @@ class CelularMedicoesView(_CelularAutenticadoView):
             for campo in ("version_code", "fabricante", "sistema"):
                 if dados.get(campo) not in (None, ""):
                     diag[campo] = dados.get(campo)
+            confirmacao = dados.get("confirmacao_limites") if isinstance(dados.get("confirmacao_limites"), dict) else None
+            if confirmacao:
+                diag["confirmacao_limites"] = confirmacao
             registrar_diagnostico_fc(dispositivo, diag)
             resultado["posicoes"] = receber_posicoes(dispositivo, dados.get("localizacoes"))
             from .area_service import config_relogio, pedir_se_incerta, precisa_posicao
@@ -765,6 +776,25 @@ class RelogioConsultarView(_CelularView):
 
         dados = request.data if isinstance(request.data, dict) else {}
         return Response(consultar(dados.get("codigo"), dados.get("segredo")))
+
+
+class CelularPrioridadeView(CelularMedicoesView):
+    """FC alta/baixa, bateria crítica e saída da área. Não usa as 120 medições normais por hora."""
+
+    throttle_classes = [PrioridadeThrottle]
+
+    def post(self, request):
+        dados = request.data if isinstance(request.data, dict) else {}
+
+        def acao(dispositivo):
+            from .prioridade_service import pedido_prioritario
+
+            ok, motivo = pedido_prioritario(dispositivo.pessoa, dados)
+            if not ok:
+                return _erro(motivo, status.HTTP_400_BAD_REQUEST)
+            return super(CelularPrioridadeView, self).post(request)
+
+        return self.executar(request, acao)
 
 
 class CelularEventoView(_CelularAutenticadoView):

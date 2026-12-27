@@ -31,8 +31,9 @@ object PonteEnvio {
 
     fun pedir(c: Context, posicoes: JSONArray?) {
         if (posicoes != null && posicoes.length() > 0) {
-            val itens = (0 until posicoes.length()).mapNotNull { i -> posicoes.optJSONObject(i) }
-            FilaRelogio(c, FILA_POS).adicionar(itens)
+            val novas = ApiRelogio.posicoesNovas(c, posicoes)
+            val itens = (0 until novas.length()).mapNotNull { i -> novas.optJSONObject(i) }
+            if (itens.isNotEmpty()) FilaRelogio(c, FILA_POS).adicionar(itens)
         }
         val pedido = OneTimeWorkRequestBuilder<PonteEnvioWorker>()
             .setBackoffCriteria(BackoffPolicy.LINEAR, 10, TimeUnit.SECONDS)

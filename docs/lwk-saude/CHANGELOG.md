@@ -17,6 +17,29 @@ Nenhuma versão do LWK Saúde está homologada nem publicada comercialmente nest
 
 ## Relógio
 
+### 0.4.13 — versionCode 29 — desenvolvimento e compilada
+
+- APK gerado em 27/12/2026 após a correção do reenvio de localização.
+- SHA-256 release: `5260f1c85b5b230f074da819e51f244e6ba7099707aa35dbdbe252e7e3af27f6`.
+- SHA-256 debug: `4f78abca350d7b1e3946f6bb65b225a360605d09a7f4c854a3b38e667a574089`.
+- Certificado de depuração Android, SHA-256 `83278fb760d024c43777c1fa8211c0969cf958d9f3256997c644a658a659ed3e`.
+- Cópias em `~/.lwk-saude-versoes/relogio-0.4.13-release.apk` e `relogio-0.4.13-debug.apk`.
+- A versionCode 28 foi instalada às 15:28 sobre a 0.4.12, com pareamento e dados locais preservados. A versionCode 29 ainda depende do relógio voltar ao ADB.
+- O envio periódico e o envio de medições deixam de mandar de novo a posição já confirmada.
+- Fila de 3.000 linhas descarta primeiro medição normal; frequência fora do limite fica em fila própria.
+- HTTP 429 respeita Retry-After persistido.
+- Tenta `/celular/prioridade/` e, no servidor atual, volta para `/celular/medicoes/`.
+- Registra horário e qualidade da mínima e da máxima quando o sensor informa.
+- Valor zero continua fora da frequência cardíaca.
+- Testes: 166 testes de `lwk_saude` aprovados.
+- Backend de produção permanece `9b293abd1`. As rotas novas de prioridade, deduplicação no servidor e diagnóstico ampliado não foram publicadas.
+
+### 0.4.12 — versionCode 27 — instalada antes da 0.4.13
+
+- Sincronização local dos limites cardíacos, Retry-After e diagnóstico de fila.
+- APK release SHA-256 `b87ba7229f148335be443e54c0883aa9f6dadc4c4156718d670716f0158862c3`.
+- O servidor publicado devolve mínima e máxima, sem versão da configuração.
+
 ### 0.4.11 — versionCode 26 — desenvolvimento e compilada, não instalada
 
 - Código no commit `0ed0afaa8`. Correção do alerta no commit `98bf9e54a`.

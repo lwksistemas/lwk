@@ -701,10 +701,23 @@ function AbaDiagnostico({ pessoaId, dados, aoSalvar }: { pessoaId: number; dados
         <p className="text-sm">Estado do relógio: {dados.estado_relogio.rotulo}</p>
         <div className="grid gap-2 sm:grid-cols-2">
           <p className="text-sm">Última comunicação: {dados.monitoramento?.ultimo_contato_em ? quando(dados.monitoramento.ultimo_contato_em) : "—"}</p>
-          <p className="text-sm">Última frequência medida: {dados.monitoramento?.ultima_fc_medida_em ? quando(dados.monitoramento.ultima_fc_medida_em) : "—"}</p>
+          <p className="text-sm">Última frequência medida: {dados.monitoramento?.ultima_fc_medida_em ? `${quando(dados.monitoramento.ultima_fc_medida_em)}${dados.monitoramento.ultima_fc_bpm != null ? ` · ${dados.monitoramento.ultima_fc_bpm} bpm` : ""}${dados.monitoramento.minutos_desde_ultima_fc != null ? ` · há ${dados.monitoramento.minutos_desde_ultima_fc} min` : ""}` : "—"}</p>
           <p className="text-sm">Última frequência recebida: {dados.monitoramento?.ultima_fc_recebida_em ? quando(dados.monitoramento.ultima_fc_recebida_em) : "—"}</p>
           <p className="text-sm">Última medição de qualquer tipo: {dados.monitoramento?.ultima_medicao_qualquer_em ? `${quando(dados.monitoramento.ultima_medicao_qualquer_em)} · ${dados.monitoramento.ultima_medicao_qualquer_tipo}` : "—"}</p>
           <p className="text-sm">Medições pendentes no relógio: {dados.monitoramento?.fila_pendente ?? "não informado pelo aplicativo atual"}</p>
+          <p className="text-sm">Medição pendente mais antiga: {dados.monitoramento?.fila_mais_antiga_em ? quando(dados.monitoramento.fila_mais_antiga_em) : "não informado pelo aplicativo atual"}</p>
+          {dados.monitoramento?.sincronizacao_limites ? (
+            <div className="rounded border border-gray-200 p-2 text-sm space-y-1">
+              <p>Situação da configuração: {dados.monitoramento.sincronizacao_limites.situacao_rotulo}</p>
+              <p>Limites no servidor: mínima {dados.monitoramento.sincronizacao_limites.limites_servidor.fc_minima} · máxima {dados.monitoramento.sincronizacao_limites.limites_servidor.fc_maxima} · versão {dados.monitoramento.sincronizacao_limites.limites_servidor.versao || "—"}</p>
+              <p>Últimos limites confirmados pelo relógio: mínima {dados.monitoramento.sincronizacao_limites.limites_relogio.fc_minima ?? "—"} · máxima {dados.monitoramento.sincronizacao_limites.limites_relogio.fc_maxima ?? "—"} · versão {dados.monitoramento.sincronizacao_limites.limites_relogio.versao ?? "sem confirmação"}</p>
+              <p>Versão da configuração: {dados.monitoramento.sincronizacao_limites.versao || "—"}</p>
+              <p>Última sincronização: {dados.monitoramento.sincronizacao_limites.ultima_sincronizacao ? quando(dados.monitoramento.sincronizacao_limites.ultima_sincronizacao) : "sem confirmação do dispositivo"}</p>
+              <p>Último envio bem-sucedido: {dados.monitoramento.sincronizacao_limites.ultimo_envio_bem_sucedido ? quando(dados.monitoramento.sincronizacao_limites.ultimo_envio_bem_sucedido) : "—"}</p>
+              <p>Último HTTP 429: {dados.monitoramento.sincronizacao_limites.ultimo_429_em ? quando(dados.monitoramento.sincronizacao_limites.ultimo_429_em) : "não informado pelo aplicativo atual"}</p>
+              <p>Bloqueios recentes: {dados.monitoramento.sincronizacao_limites.bloqueios_recentes ?? "não informado pelo aplicativo atual"}</p>
+            </div>
+          ) : null}
           <p className="text-sm">Uso no pulso: {dados.monitoramento?.pulso ? `${dados.monitoramento.pulso.no_pulso ? "no pulso" : "fora do pulso"} · ${dados.monitoramento.pulso.em ? quando(dados.monitoramento.pulso.em) : "—"}` : "não informado"}</p>
         </div>
         {dados.monitoramento?.nota_comunicacao ? <p className="text-sm text-gray-600">{dados.monitoramento.nota_comunicacao}</p> : null}

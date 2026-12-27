@@ -76,13 +76,20 @@ def receber(dispositivo, itens) -> int:
         if coord is None or momento is None or momento > agora + timedelta(minutes=10) or agora - momento > timedelta(days=2):
             continue
         precisao = _numero(item.get("precisao_m"))
+        momento = min(momento, agora)
+        # Mesma posição já gravada (mesmo aparelho e horário original): não duplica.
+        # Posição nova, com outro horário, continua entrando.
+        if Localizacao.objects.filter(pessoa=pessoa, dispositivo=dispositivo, momento=momento).exists():
+            continue
+        if any(p.momento == momento for p in novas):
+            continue
         novas.append(Localizacao(
             pessoa=pessoa,
             dispositivo=dispositivo,
             latitude=coord[0],
             longitude=coord[1],
             precisao_m=precisao if precisao is not None and 0 <= precisao <= 100000 else None,
-            momento=min(momento, agora),
+            momento=momento,
             loja_id=dispositivo.loja_id,
         ))
     if novas:

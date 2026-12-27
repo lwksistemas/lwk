@@ -68,6 +68,22 @@ class ConfirmacaoThrottle(SimpleRateThrottle):
         return self.cache_format % {"scope": self.scope, "ident": _get_client_ip(request)}
 
 
+class PrioridadeThrottle(_SemCacheLibera, SimpleRateThrottle):
+    """FC alta/baixa, bateria crítica e saída da área: capacidade própria, fora das 120 medições normais.
+
+    120/h por aparelho cobre o intervalo mínimo de 30 s do envio urgente, sem abrir um canal ilimitado.
+    Queda continua no EventoThrottle (600/h), com prioridade maior.
+    """
+
+    scope = "saude_prioridade"
+    rate = "120/hour"
+
+    def get_cache_key(self, request, view):
+        token = (request.headers.get("X-Dispositivo-Token") or "").strip()
+        ident = hashlib.sha256(token.encode()).hexdigest()[:32] if token else _get_client_ip(request)
+        return self.cache_format % {"scope": self.scope, "ident": ident}
+
+
 class EventoThrottle(_SemCacheLibera, SimpleRateThrottle):
     """Evento do relógio (queda): limite próprio, separado das medições, e alto.
     Um evento de segurança não pode ser recusado porque o aparelho mandou muitas medições."""

@@ -264,11 +264,12 @@ class PosicaoWorker(contexto: Context, parametros: WorkerParameters) : Coroutine
         val c = applicationContext
         val conta = Contas.ler(c) ?: return Result.success()
         val motivo = inputData.getString(MOTIVO) ?: "periodico"
-        val posicoes = JSONArray()
-        inputData.getString(POSICAO_EVENTO)?.let { runCatching { posicoes.put(JSONObject(it)) } }
-        lerPosicao(c)?.let { posicoes.put(it) }
+        val capturadas = JSONArray()
+        inputData.getString(POSICAO_EVENTO)?.let { runCatching { capturadas.put(JSONObject(it)) } }
+        lerPosicao(c)?.let { capturadas.put(it) }
+        val posicoes = ApiRelogio.posicoesNovas(c, capturadas)
         Diario.registrar(c, "posicao_capturada", detalhe = "$motivo: ${posicoes.length()} posição(ões)")
-        if (posicoes.length() == 0 && ConfigLocal.foraDaCerca(c)) {
+        if (capturadas.length() == 0 && ConfigLocal.foraDaCerca(c)) {
             // Sem GPS novo: não manda a última posição guardada. Tenta de novo em 1 min, ainda prioritário.
             Diario.registrar(c, "posicao_sem_gps_fresco", detalhe = motivo)
             agendarProxima(c, 60)
@@ -282,11 +283,16 @@ class PosicaoWorker(contexto: Context, parametros: WorkerParameters) : Coroutine
         }
         return try {
             if (posicoes.length() > 0) {
-                ApiRelogio.enviar(conta, FilaRelogio(c), bateriaParaEnvio(c), posicoes, Permissoes.localizacaoCompleta(c), redeParaEnvio(c, Estado.semConexaoDesde(c)), ConfigLocal.confirmacao(c)) {
-                    Estado.guardarLimites(c, it)
-                    respostaLocalizacao(c, it)
+                ApiRelogio.reservarPosicoes(c, posicoes)
+                try {
+                    ApiRelogio.enviar(conta, FilaRelogio(c), bateriaParaEnvio(c), posicoes, Permissoes.localizacaoCompleta(c), redeParaEnvio(c, Estado.semConexaoDesde(c)), ConfigLocal.confirmacao(c)) {
+                        Estado.guardarLimites(c, it)
+                        respostaLocalizacao(c, it)
+                    }
+                    Diario.registrar(c, "posicao_enviada", detalhe = motivo)
+                } finally {
+                    ApiRelogio.liberarPosicoes(posicoes)
                 }
-                Diario.registrar(c, "posicao_enviada", detalhe = motivo)
             }
             if (motivo == "periodico" || motivo == "reforco") agendarProxima(c)
             Result.success()

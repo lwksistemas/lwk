@@ -155,6 +155,11 @@ internal fun resumirFrequencia(c: Context, itens: List<JSONObject>): List<JSONOb
     val porMinuto = linkedMapOf<Long, JSONObject>()
     val minPorMinuto = mutableMapOf<Long, Double>()
     val maxPorMinuto = mutableMapOf<Long, Double>()
+    val minEmPorMinuto = mutableMapOf<Long, String>()
+    val maxEmPorMinuto = mutableMapOf<Long, String>()
+    val minQualPorMinuto = mutableMapOf<Long, String>()
+    val maxQualPorMinuto = mutableMapOf<Long, String>()
+    val invalidasPorMinuto = mutableMapOf<Long, Int>()
     for (item in itens) {
         if (item.optString("tipo") != "frequencia_cardiaca") {
             outras += item
@@ -162,11 +167,24 @@ internal fun resumirFrequencia(c: Context, itens: List<JSONObject>): List<JSONOb
         }
         val em = runCatching { Instant.parse(item.optString("inicio")) }.getOrNull() ?: continue
         val minuto = em.epochSecond / 60
+        if (item.optBoolean("invalida")) {
+            invalidasPorMinuto[minuto] = (invalidasPorMinuto[minuto] ?: 0) + 1
+            continue
+        }
         val bpm = item.optDouble("valor")
         val minimo = minOf(bpm, item.optDouble("valor_min", bpm))
         val maximo = maxOf(bpm, item.optDouble("valor_max", bpm))
-        minPorMinuto[minuto] = minOf(minPorMinuto[minuto] ?: minimo, minimo)
-        maxPorMinuto[minuto] = maxOf(maxPorMinuto[minuto] ?: maximo, maximo)
+        val qualidade = item.optString("qualidade").ifBlank { item.optString("detalhe") }
+        if (minPorMinuto[minuto] == null || minimo < minPorMinuto[minuto]!!) {
+            minPorMinuto[minuto] = minimo
+            minEmPorMinuto[minuto] = item.optString("inicio_min").ifBlank { item.optString("inicio") }
+            if (qualidade.isNotBlank()) minQualPorMinuto[minuto] = qualidade
+        }
+        if (maxPorMinuto[minuto] == null || maximo > maxPorMinuto[minuto]!!) {
+            maxPorMinuto[minuto] = maximo
+            maxEmPorMinuto[minuto] = item.optString("inicio_max").ifBlank { item.optString("inicio") }
+            if (qualidade.isNotBlank()) maxQualPorMinuto[minuto] = qualidade
+        }
         val atual = porMinuto[minuto]
         porMinuto[minuto] = if (atual == null) item else preferirFrequencia(c, atual, item)
     }
@@ -174,7 +192,19 @@ internal fun resumirFrequencia(c: Context, itens: List<JSONObject>): List<JSONOb
         item.put("chave", "relogio-fc-m-$minuto")
         item.put("valor_min", minPorMinuto[minuto])
         item.put("valor_max", maxPorMinuto[minuto])
-        item.put("amostras_validas", itens.count { it.optString("tipo") == "frequencia_cardiaca" && runCatching { Instant.parse(it.optString("inicio")).epochSecond / 60 }.getOrNull() == minuto })
+        minEmPorMinuto[minuto]?.let { item.put("inicio_min", it) }
+        maxEmPorMinuto[minuto]?.let { item.put("inicio_max", it) }
+        minQualPorMinuto[minuto]?.let { item.put("qualidade_min", it) }
+        maxQualPorMinuto[minuto]?.let { item.put("qualidade_max", it) }
+        item.put("amostras_validas", itens.count { it.optString("tipo") == "frequencia_cardiaca" && !it.optBoolean("invalida") && runCatching { Instant.parse(it.optString("inicio")).epochSecond / 60 }.getOrNull() == minuto })
+        item.put("amostras_invalidas", invalidasPorMinuto[minuto] ?: 0)
+        item.put("origem", ORIGEM_RELOGIO)
+        if (Estado.fcForaDoLimite(c, item.optDouble("valor")) ||
+            Estado.fcForaDoLimite(c, item.optDouble("valor_min")) ||
+            Estado.fcForaDoLimite(c, item.optDouble("valor_max"))
+        ) {
+            item.put("prioritario", true)
+        }
     }
     return outras + porMinuto.values
 }
@@ -232,6 +262,10 @@ object DiagnosticoFc {
         val p = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         return JSONObject()
             .put("fila_pendente", FilaRelogio(c).tamanho())
+            .put("fila_bytes", FilaRelogio(c).bytes())
+            .put("fila_descartados", FilaRelogio(c).descartados())
+            .put("fila_por_tipo", JSONObject(FilaRelogio(c).porTipo()))
+            .put("fila_prioridade_pendente", FilaRelogio(c, FilaRelogio.FILA_PRIORIDADE).tamanho())
             .put("ultima_fc_em", p.getString("ultima_fc_em", null) ?: JSONObject.NULL)
             .put("ultima_fc_bpm", p.getString("ultima_fc_bpm", null)?.toDoubleOrNull() ?: JSONObject.NULL)
             .put("hr_recebidos", p.getInt("hr_recebidos", 0))
@@ -239,6 +273,33 @@ object DiagnosticoFc {
             .put("permissao_fc", Permissoes.sensores(c))
             .put("permissao_fundo", Permissoes.tem(c, if (Build.VERSION.SDK_INT >= 36) "android.permission.health.READ_HEALTH_DATA_IN_BACKGROUND" else "android.permission.BODY_SENSORS_BACKGROUND"))
             .put("qualidade_oficial", p.getString("qualidade_oficial", "") ?: "")
+            .put("situacao_fc", situacaoFc(c, p))
+            .put("limites_conhecidos", LimitesRelogio.conhecidos(c))
+            .put("limites_versao", LimitesRelogio.versao(c))
+            .put("limites_min", LimitesRelogio.minima(c))
+            .put("limites_max", LimitesRelogio.maxima(c))
+            .put("limites_alterado_em", LimitesRelogio.alteradoEm(c))
+            .put("limites_recebido_em", LimitesRelogio.recebidoEm(c))
+            .put("limites_aplicado_em", LimitesRelogio.aplicadoEm(c))
+            .put("ultimo_429_em", LimitesRelogio.ultimo429Em(c))
+            .put("bloqueios_recentes", LimitesRelogio.bloqueiosRecentes(c))
+            .put("retry_after_s", LimitesRelogio.retryAfterS(c))
+            .put("fila_mais_antiga_em", FilaRelogio(c).maisAntigaEm() ?: JSONObject.NULL)
+            .put("situacao_limites", LimitesRelogio.situacao(c))
+    }
+
+    fun situacaoFc(c: Context, p: android.content.SharedPreferences = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE)): String {
+        if (!Permissoes.sensores(c)) return "aplicativo_sem_permissao"
+        val ultima = p.getString("ultima_fc_em", null)
+        val zeros = p.getInt("hr_descartados_zero", 0)
+        val recebidos = p.getInt("hr_recebidos", 0)
+        if (ultima.isNullOrBlank()) {
+            return if (recebidos > 0 && zeros >= recebidos) "sensor_so_leitura_invalida" else "aplicativo_sem_dados_do_sensor"
+        }
+        val em = runCatching { Instant.parse(ultima) }.getOrNull() ?: return "aplicativo_sem_dados_do_sensor"
+        if (Instant.now().epochSecond - em.epochSecond > 10 * 60) return "relogio_conectado_sem_fc"
+        if (FilaRelogio(c).tamanho() > 0) return "medicoes_aguardando_transmissao"
+        return "fc_valida_recente"
     }
 }
 
@@ -273,7 +334,7 @@ class MedicoesService : PassiveListenerService() {
             val em = ponto.getTimeInstant(boot)
             recebidos += 1
             qualidade = qualidadeOficial(ponto) ?: qualidade
-            // 0 = sensor sem leitura (fora do pulso).
+            // 0 = sensor sem leitura válida. Não entra como frequência baixa.
             if (ponto.value > 0) {
                 itens += item("frequencia_cardiaca", "relogio-fc-${em.toEpochMilli()}", em, em, ponto.value, agora)
                     .put("rede_na_leitura", rota)
@@ -283,6 +344,9 @@ class MedicoesService : PassiveListenerService() {
                 if (Estado.fcForaDoLimite(this, ponto.value)) urgente = true
             } else {
                 descartados += 1
+                itens += item("frequencia_cardiaca", "relogio-fc-invalida-${em.toEpochMilli()}", em, em, 0.0, agora)
+                    .put("invalida", true)
+                    .put("qualidade", qualidade)
             }
         }
         if (recebidos > 0 || descartados > 0) DiagnosticoFc.somarLeituras(this, recebidos, descartados)
@@ -304,8 +368,10 @@ class MedicoesService : PassiveListenerService() {
         totalDoDia(DataType.FLOORS_DAILY, "andares")
         totalDoDia(DataType.ELEVATION_GAIN_DAILY, "elevacao")
         // O sensor manda cada batida (cerca de 1 por segundo). A fila e o banco guardam uma por minuto.
-        val paraFila = resumirFrequencia(this, itens)
+        val paraFila = resumirFrequencia(this, itens).filterNot { it.optBoolean("invalida") }
         FilaRelogio(this).adicionar(paraFila)
+        val prioridade = paraFila.filter { it.optBoolean("prioritario") }
+        if (prioridade.isNotEmpty()) FilaRelogio(this, FilaRelogio.FILA_PRIORIDADE).adicionar(prioridade)
         FilaRelogio(this).enxugar()
         // Sem Wi-Fi do relógio: frequência e demais medições seguem pelo app do celular, como a queda.
         if (rota != "wifi" && paraFila.isNotEmpty()) {
@@ -314,6 +380,14 @@ class MedicoesService : PassiveListenerService() {
         }
         // A cada lote de medições (alguns minutos): faixa de bateria e economia, sem esperar os 15 min.
         if (runCatching { EnergiaRelogio.verificar(this) }.getOrDefault(false) && !urgente) EnvioWorker.agora(this, urgente = true)
+        // Sem limites válidos: não classifica como normal. Encaminha com intervalo controlado.
+        if (!LimitesRelogio.conhecidos(this) && paraFila.isNotEmpty()) {
+            val espera = LimitesRelogio.esperaSemLimites(this)
+            if (espera <= 0L) {
+                LimitesRelogio.marcarEnvioSemLimites(this)
+                EnvioWorker.agora(this)
+            }
+        }
         // Fora do limite: manda já para o servidor avisar os contatos (não espera os 15 min).
         // Dentro do intervalo mínimo: agenda para quando a janela abrir (não espera o ciclo de 15 min).
         if (urgente) {
@@ -399,6 +473,10 @@ class EnvioWorker(contexto: Context, parametros: WorkerParameters) : CoroutineWo
         runCatching { EnergiaRelogio.verificar(c) }
         // Urgente (FC fora do limite) não espera o GPS (até 50 s): a posição vai no próximo envio normal.
         val urgente = inputData.getBoolean(URGENTE, false)
+        if (!urgente && LimitesRelogio.bloqueado(c)) {
+            EnvioWorker.aposLimite(c, LimitesRelogio.restanteBloqueioS(c))
+            return Result.success()
+        }
         // Dentro do intervalo mínimo: o trabalho já começou (prioritário) e espera aqui só o que falta,
         // em vez de pedir ao Android um atraso (que ele cumpre com folga de segundos ou minutos).
         val esperaMs = inputData.getLong(ESPERA_MS, 0L)
@@ -406,10 +484,26 @@ class EnvioWorker(contexto: Context, parametros: WorkerParameters) : CoroutineWo
             kotlinx.coroutines.delay(esperaMs.coerceAtMost(INTERVALO_MAXIMO_MS))
             Estado.marcarEnvioUrgente(c)
         }
-        val posicoes = JSONArray().apply { if (!urgente) lerPosicao(c)?.let { put(it) } }
+        val posicoes = ApiRelogio.posicoesNovas(
+            c,
+            JSONArray().apply {
+                if (!urgente) lerPosicao(c)?.let { put(it) }
+            },
+        )
+        ApiRelogio.reservarPosicoes(c, posicoes)
         val desde = Estado.semConexaoDesde(c)
         if (urgente) Diario.registrar(c, "envio_urgente_inicio", detalhe = "tentativa ${runAttemptCount + 1}")
         return try {
+            if (urgente) {
+                val filaP = FilaRelogio(c, FilaRelogio.FILA_PRIORIDADE)
+                val enviadoP = runCatching {
+                    ApiRelogio.enviarPrioridade(conta, filaP, bateriaParaEnvio(c), redeParaEnvio(c, desde))
+                }.getOrDefault(false)
+                if (enviadoP) {
+                    // O servidor atual ainda recebe o mesmo lote em /medicoes/; a fila principal confirma e deduplica.
+                    Diario.registrar(c, "envio_prioridade_ok")
+                }
+            }
             val localizacao = ApiRelogio.enviar(
                 conta, FilaRelogio(c), bateriaParaEnvio(c, comPulso = !urgente), posicoes, Permissoes.localizacaoCompleta(c),
                 redeParaEnvio(c, desde), ConfigLocal.confirmacao(c),
@@ -417,6 +511,7 @@ class EnvioWorker(contexto: Context, parametros: WorkerParameters) : CoroutineWo
                 Estado.guardarLimites(c, it)
                 respostaLocalizacao(c, it)
             }
+            ApiRelogio.liberarPosicoes(posicoes)
             Estado.envioOk(c, localizacao)
             Estado.limparSemConexao(c, desde)
             Estado.limparUrgentePendente(c)
@@ -426,14 +521,21 @@ class EnvioWorker(contexto: Context, parametros: WorkerParameters) : CoroutineWo
             Result.success()
         } catch (e: ErroApi) {
             if (e.desconectado) {
+                ApiRelogio.liberarPosicoes(posicoes)
                 Contas.apagar(c)
                 return Result.success()
             }
             Estado.envioFalhou(c, e.message ?: "Falha ao enviar.")
             Diario.registrar(c, "envio_falhou", detalhe = e.message ?: "")
-            // 429 já contou. Tentar na hora só repete a recusa; o envio periódico manda de novo.
-            if (e.limite) Result.success() else Result.retry()
+            ApiRelogio.liberarPosicoes(posicoes)
+            if (e.limite) {
+                LimitesRelogio.registrar429(c, e.retryAfterS)
+                EnvioWorker.aposLimite(c, e.retryAfterS)
+                return Result.success()
+            }
+            Result.retry()
         } catch (e: Exception) {
+            ApiRelogio.liberarPosicoes(posicoes)
             // Não chegou ao servidor: só marca "sem conexão" se o Android também não vê internet.
             if (Rede.rota(c) == "sem_conexao") Estado.marcarSemConexao(c)
             Estado.envioFalhou(c, "Sem internet no relógio.")
@@ -448,6 +550,7 @@ class EnvioWorker(contexto: Context, parametros: WorkerParameters) : CoroutineWo
         private const val PERIODICO = "lwk-saude-relogio-envio"
         private const val AGORA = "lwk-saude-relogio-envio-agora"
         private const val URGENTE_ADIADO = "lwk-saude-relogio-envio-urgente-adiado"
+        private const val APOS_LIMITE = "lwk-saude-relogio-envio-apos-429"
         const val URGENTE = "urgente"
         const val ESPERA_MS = "espera_ms"
         // Nunca espera mais que o intervalo configurado, mesmo com relógio do aparelho alterado.
@@ -473,6 +576,16 @@ class EnvioWorker(contexto: Context, parametros: WorkerParameters) : CoroutineWo
             val pedido = OneTimeWorkRequestBuilder<EnvioWorker>().setConstraints(rede).tentativaRapida()
                 .setInputData(workDataOf(URGENTE to true, ESPERA_MS to esperaMs))
             WorkManager.getInstance(c).enqueueUniqueWork(URGENTE_ADIADO, ExistingWorkPolicy.KEEP, pedidoUrgente(pedido))
+        }
+
+        /** Depois de 429: espera o Retry-After (mínimo 60 s) e reenvia a fila, sem ciclo de 10 s. */
+        fun aposLimite(c: Context, retryAfterS: Int) {
+            val esperaS = retryAfterS.coerceAtLeast(60).coerceAtMost(3600).toLong()
+            val pedido = OneTimeWorkRequestBuilder<EnvioWorker>()
+                .setConstraints(rede)
+                .setInitialDelay(esperaS, TimeUnit.SECONDS)
+                .build()
+            WorkManager.getInstance(c).enqueueUniqueWork(APOS_LIMITE, ExistingWorkPolicy.REPLACE, pedido)
         }
 
         fun agora(c: Context, urgente: Boolean = false) {

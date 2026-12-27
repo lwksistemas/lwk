@@ -183,9 +183,9 @@ class RelogioActivity : Activity() {
         thread {
             val resultado = runCatching { ApiRelogio.consultar(pedido.first, pedido.second) }
             runOnUiThread {
-                val conta = resultado.getOrNull()
+                val pareamento = resultado.getOrNull()
                 when {
-                    conta != null -> pareado(conta)
+                    pareamento != null -> pareado(pareamento)
                     resultado.isFailure && (resultado.exceptionOrNull() as? ErroApi)?.message == "Código vencido." -> {
                         Estado.encerrarPedido(this)
                         consultando = false
@@ -196,10 +196,11 @@ class RelogioActivity : Activity() {
         }
     }
 
-    private fun pareado(conta: ContaRelogio) {
+    private fun pareado(pareamento: ApiRelogio.Pareamento) {
         consultando = false
         principal.removeCallbacks(consulta)
-        Contas.salvar(this, conta)
+        Contas.salvar(this, pareamento.conta)
+        LimitesRelogio.aplicar(this, pareamento.limites)
         Estado.encerrarPedido(this)
         EnvioWorker.agendar(this)
         atualizar()

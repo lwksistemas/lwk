@@ -15,6 +15,7 @@ from .views import (
     BuscarEnderecoView,
     CelularEventoView,
     CelularMedicoesView,
+    CelularPrioridadeView,
     CelularParearView,
     CelularPressaoView,
     CelularStatusView,
@@ -129,6 +130,7 @@ urlpatterns = [
     path("celular/parear/", CelularParearView.as_view(), name="saude-celular-parear"),
     path("celular/status/", CelularStatusView.as_view(), name="saude-celular-status"),
     path("celular/medicoes/", CelularMedicoesView.as_view(), name="saude-celular-medicoes"),
+    path("celular/prioridade/", CelularPrioridadeView.as_view(), name="saude-celular-prioridade"),
     path("celular/pressao/", CelularPressaoView.as_view(), name="saude-celular-pressao"),
     path("celular/evento/", CelularEventoView.as_view(), name="saude-celular-evento"),
     # Relógio com envio direto: pede pareamento por código (mesmo prefixo público do celular).

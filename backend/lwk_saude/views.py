@@ -1222,7 +1222,7 @@ class BannerPublicoView(_CelularView):
 
 
 class ConfiguracaoMensagemView(_DonoView):
-    """Liga ou desliga botões e banner. Alertas reais só saem com botão depois da homologação."""
+    """Liga ou desliga botões e banner dos alertas e do teste."""
 
     def get(self, request):
         from .interativa_service import ler_config, url_banner

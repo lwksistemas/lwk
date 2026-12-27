@@ -792,12 +792,12 @@ class PeriodoExcluidoRelatorio(LojaIsolationMixin, models.Model):
 
 
 class ConfiguracaoMensagem(LojaIsolationMixin, models.Model):
-    """Como o WhatsApp da conta envia alertas. Padrão do piloto: botão só no teste."""
+    """Como o WhatsApp da conta envia alertas. O botão vale para os alertas e para o teste."""
 
     mensagens_interativas = models.BooleanField(default=True)
     banner = models.BooleanField(default=True)
-    # True = alertas reais continuam com o link visível até a homologação dos botões.
-    somente_teste = models.BooleanField(default=True)
+    # True = só a mensagem de teste usa botão; os alertas reais seguem com o link visível.
+    somente_teste = models.BooleanField(default=False)
     atualizado_em = models.DateTimeField(auto_now=True)
 
     objects = LojaIsolationManager()

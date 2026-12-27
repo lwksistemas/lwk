@@ -52,7 +52,7 @@ class PrepararBotoesTests(SimpleTestCase):
 class EnvioInterativoTests(SimpleTestCase):
     def setUp(self):
         self.config = SimpleNamespace(loja_id=19, whatsapp_ativo=True)
-        self.cfg = SimpleNamespace(mensagens_interativas=True, banner=True, somente_teste=True)
+        self.cfg = SimpleNamespace(mensagens_interativas=True, banner=True, somente_teste=False)
 
     def test_teste_manda_botao_e_nao_manda_o_link_no_texto(self):
         with patch("lwk_saude.interativa_service.ler_config", return_value=self.cfg), \
@@ -67,8 +67,21 @@ class EnvioInterativoTests(SimpleTestCase):
         self.assertNotIn("google.com/maps", corpo)
         self.assertEqual(botoes.call_args.args[3][0]["displayText"], "Ver localização")
 
-    def test_alerta_real_continua_com_link_enquanto_somente_teste(self):
+    def test_alerta_real_usa_botoes_de_confirmar_e_localizacao(self):
         with patch("lwk_saude.interativa_service.ler_config", return_value=self.cfg), \
+                patch("whatsapp.services._get_provider", return_value="evolution"), \
+                patch("lwk_saude.interativa_service._enviar_botoes", return_value=(True, "")) as botoes, \
+                patch("lwk_saude.interativa_service._texto") as texto:
+            ok, _ = enviar_whatsapp_saude(self.config, "5516999990000", TEXTO_ALERTA, teste=False)
+        self.assertTrue(ok)
+        texto.assert_not_called()
+        corpo = botoes.call_args.args[2]
+        self.assertNotIn("https://", corpo)
+        self.assertEqual([b["displayText"] for b in botoes.call_args.args[3]], ["Confirmar recebimento", "Ver localização"])
+
+    def test_somente_teste_mantem_o_link_no_alerta_real(self):
+        cfg = SimpleNamespace(mensagens_interativas=True, banner=True, somente_teste=True)
+        with patch("lwk_saude.interativa_service.ler_config", return_value=cfg), \
                 patch("whatsapp.services._get_provider", return_value="evolution"), \
                 patch("lwk_saude.interativa_service._enviar_botoes") as botoes, \
                 patch("lwk_saude.interativa_service._texto", return_value=(True, "")) as texto:

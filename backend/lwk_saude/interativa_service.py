@@ -2,7 +2,7 @@
 
 O texto gravado e o e-mail continuam com o link. Só o envio pelo WhatsApp troca o link por botão.
 Se o envio interativo falhar de forma definitiva, sai o texto tradicional. Tempo esgotado não reenvia.
-Alertas reais ficam no formato antigo enquanto somente_teste estiver ligado.
+O botão vale para os alertas e para o teste. somente_teste restringe o botão só ao teste, se a conta pedir.
 """
 from __future__ import annotations
 
@@ -16,7 +16,7 @@ logger = logging.getLogger(__name__)
 BANNER_ARQUIVO = Path(__file__).resolve().parent / "banner_saude.png"
 TITULO = "LWK Saúde"
 RODAPE = "Acompanhamento e cuidado"
-PADRAO = {"mensagens_interativas": True, "banner": True, "somente_teste": True}
+PADRAO = {"mensagens_interativas": True, "banner": True, "somente_teste": False}
 URL_RE = re.compile(r"https?://[^\s]+")
 ROTULO_LINHA = re.compile(
     r"^(✅\s*)?\*?(Visualizar no mapa|Confirmar recebimento do alerta|Confirmar recebimento|Abrir o PDF):?\*?$",

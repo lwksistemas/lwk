@@ -71,7 +71,7 @@ export default function MensagensSaudePage() {
       <div className="grid gap-4 lg:grid-cols-2">
         <Cartao>
           <h2 className="font-semibold text-gray-900">Envio</h2>
-          <p className="mt-1 text-sm text-gray-500">Os alertas reais continuam com o link visível até a conferência das capturas do WhatsApp.</p>
+          <p className="mt-1 text-sm text-gray-500">Os alertas e o teste saem com botão no lugar do link.</p>
           <label className="mt-4 flex items-start gap-3 text-sm">
             <input type="checkbox" className="mt-1" checked={!!cfg?.mensagens_interativas} disabled={!cfg || salvando} onChange={(e) => salvar({ mensagens_interativas: e.target.checked })} />
             <span><b>Mensagens com botão</b><br />O link de mapa, confirmação ou relatório vira botão. Se o botão falhar, sai o texto com o link.</span>
@@ -82,7 +82,7 @@ export default function MensagensSaudePage() {
           </label>
           <label className="mt-3 flex items-start gap-3 text-sm">
             <input type="checkbox" className="mt-1" checked={!!cfg?.somente_teste} disabled={!cfg || salvando} onChange={(e) => salvar({ somente_teste: e.target.checked })} />
-            <span><b>Botão só nas mensagens de teste</b><br />Mantenha ligado até aprovar as capturas reais. Os alertas de verdade seguem com o link.</span>
+            <span><b>Botão só nas mensagens de teste</b><br />Desligado: todos os alertas usam botão. Ligado: só o teste usa botão e os alertas seguem com o link.</span>
           </label>
         </Cartao>
         <Cartao>

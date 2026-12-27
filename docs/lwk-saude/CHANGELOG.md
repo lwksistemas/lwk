@@ -33,6 +33,7 @@ Nenhuma versão do LWK Saúde está homologada nem publicada comercialmente nest
 - Valor zero continua fora da frequência cardíaca.
 - Testes: 166 testes de `lwk_saude` aprovados.
 - Publicação autorizada: prioridade, deduplicação de localização, sincronização dos limites e diagnóstico ampliado. A correção já publicada do alerta cardíaco (`9b293abd1`) permanece.
+- Encaminhamento pelo celular, sem o diagnóstico do relógio, deixa de apagar o último diagnóstico gravado.
 
 ### 0.4.12 — versionCode 27 — instalada antes da 0.4.13
 

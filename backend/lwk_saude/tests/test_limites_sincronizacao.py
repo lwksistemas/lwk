@@ -6,7 +6,7 @@ from django.test import SimpleTestCase
 from django.utils import timezone
 
 from lwk_saude.dispositivo_service import limites_da_pessoa
-from lwk_saude.frequencia_service import _sincronizacao_limites
+from lwk_saude.frequencia_service import _sincronizacao_limites, registrar_diagnostico_fc
 from lwk_saude.throttles import DispositivoThrottle, EventoThrottle, PrioridadeThrottle
 
 
@@ -56,3 +56,12 @@ class LimitesSincronizacaoTests(SimpleTestCase):
         self.assertEqual(PrioridadeThrottle.rate, "120/hour")
         self.assertNotEqual(PrioridadeThrottle.scope, DispositivoThrottle.scope)
         self.assertNotEqual(PrioridadeThrottle.scope, EventoThrottle.scope)
+
+    def test_encaminhamento_sem_diagnostico_nao_apaga_o_registro(self):
+        gravado = {"ultima_fc_bpm": 86, "hr_recebidos": 11392, "qualidade_oficial": "ACCURACY_HIGH"}
+        relogio = SimpleNamespace(tipo="relogio", diagnostico_fc=dict(gravado), save=lambda **kwargs: None)
+        registrar_diagnostico_fc(relogio, {})
+        registrar_diagnostico_fc(relogio, None)
+        self.assertEqual(relogio.diagnostico_fc, gravado)
+        registrar_diagnostico_fc(relogio, {"ultima_fc_bpm": 87, "hr_recebidos": 11400, "qualidade_oficial": "ACCURACY_HIGH"})
+        self.assertEqual(relogio.diagnostico_fc["ultima_fc_bpm"], 87)

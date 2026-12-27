@@ -1227,6 +1227,22 @@ def desfazer_periodo_excluido(item, usuario=""):
 def registrar_diagnostico_fc(dispositivo, dados):
     if dispositivo is None or dispositivo.tipo != "relogio" or not isinstance(dados, dict):
         return
+    # Sem os campos do relógio o lote veio pela ponte do celular: preserva o diagnóstico já gravado.
+    if not any(
+        dados.get(campo) not in (None, "", {}, [])
+        for campo in (
+            "ultima_fc_em",
+            "ultima_fc_bpm",
+            "hr_recebidos",
+            "fila_pendente",
+            "qualidade_oficial",
+            "version_code",
+            "confirmacao_limites",
+            "limites_versao",
+            "limites_conhecidos",
+        )
+    ):
+        return
     limpo = {
         "fila_pendente": dados.get("fila_pendente"),
         "ultima_fc_em": dados.get("ultima_fc_em"),

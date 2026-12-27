@@ -703,7 +703,9 @@ class CelularMedicoesView(_CelularAutenticadoView):
             confirmacao = dados.get("confirmacao_limites") if isinstance(dados.get("confirmacao_limites"), dict) else None
             if confirmacao:
                 diag["confirmacao_limites"] = confirmacao
-            registrar_diagnostico_fc(dispositivo, diag)
+            # Encaminhamento pelo celular manda o lote sem diagnóstico: não apaga o último registro do relógio.
+            if diag:
+                registrar_diagnostico_fc(dispositivo, diag)
             resultado["posicoes"] = receber_posicoes(dispositivo, dados.get("localizacoes"))
             from .area_service import config_relogio, pedir_se_incerta, precisa_posicao
             from .localizacao_service import ultima

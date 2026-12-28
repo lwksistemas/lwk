@@ -361,8 +361,10 @@ def html_relatorio_fc(loja, pessoa, periodo, tipo="completo", incluir_exames=Fal
                 fim_dia = min(periodo["ate"], timezone.make_aware(datetime.combine(dia, time.max), timezone.get_current_timezone()))
                 serie_dia = serie_agrupada(pontos, 15 if len(pontos) > 80 else 5, max(periodo["desde"], inicio_dia), fim_dia)
                 vals = [p.valor for p in pontos]
-                minimo = min(p.minuto_min for p in pontos)
-                maximo = max(p.minuto_max for p in pontos)
+                mins = [p.minuto_min for p in pontos if p.minuto_min is not None]
+                maxs = [p.minuto_max for p in pontos if p.minuto_max is not None]
+                minimo = min(mins) if mins else min(p.valor for p in pontos)
+                maximo = max(maxs) if maxs else max(p.valor for p in pontos)
                 blocos.append(f'<h2>{dia.strftime("%d/%m/%Y")} <span>mín {_n(minimo, 0)} · méd {_n(sum(vals)/len(vals), 0)} · máx {_n(maximo, 0)} · {len(pontos)} minutos</span></h2>')
                 blocos.append(_svg_evolucao(serie_dia, pessoa.fc_minima, pessoa.fc_maxima, altura=160, desde=max(periodo["desde"], inicio_dia), ate=fim_dia))
         if sintomas or atividades:

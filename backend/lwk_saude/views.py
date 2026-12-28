@@ -219,6 +219,7 @@ class PessoaMedicoesView(GetObjectMixin, _DonoView):
                 "valor2_numero": m.valor2,
                 "editado": m.id in editados,
                 "fora_do_limite": fora_do_limite(pessoa, m.tipo, m.valor, m.valor2),
+                "recuperada": m.origem == "recuperacao_historica" or str(m.chave).startswith("recuperacao-fc-alerta-"),
             }
 
         return paginate_queryset(qs, request, to_representation=item)

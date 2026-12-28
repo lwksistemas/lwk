@@ -359,6 +359,38 @@ class IntegridadeGravacaoTests(unittest.TestCase):
         self.assertIsNotNone(self._fc_minuto(m))
         self.assertEqual(self._fc_minuto(m).valor, 127)
 
+    def test_solta_so_sai_se_a_consolidacao_representa_o_valor(self):
+        m = self.minuto
+        Medicao.objects.create(
+            pessoa=self.pessoa, dispositivo=self.relogio, loja_id=1,
+            tipo="frequencia_cardiaca", chave=self._chave_minuto(m),
+            inicio=m.replace(second=50), fim=m.replace(second=50), momento=m.replace(second=50),
+            valor=80, valor_min=78, valor_max=82, fonte="relogio",
+        )
+        Medicao.objects.create(
+            pessoa=self.pessoa, dispositivo=self.relogio, loja_id=1,
+            tipo="frequencia_cardiaca", chave=f"relogio-fc-{int(m.replace(second=10).timestamp())}",
+            inicio=m.replace(second=10), fim=m.replace(second=10), momento=m.replace(second=10),
+            valor=80, fonte="relogio",
+        )
+        Medicao.objects.create(
+            pessoa=self.pessoa, dispositivo=self.relogio, loja_id=1,
+            tipo="frequencia_cardiaca", chave=f"relogio-fc-{int(m.replace(second=51).timestamp())}",
+            inicio=m.replace(second=51), fim=m.replace(second=51), momento=m.replace(second=51),
+            valor=127, fonte="relogio",
+        )
+        _apagar_fc_solta(self.pessoa, [{
+            "chave": self._chave_minuto(m),
+            "inicio": m.replace(second=50),
+        }])
+        restantes = set(
+            Medicao.objects.filter(pessoa=self.pessoa, tipo="frequencia_cardiaca")
+            .exclude(chave__startswith="relogio-fc-m-")
+            .values_list("valor", flat=True)
+        )
+        self.assertEqual(restantes, {127})
+        self.assertEqual(self._fc_minuto(m).valor, 80)
+
     def test_alerta_consegue_identificar_a_medicao_usada(self):
         from lwk_saude.alerta_service import verificar_pessoa
 

@@ -423,37 +423,52 @@ def _apagar_fc_solta(pessoa, limpas: list) -> None:
         chaves_minuto.append(chave)
     if not minutos or pessoa is None:
         return
-    gravadas = set(
-        Medicao.objects.filter(
+    consolidadas = {
+        m.chave: m
+        for m in Medicao.objects.filter(
             pessoa=pessoa,
             tipo="frequencia_cardiaca",
             chave__in=chaves_minuto,
-        ).values_list("chave", flat=True)
-    )
-    minutos_ok = [
-        minuto
-        for minuto, chave in zip(minutos, chaves_minuto)
-        if chave in gravadas
-    ]
-    if not minutos_ok:
+        )
+    }
+    if not consolidadas:
         return
+    from .alerta_service import fc_confirmada
     from .models import Ocorrencia
 
-    presas = Ocorrencia.objects.filter(encerrada_por_id__isnull=False).values("encerrada_por_id")
-    filtro_minutos = Q()
-    for minuto in minutos_ok:
-        filtro_minutos |= Q(inicio__gte=minuto, inicio__lt=minuto + timedelta(minutes=1))
-    (
-        Medicao.objects.filter(
+    presas = set(
+        Ocorrencia.objects.filter(encerrada_por_id__isnull=False).values_list("encerrada_por_id", flat=True)
+    )
+    apagar = []
+    for minuto, chave in zip(minutos, chaves_minuto):
+        consolidada = consolidadas.get(chave)
+        if consolidada is None:
+            continue
+        soltas = Medicao.objects.filter(
             pessoa=pessoa,
             tipo="frequencia_cardiaca",
+            inicio__gte=minuto,
+            inicio__lt=minuto + timedelta(minutes=1),
             chave__startswith="relogio-fc-",
-        )
-        .filter(filtro_minutos)
-        .exclude(chave__startswith="relogio-fc-m-")
-        .exclude(id__in=presas)
-        .delete()
-    )
+        ).exclude(chave__startswith="relogio-fc-m-")
+        for solta in soltas:
+            if solta.id in presas:
+                continue
+            if _solta_representada(solta, consolidada, fc_confirmada):
+                apagar.append(solta.id)
+    if apagar:
+        Medicao.objects.filter(id__in=apagar).delete()
+
+
+def _solta_representada(solta, consolidada, fc_confirmada) -> bool:
+    """A leitura solta só sai se a linha consolidada já contém o valor válido dela."""
+    if not fc_confirmada(solta.valor, solta.detalhe):
+        return True
+    vmin = consolidada.valor_min if consolidada.valor_min is not None else consolidada.valor
+    vmax = consolidada.valor_max if consolidada.valor_max is not None else consolidada.valor
+    if vmin is None or vmax is None:
+        return False
+    return vmin <= solta.valor <= vmax
 
 
 def compactar_frequencia_relogio() -> int:

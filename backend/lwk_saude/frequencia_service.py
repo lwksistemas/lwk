@@ -296,11 +296,27 @@ def _minuto(momento):
 
 
 def _extremos(medicoes):
+    from .recuperacao_service import e_medicao_recuperada
+
     mins, maxs = [], []
+    recuperadas = []
+    outras = []
     for m in medicoes:
+        if e_medicao_recuperada(m):
+            recuperadas.append(m)
+        else:
+            outras.append(m)
+    for m in outras:
         mins.append(m.valor_min if getattr(m, "valor_min", None) is not None else m.valor)
         maxs.append(m.valor_max if getattr(m, "valor_max", None) is not None else m.valor)
-    return (min(mins) if mins else None, max(maxs) if maxs else None)
+    if outras:
+        # Leitura recuperada conhecida entra no extremo só quando o minuto já tem outras amostras.
+        for m in recuperadas:
+            if m.valor is not None:
+                mins.append(m.valor)
+                maxs.append(m.valor)
+        return (min(mins) if mins else None, max(maxs) if maxs else None)
+    return (None, None)
 
 
 def _ponto_canonico(escolhida, minuto_min, minuto_max):
@@ -317,6 +333,9 @@ def _ponto_canonico(escolhida, minuto_min, minuto_max):
         aparelho=escolhida.aparelho,
         detalhe=escolhida.detalhe,
         recebido_em=escolhida.recebido_em,
+        chave=getattr(escolhida, "chave", ""),
+        observacao=getattr(escolhida, "observacao", ""),
+        importacao=getattr(escolhida, "importacao", False),
     )
 
 
@@ -329,7 +348,10 @@ def serie_canonica(medicoes) -> list:
     for minuto in sorted(grupos):
         grupo = grupos[minuto]
         if grupo["relogio"]:
-            escolhida = grupo["relogio"][-1]
+            from .recuperacao_service import e_medicao_recuperada
+
+            consolidadas = [m for m in grupo["relogio"] if not e_medicao_recuperada(m)]
+            escolhida = (consolidadas or grupo["relogio"])[-1]
             minuto_min, minuto_max = _extremos(grupo["relogio"])
         else:
             vals = [m.valor for m in grupo["samsung"]]
@@ -677,14 +699,25 @@ def visao_geral(pessoa: PessoaMonitorada, periodo: dict, agrupamento=5, uso_medi
 
 
 def historico_item(pessoa, m, sonos, exercicios) -> dict:
+    from .recuperacao_service import e_medicao_recuperada
+
+    recuperada = e_medicao_recuperada(m)
     lado = _lado_minuto(pessoa, m)
     vmin, vmax = _extremos_minuto(m)
+    if recuperada:
+        vmin = getattr(m, "valor_min", None) if getattr(m, "valor_min", None) is not None else getattr(m, "minuto_min", None)
+        vmax = getattr(m, "valor_max", None) if getattr(m, "valor_max", None) is not None else getattr(m, "minuto_max", None)
     if lado is None:
         situacao = "Dentro dos limites"
     elif _lado(pessoa, m.valor) is None:
         situacao = "Pico fora do limite no minuto" if lado == "alta" else "Mínima fora do limite no minuto"
     else:
         situacao = "Acima do limite" if lado == "alta" else "Abaixo do limite"
+    if recuperada:
+        situacao = f"{situacao}; medição histórica recuperada"
+    origem = m.origem or m.fonte
+    if recuperada:
+        origem = "Medição histórica recuperada"
     return {
         "id": m.id,
         "em": m.momento.isoformat(),
@@ -694,13 +727,14 @@ def historico_item(pessoa, m, sonos, exercicios) -> dict:
         "situacao": situacao,
         "fora_do_limite": lado is not None,
         "lado": lado,
-        "origem": m.origem or m.fonte,
+        "origem": origem,
         "fonte": m.fonte,
         "dispositivo": m.aparelho or "não informado",
         "qualidade": _qualidade(m),
         "atividade": _atividade_em(m.momento, sonos, exercicios),
         "recebido_em": m.recebido_em.isoformat() if m.recebido_em else None,
         "atraso_min": _atraso_min(m),
+        "recuperada": recuperada,
     }
 
 

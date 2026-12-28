@@ -26,8 +26,10 @@ def main():
     call_command("migrate", "auth", verbosity=0, interactive=False)
     call_command("migrate", "lwk_saude", verbosity=0, interactive=False)
     from lwk_saude.tests.test_integridade_fc import executar_gravacao
+    from lwk_saude.tests.test_recuperacao_fc import executar_recuperacao
 
     executar_gravacao()
+    executar_recuperacao()
     destino.unlink(missing_ok=True)
 
 

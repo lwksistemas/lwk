@@ -473,10 +473,16 @@ class EstadoRelogioTests(SimpleTestCase):
     _ultima = None
 
     def test_ativo_com_medicao_recente(self):
-        self._ultima = self.agora - timedelta(minutes=20)
+        self._ultima = self.agora - timedelta(minutes=10)
         e = self._estado()
         self.assertEqual(e["estado"], "ativo")
         self.assertTrue(e["monitoramento_disponivel"])
+
+    def test_fc_de_vinte_minutos_nao_e_monitoramento_ativo(self):
+        self._ultima = self.agora - timedelta(minutes=20)
+        e = self._estado()
+        self.assertEqual(e["estado"], "sem_medicoes")
+        self.assertFalse(e["monitoramento_disponivel"])
 
     def test_sem_medicoes_quando_comunica_mas_nao_mede(self):
         self._ultima = self.agora - timedelta(hours=3)
@@ -683,13 +689,29 @@ class AtrasoMensagemTests(SimpleTestCase):
 
     def test_periodo_fora_do_intervalo_nao_conta(self):
         antigo = (self.agora - timedelta(hours=3), self.agora - timedelta(hours=2))
-        self.assertEqual(self._motivo(interrupcao=antigo), "")
+        self.assertEqual(self._motivo(interrupcao=antigo), "causa indeterminada")
 
     def test_motivo_lote_do_sistema(self):
         self.assertIn("entregou a medição", self._motivo(lido=self.agora - timedelta(seconds=30)))
 
     def test_sem_prova_vazio(self):
-        self.assertEqual(self._motivo(rede_no_evento="wifi"), "")
+        self.assertEqual(self._motivo(rede_no_evento="wifi"), "causa indeterminada")
+
+    def test_espera_na_fila_local(self):
+        from lwk_saude import estado_relogio as er
+
+        qs = MagicMock()
+        qs.filter.return_value.order_by.return_value.first.return_value = SimpleNamespace(id=9)
+        with patch.object(er.Dispositivo, "objects", qs):
+            motivo = er.motivo_atraso(
+                self.pessoa,
+                self.agora - timedelta(minutes=6),
+                self.agora,
+                "wifi",
+                self.agora - timedelta(minutes=5),
+                self.agora - timedelta(minutes=1),
+            )
+        self.assertIn("fila local", motivo)
 
 
 class LocalizacaoDepoisTests(SimpleTestCase):

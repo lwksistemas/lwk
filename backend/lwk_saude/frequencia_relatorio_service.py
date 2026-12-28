@@ -194,7 +194,8 @@ def _svg_evolucao(serie, minima, maxima, largura=720, altura=210, desde=None, at
         + "</svg>"
         + '<div class="nota">Verde: dentro dos limites. Vermelho: acima. Azul: abaixo. Cinza: mínima e máxima do intervalo. '
         "Extremo alterado fica destacado mesmo quando a média permanece dentro dos limites. "
-        "O eixo horizontal respeita a duração real. Linhas tracejadas: limites configurados. Períodos sem medição não são ligados.</div>"
+        "O eixo horizontal respeita a duração real. O ponto é desenhado no centro do intervalo agrupado; o horário original da captura está no histórico. "
+        "Linhas tracejadas: limites configurados. Períodos sem medição não são ligados.</div>"
     )
 
 

@@ -528,11 +528,20 @@ def serie_agrupada(medicoes, minutos: int, desde, ate) -> list[dict]:
         vals = [p.valor for p in pontos]
         mins = [_extremos_minuto(p)[0] for p in pontos]
         maxs = [_extremos_minuto(p)[1] for p in pontos]
+        from .recuperacao_service import e_medicao_recuperada
+
+        capturas = [p.momento.isoformat() for p in pontos if getattr(p, "momento", None)]
+        recuperada = any(e_medicao_recuperada(p) for p in pontos)
         saida.append({
             "em": em.isoformat(),
             "valor": round(sum(vals) / len(vals), 1),
             "min": round(min(mins), 1),
             "max": round(max(maxs), 1),
+            "captura_em": capturas[0] if len(capturas) == 1 else None,
+            "capturas": capturas,
+            "recuperada": recuperada,
+            "consolidado": not (recuperada and len(pontos) == 1),
+            "agrupamento_min": minutos,
         })
     return saida
 
@@ -690,7 +699,7 @@ def visao_geral(pessoa: PessoaMonitorada, periodo: dict, agrupamento=5, uso_medi
         "cobertura": cobertura_info,
         "origens": [{"nome": k, "registros": v} for k, v in origens.most_common()],
         "origens_serie": [{"nome": k, "registros": v} for k, v in origens_canonicas.most_common()],
-        "serie_nota": "A série usa um valor representativo por minuto e preserva a mínima e a máxima reais. Se o app do relógio mediu naquele minuto, vale essa amostra; senão, vale a mediana do Samsung Health. O histórico gravado não é alterado.",
+        "serie_nota": "O ponto no gráfico fica no centro do intervalo agrupado. O horário da captura original aparece no detalhe, no histórico e no PDF. A série usa um valor representativo por minuto e preserva a mínima e a máxima reais. Se o app do relógio mediu naquele minuto, vale essa amostra; senão, vale a mediana do Samsung Health. A leitura histórica recuperada permanece distinta do minuto consolidado. O histórico gravado não é alterado.",
         "qualidade": QUALIDADE_AUSENTE if not any((m.detalhe or "").strip() for m in medicoes) else "Há medições com detalhe informado pelo dispositivo.",
         "aviso": AVISO_MEDICO,
         "aviso_portador": AVISO_PORTADOR,
@@ -948,7 +957,20 @@ def _relogio_diagnostico(pessoa) -> dict:
             "no_pulso": pulso.get("valor"),
             "em": _iso(pulso.get("em")),
             "desde": _iso(pulso.get("desde")),
+            "efetivo_em": _iso(pulso.get("efetivo_em")),
+            "recebido_em": _iso(pulso.get("recebido_em")),
+            "atual": pulso.get("atual"),
         },
+        "ultimo_callback_em": diag.get("ultimo_callback_em"),
+        "registro_ok": diag.get("registro_ok") if "registro_ok" in diag else None,
+        "queda_disponivel": diag.get("queda_disponivel") if "queda_disponivel" in diag else None,
+        "watchdog": diag.get("watchdog") if isinstance(diag.get("watchdog"), dict) else None,
+        "ultima_tentativa_em": (diag.get("watchdog") or {}).get("ultima_tentativa_em") if isinstance(diag.get("watchdog"), dict) else None,
+        "ultima_tentativa_resultado": (diag.get("watchdog") or {}).get("ultima_tentativa_resultado") if isinstance(diag.get("watchdog"), dict) else None,
+        "diagnostico_recebido_em": diag.get("em") or None,
+        "ultima_fc_no_aparelho_bpm": diag.get("ultima_fc_bpm"),
+        "situacao_fc": diag.get("situacao_fc") or None,
+        "fila_por_tipo": diag.get("fila_por_tipo") if isinstance(diag.get("fila_por_tipo"), dict) else None,
         "tempo_no_pulso": None,
         "tempo_no_pulso_nota": "O tempo contínuo de uso no pulso ainda não é gravado. O último relato do sensor de uso aparece acima, quando existir. Tempo sem medição não é tratado como fora do pulso.",
         "nota_comunicacao": "Comunicação do relógio não comprova recebimento de frequência cardíaca. Totais de passos, distância ou calorias podem atualizar a última medição sem nova frequência.",
@@ -1268,12 +1290,70 @@ def desfazer_periodo_excluido(item, usuario=""):
     return item
 
 
+def _ausente_diagnostico(valor):
+    """Ausente ou vazio. Falso e zero continuam valores informados."""
+    return valor is None or valor == "" or valor == {} or valor == []
+
+
+def _instante_diagnostico(valor):
+    if not valor:
+        return None
+    if hasattr(valor, "isoformat") and not isinstance(valor, str):
+        return valor
+    data = parse_datetime(str(valor))
+    if data is None:
+        return None
+    if timezone.is_naive(data):
+        return timezone.make_aware(data, timezone.utc)
+    return data
+
+
+def _watchdog_limpo(bruto):
+    if not isinstance(bruto, dict):
+        return None
+    campos = (
+        "watchdog_ciclo_min", "watchdog_sem_callback_min", "ultimo_callback_em", "ultimo_callback_origem",
+        "ultimo_registro_em", "registro_ok", "ultimo_erro", "ultimo_erro_em", "ultima_tentativa_em",
+        "ultima_tentativa_resultado", "tentativas_consecutivas", "falha_persistente", "queda_disponivel",
+        "queda_interrupcao_inicio", "queda_interrupcao_fim", "no_pulso", "pulso_lido_em", "pulso_efetivo_em",
+        "recuperacao_em_andamento",
+    )
+    limpo = {}
+    for campo in campos:
+        if campo not in bruto:
+            continue
+        valor = bruto.get(campo)
+        if isinstance(valor, str):
+            limpo[campo] = valor[:80]
+        else:
+            limpo[campo] = valor
+    return limpo
+
+
+def _diagnostico_mais_novo(dados, anterior):
+    candidatos_novos = [
+        _instante_diagnostico(dados.get("ultimo_callback_em")),
+        _instante_diagnostico(dados.get("ultima_fc_em")),
+        _instante_diagnostico((dados.get("watchdog") or {}).get("ultimo_callback_em") if isinstance(dados.get("watchdog"), dict) else None),
+    ]
+    candidatos_velhos = [
+        _instante_diagnostico(anterior.get("ultimo_callback_em")),
+        _instante_diagnostico(anterior.get("ultima_fc_em")),
+        _instante_diagnostico((anterior.get("watchdog") or {}).get("ultimo_callback_em") if isinstance(anterior.get("watchdog"), dict) else None),
+    ]
+    novo = max((c for c in candidatos_novos if c is not None), default=None)
+    velho = max((c for c in candidatos_velhos if c is not None), default=None)
+    if novo is None or velho is None:
+        return True
+    return novo >= velho
+
+
 def registrar_diagnostico_fc(dispositivo, dados):
     if dispositivo is None or dispositivo.tipo != "relogio" or not isinstance(dados, dict):
         return
     # Sem os campos do relógio o lote veio pela ponte do celular: preserva o diagnóstico já gravado.
     if not any(
-        dados.get(campo) not in (None, "", {}, [])
+        not _ausente_diagnostico(dados.get(campo))
         for campo in (
             "ultima_fc_em",
             "ultima_fc_bpm",
@@ -1284,10 +1364,15 @@ def registrar_diagnostico_fc(dispositivo, dados):
             "confirmacao_limites",
             "limites_versao",
             "limites_conhecidos",
+            "watchdog",
+            "ultimo_callback_em",
+            "registro_ok",
+            "queda_disponivel",
         )
     ):
         return
     anterior = dispositivo.diagnostico_fc if isinstance(getattr(dispositivo, "diagnostico_fc", None), dict) else {}
+    watchdog = _watchdog_limpo(dados.get("watchdog"))
     limpo = {
         "fila_pendente": dados.get("fila_pendente"),
         "ultima_fc_em": dados.get("ultima_fc_em"),
@@ -1296,40 +1381,58 @@ def registrar_diagnostico_fc(dispositivo, dados):
         "hr_descartados_zero": dados.get("hr_descartados_zero"),
         "permissao_fc": dados.get("permissao_fc"),
         "permissao_fundo": dados.get("permissao_fundo"),
-        "qualidade_oficial": str(dados.get("qualidade_oficial") or "")[:120],
+        "qualidade_oficial": str(dados.get("qualidade_oficial") or "")[:120] if "qualidade_oficial" in dados else None,
         "version_code": dados.get("version_code"),
-        "fabricante": str(dados.get("fabricante") or "")[:60],
-        "sistema": str(dados.get("sistema") or "")[:60],
+        "fabricante": str(dados.get("fabricante") or "")[:60] if "fabricante" in dados else None,
+        "sistema": str(dados.get("sistema") or "")[:60] if "sistema" in dados else None,
         "limites_conhecidos": dados.get("limites_conhecidos"),
-        "limites_versao": str(dados.get("limites_versao") or "")[:32],
+        "limites_versao": str(dados.get("limites_versao") or "")[:32] if "limites_versao" in dados else None,
         "limites_min": dados.get("limites_min"),
         "limites_max": dados.get("limites_max"),
-        "limites_alterado_em": str(dados.get("limites_alterado_em") or "")[:40],
-        "limites_recebido_em": str(dados.get("limites_recebido_em") or "")[:40],
-        "limites_aplicado_em": str(dados.get("limites_aplicado_em") or "")[:40],
-        "ultimo_429_em": str(dados.get("ultimo_429_em") or "")[:40],
+        "limites_alterado_em": str(dados.get("limites_alterado_em") or "")[:40] if "limites_alterado_em" in dados else None,
+        "limites_recebido_em": str(dados.get("limites_recebido_em") or "")[:40] if "limites_recebido_em" in dados else None,
+        "limites_aplicado_em": str(dados.get("limites_aplicado_em") or "")[:40] if "limites_aplicado_em" in dados else None,
+        "ultimo_429_em": str(dados.get("ultimo_429_em") or "")[:40] if "ultimo_429_em" in dados else None,
         "bloqueios_recentes": dados.get("bloqueios_recentes"),
         "retry_after_s": dados.get("retry_after_s"),
         "fila_mais_antiga_em": dados.get("fila_mais_antiga_em"),
-        "situacao_limites": str(dados.get("situacao_limites") or "")[:40],
+        "situacao_limites": str(dados.get("situacao_limites") or "")[:40] if "situacao_limites" in dados else None,
         "confirmacao_limites": _confirmacao_limites(dados.get("confirmacao_limites")),
         "fila_bytes": dados.get("fila_bytes"),
         "fila_descartados": dados.get("fila_descartados"),
         "fila_por_tipo": dados.get("fila_por_tipo") if isinstance(dados.get("fila_por_tipo"), dict) else None,
         "fila_prioridade_pendente": dados.get("fila_prioridade_pendente"),
-        "situacao_fc": str(dados.get("situacao_fc") or "")[:40],
+        "situacao_fc": str(dados.get("situacao_fc") or "")[:40] if "situacao_fc" in dados else None,
+        "watchdog": watchdog,
+        "ultimo_callback_em": dados.get("ultimo_callback_em") if "ultimo_callback_em" in dados else (watchdog or {}).get("ultimo_callback_em"),
+        "registro_ok": dados.get("registro_ok") if "registro_ok" in dados else (watchdog or {}).get("registro_ok"),
+        "queda_disponivel": dados.get("queda_disponivel") if "queda_disponivel" in dados else (watchdog or {}).get("queda_disponivel"),
         "em": timezone.now().isoformat(),
     }
     if not hasattr(dispositivo, "diagnostico_fc"):
         return
-    # Campo ausente no lote novo não apaga a última confirmação já gravada.
+    mais_novo = _diagnostico_mais_novo(dados, anterior)
     for campo, valor in list(limpo.items()):
         if campo == "em":
             continue
-        if valor in (None, "", {}, []) and anterior.get(campo) not in (None, "", {}, []):
+        if not mais_novo and not _ausente_diagnostico(anterior.get(campo)):
+            limpo[campo] = anterior.get(campo)
+            continue
+        if _ausente_diagnostico(valor) and not _ausente_diagnostico(anterior.get(campo)):
             limpo[campo] = anterior.get(campo)
     dispositivo.diagnostico_fc = limpo
     dispositivo.save(update_fields=["diagnostico_fc"])
+    pulso = None
+    efetivo = None
+    identificado = None
+    if watchdog and isinstance(watchdog.get("no_pulso"), bool):
+        pulso = watchdog.get("no_pulso")
+        efetivo = _instante_diagnostico(watchdog.get("pulso_efetivo_em"))
+        identificado = _instante_diagnostico(watchdog.get("pulso_lido_em"))
+    if isinstance(pulso, bool):
+        from .estado_relogio import registrar_no_pulso
+
+        registrar_no_pulso(dispositivo.id, pulso, timezone.now(), efetivo=efetivo, identificado=identificado)
     try:
         from .historico_tecnico_service import observar_pessoa
 

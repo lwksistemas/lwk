@@ -59,8 +59,8 @@ function minutosDesde(iso: string | null | undefined) {
 function estadoComunicacao(contato: string | null | undefined) {
   const min = minutosDesde(contato);
   if (min == null) return { rotulo: "Desconhecido", atualidade: "Sem evidência suficiente" };
-  if (min < 45) return { rotulo: "Comunicação recente", atualidade: "Informação atual" };
-  if (min < 60) return { rotulo: "Comunicação desatualizada", atualidade: "Contato com mais de 45 min" };
+  if (min <= 20) return { rotulo: "Comunicação atual", atualidade: "Informação atual" };
+  if (min < 60) return { rotulo: "Comunicação atrasada", atualidade: "Contato entre 20 e 60 min" };
   return { rotulo: "Sem comunicação recente", atualidade: "Sem contato há mais de 1 h" };
 }
 
@@ -69,8 +69,22 @@ function atualidadeRelato(iso: string | null | undefined, atual?: boolean) {
   if (atual === false) return `Relato antigo · ${decorrido(iso)}`;
   const min = minutosDesde(iso);
   if (min == null) return "Horário desconhecido";
-  if (min < 45) return `Informação atual · ${decorrido(iso)}`;
+  if (min <= 20) return `Informação atual · ${decorrido(iso)}`;
   return `Informação desatualizada · ${decorrido(iso)}`;
+}
+
+function atualidadeFc(minutos: number | null | undefined) {
+  if (minutos == null) return "Sem dado recente";
+  if (minutos <= 15) return "Medição recente";
+  if (minutos <= 30) return "Medição atrasada";
+  if (minutos < 60) return "Medição desatualizada";
+  return "Sem dado recente";
+}
+
+function informadoBool(valor: boolean | null | undefined, verdadeiro: string, falso: string) {
+  if (valor === true) return verdadeiro;
+  if (valor === false) return falso;
+  return "não informado";
 }
 
 function mensagemEstado(dados: DiagnosticoFc) {
@@ -82,13 +96,13 @@ function mensagemEstado(dados: DiagnosticoFc) {
   if (estado === "fora_do_pulso") return "O relógio está fora do pulso. As medições cardíacas poderão estar indisponíveis.";
   if (estado === "sem_comunicacao") return "O dispositivo não apresentou comunicação recente com o servidor.";
   if (estado === "desconhecido" || estado === "sem_relogio") return "Estado do monitoramento ainda sem dados suficientes. Nenhum valor foi presumido.";
-  if (pulso?.no_pulso === true && (minutosFc == null || minutosFc >= 60)) {
+  if (pulso?.no_pulso === true && (minutosFc == null || minutosFc > 15)) {
     return "Relógio no pulso. Aguardando uma nova frequência cardíaca válida.";
   }
-  if (estado === "ativo" && minutosFc != null && minutosFc < 60) {
-    return "Monitoramento cardíaco restabelecido. Nova medição válida recebida.";
+  if (estado === "ativo" && minutosFc != null && minutosFc <= 15) {
+    return "Há frequência cardíaca recente gravada no servidor.";
   }
-  if (contato && (minutosFc == null || minutosFc >= 60)) {
+  if (contato && (minutosFc == null || minutosFc > 15)) {
     return "O dispositivo está se comunicando, mas não apresentou uma frequência cardíaca válida recentemente.";
   }
   return "Estado do monitoramento ainda sem dados suficientes. Nenhum valor foi presumido.";
@@ -128,8 +142,11 @@ export function DiagnosticoTecnicoPainel({
   const celular = dados.dispositivos.find((d) => d.tipo === "celular");
   const sync = mon?.sincronizacao_limites;
   const bateria = estado.bateria_atual === false ? null : estado.bateria;
-  const pulsoRotulo = mon?.pulso?.no_pulso === true ? "No pulso" : mon?.pulso?.no_pulso === false ? "Fora do pulso" : "Desconhecido";
-  const fcDesatualizada = mon?.minutos_desde_ultima_fc == null || mon.minutos_desde_ultima_fc >= 60;
+  const pulsoAtual = mon?.pulso?.atual !== false && atualidadeRelato(mon?.pulso?.efetivo_em || mon?.pulso?.em, mon?.pulso?.atual).startsWith("Informação atual");
+  const pulsoRotulo = !pulsoAtual ? "Desconhecido" : mon?.pulso?.no_pulso === true ? "No pulso" : mon?.pulso?.no_pulso === false ? "Fora do pulso" : "Desconhecido";
+  const fcDesatualizada = mon?.minutos_desde_ultima_fc == null || mon.minutos_desde_ultima_fc > 15;
+  const comunicacaoCelular = estadoComunicacao(celular?.ultimo_contato_em);
+  const watchdog = mon?.watchdog;
   const historico = dados.historico_tecnico;
   const itens = historico?.itens ?? [];
   const pagina = historico?.pagina ?? filtro.pagina;
@@ -161,15 +178,15 @@ export function DiagnosticoTecnicoPainel({
           <p className="flex items-center gap-2 text-xs text-gray-500"><Watch size={16} color={COR_SAUDE} /> Uso no pulso</p>
           <p className="mt-2 text-xl font-semibold">{pulsoRotulo}</p>
           <p className="mt-1 text-xs text-gray-500">{mon?.pulso?.desde ? `Desde ${quando(mon.pulso.desde)}` : "Início do estado não confirmado"}</p>
-          <p className="mt-1 text-xs text-gray-500">Sensor atualizado {mon?.pulso?.em ? quando(mon.pulso.em) : "horário desconhecido"}</p>
-          <p className="mt-1 text-xs text-gray-500">{atualidadeRelato(mon?.pulso?.em)}</p>
+          <p className="mt-1 text-xs text-gray-500">Estado efetivo {mon?.pulso?.efetivo_em ? quando(mon.pulso.efetivo_em) : "horário desconhecido"}</p>
+          <p className="mt-1 text-xs text-gray-500">{atualidadeRelato(mon?.pulso?.efetivo_em || mon?.pulso?.em, mon?.pulso?.atual)}</p>
         </Cartao>
         <Cartao className="p-4">
           <p className="flex items-center gap-2 text-xs text-gray-500"><HeartPulse size={16} color={COR_SAUDE} /> Última FC válida</p>
           <p className="mt-2 text-xl font-semibold">{mon?.ultima_fc_bpm != null ? `${Math.round(mon.ultima_fc_bpm)} bpm` : "Sem medição válida"}</p>
           <p className="mt-1 text-xs text-gray-500">{mon?.ultima_fc_medida_em ? `${quando(mon.ultima_fc_medida_em)} · ${decorrido(mon.ultima_fc_medida_em)}` : "Horário desconhecido"}</p>
-          <p className="mt-1 text-xs text-gray-500">{fcDesatualizada ? "Medição desatualizada" : "Medição atual"}</p>
-          {mon?.ultima_fc_bpm != null && fcDesatualizada ? <p className="mt-1 text-xs text-amber-800">Medição desatualizada. Não representa a frequência atual.</p> : null}
+          <p className="mt-1 text-xs text-gray-500">{atualidadeFc(mon?.minutos_desde_ultima_fc)}</p>
+          {mon?.ultima_fc_bpm != null && fcDesatualizada ? <p className="mt-1 text-xs text-amber-800">Esta medição não representa a frequência atual.</p> : null}
         </Cartao>
         <Cartao className="p-4">
           <p className="flex items-center gap-2 text-xs text-gray-500"><RefreshCw size={16} color={COR_SAUDE} /> Último contato</p>
@@ -194,7 +211,19 @@ export function DiagnosticoTecnicoPainel({
           <Campo rotulo="Versão do aplicativo do relógio" valor={relogio?.versao_app || "não informado"} />
           <Campo rotulo="versionCode" valor={String(relogio?.informado_pelo_dispositivo?.version_code ?? "não informado")} />
           <Campo rotulo="Versão do aplicativo do celular" valor={celular?.versao_app || "não informado"} />
+          <Campo rotulo="Comunicação do relógio" valor={`${comunicacao.rotulo} · ${mon?.ultimo_contato_em ? quando(mon.ultimo_contato_em) : "horário desconhecido"}`} />
+          <Campo rotulo="Comunicação do celular" valor={`${comunicacaoCelular.rotulo} · ${celular?.ultimo_contato_em ? quando(celular.ultimo_contato_em) : "horário desconhecido"}`} />
+          <Campo rotulo="Monitoramento passivo" valor={informadoBool(mon?.registro_ok, "registro confirmado", "registro não confirmado")} />
+          <Campo rotulo="Último callback conhecido" valor={mon?.ultimo_callback_em ? quando(mon.ultimo_callback_em) : "não informado"} />
+          <Campo rotulo="Última FC local informada" valor={mon?.ultima_fc_no_aparelho_em ? `${quando(mon.ultima_fc_no_aparelho_em)}${mon.ultima_fc_no_aparelho_bpm != null ? ` · ${mon.ultima_fc_no_aparelho_bpm} bpm` : ""}` : "não informado"} />
+          <Campo rotulo="Última FC gravada no servidor" valor={mon?.ultima_fc_medida_em ? `${quando(mon.ultima_fc_medida_em)}${mon.ultima_fc_bpm != null ? ` · ${Math.round(mon.ultima_fc_bpm)} bpm` : ""}` : "não informado"} />
+          <Campo rotulo="Atualidade do diagnóstico" valor={atualidadeRelato(mon?.diagnostico_recebido_em)} />
+          <Campo rotulo="Sensor de uso" valor={`${pulsoRotulo}${mon?.pulso?.efetivo_em ? ` · ${quando(mon.pulso.efetivo_em)}` : ""}`} />
           <Campo rotulo="Registros pendentes" valor={mon?.fila_pendente == null ? "não informado" : String(mon.fila_pendente)} />
+          <Campo rotulo="Estado da sincronização" valor={sync?.situacao_rotulo || "não informada"} />
+          <Campo rotulo="Watchdog" valor={watchdog ? `${informadoBool(typeof watchdog.falha_persistente === "boolean" ? watchdog.falha_persistente : null, "falha persistente", "sem falha persistente")} · tentativas ${watchdog.tentativas_consecutivas ?? "não informado"}` : "não informado"} />
+          <Campo rotulo="Última tentativa de recuperação" valor={mon?.ultima_tentativa_em ? `${quando(mon.ultima_tentativa_em)}${mon.ultima_tentativa_resultado ? ` · ${mon.ultima_tentativa_resultado}` : ""}` : "não informado"} />
+          <Campo rotulo="Detecção de quedas" valor={informadoBool(mon?.queda_disponivel, "disponível", "indisponível")} />
           <Campo rotulo="Limites cardíacos configurados no servidor" valor={sync ? `${sync.limites_servidor.fc_minima}–${sync.limites_servidor.fc_maxima} bpm` : "não informado"} />
           <Campo rotulo="Limites confirmados pelo relógio" valor={confirmacaoEfetiva && confirmados?.fc_minima != null && confirmados.fc_maxima != null ? `${confirmados.fc_minima}–${confirmados.fc_maxima} bpm` : "sem confirmação do dispositivo"} />
           <Campo rotulo="Versão da configuração" valor={confirmacaoEfetiva ? (confirmados?.versao || "não informada") : "não informada"} />
@@ -223,7 +252,7 @@ export function DiagnosticoTecnicoPainel({
         <div className="mt-3 grid gap-3 sm:grid-cols-2">
           <Campo rotulo="Fim do carregamento" valor={estado.estado === "carregando" ? "Aguardando o relógio" : "Sem carregamento em curso"} />
           <Campo rotulo="Uso no pulso" valor={pulsoRotulo} />
-          <Campo rotulo="Nova FC válida" valor={fcDesatualizada ? "Aguardando medição válida recente" : "Medição válida recente recebida"} />
+          <Campo rotulo="Nova FC válida" valor={fcDesatualizada ? "Aguardando medição válida recente" : "Medição válida recente gravada no servidor"} />
         </div>
       </Cartao>
 

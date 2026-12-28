@@ -193,6 +193,10 @@ export default function FrequenciaCardiacaPage() {
           valor: p.valor,
           min: p.min,
           max: p.max,
+          captura_em: p.captura_em ?? null,
+          capturas: p.capturas ?? [],
+          recuperada: p.recuperada === true,
+          consolidado: p.consolidado !== false,
           mediaDentro: p.valor != null && !acima && !abaixo ? p.valor : null,
           mediaAcima: p.valor != null && acima ? p.valor : null,
           mediaAbaixo: p.valor != null && abaixo && !acima ? p.valor : null,
@@ -484,7 +488,14 @@ export default function FrequenciaCardiacaPage() {
   );
 }
 
-function GraficoFc({ serie, limites, alto, desde, ate }: { serie: { t: number; valor: number | null; min: number | null; max: number | null; mediaDentro: number | null; mediaAcima: number | null; mediaAbaixo: number | null }[]; limites: { minima: number; maxima: number }; alto: string; desde?: string; ate?: string }) {
+function horarioCaptura(iso: string | null | undefined) {
+  if (!iso) return "horário original não informado";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "horário original não informado";
+  return d.toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit" });
+}
+
+function GraficoFc({ serie, limites, alto, desde, ate }: { serie: { t: number; valor: number | null; min: number | null; max: number | null; captura_em?: string | null; capturas?: string[]; recuperada?: boolean; consolidado?: boolean; mediaDentro: number | null; mediaAcima: number | null; mediaAbaixo: number | null }[]; limites: { minima: number; maxima: number }; alto: string; desde?: string; ate?: string }) {
   const dominio: [number, number] | ["dataMin", "dataMax"] = desde && ate ? [new Date(desde).getTime(), new Date(ate).getTime()] : ["dataMin", "dataMax"];
   return (
     <div className={alto}>
@@ -493,7 +504,15 @@ function GraficoFc({ serie, limites, alto, desde, ate }: { serie: { t: number; v
           <CartesianGrid stroke="#E2E8EC" strokeDasharray="3 3" />
           <XAxis dataKey="t" type="number" scale="time" domain={dominio} tickFormatter={(v) => new Date(v).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })} tick={{ fontSize: 11 }} />
           <YAxis domain={["auto", "auto"]} tick={{ fontSize: 11 }} unit=" bpm" />
-          <Tooltip labelFormatter={(v) => new Date(Number(v)).toLocaleString("pt-BR")} />
+          <Tooltip
+            labelFormatter={(_, itens) => {
+              const ponto = itens?.[0]?.payload as { captura_em?: string | null; capturas?: string[]; recuperada?: boolean; consolidado?: boolean } | undefined;
+              if (ponto?.recuperada && ponto.captura_em) return `Captura original ${horarioCaptura(ponto.captura_em)} · medição histórica recuperada`;
+              if (ponto?.captura_em) return `Captura original ${horarioCaptura(ponto.captura_em)}`;
+              if (ponto?.capturas?.length) return `Minuto consolidado · capturas ${ponto.capturas.map(horarioCaptura).join("; ")}`;
+              return "Horário original da captura não informado neste ponto";
+            }}
+          />
           <Legend />
           <ReferenceLine y={limites.maxima} stroke="#B91C1C" strokeDasharray="4 4" />
           <ReferenceLine y={limites.minima} stroke="#2563EB" strokeDasharray="4 4" />

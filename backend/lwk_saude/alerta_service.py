@@ -227,6 +227,7 @@ def disparar(
         try:
             extra["motivo_atraso"] = motivo_atraso(
                 pessoa, medido_em, extra["recebido_em"], extra.get("rede_no_evento"), extra.get("lido_app_em"),
+                extra.get("enviado_aparelho_em") or enviado_aparelho_em,
             )
         except Exception:
             logger.exception("LWK Saúde: motivo do atraso")

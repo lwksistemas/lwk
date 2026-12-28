@@ -568,10 +568,20 @@ def aplicar_bateria(dispositivo: Dispositivo, dados, agora) -> list[str]:
             dispositivo.relogio_carregando = relogio.get("carregando") is True
             if dispositivo.relogio_carregando or estava:
                 _lembrar_carregador(dispositivo.id, agora, carregando=dispositivo.relogio_carregando, estava=estava)
+            if estava != dispositivo.relogio_carregando:
+                from .estado_relogio import invalidar_pulso_atual
+
+                invalidar_pulso_atual(dispositivo.id)
             if "no_pulso" in relogio:
                 from .estado_relogio import registrar_no_pulso
 
-                registrar_no_pulso(dispositivo.id, relogio.get("no_pulso"), agora)
+                registrar_no_pulso(
+                    dispositivo.id,
+                    relogio.get("no_pulso"),
+                    agora,
+                    efetivo=_data(relogio.get("no_pulso_efetivo_em")),
+                    identificado=_data(relogio.get("no_pulso_identificado_em")),
+                )
             if "economia" in relogio or "baixa_sistema" in relogio:
                 from .estado_relogio import registrar_energia
 
@@ -592,9 +602,16 @@ def _aceitas_persistidas(pessoa, limpas, originais) -> list[str]:
     candidatos = list(limpas) + list(originais)
     if not candidatos:
         return []
+    chaves = []
+    for c in candidatos:
+        chaves.append(c["chave"])
+        if c.get("tipo") == "frequencia_cardiaca" and c.get("inicio") is not None:
+            minuto = c["inicio"].replace(second=0, microsecond=0)
+            chaves.append(f"relogio-fc-m-{int(minuto.timestamp())}")
+            chaves.append(f"relogio-fc-m-{int(minuto.timestamp()) // 60}")
     gravadas = {
         (m.tipo, m.chave)
-        for m in Medicao.objects.filter(pessoa=pessoa, chave__in=[c["chave"] for c in candidatos])
+        for m in Medicao.objects.filter(pessoa=pessoa, chave__in=chaves)
     }
     saida = []
     vistos = set()
@@ -605,11 +622,17 @@ def _aceitas_persistidas(pessoa, limpas, originais) -> list[str]:
             chave_ok = ("frequencia_cardiaca", f"relogio-fc-m-{int(minuto.timestamp())}") in gravadas
         if not chave_ok:
             continue
-        ident = f"{campos['tipo']}:{campos['chave']}"
-        if ident in vistos:
-            continue
-        vistos.add(ident)
-        saida.append(ident)
+        equivalentes = [campos["chave"]]
+        if campos.get("tipo") == "frequencia_cardiaca" and campos.get("inicio") is not None:
+            minuto = campos["inicio"].replace(second=0, microsecond=0)
+            equivalentes.append(f"relogio-fc-m-{int(minuto.timestamp())}")
+            equivalentes.append(f"relogio-fc-m-{int(minuto.timestamp()) // 60}")
+        for chave in equivalentes:
+            ident = f"{campos['tipo']}:{chave}"
+            if ident in vistos:
+                continue
+            vistos.add(ident)
+            saida.append(ident)
     return saida
 
 

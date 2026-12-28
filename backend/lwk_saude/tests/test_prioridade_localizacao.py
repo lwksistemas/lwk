@@ -107,6 +107,19 @@ class AceitasPersistidasTests(SimpleTestCase):
             aceitas = _aceitas_persistidas(pessoa, [campos], [campos])
         self.assertEqual(aceitas, ["frequencia_cardiaca:relogio-fc-m-1"])
 
+    def test_confirma_chave_do_relogio_e_chave_consolidada_do_servidor(self):
+        from datetime import datetime, timezone as tz
+
+        pessoa = SimpleNamespace(id=1)
+        inicio = datetime(2026, 12, 28, 3, 17, 49, tzinfo=tz.utc)
+        gravada = SimpleNamespace(tipo="frequencia_cardiaca", chave="relogio-fc-m-1798427820")
+        campos = {"tipo": "frequencia_cardiaca", "chave": "relogio-fc-m-29973797", "inicio": inicio}
+        with patch("lwk_saude.dispositivo_service.Medicao") as Med:
+            Med.objects.filter.return_value = [gravada]
+            aceitas = _aceitas_persistidas(pessoa, [campos], [campos])
+        self.assertIn("frequencia_cardiaca:relogio-fc-m-29973797", aceitas)
+        self.assertIn("frequencia_cardiaca:relogio-fc-m-1798427820", aceitas)
+
     def test_chave_ainda_nao_gravada_nao_e_confirmada(self):
         pessoa = SimpleNamespace(id=1)
         campos = {"tipo": "frequencia_cardiaca", "chave": "relogio-fc-m-2", "inicio": None}

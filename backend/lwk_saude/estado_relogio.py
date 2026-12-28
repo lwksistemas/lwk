@@ -22,9 +22,13 @@ from django.utils.dateparse import parse_datetime
 
 from .models import Dispositivo
 
-SEM_SINAL = timedelta(hours=1)
-RELATO_VALIDO = timedelta(minutes=45)  # carregando / no pulso: relato mais velho que isso não vale
-MEDICAO_RECENTE = timedelta(minutes=60)  # o Wear OS entrega a FC em lotes: p95 do atraso normal ~40 min
+SEM_SINAL = timedelta(hours=1)  # prazo dos alertas técnicos já existentes; não alterar automaticamente
+RELATO_VALIDO = timedelta(minutes=20)  # sensor de uso, bateria, carregamento e diagnóstico
+COMUNICACAO_ATUAL = timedelta(minutes=20)
+COMUNICACAO_ATRASADA = timedelta(minutes=60)
+MEDICAO_RECENTE = timedelta(minutes=15)
+MEDICAO_ATRASO = timedelta(minutes=30)
+MEDICAO_DESATUALIZADA = timedelta(minutes=60)
 
 ROTULOS = {
     "ativo": "Monitoramento ativo",
@@ -39,18 +43,44 @@ ROTULOS = {
 CHAVE_NO_PULSO = "lwk_saude:no_pulso:{}"
 
 
-def registrar_no_pulso(dispositivo_id: int, no_pulso, agora) -> None:
+def registrar_no_pulso(dispositivo_id: int, no_pulso, agora, efetivo=None, identificado=None) -> None:
     """Guarda o último relato do sensor de uso e desde quando o valor é o mesmo."""
     if not isinstance(no_pulso, bool):
         return
     try:
         anterior = cache.get(CHAVE_NO_PULSO.format(dispositivo_id)) or {}
-        desde = anterior.get("desde") if anterior.get("valor") is no_pulso else agora.isoformat()
+        identificado_em = identificado or agora
+        efetivo_em = efetivo or identificado_em
+        anterior_efetivo = parse_datetime(anterior.get("efetivo_em") or "") if anterior.get("efetivo_em") else None
+        if anterior_efetivo and hasattr(efetivo_em, "isoformat") and efetivo_em < anterior_efetivo:
+            return
+        desde = anterior.get("desde") if anterior.get("valor") is no_pulso else (
+            efetivo_em.isoformat() if hasattr(efetivo_em, "isoformat") else agora.isoformat()
+        )
         cache.set(
             CHAVE_NO_PULSO.format(dispositivo_id),
-            {"valor": no_pulso, "em": agora.isoformat(), "desde": desde or agora.isoformat()},
+            {
+                "valor": no_pulso,
+                "em": identificado_em.isoformat() if hasattr(identificado_em, "isoformat") else agora.isoformat(),
+                "desde": desde or agora.isoformat(),
+                "efetivo_em": efetivo_em.isoformat() if hasattr(efetivo_em, "isoformat") else None,
+                "recebido_em": agora.isoformat(),
+                "atual": True,
+            },
             3 * 24 * 3600,
         )
+    except Exception:
+        pass
+
+
+def invalidar_pulso_atual(dispositivo_id: int) -> None:
+    """Mudança de carga: o estado atual fica desconhecido até um relato novo. O último valor permanece."""
+    try:
+        atual = cache.get(CHAVE_NO_PULSO.format(dispositivo_id)) or {}
+        if not atual:
+            return
+        atual["atual"] = False
+        cache.set(CHAVE_NO_PULSO.format(dispositivo_id), atual, 3 * 24 * 3600)
     except Exception:
         pass
 
@@ -104,30 +134,67 @@ def rede_dispositivo(dispositivo_id: int) -> dict:
         return {}
 
 
-def motivo_atraso(pessoa, ocorrido_em, recebido_em, rede_no_evento=None, lido_app_em=None) -> str:
-    """Motivo do atraso só quando comprovado pelo relógio. Sem prova: "" (a mensagem diz "não identificado").
+def _instante_atraso(valor):
+    if isinstance(valor, str):
+        return parse_datetime(valor)
+    return valor
 
-    Nunca afirma falta de internet sem relato do relógio (rede no evento ou período sem conexão relatado).
+
+def motivo_atraso(pessoa, ocorrido_em, recebido_em, rede_no_evento=None, lido_app_em=None, enviado_aparelho_em=None) -> str:
+    """Motivo do atraso só quando comprovado. Sem prova suficiente: causa indeterminada.
+
+    Nunca afirma falta de internet, DNS ou falha de transmissão sem relato ou horário correspondente.
     """
     from .mensagem_service import hora_seg
 
-    ocorrido_em = parse_datetime(ocorrido_em) if isinstance(ocorrido_em, str) else ocorrido_em
-    recebido_em = parse_datetime(recebido_em) if isinstance(recebido_em, str) else recebido_em
+    ocorrido_em = _instante_atraso(ocorrido_em)
+    recebido_em = _instante_atraso(recebido_em)
     if not ocorrido_em or not recebido_em:
         return ""
-    if rede_no_evento == "sem_conexao":
-        return "o relógio estava sem conexão com a internet no momento da ocorrência e enviou ao reconectar"
-    relogio = Dispositivo.objects.filter(pessoa=pessoa, tipo="relogio", revogado_em__isnull=True).order_by("-ultimo_contato_em").first()
-    if relogio is not None:
-        for p in reversed(rede_dispositivo(relogio.id).get("interrupcoes", [])):
-            ini, fim = parse_datetime(p.get("inicio") or ""), parse_datetime(p.get("fim") or "")
-            # O período sem conexão cobre parte do caminho entre a ocorrência e o recebimento.
-            if ini and fim and ini <= recebido_em and fim >= ocorrido_em and (fim - ini) >= INTERRUPCAO_MINIMA:
-                return f"o relógio ficou sem conexão com a internet entre {hora_seg(ini)} e {hora_seg(fim)}"
-    lido = parse_datetime(lido_app_em) if isinstance(lido_app_em, str) else lido_app_em
+    causas = []
+    lido = _instante_atraso(lido_app_em)
+    enviado = _instante_atraso(enviado_aparelho_em)
     if lido and (lido - ocorrido_em).total_seconds() >= 120:
-        return f"o sistema do relógio entregou a medição ao aplicativo LWK Saúde só às {hora_seg(lido)}"
-    return ""
+        causas.append(f"entrega tardia pelo Health Services: o sistema do relógio entregou a medição ao aplicativo LWK Saúde só às {hora_seg(lido)}")
+    if lido and enviado and (enviado - lido).total_seconds() >= 120:
+        causas.append(f"espera na fila local: o aplicativo só transmitiu às {hora_seg(enviado)}")
+    elif not lido and enviado and (enviado - ocorrido_em).total_seconds() >= 120:
+        causas.append(f"espera na fila local: o aplicativo só transmitiu às {hora_seg(enviado)}")
+    if rede_no_evento == "dns":
+        causas.append("falha de DNS relatada pelo relógio")
+    if rede_no_evento == "sem_conexao":
+        causas.append("falha de conexão comprovada: o relógio estava sem conexão com a internet no momento da ocorrência e enviou ao reconectar")
+    relogio = Dispositivo.objects.filter(pessoa=pessoa, tipo="relogio", revogado_em__isnull=True).order_by("-ultimo_contato_em").first()
+    interrupcoes = []
+    if relogio is not None:
+        for p in rede_dispositivo(relogio.id).get("interrupcoes", []):
+            ini, fim = parse_datetime(p.get("inicio") or ""), parse_datetime(p.get("fim") or "")
+            if ini and fim and ini <= recebido_em and fim >= ocorrido_em and (fim - ini) >= INTERRUPCAO_MINIMA:
+                interrupcoes.append((ini, fim))
+    if len(interrupcoes) >= 2:
+        causas.append("conectividade intermitente: o relógio relatou mais de um período sem conexão entre a medição e o recebimento")
+    elif len(interrupcoes) == 1:
+        ini, fim = interrupcoes[0]
+        causas.append(f"falha de conexão comprovada: o relógio ficou sem conexão com a internet entre {hora_seg(ini)} e {hora_seg(fim)}")
+    if enviado and (recebido_em - enviado).total_seconds() >= 120:
+        causas.append(f"falha de transmissão: o servidor só recebeu a medição às {hora_seg(recebido_em)}, depois do envio às {hora_seg(enviado)}")
+    atraso_total = (recebido_em - ocorrido_em).total_seconds()
+    if not causas:
+        return "causa indeterminada" if atraso_total >= 120 else ""
+    if len(causas) > 1:
+        return "causas múltiplas: " + "; ".join(causas)
+    explicado = 0
+    if lido:
+        explicado += max(0, (lido - ocorrido_em).total_seconds())
+    if lido and enviado:
+        explicado += max(0, (enviado - lido).total_seconds())
+    if enviado:
+        explicado += max(0, (recebido_em - enviado).total_seconds())
+    if interrupcoes or rede_no_evento in ("sem_conexao", "dns"):
+        explicado = max(explicado, atraso_total)
+    if atraso_total >= 120 and explicado + 30 < atraso_total:
+        return "causa parcialmente identificada: " + causas[0]
+    return causas[0]
 
 
 CHAVE_ENERGIA = "lwk_saude:energia:{}"
@@ -169,7 +236,16 @@ def _no_pulso(dispositivo_id: int):
         d = cache.get(CHAVE_NO_PULSO.format(dispositivo_id)) or {}
     except Exception:
         return None
-    return {"valor": d.get("valor"), "em": parse_datetime(d.get("em") or ""), "desde": parse_datetime(d.get("desde") or "")} if d else None
+    if not d:
+        return None
+    return {
+        "valor": d.get("valor"),
+        "em": parse_datetime(d.get("em") or ""),
+        "desde": parse_datetime(d.get("desde") or ""),
+        "efetivo_em": parse_datetime(d.get("efetivo_em") or "") if d.get("efetivo_em") else None,
+        "recebido_em": parse_datetime(d.get("recebido_em") or "") if d.get("recebido_em") else None,
+        "atual": d.get("atual", True) is not False,
+    }
 
 
 def _energia_saida(dispositivo_id: int, agora) -> dict:
@@ -228,7 +304,8 @@ def estado_relogio(pessoa, agora=None) -> dict:
     if relogio.relogio_carregando and bateria_em and agora - bateria_em <= RELATO_VALIDO:
         return saida("carregando", inicio_carregador(relogio.id) or bateria_em)
     pulso = _no_pulso(relogio.id)
-    if pulso and pulso["valor"] is False and pulso["em"] and agora - pulso["em"] <= RELATO_VALIDO:
+    pulso_atual = bool(pulso and pulso.get("atual") and pulso.get("em") and agora - pulso["em"] <= RELATO_VALIDO)
+    if pulso_atual and pulso["valor"] is False:
         return saida("fora_do_pulso", pulso["desde"] or pulso["em"])
     if ultima is None:
         return saida("desconhecido")

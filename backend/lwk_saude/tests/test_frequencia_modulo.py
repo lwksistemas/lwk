@@ -33,6 +33,8 @@ def _m(base, segundos, valor, pk, fonte="relogio", valor_min=None, valor_max=Non
         recebido_em=base + timedelta(seconds=segundos),
         valor_min=valor_min,
         valor_max=valor_max,
+        chave="",
+        observacao="",
     )
 
 
@@ -88,6 +90,17 @@ class EpisodioFrequenciaTests(SimpleTestCase):
         medicoes = [_m(self.base, 0, 70, 1), _m(self.base, 15 * 60, 72, 2)]
         serie = serie_agrupada(medicoes, 5, desde, ate)
         self.assertTrue(any(p["valor"] is None for p in serie))
+
+    def test_serie_guarda_horario_original_da_captura(self):
+        desde = self.base
+        ate = self.base + timedelta(minutes=2)
+        captura = self.base + timedelta(seconds=51)
+        medicoes = [_m(captura, 0, 127, 1)]
+        serie = serie_agrupada(medicoes, 1, desde, ate)
+        ponto = next(p for p in serie if p["valor"] is not None)
+        self.assertEqual(ponto["captura_em"], captura.isoformat())
+        self.assertNotEqual(ponto["em"], ponto["captura_em"])
+        self.assertEqual(ponto["valor"], 127)
 
     def test_serie_canonica_prefere_relogio_e_mediana_samsung(self):
         medicoes = [

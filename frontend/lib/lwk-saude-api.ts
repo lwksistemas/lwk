@@ -530,7 +530,7 @@ export type VisaoFrequencia = {
   faixas: { chave: string; nome: string; quantidade: number; percentual: number }[];
   faixas_nota: string;
   tempo_em_faixa: { disponivel: boolean; motivo: string };
-  serie: { em: string; valor: number | null; min: number | null; max: number | null }[];
+  serie: { em: string; valor: number | null; min: number | null; max: number | null; captura_em?: string | null; capturas?: string[]; recuperada?: boolean; consolidado?: boolean; agrupamento_min?: number }[];
   lacunas: { desde: string; ate: string; minutos: number }[];
   origens: { nome: string; registros: number }[];
   origens_serie?: { nome: string; registros: number }[];
@@ -620,7 +620,12 @@ export type DiagnosticoFc = {
     ultimo_contato_em: string | null; ultima_fc_medida_em: string | null; ultima_fc_bpm?: number | null; minutos_desde_ultima_fc?: number | null; ultima_fc_recebida_em: string | null;
     ultima_medicao_qualquer_em: string | null; ultima_medicao_qualquer_tipo: string | null;
     fila_pendente: number | null; fila_mais_antiga_em?: string | null; fila_atualizada_em?: string | null;
-    pulso: { no_pulso: boolean | null; em: string | null; desde: string | null } | null;
+    fila_por_tipo?: Record<string, number> | null;
+    pulso: { no_pulso: boolean | null; em: string | null; desde: string | null; efetivo_em?: string | null; recebido_em?: string | null; atual?: boolean } | null;
+    ultimo_callback_em?: string | null; registro_ok?: boolean | null; queda_disponivel?: boolean | null;
+    watchdog?: Record<string, unknown> | null; ultima_tentativa_em?: string | null; ultima_tentativa_resultado?: string | null;
+    diagnostico_recebido_em?: string | null; ultima_fc_no_aparelho_bpm?: number | null; situacao_fc?: string | null;
+    ultima_fc_no_aparelho_em?: string | null;
     tempo_no_pulso_nota: string; nota_comunicacao: string;
     sincronizacao_limites?: {
       limites_servidor: { fc_minima: number; fc_maxima: number; versao: string; alterado_em: string };

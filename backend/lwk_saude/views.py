@@ -5,6 +5,9 @@ Celular (sem JWT): pareamento pelo código do QR e envio de medições com o tok
 """
 import logging
 
+from datetime import timedelta
+
+from django.core.cache import cache
 from django.http import FileResponse, HttpResponse
 from django.utils import timezone
 from rest_framework import status
@@ -698,6 +701,15 @@ class CelularMedicoesView(_CelularAutenticadoView):
                 dados_envio = dados
                 bloqueio_normal = _admitir_canal_normal(request, self, dispositivo, dados_envio)
                 if bloqueio_normal is not None:
+                    espera = int(str(bloqueio_normal.get("Retry-After") or 0) or 0)
+                    _registrar_429(
+                        request,
+                        (bloqueio_normal.data or {}).get("categoria") or "normal",
+                        espera,
+                        aceitas=0,
+                        pendentes=1,
+                        dispositivo_id=dispositivo.id,
+                    )
                     return bloqueio_normal
                 if _evento_localizacao(dispositivo.pessoa, dados_envio.get("localizacoes")):
                     dados_envio, pendentes, bloqueio = _filtrar_categorias(
@@ -788,7 +800,19 @@ class CelularMedicoesView(_CelularAutenticadoView):
                 getattr(request, "_lwk_pendentes", []),
             )
             if parcial is not None:
+                espera = int(str(parcial.get("Retry-After") or 0) or 0)
+                aceitas = parcial.data.get("aceitas") if isinstance(parcial.data, dict) else []
+                pendentes = parcial.data.get("pendentes") if isinstance(parcial.data, dict) else []
+                _registrar_429(
+                    request,
+                    (parcial.data or {}).get("categoria") or "",
+                    espera,
+                    aceitas=len(aceitas or []),
+                    pendentes=len(pendentes or []),
+                    dispositivo_id=dispositivo.id,
+                )
                 return parcial
+            _registrar_recuperacao_429(request, dispositivo)
             return Response(resultado)
 
         return self.executar(request, acao)
@@ -824,14 +848,63 @@ class RelogioConsultarView(_CelularView):
         return Response(consultar(dados.get("codigo"), dados.get("segredo")))
 
 
+def _categoria_throttle(throttle_cls):
+    nome = getattr(throttle_cls, "scope", "") or ""
+    return {
+        "saude_dispositivo": "normal",
+        "saude_prioridade": "fc",
+        "saude_local_evento": "area",
+        "saude_bateria": "bateria",
+        "saude_limites_ausentes": "fc",
+        "saude_evento": "queda",
+    }.get(nome, "normal")
+
+
+def _registrar_429(request, categoria, espera, aceitas=0, pendentes=0, dispositivo_id=None):
+    """Log técnico do 429. Sem token e sem conteúdo clínico."""
+    prazo = ""
+    if espera:
+        prazo = (timezone.now() + timedelta(seconds=max(1, int(espera)))).isoformat()
+    logger.warning(
+        "lwk_saude_429 endpoint=%s categoria=%s retry_after=%s prazo=%s aceitas=%s pendentes=%s dispositivo=%s",
+        getattr(request, "path", ""),
+        categoria or "",
+        int(espera or 0),
+        prazo,
+        int(aceitas or 0),
+        int(pendentes or 0),
+        dispositivo_id or "",
+    )
+    if dispositivo_id:
+        cache.set(f"lwk_saude_429:{dispositivo_id}", categoria or "normal", 3600)
+
+
+def _registrar_recuperacao_429(request, dispositivo):
+    chave = f"lwk_saude_429:{dispositivo.id}"
+    categoria = cache.get(chave)
+    if not categoria:
+        return
+    cache.delete(chave)
+    logger.warning(
+        "lwk_saude_429_recuperado endpoint=%s categoria=%s dispositivo=%s resultado=aceito",
+        getattr(request, "path", ""),
+        categoria,
+        dispositivo.id,
+    )
+
+
 def _limite_estourado(request, view, throttle_cls):
     """Aplica a reserva do tipo já validado. 429 com Retry-After; o canal normal não entra aqui."""
     throttle = throttle_cls()
     if throttle.allow_request(request, view):
         return None
     espera = throttle.wait()
+    categoria = _categoria_throttle(throttle_cls)
     resposta = Response(
-        {"error": "Muitos envios seguidos; tenta de novo depois."},
+        {
+            "error": "Muitos envios seguidos; tenta de novo depois.",
+            "categoria": categoria,
+        },
         status=status.HTTP_429_TOO_MANY_REQUESTS,
     )
     if espera:
@@ -888,6 +961,8 @@ def _resposta_parcial(bloqueio, resultado, pendentes):
     dados = dict(resultado or {})
     dados["error"] = "Muitos envios seguidos; tenta de novo depois."
     dados["pendentes"] = list(pendentes)
+    if pendentes:
+        dados["categoria"] = pendentes[0]
     bloqueio.data = dados
     return bloqueio
 
@@ -922,6 +997,15 @@ class CelularPrioridadeView(CelularMedicoesView):
                 or (filtrado.get("localizacoes") or [])
                 or filtrado.get("bateria")
             ):
+                espera = int(str(bloqueio.get("Retry-After") or 0) or 0)
+                _registrar_429(
+                    request,
+                    (bloqueio.data or {}).get("categoria") or (pendentes[0] if pendentes else ""),
+                    espera,
+                    aceitas=0,
+                    pendentes=len(pendentes),
+                    dispositivo_id=dispositivo.id,
+                )
                 return bloqueio
             return super(CelularPrioridadeView, self).post(request)
 

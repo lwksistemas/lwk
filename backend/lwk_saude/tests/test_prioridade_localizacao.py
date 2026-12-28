@@ -156,9 +156,12 @@ class AceitasPersistidasTests(SimpleTestCase):
         import inspect
         from lwk_saude.dispositivo_service import _gravar_medicoes
 
+        from lwk_saude.dispositivo_service import _com_rota
+
         fonte = inspect.getsource(_gravar_medicoes)
         self.assertNotIn("elif rota ", fonte)
-        self.assertIn("rota_envio=", fonte)
+        self.assertIn("rota_ultima", fonte)
+        self.assertIn("rota_envio=", inspect.getsource(_com_rota))
 
 
 class LocalizacaoDedupTests(SimpleTestCase):

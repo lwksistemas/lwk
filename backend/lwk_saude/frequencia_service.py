@@ -276,6 +276,24 @@ def _atraso_min(medicao):
     return round((medicao.recebido_em - medicao.momento).total_seconds() / 60.0, 1)
 
 
+def _intervalo_s(inicio, fim):
+    """Intervalo em segundos. Ausente ou negativo permanece fora da estatística válida."""
+    if inicio is None or fim is None:
+        return None
+    delta = (fim - inicio).total_seconds()
+    if delta < 0:
+        return None
+    return delta
+
+
+def _callback_conhecido(medicao):
+    return getattr(medicao, "primeiro_callback_em", None) or getattr(medicao, "primeiro_lido_em", None)
+
+
+def _atrasos_validos(valores):
+    return [a for a in valores if a is not None and a >= 0]
+
+
 def medicoes_periodo(pessoa, desde, ate, uso_medico=False):
     medicoes = list(
         Medicao.objects.filter(
@@ -638,7 +656,7 @@ def visao_geral(pessoa: PessoaMonitorada, periodo: dict, agrupamento=5, uso_medi
     for chave, nome, teste in FAIXAS_BPM:
         qtd = sum(1 for v in valores if teste(v))
         faixas.append({"chave": chave, "nome": nome, "quantidade": qtd, "percentual": round(100.0 * qtd / n, 1) if valores else 0.0})
-    atrasos = [a for a in (_atraso_min(m) for m in medicoes) if a is not None]
+    atrasos = _atrasos_validos(_atraso_min(m) for m in medicoes)
     origens = Counter((m.origem or m.fonte or "não informada") for m in brutas)
     origens_canonicas = Counter((m.origem or m.fonte or "não informada") for m in medicoes)
     uso = uso_relogio_dict(pessoa)
@@ -788,7 +806,7 @@ def _intervalos_s(momentos):
 
 def _stats_origem(medicoes, desde, ate) -> dict:
     originais = _intervalos_s([m.momento for m in medicoes])
-    atrasos = [a for a in (_atraso_min(m) for m in medicoes) if a is not None]
+    atrasos = _atrasos_validos(_atraso_min(m) for m in medicoes)
     canon = serie_canonica(medicoes)
     minutos = _intervalos_s([m.momento for m in canon])
     lacunas = _lacunas(canon, desde, ate)
@@ -999,29 +1017,109 @@ def diagnostico_tecnico(pessoa, periodo, params=None) -> dict:
     originais = _intervalos_s([m.momento for m in medicoes])
     canon = serie_canonica(medicoes)
     minutos = _intervalos_s([m.momento for m in canon])
-    atrasos = [a for a in (_atraso_min(m) for m in medicoes) if a is not None]
-    atrasos_relogio = [a for a in (_atraso_min(m) for m in relogio) if a is not None]
+    atrasos = _atrasos_validos(_atraso_min(m) for m in medicoes)
+    atrasos_relogio = _atrasos_validos(_atraso_min(m) for m in relogio)
     dispositivos = list(Dispositivo.objects.filter(pessoa=pessoa, revogado_em__isnull=True))
     monitoramento = _relogio_diagnostico(pessoa)
     suspeitas = Medicao.objects.filter(pessoa=pessoa, tipo="frequencia_cardiaca", momento__gte=desde, momento__lte=ate).filter(valor__lte=0).count()
     lacunas = _lacunas(canon, desde, ate)
     cobertura_info = cobertura_detalhada(desde, ate, len(canon), lacunas)
-    etapas_atraso = {"sensor_app": [], "app_envio": [], "envio_servidor": []}
+    etapas_atraso = {
+        "sensor_app": [],
+        "callback_fila": [],
+        "fila_tentativa": [],
+        "tentativa_aceitacao": [],
+        "callback_recebimento": [],
+        "revisao_posterior": [],
+        "app_envio": [],
+        "envio_servidor": [],
+    }
+    inconsistentes = []
+    ate_60s = 0
+    conhecidos_callback = 0
     for m in relogio:
-        if m.lido_em and m.momento:
-            etapas_atraso["sensor_app"].append((m.lido_em - m.momento).total_seconds() / 60.0)
-        if m.lido_em and m.enviado_em:
-            etapas_atraso["app_envio"].append((m.enviado_em - m.lido_em).total_seconds() / 60.0)
+        callback = _callback_conhecido(m)
+        captura = getattr(m, "primeira_captura_em", None)
+        if callback and captura:
+            delta = _intervalo_s(captura, callback)
+            if delta is None:
+                inconsistentes.append(m.id)
+            else:
+                etapas_atraso["sensor_app"].append(delta / 60.0)
+        elif m.lido_em and m.recebido_em and m.lido_em > m.recebido_em:
+            inconsistentes.append(m.id)
+        elif not callback:
+            captura_rep = getattr(m, "captura_representativa_em", None) or m.momento
+            if m.lido_em and captura_rep and m.lido_em < (m.recebido_em or m.lido_em):
+                delta = _intervalo_s(captura_rep, m.lido_em)
+                if delta is None:
+                    inconsistentes.append(m.id)
+        fila = getattr(m, "primeira_entrada_fila_em", None)
+        if callback and fila:
+            delta = _intervalo_s(callback, fila)
+            if delta is None:
+                inconsistentes.append(m.id)
+            else:
+                etapas_atraso["callback_fila"].append(delta / 60.0)
+        tentativa = getattr(m, "primeira_tentativa_em", None)
+        if fila and tentativa:
+            delta = _intervalo_s(fila, tentativa)
+            if delta is None:
+                inconsistentes.append(m.id)
+            else:
+                etapas_atraso["fila_tentativa"].append(delta / 60.0)
+        aceitacao = getattr(m, "primeira_aceitacao_em", None) or m.recebido_em
+        if tentativa and aceitacao:
+            delta = _intervalo_s(tentativa, aceitacao)
+            if delta is None:
+                inconsistentes.append(m.id)
+            else:
+                etapas_atraso["tentativa_aceitacao"].append(delta / 60.0)
+        if callback and m.recebido_em:
+            delta = _intervalo_s(callback, m.recebido_em)
+            if delta is None:
+                inconsistentes.append(m.id)
+            else:
+                conhecidos_callback += 1
+                etapas_atraso["callback_recebimento"].append(delta / 60.0)
+                if delta <= 60:
+                    ate_60s += 1
+        if callback and m.enviado_em:
+            delta = _intervalo_s(callback, m.enviado_em)
+            if delta is None:
+                inconsistentes.append(m.id)
+            else:
+                etapas_atraso["app_envio"].append(delta / 60.0)
+        elif m.lido_em and m.enviado_em and m.lido_em <= (m.recebido_em or m.lido_em):
+            delta = _intervalo_s(m.lido_em, m.enviado_em)
+            if delta is None:
+                inconsistentes.append(m.id)
+            else:
+                etapas_atraso["app_envio"].append(delta / 60.0)
         if m.enviado_em and m.recebido_em:
-            etapas_atraso["envio_servidor"].append((m.recebido_em - m.enviado_em).total_seconds() / 60.0)
+            delta = _intervalo_s(m.enviado_em, m.recebido_em)
+            if delta is None:
+                inconsistentes.append(m.id)
+            else:
+                etapas_atraso["envio_servidor"].append(delta / 60.0)
+        revisao_em = getattr(m, "revisao_em", None)
+        aceitacao_rev = getattr(m, "aceitacao_revisao_em", None)
+        if revisao_em and aceitacao_rev and callback and revisao_em > callback:
+            delta = _intervalo_s(revisao_em, aceitacao_rev)
+            if delta is None:
+                inconsistentes.append(m.id)
+            else:
+                etapas_atraso["revisao_posterior"].append(delta / 60.0)
 
     def _resumo_atraso(valores):
-        if not valores:
+        validos = [v for v in valores if v is not None and v >= 0]
+        if not validos:
             return None
         return {
-            "medio_min": round(mean(valores), 1),
-            "mediano_min": round(median(valores), 1),
-            "maximo_min": round(max(valores), 1),
+            "medio_min": round(mean(validos), 1),
+            "mediano_min": round(median(validos), 1),
+            "maximo_min": round(max(validos), 1),
+            "n": len(validos),
         }
 
     return {
@@ -1084,10 +1182,19 @@ def diagnostico_tecnico(pessoa, periodo, params=None) -> dict:
         "atraso_maximo_min": round(max(atrasos), 1) if atrasos else None,
         "atraso_relogio_etapas": {
             "sensor_ate_app": _resumo_atraso(etapas_atraso["sensor_app"]),
+            "callback_ate_fila": _resumo_atraso(etapas_atraso["callback_fila"]),
+            "fila_ate_tentativa": _resumo_atraso(etapas_atraso["fila_tentativa"]),
+            "tentativa_ate_aceitacao": _resumo_atraso(etapas_atraso["tentativa_aceitacao"]),
+            "callback_ate_recebimento": _resumo_atraso(etapas_atraso["callback_recebimento"]),
+            "revisao_posterior": _resumo_atraso(etapas_atraso["revisao_posterior"]),
             "app_ate_envio": _resumo_atraso(etapas_atraso["app_envio"]),
             "envio_ate_servidor": _resumo_atraso(etapas_atraso["envio_servidor"]),
             "total": _resumo_atraso(atrasos_relogio),
-            "nota": "O atraso médio das medições diretas soma a espera do Health Services até o aplicativo e a espera do aplicativo até o envio. A rede até o servidor costuma levar segundos.",
+            "ate_60s_apos_callback": ate_60s,
+            "n_callback_conhecido": conhecidos_callback,
+            "inconsistentes": sorted(set(inconsistentes)),
+            "n_inconsistentes": len(set(inconsistentes)),
+            "nota": "A meta de 60 s conta depois da disponibilização ao aplicativo. Intervalo negativo fica fora da mediana e do percentil. Horário histórico ausente permanece desconhecido. A captura representativa posterior não substitui o primeiro callback.",
         },
         "alertas": historico_alertas_fc(pessoa, desde, ate),
         "alertas_nota": (

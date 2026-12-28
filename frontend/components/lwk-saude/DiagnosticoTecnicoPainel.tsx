@@ -220,6 +220,8 @@ export function DiagnosticoTecnicoPainel({
           <Campo rotulo="Atualidade do diagnóstico" valor={atualidadeRelato(mon?.diagnostico_recebido_em)} />
           <Campo rotulo="Sensor de uso" valor={`${pulsoRotulo}${mon?.pulso?.efetivo_em ? ` · ${quando(mon.pulso.efetivo_em)}` : ""}`} />
           <Campo rotulo="Registros pendentes" valor={mon?.fila_pendente == null ? "não informado" : String(mon.fila_pendente)} />
+          <Campo rotulo="Linhas no arquivo da fila" valor={mon?.fila_linhas == null ? "não informado" : String(mon.fila_linhas)} />
+          <Campo rotulo="Confirmados ainda no arquivo" valor={mon?.fila_confirmadas_no_arquivo == null ? "não informado" : String(mon.fila_confirmadas_no_arquivo)} />
           <Campo rotulo="Estado da sincronização" valor={sync?.situacao_rotulo || "não informada"} />
           <Campo rotulo="Watchdog" valor={watchdog ? `${informadoBool(typeof watchdog.falha_persistente === "boolean" ? watchdog.falha_persistente : null, "falha persistente", "sem falha persistente")} · tentativas ${watchdog.tentativas_consecutivas ?? "não informado"}` : "não informado"} />
           <Campo rotulo="Última tentativa de recuperação" valor={mon?.ultima_tentativa_em ? `${quando(mon.ultima_tentativa_em)}${mon.ultima_tentativa_resultado ? ` · ${mon.ultima_tentativa_resultado}` : ""}` : "não informado"} />

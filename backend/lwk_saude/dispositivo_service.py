@@ -244,7 +244,32 @@ def _medicao_valida(item, agora):
         "lido_em": lido if lido and lido <= agora + TOLERANCIA_FUTURO else None,
         "importacao": importacao,
         "fonte": "bluetooth" if tipo == "pressao" and _nome_origem(_texto(item.get("origem"), 80)) in APPS_APARELHO_PRESSAO else "health_connect",
+        "revisao": _texto(item.get("revisao"), 80),
     }
+
+
+def _total_mais_novo(atual, campos) -> bool:
+    """Atualiza o total diário só com leitura mais nova. Não soma acumulados."""
+    novo = campos.get("gravado_no_hc") or campos.get("fim")
+    velho = atual.gravado_no_hc or atual.fim
+    if novo is None or velho is None:
+        return bool(novo and velho is None)
+    return novo > velho
+
+
+def _com_rota(campos, item, rota):
+    rota_item = _texto((item or {}).get("rota_envio") or rota, 20)
+    if not rota_item or campos is None:
+        return campos
+    obs = campos.get("observacao") or ""
+    if f"rota_envio={rota_item}" in obs:
+        return campos
+    if "rota_envio=" in obs and f"rota_reenvio={rota_item}" not in obs:
+        marca = f"rota_reenvio={rota_item}"
+    else:
+        marca = f"rota_envio={rota_item}"
+    campos["observacao"] = _texto((obs + "; " if obs else "") + marca, 300)
+    return campos
 
 
 def _observacao_fc(item) -> str:
@@ -633,11 +658,17 @@ def _aceitas_persistidas(pessoa, limpas, originais) -> list[str]:
                 continue
             vistos.add(ident)
             saida.append(ident)
+        revisao = str(campos.get("revisao") or "").strip()
+        if revisao:
+            ident_rev = f"{campos['tipo']}:{campos['chave']}#{revisao}"
+            if ident_rev not in vistos:
+                vistos.add(ident_rev)
+                saida.append(ident_rev)
     return saida
 
 
 def receber_medicoes(
-    dispositivo: Dispositivo, itens, versao_app: str = "", bateria=None, enviado_em=None, aparelho=None, modelo=None
+    dispositivo: Dispositivo, itens, versao_app: str = "", bateria=None, enviado_em=None, aparelho=None, modelo=None, rota=None
 ) -> dict:
     """Grava as medições novas. Repetidas (mesma pessoa, tipo e chave) são ignoradas."""
     if not isinstance(itens, list):
@@ -652,7 +683,7 @@ def receber_medicoes(
     por_chave = {}
     rejeitadas = []
     for item in itens:
-        campos = _medicao_valida(item, agora)
+        campos = _com_rota(_medicao_valida(item, agora), item if isinstance(item, dict) else None, rota)
         if campos is None:
             if isinstance(item, dict):
                 tipo = _texto(item.get("tipo"), 40)
@@ -725,7 +756,8 @@ def _gravar_medicoes(dispositivo, pessoa, limpas, agora, bateria, versao_app, ap
         for campos in limpas:
             atual = existentes.get((campos["tipo"], campos["chave"]))
             if atual is None:
-                objetos.append(Medicao(pessoa=pessoa, dispositivo=dispositivo, loja_id=dispositivo.loja_id, **campos))
+                modelo = {k: v for k, v in campos.items() if k != "revisao"}
+                objetos.append(Medicao(pessoa=pessoa, dispositivo=dispositivo, loja_id=dispositivo.loja_id, **modelo))
                 if campos.get("tipo") == "frequencia_cardiaca" and str(campos.get("chave", "")).startswith("relogio-fc-m-"):
                     pendentes_fc.append(campos)
                 continue
@@ -738,11 +770,14 @@ def _gravar_medicoes(dispositivo, pessoa, limpas, agora, bateria, versao_app, ap
                         setattr(atual, campo, campos[campo])
                     mudadas.append(atual)
                 continue
-            # Mesmo registro regravado no Health Connect (ex.: passos do dia somando ao longo do dia).
-            novo_hc = campos["gravado_no_hc"]
-            if novo_hc and (atual.gravado_no_hc is None or novo_hc > atual.gravado_no_hc):
+            # Total do dia: vale a leitura mais nova. Reenvio igual não duplica. Leitura antiga não substitui a nova.
+            # Valor menor com horário mais novo é correção da fonte, não soma.
+            if _total_mais_novo(atual, campos):
                 for campo in CAMPOS_ATUALIZAVEIS:
                     setattr(atual, campo, campos[campo])
+                mudadas.append(atual)
+            elif rota and campos.get("observacao") and campos["observacao"] != (atual.observacao or ""):
+                atual.observacao = campos["observacao"]
                 mudadas.append(atual)
         if objetos:
             Medicao.objects.bulk_create(objetos, ignore_conflicts=True, batch_size=500)

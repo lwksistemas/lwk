@@ -128,6 +128,30 @@ class AceitasPersistidasTests(SimpleTestCase):
             aceitas = _aceitas_persistidas(pessoa, [campos], [campos])
         self.assertEqual(aceitas, [])
 
+    def test_confirma_a_revisao_enviada_sem_trocar_a_chave_antiga(self):
+        pessoa = SimpleNamespace(id=1)
+        gravada = SimpleNamespace(tipo="passos", chave="relogio-passos-2026-12-28")
+        campos = {"tipo": "passos", "chave": "relogio-passos-2026-12-28", "inicio": None, "revisao": "d|18|400"}
+        with patch("lwk_saude.dispositivo_service.Medicao") as Med:
+            Med.objects.filter.return_value = [gravada]
+            aceitas = _aceitas_persistidas(pessoa, [campos], [campos])
+        self.assertIn("passos:relogio-passos-2026-12-28", aceitas)
+        self.assertIn("passos:relogio-passos-2026-12-28#d|18|400", aceitas)
+
+    def test_total_antigo_nao_substitui_o_mais_novo(self):
+        from datetime import datetime, timezone as tz
+        from lwk_saude.dispositivo_service import _total_mais_novo
+
+        atual = SimpleNamespace(
+            gravado_no_hc=datetime(2026, 12, 28, 18, 0, tzinfo=tz.utc),
+            fim=datetime(2026, 12, 28, 18, 0, tzinfo=tz.utc),
+        )
+        antigo = {"gravado_no_hc": datetime(2026, 12, 28, 10, 0, tzinfo=tz.utc), "fim": datetime(2026, 12, 28, 10, 0, tzinfo=tz.utc)}
+        novo = {"gravado_no_hc": datetime(2026, 12, 28, 19, 0, tzinfo=tz.utc), "fim": datetime(2026, 12, 28, 19, 0, tzinfo=tz.utc)}
+        self.assertFalse(_total_mais_novo(atual, antigo))
+        self.assertTrue(_total_mais_novo(atual, novo))
+        self.assertFalse(_total_mais_novo(atual, {"gravado_no_hc": atual.gravado_no_hc, "fim": atual.fim}))
+
 
 class LocalizacaoDedupTests(SimpleTestCase):
     def test_mesma_posicao_nao_grava_de_novo(self):

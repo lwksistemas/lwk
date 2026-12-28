@@ -729,6 +729,7 @@ class CelularMedicoesView(_CelularAutenticadoView):
                 dados_envio.get("enviado_em"),
                 aparelho=dados_envio.get("aparelho"),
                 modelo=dados_envio.get("modelo"),
+                rota=(rede.get("rota") if isinstance(rede, dict) else None),
             )
             from .frequencia_service import registrar_diagnostico_fc
 

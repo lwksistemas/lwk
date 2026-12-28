@@ -621,6 +621,7 @@ export type DiagnosticoFc = {
     ultima_medicao_qualquer_em: string | null; ultima_medicao_qualquer_tipo: string | null;
     fila_pendente: number | null; fila_mais_antiga_em?: string | null; fila_atualizada_em?: string | null;
     fila_por_tipo?: Record<string, number> | null;
+    fila_linhas?: number | null; fila_confirmadas_no_arquivo?: number | null;
     pulso: { no_pulso: boolean | null; em: string | null; desde: string | null; efetivo_em?: string | null; recebido_em?: string | null; atual?: boolean } | null;
     ultimo_callback_em?: string | null; registro_ok?: boolean | null; queda_disponivel?: boolean | null;
     watchdog?: Record<string, unknown> | null; ultima_tentativa_em?: string | null; ultima_tentativa_resultado?: string | null;

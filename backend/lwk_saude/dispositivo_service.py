@@ -15,6 +15,7 @@ from datetime import timedelta
 
 from django.conf import settings
 from django.db import transaction
+from django.db.models import Q
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 
@@ -278,13 +279,106 @@ def _gravidade_campos_fc(campos, pessoa) -> float:
     return max(graves) if graves else 0.0
 
 
+def _qualidade_fc(campos) -> str:
+    return str((campos or {}).get("detalhe") or "")
+
+
+def _fc_confirmada_campos(campos) -> bool:
+    from .alerta_service import fc_confirmada
+
+    if not campos:
+        return False
+    return fc_confirmada(campos.get("valor"), _qualidade_fc(campos))
+
+
+def _extremos_fc_campos(campos) -> tuple[list, list]:
+    """Mínima e máxima só com valores de qualidade confirmada. Não inventa extremo ausente."""
+    from .alerta_service import fc_confirmada
+
+    mins, maxs = [], []
+    if not campos:
+        return mins, maxs
+    qualidade = _qualidade_fc(campos)
+    if fc_confirmada(campos.get("valor"), qualidade):
+        mins.append(campos["valor"])
+        maxs.append(campos["valor"])
+    if campos.get("valor_min") is not None and fc_confirmada(campos.get("valor_min"), qualidade):
+        mins.append(campos["valor_min"])
+    if campos.get("valor_max") is not None and fc_confirmada(campos.get("valor_max"), qualidade):
+        maxs.append(campos["valor_max"])
+    return mins, maxs
+
+
+def _observacao_mais_completa(atual, nova) -> str:
+    a = str((atual or {}).get("observacao") or "")
+    n = str((nova or {}).get("observacao") or "")
+    if a.count("=") > n.count("="):
+        return a
+    if n.count("=") > a.count("="):
+        return n
+    return n or a
+
+
 def _preferir_fc(atual: dict, nova: dict, pessoa) -> dict:
-    """No mesmo minuto fica a batida fora da faixa; se as duas estão normais, a mais nova."""
-    ga = _gravidade_fc(atual["valor"], pessoa)
-    gn = _gravidade_fc(nova["valor"], pessoa)
+    """No mesmo minuto fica a batida fora da faixa; se as duas estão normais, a mais nova.
+
+    A escolha usa o valor e os extremos já gravados. Não troca o representativo
+    pelo maior número só porque ele é maior.
+    """
+    atual_ok = _fc_confirmada_campos(atual)
+    nova_ok = _fc_confirmada_campos(nova)
+    if atual_ok and not nova_ok:
+        return atual
+    if nova_ok and not atual_ok:
+        return nova
+    ga = _gravidade_campos_fc(atual, pessoa)
+    gn = _gravidade_campos_fc(nova, pessoa)
     if gn != ga:
         return nova if gn > ga else atual
     return nova if (nova["inicio"], nova["valor"]) >= (atual["inicio"], atual["valor"]) else atual
+
+
+def _mesclar_fc_minuto(atual: dict, nova: dict, pessoa) -> dict:
+    """Une dois registros do mesmo minuto preservando extremos, qualidade, horário e origem."""
+    escolhida = dict(_preferir_fc(atual, nova, pessoa))
+    mins, maxs = [], []
+    for campos in (atual, nova):
+        c_mins, c_maxs = _extremos_fc_campos(campos)
+        mins.extend(c_mins)
+        maxs.extend(c_maxs)
+    if mins:
+        escolhida["valor_min"] = min(mins)
+    if maxs:
+        escolhida["valor_max"] = max(maxs)
+    escolhida["observacao"] = _observacao_mais_completa(atual, nova)
+    if not escolhida.get("origem"):
+        escolhida["origem"] = atual.get("origem") or nova.get("origem") or ""
+    if not escolhida.get("aparelho"):
+        escolhida["aparelho"] = atual.get("aparelho") or nova.get("aparelho") or ""
+    return escolhida
+
+
+def _campos_fc_gravados(medicao) -> dict:
+    return {
+        "tipo": medicao.tipo,
+        "chave": medicao.chave,
+        "inicio": medicao.inicio,
+        "fim": medicao.fim,
+        "valor": medicao.valor,
+        "valor2": medicao.valor2,
+        "valor_min": medicao.valor_min,
+        "valor_max": medicao.valor_max,
+        "detalhe": medicao.detalhe,
+        "observacao": medicao.observacao,
+        "origem": medicao.origem,
+        "aparelho": medicao.aparelho,
+        "gravado_no_hc": medicao.gravado_no_hc,
+        "momento": medicao.momento,
+        "lido_em": medicao.lido_em,
+        "enviado_em": medicao.enviado_em,
+        "fonte": medicao.fonte,
+        "importacao": medicao.importacao,
+    }
 
 
 def _resumir_fc_relogio(limpas: list, pessoa) -> list:
@@ -298,46 +392,65 @@ def _resumir_fc_relogio(limpas: list, pessoa) -> list:
             continue
         minuto = campos["inicio"].replace(second=0, microsecond=0)
         atual = grupos.get(minuto)
-        escolhida = dict(campos if atual is None else _preferir_fc(atual, campos, pessoa))
-        mins = [v for v in (
-            None if atual is None else atual.get("valor_min"),
-            None if atual is None else atual.get("valor"),
-            campos.get("valor_min"),
-            campos.get("valor"),
-        ) if v is not None]
-        maxs = [v for v in (
-            None if atual is None else atual.get("valor_max"),
-            None if atual is None else atual.get("valor"),
-            campos.get("valor_max"),
-            campos.get("valor"),
-        ) if v is not None]
-        escolhida["valor_min"] = min(mins) if mins else escolhida.get("valor")
-        escolhida["valor_max"] = max(maxs) if maxs else escolhida.get("valor")
-        grupos[minuto] = escolhida
+        grupos[minuto] = dict(campos) if atual is None else _mesclar_fc_minuto(atual, campos, pessoa)
     for minuto, campos in grupos.items():
         campos["chave"] = f"relogio-fc-m-{int(minuto.timestamp())}"
         outras.append(campos)
     return outras
 
 
+def _e_leitura_fc_solta(chave) -> bool:
+    """Batida por segundo. A linha consolidada do minuto usa a chave relogio-fc-m-."""
+    texto = str(chave or "")
+    return texto.startswith("relogio-fc-") and not texto.startswith("relogio-fc-m-")
+
+
 def _apagar_fc_solta(pessoa, limpas: list) -> None:
-    """Tira as batidas por segundo do mesmo minuto que a linha estável acabou de gravar."""
-    chaves = [c["chave"] for c in limpas if str(c.get("chave", "")).startswith("relogio-fc-m-")]
-    if not chaves or pessoa is None:
+    """Tira só as batidas por segundo dos minutos que este lote acabou de gravar.
+
+    A ausência de um minuto no lote não é pedido de exclusão. A linha consolidada
+    de outro minuto, inclusive a gravada pelo canal prioritário, permanece.
+    Só remove a leitura solta depois que a linha estável daquele minuto existe.
+    """
+    minutos = []
+    chaves_minuto = []
+    for c in limpas:
+        chave = str(c.get("chave", ""))
+        if not chave.startswith("relogio-fc-m-") or c.get("inicio") is None:
+            continue
+        minuto = c["inicio"].replace(second=0, microsecond=0)
+        minutos.append(minuto)
+        chaves_minuto.append(chave)
+    if not minutos or pessoa is None:
         return
-    inicios = [c["inicio"].replace(second=0, microsecond=0) for c in limpas if str(c.get("chave", "")).startswith("relogio-fc-m-")]
+    gravadas = set(
+        Medicao.objects.filter(
+            pessoa=pessoa,
+            tipo="frequencia_cardiaca",
+            chave__in=chaves_minuto,
+        ).values_list("chave", flat=True)
+    )
+    minutos_ok = [
+        minuto
+        for minuto, chave in zip(minutos, chaves_minuto)
+        if chave in gravadas
+    ]
+    if not minutos_ok:
+        return
     from .models import Ocorrencia
 
     presas = Ocorrencia.objects.filter(encerrada_por_id__isnull=False).values("encerrada_por_id")
+    filtro_minutos = Q()
+    for minuto in minutos_ok:
+        filtro_minutos |= Q(inicio__gte=minuto, inicio__lt=minuto + timedelta(minutes=1))
     (
         Medicao.objects.filter(
             pessoa=pessoa,
             tipo="frequencia_cardiaca",
-            inicio__gte=min(inicios),
-            inicio__lt=max(inicios) + timedelta(minutes=1),
             chave__startswith="relogio-fc-",
         )
-        .exclude(chave__in=chaves)
+        .filter(filtro_minutos)
+        .exclude(chave__startswith="relogio-fc-m-")
         .exclude(id__in=presas)
         .delete()
     )
@@ -544,7 +657,7 @@ def receber_medicoes(
 
     with atomic_loja(dispositivo):
         novas, atualizadas = _gravar_medicoes(dispositivo, pessoa, limpas, agora, bateria, versao_app, aparelho, modelo)
-    _apagar_fc_solta(pessoa, limpas)
+        _apagar_fc_solta(pessoa, limpas)
     aceitas = _aceitas_persistidas(pessoa, limpas, originais)
     return {
         "recebidas": len(itens),
@@ -570,36 +683,55 @@ def _gravar_medicoes(dispositivo, pessoa, limpas, agora, bateria, versao_app, ap
         }
         objetos = []
         mudadas = []
+        pendentes_fc = []
         for campos in limpas:
             atual = existentes.get((campos["tipo"], campos["chave"]))
             if atual is None:
                 objetos.append(Medicao(pessoa=pessoa, dispositivo=dispositivo, loja_id=dispositivo.loja_id, **campos))
+                if campos.get("tipo") == "frequencia_cardiaca" and str(campos.get("chave", "")).startswith("relogio-fc-m-"):
+                    pendentes_fc.append(campos)
+                continue
+            if campos.get("tipo") == "frequencia_cardiaca" and str(campos.get("chave", "")).startswith("relogio-fc-"):
+                campos = {**campos, **_mesclar_fc_minuto(_campos_fc_gravados(atual), campos, pessoa)}
+                campos["chave"] = atual.chave
+                mudou = any(getattr(atual, campo) != campos.get(campo) for campo in CAMPOS_ATUALIZAVEIS)
+                if mudou:
+                    for campo in CAMPOS_ATUALIZAVEIS:
+                        setattr(atual, campo, campos[campo])
+                    mudadas.append(atual)
                 continue
             # Mesmo registro regravado no Health Connect (ex.: passos do dia somando ao longo do dia).
             novo_hc = campos["gravado_no_hc"]
             if novo_hc and (atual.gravado_no_hc is None or novo_hc > atual.gravado_no_hc):
-                if campos["tipo"] == "frequencia_cardiaca" and campos.get("fonte") == "relogio":
-                    escolhida = _preferir_fc(
-                        {"valor": atual.valor, "inicio": atual.inicio, "valor_min": atual.valor_min, "valor_max": atual.valor_max},
-                        campos,
-                        pessoa,
-                    )
-                    mins = [v for v in (atual.valor_min, atual.valor, campos.get("valor_min"), campos.get("valor")) if v is not None]
-                    maxs = [v for v in (atual.valor_max, atual.valor, campos.get("valor_max"), campos.get("valor")) if v is not None]
-                    campos = {
-                        **campos,
-                        "valor": escolhida["valor"],
-                        "inicio": escolhida["inicio"],
-                        "valor_min": min(mins) if mins else campos.get("valor"),
-                        "valor_max": max(maxs) if maxs else campos.get("valor"),
-                    }
                 for campo in CAMPOS_ATUALIZAVEIS:
                     setattr(atual, campo, campos[campo])
                 mudadas.append(atual)
         if objetos:
             Medicao.objects.bulk_create(objetos, ignore_conflicts=True, batch_size=500)
-            novas = len(objetos)
+            novas = Medicao.objects.filter(
+                pessoa=pessoa,
+                tipo__in={o.tipo for o in objetos},
+                chave__in=[o.chave for o in objetos],
+            ).count()
+        # A outra rota pode ter gravado o mesmo minuto no mesmo instante: o insert ignorado ainda precisa unir extremos.
+        if pendentes_fc:
+            gravadas = {
+                m.chave: m
+                for m in Medicao.objects.filter(pessoa=pessoa, chave__in=[c["chave"] for c in pendentes_fc])
+            }
+            for campos in pendentes_fc:
+                atual = gravadas.get(campos["chave"])
+                if atual is None:
+                    continue
+                mesclado = {**campos, **_mesclar_fc_minuto(_campos_fc_gravados(atual), campos, pessoa)}
+                mesclado["chave"] = atual.chave
+                if any(getattr(atual, campo) != mesclado.get(campo) for campo in CAMPOS_ATUALIZAVEIS):
+                    for campo in CAMPOS_ATUALIZAVEIS:
+                        setattr(atual, campo, mesclado[campo])
+                    mudadas.append(atual)
         if mudadas:
+            unicas = {m.id: m for m in mudadas}
+            mudadas = list(unicas.values())
             Medicao.objects.bulk_update(mudadas, CAMPOS_ATUALIZAVEIS, batch_size=500)
             atualizadas = len(mudadas)
 

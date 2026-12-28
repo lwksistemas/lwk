@@ -167,6 +167,11 @@ def _contexto(pessoa, extra: dict, ocorrencia) -> dict:
         **({"rede": {k: str(extra[k])[:40] for k in ("rede_no_evento", "rota_envio") if extra.get(k)}}
            if any(extra.get(k) for k in ("rede_no_evento", "rota_envio")) else {}),
         **({"motivo_atraso": extra["motivo_atraso"]} if extra.get("motivo_atraso") else {}),
+        **({"medicao_id": extra["medicao_id"]} if extra.get("medicao_id") else {}),
+        **({"medicao_chave": extra["medicao_chave"]} if extra.get("medicao_chave") else {}),
+        **({"valor_min": extra["valor_min"]} if extra.get("valor_min") is not None else {}),
+        **({"valor_max": extra["valor_max"]} if extra.get("valor_max") is not None else {}),
+        **({"qualidade": extra["qualidade"]} if extra.get("qualidade") else {}),
         # Saída percebida só quando a posição chegou atrasada: o envio não pode ser cancelado
         # só porque a pessoa já voltou para a área.
         **({"atrasada": True} if extra.get("atrasada") else {}),
@@ -579,7 +584,7 @@ def verificar_pessoa(loja, pessoa: PessoaMonitorada, agora=None, enviado_aparelh
             momento__gte=agora - JANELA_ALERTA,
         ).only(
             "tipo", "valor", "valor2", "valor_min", "valor_max", "detalhe",
-            "momento", "recebido_em", "origem", "aparelho", "lido_em", "fonte",
+            "id", "chave", "momento", "recebido_em", "origem", "aparelho", "lido_em", "fonte",
         ),
     )
     recebidas.filter(verificado_em__isnull=True).update(verificado_em=agora)
@@ -588,7 +593,15 @@ def verificar_pessoa(loja, pessoa: PessoaMonitorada, agora=None, enviado_aparelh
     candidatos = []
     def origem(m):
         # lido_app_em: quando o app recebeu a medição do sistema do relógio (explica atraso de lote).
-        return {"dispositivo_origem": m.aparelho or m.origem, **({"lido_app_em": m.lido_em} if m.lido_em else {})}
+        return {
+            "dispositivo_origem": m.aparelho or m.origem,
+            **({"lido_app_em": m.lido_em} if m.lido_em else {}),
+            **({"medicao_id": m.id} if getattr(m, "id", None) else {}),
+            **({"medicao_chave": m.chave} if getattr(m, "chave", None) else {}),
+            **({"valor_min": m.valor_min} if getattr(m, "valor_min", None) is not None else {}),
+            **({"valor_max": m.valor_max} if getattr(m, "valor_max", None) is not None else {}),
+            **({"qualidade": m.detalhe} if getattr(m, "detalhe", None) else {}),
+        }
 
     for tipo_fc, medicao, bpm in candidatos_fc(pessoa, fc):
         candidatos.append((tipo_fc, formatar_valor("frequencia_cardiaca", bpm), medicao.momento, medicao.recebido_em, origem(medicao)))

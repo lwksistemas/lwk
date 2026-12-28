@@ -19,6 +19,7 @@ Nenhuma versão do LWK Saúde está homologada nem publicada comercialmente nest
 
 ### 0.4.14 — versionCode 30 — desenvolvimento e compilada
 
+- Commit `610b77393`.
 - Watchdog periódico independente do callback, com ciclo mínimo de 15 min do WorkManager. O Wear OS pode atrasar esse ciclo.
 - Recuperação oficial: flush, cancelamento, novo registro e conferência de medições. Registro bem-sucedido não comprova frequência cardíaca.
 - Não reinscreve o listener a cada `EnvioWorker`.
@@ -127,6 +128,7 @@ Não há código, APK nem registro de instalação destas versões.
 
 ### 0.4.7 — versionCode 13 — desenvolvimento e compilada
 
+- Commit `610b77393`.
 - Encaminha o diagnóstico Bluetooth sem substituir o horário original do relógio.
 - Acrescenta `relogio_enviado_em`, `celular_recebido_em` e `celular_encaminhado_em`.
 - APK debug gerado em 27/12/2026.

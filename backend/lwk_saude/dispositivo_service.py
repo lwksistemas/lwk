@@ -35,7 +35,20 @@ TIPOS_INTERVALO = frozenset({
 TOLERANCIA_FUTURO_INTERVALO = timedelta(hours=24)
 # O app manda no máximo 30 dias de histórico no primeiro envio.
 JANELA_PASSADO = timedelta(days=31)
-CAMPOS_ATUALIZAVEIS = ["inicio", "fim", "momento", "valor", "valor2", "valor_min", "valor_max", "detalhe", "observacao", "gravado_no_hc", "lido_em", "enviado_em"]
+CAMPOS_ATUALIZAVEIS = [
+    "inicio", "fim", "momento", "valor", "valor2", "valor_min", "valor_max", "detalhe", "observacao",
+    "gravado_no_hc", "lido_em", "enviado_em",
+    "primeiro_lido_em", "ultimo_lido_em", "primeira_captura_em", "ultima_captura_em",
+    "captura_representativa_em", "primeiro_callback_em", "ultimo_callback_em",
+    "primeira_entrada_fila_em", "revisao_em", "primeira_tentativa_em", "ultima_tentativa_em",
+    "primeira_aceitacao_em", "aceitacao_revisao_em",
+    "rota_primeira", "rota_ultima", "rota_revisao", "rotas_alternativas", "revisao_atual",
+]
+CAMPOS_PRIMEIRA_VEZ = (
+    "primeiro_lido_em", "primeira_captura_em", "primeiro_callback_em",
+    "primeira_entrada_fila_em", "primeira_tentativa_em", "primeira_aceitacao_em", "rota_primeira",
+)
+CAMPOS_MODELO_MEDICAO = None
 # App antigo não marca a importação: chegou mais de 1 h depois de ir ao Health Connect = histórico.
 LIMITE_IMPORTACAO = timedelta(hours=1)
 
@@ -245,6 +258,34 @@ def _medicao_valida(item, agora):
         "importacao": importacao,
         "fonte": "bluetooth" if tipo == "pressao" and _nome_origem(_texto(item.get("origem"), 80)) in APPS_APARELHO_PRESSAO else "health_connect",
         "revisao": _texto(item.get("revisao"), 80),
+        **_rastreio_do_item(item, agora, lido if lido and lido <= agora + TOLERANCIA_FUTURO else None),
+    }
+
+
+def _data_rastreio(valor, agora):
+    momento = _data(valor)
+    if momento is None or momento > agora + TOLERANCIA_FUTURO:
+        return None
+    return momento
+
+
+def _rastreio_do_item(item, agora, lido):
+    """Horários informados pelo app. Ausente permanece nulo: não se inventa o primeiro callback."""
+    primeiro_callback = _data_rastreio(item.get("primeiro_callback_em") or item.get("primeiro_lido_em"), agora)
+    ultimo_callback = _data_rastreio(item.get("ultimo_callback_em") or item.get("lido_em"), agora) or lido
+    return {
+        "primeiro_lido_em": _data_rastreio(item.get("primeiro_lido_em"), agora) or primeiro_callback,
+        "ultimo_lido_em": _data_rastreio(item.get("ultimo_lido_em"), agora) or ultimo_callback,
+        "primeira_captura_em": _data_rastreio(item.get("primeira_captura_em"), agora),
+        "ultima_captura_em": _data_rastreio(item.get("ultima_captura_em"), agora),
+        "captura_representativa_em": _data_rastreio(item.get("captura_representativa_em"), agora),
+        "primeiro_callback_em": primeiro_callback,
+        "ultimo_callback_em": ultimo_callback,
+        "primeira_entrada_fila_em": _data_rastreio(item.get("primeira_entrada_fila_em"), agora),
+        "revisao_em": _data_rastreio(item.get("revisao_em"), agora),
+        "primeira_tentativa_em": _data_rastreio(item.get("primeira_tentativa_em"), agora),
+        "ultima_tentativa_em": _data_rastreio(item.get("ultima_tentativa_em"), agora),
+        "revisao_atual": _texto(item.get("revisao"), 80),
     }
 
 
@@ -257,19 +298,71 @@ def _total_mais_novo(atual, campos) -> bool:
     return novo > velho
 
 
+def _rota_na_observacao(obs, chave):
+    texto = str(obs or "")
+    marca = f"{chave}="
+    if marca not in texto:
+        return ""
+    return texto.split(marca, 1)[1].split(";", 1)[0].strip()[:20]
+
+
 def _com_rota(campos, item, rota):
     rota_item = _texto((item or {}).get("rota_envio") or rota, 20)
     if not rota_item or campos is None:
         return campos
     obs = campos.get("observacao") or ""
-    if f"rota_envio={rota_item}" in obs:
-        return campos
-    if "rota_envio=" in obs and f"rota_reenvio={rota_item}" not in obs:
-        marca = f"rota_reenvio={rota_item}"
-    else:
+    primeira = campos.get("rota_primeira") or _rota_na_observacao(obs, "rota_envio")
+    if not primeira:
+        primeira = rota_item
         marca = f"rota_envio={rota_item}"
-    campos["observacao"] = _texto((obs + "; " if obs else "") + marca, 300)
+        if marca not in obs:
+            campos["observacao"] = _texto((obs + "; " if obs else "") + marca, 300)
+    elif rota_item != primeira:
+        marca = f"rota_reenvio={rota_item}"
+        if marca not in obs:
+            campos["observacao"] = _texto((obs + "; " if obs else "") + marca, 300)
+        alternativas = [p for p in str(campos.get("rotas_alternativas") or "").split(",") if p]
+        if rota_item not in alternativas:
+            alternativas.append(rota_item)
+        campos["rotas_alternativas"] = ",".join(alternativas)[:80]
+    campos["rota_primeira"] = primeira
+    campos["rota_ultima"] = rota_item
+    campos["rota_revisao"] = rota_item
+    if f"rota_envio={primeira}" not in str(campos.get("observacao") or ""):
+        obs2 = campos.get("observacao") or ""
+        campos["observacao"] = _texto((obs2 + "; " if obs2 else "") + f"rota_envio={primeira}", 300)
     return campos
+
+
+def _campos_modelo(campos):
+    nomes = {f.name for f in Medicao._meta.fields}
+    return {k: v for k, v in campos.items() if k in nomes and k not in ("id", "pessoa", "dispositivo", "loja_id", "recebido_em")}
+
+
+def _preservar_primeiros(atual, campos):
+    saida = dict(campos)
+    for campo in CAMPOS_PRIMEIRA_VEZ:
+        velho = getattr(atual, campo, None) if not isinstance(atual, dict) else atual.get(campo)
+        if velho:
+            saida[campo] = velho
+        elif not saida.get(campo):
+            # Histórico sem o campo permanece desconhecido. Não se reconstrói a rota antiga.
+            saida[campo] = velho if velho else (None if campo == "rota_primeira" else saida.get(campo))
+    return saida
+
+
+def _aplicar_campos(atual, campos):
+    campos = _preservar_primeiros(atual, campos)
+    for campo in CAMPOS_ATUALIZAVEIS:
+        novo = campos.get(campo)
+        if campo in CAMPOS_PRIMEIRA_VEZ:
+            if getattr(atual, campo) or not novo:
+                continue
+        elif novo is None and campo not in (
+            "valor2", "valor_min", "valor_max", "gravado_no_hc", "lido_em", "enviado_em", "momento",
+        ):
+            continue
+        setattr(atual, campo, novo if novo is not None else getattr(atual, campo))
 
 
 def _observacao_fc(item) -> str:
@@ -338,10 +431,20 @@ def _observacao_mais_completa(atual, nova) -> str:
     a = str((atual or {}).get("observacao") or "")
     n = str((nova or {}).get("observacao") or "")
     if a.count("=") > n.count("="):
-        return a
-    if n.count("=") > a.count("="):
-        return n
-    return n or a
+        escolhida = a
+    elif n.count("=") > a.count("="):
+        escolhida = n
+    else:
+        escolhida = n or a
+    primeira = (
+        (atual or {}).get("rota_primeira")
+        or _rota_na_observacao(a, "rota_envio")
+        or (nova or {}).get("rota_primeira")
+        or _rota_na_observacao(n, "rota_envio")
+    )
+    if primeira and f"rota_envio={primeira}" not in escolhida:
+        escolhida = (escolhida + "; " if escolhida else "") + f"rota_envio={primeira}"
+    return _texto(escolhida, 300)
 
 
 def _preferir_fc(atual: dict, nova: dict, pessoa) -> dict:
@@ -380,6 +483,46 @@ def _mesclar_fc_minuto(atual: dict, nova: dict, pessoa) -> dict:
         escolhida["origem"] = atual.get("origem") or nova.get("origem") or ""
     if not escolhida.get("aparelho"):
         escolhida["aparelho"] = atual.get("aparelho") or nova.get("aparelho") or ""
+    escolhida = _mesclar_rastreio(escolhida, atual, nova)
+    return escolhida
+
+
+def _menor_data(*valores):
+    datas = [v for v in valores if v is not None]
+    return min(datas) if datas else None
+
+
+def _maior_data(*valores):
+    datas = [v for v in valores if v is not None]
+    return max(datas) if datas else None
+
+
+def _mesclar_rastreio(escolhida, atual, nova):
+    escolhida["primeira_captura_em"] = _menor_data(atual.get("primeira_captura_em"), nova.get("primeira_captura_em"))
+    escolhida["ultima_captura_em"] = _maior_data(atual.get("ultima_captura_em"), nova.get("ultima_captura_em"))
+    escolhida["primeiro_callback_em"] = _menor_data(atual.get("primeiro_callback_em"), nova.get("primeiro_callback_em"))
+    escolhida["primeiro_lido_em"] = _menor_data(atual.get("primeiro_lido_em"), nova.get("primeiro_lido_em"), escolhida.get("primeiro_callback_em"))
+    escolhida["ultimo_callback_em"] = _maior_data(atual.get("ultimo_callback_em"), nova.get("ultimo_callback_em"), atual.get("lido_em"), nova.get("lido_em"))
+    escolhida["ultimo_lido_em"] = _maior_data(atual.get("ultimo_lido_em"), nova.get("ultimo_lido_em"), escolhida.get("ultimo_callback_em"))
+    escolhida["primeira_entrada_fila_em"] = _menor_data(atual.get("primeira_entrada_fila_em"), nova.get("primeira_entrada_fila_em"))
+    escolhida["primeira_tentativa_em"] = _menor_data(atual.get("primeira_tentativa_em"), nova.get("primeira_tentativa_em"))
+    escolhida["ultima_tentativa_em"] = _maior_data(atual.get("ultima_tentativa_em"), nova.get("ultima_tentativa_em"))
+    escolhida["primeira_aceitacao_em"] = _menor_data(atual.get("primeira_aceitacao_em"), nova.get("primeira_aceitacao_em"))
+    if escolhida.get("captura_representativa_em") is None:
+        escolhida["captura_representativa_em"] = nova.get("captura_representativa_em") or atual.get("captura_representativa_em")
+    rota_primeira = atual.get("rota_primeira") or nova.get("rota_primeira") or _rota_na_observacao(atual.get("observacao"), "rota_envio")
+    if rota_primeira:
+        escolhida["rota_primeira"] = rota_primeira
+    escolhida["rota_ultima"] = nova.get("rota_ultima") or atual.get("rota_ultima") or ""
+    escolhida["rota_revisao"] = nova.get("rota_revisao") or escolhida.get("rota_ultima") or ""
+    alts = []
+    for bruto in (atual.get("rotas_alternativas"), nova.get("rotas_alternativas"), nova.get("rota_ultima")):
+        for parte in str(bruto or "").split(","):
+            if parte and parte != rota_primeira and parte not in alts:
+                alts.append(parte)
+    escolhida["rotas_alternativas"] = ",".join(alts)[:80]
+    if escolhida.get("ultimo_lido_em"):
+        escolhida["lido_em"] = escolhida["ultimo_lido_em"]
     return escolhida
 
 
@@ -403,6 +546,24 @@ def _campos_fc_gravados(medicao) -> dict:
         "enviado_em": medicao.enviado_em,
         "fonte": medicao.fonte,
         "importacao": medicao.importacao,
+        "primeiro_lido_em": medicao.primeiro_lido_em,
+        "ultimo_lido_em": medicao.ultimo_lido_em,
+        "primeira_captura_em": medicao.primeira_captura_em,
+        "ultima_captura_em": medicao.ultima_captura_em,
+        "captura_representativa_em": medicao.captura_representativa_em,
+        "primeiro_callback_em": medicao.primeiro_callback_em,
+        "ultimo_callback_em": medicao.ultimo_callback_em,
+        "primeira_entrada_fila_em": medicao.primeira_entrada_fila_em,
+        "revisao_em": medicao.revisao_em,
+        "primeira_tentativa_em": medicao.primeira_tentativa_em,
+        "ultima_tentativa_em": medicao.ultima_tentativa_em,
+        "primeira_aceitacao_em": medicao.primeira_aceitacao_em,
+        "aceitacao_revisao_em": medicao.aceitacao_revisao_em,
+        "rota_primeira": medicao.rota_primeira,
+        "rota_ultima": medicao.rota_ultima,
+        "rota_revisao": medicao.rota_revisao,
+        "rotas_alternativas": medicao.rotas_alternativas,
+        "revisao_atual": medicao.revisao_atual,
     }
 
 
@@ -756,7 +917,15 @@ def _gravar_medicoes(dispositivo, pessoa, limpas, agora, bateria, versao_app, ap
         for campos in limpas:
             atual = existentes.get((campos["tipo"], campos["chave"]))
             if atual is None:
-                modelo = {k: v for k, v in campos.items() if k != "revisao"}
+                campos = dict(campos)
+                campos.setdefault("primeira_aceitacao_em", agora)
+                campos["aceitacao_revisao_em"] = agora
+                if not campos.get("primeiro_lido_em") and campos.get("lido_em") and campos.get("primeiro_callback_em"):
+                    campos["primeiro_lido_em"] = campos["primeiro_callback_em"]
+                modelo = _campos_modelo(campos)
+                for chave_rota in ("rota_primeira", "rota_ultima", "rota_revisao", "rotas_alternativas", "revisao_atual"):
+                    if modelo.get(chave_rota) == "":
+                        modelo[chave_rota] = None
                 objetos.append(Medicao(pessoa=pessoa, dispositivo=dispositivo, loja_id=dispositivo.loja_id, **modelo))
                 if campos.get("tipo") == "frequencia_cardiaca" and str(campos.get("chave", "")).startswith("relogio-fc-m-"):
                     pendentes_fc.append(campos)
@@ -764,20 +933,23 @@ def _gravar_medicoes(dispositivo, pessoa, limpas, agora, bateria, versao_app, ap
             if campos.get("tipo") == "frequencia_cardiaca" and str(campos.get("chave", "")).startswith("relogio-fc-"):
                 campos = {**campos, **_mesclar_fc_minuto(_campos_fc_gravados(atual), campos, pessoa)}
                 campos["chave"] = atual.chave
+                campos["aceitacao_revisao_em"] = agora
+                if atual.primeira_aceitacao_em:
+                    campos["primeira_aceitacao_em"] = atual.primeira_aceitacao_em
                 mudou = any(getattr(atual, campo) != campos.get(campo) for campo in CAMPOS_ATUALIZAVEIS)
                 if mudou:
-                    for campo in CAMPOS_ATUALIZAVEIS:
-                        setattr(atual, campo, campos[campo])
+                    _aplicar_campos(atual, campos)
                     mudadas.append(atual)
                 continue
             # Total do dia: vale a leitura mais nova. Reenvio igual não duplica. Leitura antiga não substitui a nova.
             # Valor menor com horário mais novo é correção da fonte, não soma.
             if _total_mais_novo(atual, campos):
-                for campo in CAMPOS_ATUALIZAVEIS:
-                    setattr(atual, campo, campos[campo])
+                campos = dict(campos)
+                campos["aceitacao_revisao_em"] = agora
+                _aplicar_campos(atual, campos)
                 mudadas.append(atual)
-            elif "rota_envio=" in str(campos.get("observacao") or "") and campos["observacao"] != (atual.observacao or ""):
-                atual.observacao = campos["observacao"]
+            elif campos.get("rota_ultima") and campos.get("rota_ultima") != (atual.rota_ultima or ""):
+                _aplicar_campos(atual, campos)
                 mudadas.append(atual)
         if objetos:
             Medicao.objects.bulk_create(objetos, ignore_conflicts=True, batch_size=500)
@@ -798,9 +970,9 @@ def _gravar_medicoes(dispositivo, pessoa, limpas, agora, bateria, versao_app, ap
                     continue
                 mesclado = {**campos, **_mesclar_fc_minuto(_campos_fc_gravados(atual), campos, pessoa)}
                 mesclado["chave"] = atual.chave
+                mesclado["aceitacao_revisao_em"] = agora
                 if any(getattr(atual, campo) != mesclado.get(campo) for campo in CAMPOS_ATUALIZAVEIS):
-                    for campo in CAMPOS_ATUALIZAVEIS:
-                        setattr(atual, campo, mesclado[campo])
+                    _aplicar_campos(atual, mesclado)
                     mudadas.append(atual)
         if mudadas:
             unicas = {m.id: m for m in mudadas}

@@ -154,6 +154,7 @@ class CanalPrioritarioTests(IsolaContingenciaMixin, SimpleTestCase):
         bloqueado = self._post(CelularMedicoesView, "/api/lwk-saude/celular/medicoes/", corpo_normal)
         self.assertEqual(bloqueado.status_code, 429)
         self.assertTrue(bloqueado.get("Retry-After"))
+        self.assertEqual(bloqueado.data.get("categoria"), "normal")
         prio = self._post(
             CelularPrioridadeView,
             "/api/lwk-saude/celular/prioridade/",
@@ -162,6 +163,12 @@ class CanalPrioritarioTests(IsolaContingenciaMixin, SimpleTestCase):
         self.assertEqual(prio.status_code, 200)
         evento = self._post(CelularEventoView, "/api/lwk-saude/celular/evento/", {"tipo": "queda"})
         self.assertEqual(evento.status_code, 200)
+        baixa = self._post(
+            CelularPrioridadeView,
+            "/api/lwk-saude/celular/prioridade/",
+            {"medicoes": [{"tipo": "frequencia_cardiaca", "valor": 35}]},
+        )
+        self.assertEqual(baixa.status_code, 200)
 
     def test_prioridade_tem_429_e_retry_after_proprios(self):
         corpo = {"medicoes": [{"tipo": "frequencia_cardiaca", "valor": 140}]}
@@ -200,6 +207,8 @@ class CanalPrioritarioTests(IsolaContingenciaMixin, SimpleTestCase):
             {"medicoes": [{"tipo": "frequencia_cardiaca", "valor": 140}]},
         )
         self.assertEqual(cardiaca.status_code, 200)
+        queda = self._post(CelularEventoView, "/api/lwk-saude/celular/evento/", {"tipo": "queda"})
+        self.assertEqual(queda.status_code, 200)
 
     def test_bateria_nao_esgota_reserva_cardiaca(self):
         with patch("lwk_saude.bateria_service.niveis", return_value=[{"nome": "critica", "pct": 10}]):

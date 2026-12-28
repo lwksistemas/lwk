@@ -152,6 +152,14 @@ class AceitasPersistidasTests(SimpleTestCase):
         self.assertTrue(_total_mais_novo(atual, novo))
         self.assertFalse(_total_mais_novo(atual, {"gravado_no_hc": atual.gravado_no_hc, "fim": atual.fim}))
 
+    def test_reenvio_com_rota_nao_depende_de_variavel_rota(self):
+        import inspect
+        from lwk_saude.dispositivo_service import _gravar_medicoes
+
+        fonte = inspect.getsource(_gravar_medicoes)
+        self.assertNotIn("elif rota ", fonte)
+        self.assertIn("rota_envio=", fonte)
+
 
 class LocalizacaoDedupTests(SimpleTestCase):
     def test_mesma_posicao_nao_grava_de_novo(self):

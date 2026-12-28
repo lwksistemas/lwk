@@ -776,7 +776,7 @@ def _gravar_medicoes(dispositivo, pessoa, limpas, agora, bateria, versao_app, ap
                 for campo in CAMPOS_ATUALIZAVEIS:
                     setattr(atual, campo, campos[campo])
                 mudadas.append(atual)
-            elif rota and campos.get("observacao") and campos["observacao"] != (atual.observacao or ""):
+            elif "rota_envio=" in str(campos.get("observacao") or "") and campos["observacao"] != (atual.observacao or ""):
                 atual.observacao = campos["observacao"]
                 mudadas.append(atual)
         if objetos:

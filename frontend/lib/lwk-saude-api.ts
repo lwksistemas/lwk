@@ -611,7 +611,10 @@ export type DiagnosticoFc = {
   por_origem?: { lwk_relogio: StatsOrigemFc; samsung_health: StatsOrigemFc };
   qualidade: string;
   qualidade_nota?: string;
-  estado_relogio: { estado: string; rotulo: string; ultimo_contato_em?: string | null };
+  estado_relogio: { estado: string; rotulo: string; ultimo_contato_em?: string | null; desde?: string | null; bateria?: number | null; bateria_em?: string | null; bateria_atual?: boolean; rota?: string };
+  historico_tecnico?: {
+    id: string; grupo: string; titulo: string; efetivo: string | null; identificacao: string | null; recebido: string | null; origem: string;
+  }[];
   monitoramento?: {
     ultimo_contato_em: string | null; ultima_fc_medida_em: string | null; ultima_fc_bpm?: number | null; minutos_desde_ultima_fc?: number | null; ultima_fc_recebida_em: string | null;
     ultima_medicao_qualquer_em: string | null; ultima_medicao_qualquer_tipo: string | null;

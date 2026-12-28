@@ -18,6 +18,11 @@ import java.util.UUID
  * Agendado (acorda o relógio mesmo com a tela apagada, alarme oficial do Android):
  *   adb shell am broadcast -a br.com.lwksistemas.saude.TESTE_AGENDAR --es acao queda --ei segundos 60 -p ...
  *   adb shell am broadcast -a br.com.lwksistemas.saude.TESTE_AGENDAR --es acao fc --ei bpm 150 --ei segundos 90 -p ...
+ * Recuperação passiva (só depuração, sem abrir a tela):
+ *   adb shell am broadcast -a br.com.lwksistemas.saude.TESTE_FLUSH -p br.com.lwksistemas.saude.descoberta
+ *   adb shell am broadcast -a br.com.lwksistemas.saude.TESTE_CANCELAR -p br.com.lwksistemas.saude.descoberta
+ *   adb shell am broadcast -a br.com.lwksistemas.saude.TESTE_REGISTRAR -p br.com.lwksistemas.saude.descoberta
+ *   adb shell am broadcast -a br.com.lwksistemas.saude.TESTE_RECUPERAR -p br.com.lwksistemas.saude.descoberta
  * O servidor recebe "simulado": true, manda só aos contatos de teste e não grava medição.
  */
 class TesteReceiver : BroadcastReceiver() {
@@ -29,6 +34,10 @@ class TesteReceiver : BroadcastReceiver() {
             "br.com.lwksistemas.saude.TESTE_AGENDAR" -> TesteEventos.agendar(
                 c, intent.getStringExtra("acao") ?: "queda", intent.getIntExtra("segundos", 60), intent.getIntExtra("bpm", 150),
             )
+            "br.com.lwksistemas.saude.TESTE_FLUSH" -> TesteEventos.recuperacao(c, "flush")
+            "br.com.lwksistemas.saude.TESTE_CANCELAR" -> TesteEventos.recuperacao(c, "cancelar")
+            "br.com.lwksistemas.saude.TESTE_REGISTRAR" -> TesteEventos.recuperacao(c, "registrar")
+            "br.com.lwksistemas.saude.TESTE_RECUPERAR" -> TesteEventos.recuperacao(c, "recuperar")
         }
     }
 }
@@ -76,6 +85,12 @@ object TesteEventos {
             WifiUrgenteWorker.pedir(c)
         }
         Log.i("LWKTESTE", "FC simulada $bpm bpm $agora espera=${espera}ms")
+    }
+
+    fun recuperacao(c: Context, acao: String) {
+        Diario.registrar(c, "teste_recuperacao", detalhe = acao)
+        WatchdogWorker.agora(c, "adb", acao)
+        Log.i("LWKTESTE", "recuperacao $acao ${Instant.now()}")
     }
 
     fun agendar(c: Context, acao: String, segundos: Int, bpm: Int) {

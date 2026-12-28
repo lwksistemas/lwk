@@ -53,6 +53,7 @@ class RelogioActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         BateriaWorker.agendar(this)
+        WatchdogWorker.agendar(this)
         val raiz = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
@@ -203,6 +204,7 @@ class RelogioActivity : Activity() {
         LimitesRelogio.aplicar(this, pareamento.limites)
         Estado.encerrarPedido(this)
         EnvioWorker.agendar(this)
+        WatchdogWorker.agendar(this)
         atualizar()
         pedirPermissoes()
     }

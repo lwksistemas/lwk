@@ -15,8 +15,8 @@ android {
         // Wear OS 3 (Galaxy Watch4) em diante.
         minSdk = 30
         targetSdk = 36
-        versionCode = 29
-        versionName = "0.4.13"
+        versionCode = 30
+        versionName = "0.4.14"
         // O relógio fala direto com a API de produção (sem QR: o endereço não vem do pareamento).
         buildConfigField("String", "API_LWK", "\"https://api.lwksistemas.com.br\"")
     }
@@ -64,4 +64,5 @@ dependencies {
     implementation("com.google.guava:guava:33.4.8-android")
     // Localização para a área segura (só quando o responsável liga no painel).
     implementation("com.google.android.gms:play-services-location:21.4.0")
+    testImplementation("junit:junit:4.13.2")
 }

@@ -36,7 +36,12 @@ import java.time.Duration
 import java.time.Instant
 
 /** Erro de envio com mensagem para a tela. [despareado] = o servidor não reconhece mais este celular. */
-class ErroEnvio(mensagem: String, val despareado: Boolean = false) : IOException(mensagem)
+class ErroEnvio(
+    mensagem: String,
+    val despareado: Boolean = false,
+    val limite: Boolean = false,
+    val retryAfterS: Int = 0,
+) : IOException(mensagem)
 
 private fun item(
     tipo: String,
@@ -160,6 +165,9 @@ class FilaEnvio(contexto: Context) {
 
 object ApiLwk {
     private const val LOTE = 1000
+    private val TRAVA_ENVIO = Any()
+    @Volatile var ultimoRetryAfterS: Int = 0
+    @Volatile var ultimoAceitas: JSONArray = JSONArray()
 
     private fun chamar(url: String, metodo: String, corpo: JSONObject?, conta: Conta?): Pair<Int, JSONObject> {
         val conexao = URL(url).openConnection() as HttpURLConnection
@@ -181,6 +189,7 @@ object ApiLwk {
             val codigo = conexao.responseCode
             val fluxo = if (codigo in 200..299) conexao.inputStream else conexao.errorStream
             val texto = fluxo?.bufferedReader()?.use { it.readText() }.orEmpty()
+            ultimoRetryAfterS = conexao.getHeaderField("Retry-After")?.trim()?.toIntOrNull() ?: 0
             return codigo to (runCatching { JSONObject(texto) }.getOrNull() ?: JSONObject())
         } finally {
             conexao.disconnect()
@@ -214,6 +223,13 @@ object ApiLwk {
 
     /** Envia a fila em lotes. Devolve quantas medições o servidor gravou como novas. */
     fun enviarFila(contexto: Context, conta: Conta, fila: FilaEnvio, bateria: JSONObject? = null): Int {
+        if (LimitesCelular.bloqueado(contexto)) {
+            throw ErroEnvio(
+                "Muitos envios seguidos; tenta de novo depois.",
+                limite = true,
+                retryAfterS = LimitesCelular.restanteS(contexto),
+            )
+        }
         var novas = 0
         var primeira = true
         while (true) {
@@ -231,7 +247,9 @@ object ApiLwk {
                 .put("modelo", modelo())
                 .put("enviado_em", Instant.now().toString())
             if (bateria != null && bateria.length() > 0) corpo.put("bateria", bateria)
-            val (codigo, resposta) = chamar("${conta.api}/api/lwk-saude/celular/medicoes/", "POST", corpo, conta)
+            val (codigo, resposta) = synchronized(TRAVA_ENVIO) {
+                chamar("${conta.api}/api/lwk-saude/celular/medicoes/", "POST", corpo, conta)
+            }
             when {
                 codigo == 200 -> {
                     novas += resposta.optInt("novas") + resposta.optInt("atualizadas")
@@ -239,7 +257,14 @@ object ApiLwk {
                     fila.remover(linhas.size)
                 }
                 codigo == 401 -> throw ErroEnvio("Este celular foi desconectado no painel. Leia um QR novo.", despareado = true)
-                codigo == 429 -> throw ErroEnvio("Muitos envios seguidos; o app tenta de novo depois.")
+                codigo == 429 -> {
+                    LimitesCelular.registrar429(contexto, ultimoRetryAfterS)
+                    throw ErroEnvio(
+                        "Muitos envios seguidos; o app tenta de novo depois.",
+                        limite = true,
+                        retryAfterS = ultimoRetryAfterS,
+                    )
+                }
                 else -> throw ErroEnvio(resposta.optString("error").ifBlank { "Servidor respondeu $codigo." })
             }
         }
@@ -264,17 +289,48 @@ object ApiLwk {
     }
 
     /** Medições e posição que o relógio pediu para o celular entregar. O identificador é o do relógio. */
-    fun medicoesDoRelogio(api: String, loja: String, token: String, corpo: JSONObject): String {
+    fun medicoesDoRelogio(contexto: Context, api: String, loja: String, token: String, corpo: JSONObject): String {
+        val prioritario = corpo.optBoolean("prioritario") || temMedicaoPrioritaria(corpo)
+        if (!prioritario && LimitesCelular.bloqueado(contexto)) return "bloqueado"
         val base = api.trimEnd('/')
-        val (codigo, _) = try {
-            chamar("$base/api/lwk-saude/celular/medicoes/", "POST", corpo, Conta(base, loja, token, "", ""))
+        val rota = if (prioritario) "/api/lwk-saude/celular/prioridade/" else "/api/lwk-saude/celular/medicoes/"
+        var (codigo, resposta) = try {
+            synchronized(TRAVA_ENVIO) {
+                chamar("$base$rota", "POST", corpo, Conta(base, loja, token, "", ""))
+            }
         } catch (_: IOException) {
             return "tentar"
         }
+        // Recusa de prioridade: reenvia o mesmo lote na rota normal. Não descarta a medição.
+        if (prioritario && codigo == 400) {
+            if (LimitesCelular.bloqueado(contexto)) return "bloqueado"
+            val normal = try {
+                synchronized(TRAVA_ENVIO) {
+                    chamar("$base/api/lwk-saude/celular/medicoes/", "POST", corpo, Conta(base, loja, token, "", ""))
+                }
+            } catch (_: IOException) {
+                return "tentar"
+            }
+            codigo = normal.first
+            resposta = normal.second
+        }
+        ultimoAceitas = resposta.optJSONArray("aceitas") ?: JSONArray()
         return when (codigo) {
             200 -> "ok"
             400, 401 -> "descartar"
+            429 -> {
+                LimitesCelular.registrar429(contexto, ultimoRetryAfterS)
+                "bloqueado"
+            }
             else -> "tentar"
         }
+    }
+
+    private fun temMedicaoPrioritaria(corpo: JSONObject): Boolean {
+        val medicoes = corpo.optJSONArray("medicoes") ?: return false
+        for (i in 0 until medicoes.length()) {
+            if (medicoes.optJSONObject(i)?.optBoolean("prioritario") == true) return true
+        }
+        return false
     }
 }

@@ -908,9 +908,13 @@ def _relogio_diagnostico(pessoa) -> dict:
         "permissao_fundo": diag.get("permissao_fundo"),
         "qualidade_oficial": diag.get("qualidade_oficial") or "",
         "pulso": None if not pulso else {
-            "no_pulso": pulso.get("valor"),
+            "no_pulso": pulso.get("valor") if pulso.get("atual") else None,
+            "ultimo_no_pulso": pulso.get("valor"),
             "em": _iso(pulso.get("em")),
             "desde": _iso(pulso.get("desde")),
+            "efetivo_em": _iso(pulso.get("efetivo_em")),
+            "recebido_em": _iso(pulso.get("recebido_em")),
+            "atual": bool(pulso.get("atual")),
         },
         "tempo_no_pulso": None,
         "tempo_no_pulso_nota": "O tempo contínuo de uso no pulso ainda não é gravado. O último relato do sensor de uso aparece acima, quando existir. Tempo sem medição não é tratado como fora do pulso.",
@@ -1227,6 +1231,22 @@ def desfazer_periodo_excluido(item, usuario=""):
 def registrar_diagnostico_fc(dispositivo, dados):
     if dispositivo is None or dispositivo.tipo != "relogio" or not isinstance(dados, dict):
         return
+    # Sem os campos do relógio o lote veio pela ponte do celular: preserva o diagnóstico já gravado.
+    if not any(
+        dados.get(campo) not in (None, "", {}, [])
+        for campo in (
+            "ultima_fc_em",
+            "ultima_fc_bpm",
+            "hr_recebidos",
+            "fila_pendente",
+            "qualidade_oficial",
+            "version_code",
+            "confirmacao_limites",
+            "limites_versao",
+            "limites_conhecidos",
+        )
+    ):
+        return
     limpo = {
         "fila_pendente": dados.get("fila_pendente"),
         "ultima_fc_em": dados.get("ultima_fc_em"),
@@ -1257,6 +1277,10 @@ def registrar_diagnostico_fc(dispositivo, dados):
         "fila_por_tipo": dados.get("fila_por_tipo") if isinstance(dados.get("fila_por_tipo"), dict) else None,
         "fila_prioridade_pendente": dados.get("fila_prioridade_pendente"),
         "situacao_fc": str(dados.get("situacao_fc") or "")[:40],
+        "watchdog": dados.get("watchdog") if isinstance(dados.get("watchdog"), dict) else None,
+        "ultimo_callback_em": dados.get("ultimo_callback_em"),
+        "registro_ok": dados.get("registro_ok"),
+        "queda_disponivel": dados.get("queda_disponivel"),
         "em": timezone.now().isoformat(),
     }
     if not hasattr(dispositivo, "diagnostico_fc"):

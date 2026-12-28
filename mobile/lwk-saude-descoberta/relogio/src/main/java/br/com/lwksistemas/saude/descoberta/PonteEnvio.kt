@@ -41,15 +41,22 @@ object PonteEnvio {
         WorkManager.getInstance(c).enqueueUniqueWork("lwk-saude-ponte-envio", ExistingWorkPolicy.REPLACE, pedido.build())
     }
 
-    fun confirmar(c: Context, id: String) {
+    fun confirmar(c: Context, id: String, aceitas: JSONArray? = null) {
         if (id.isBlank() || id != prefs(c).getString("id", "")) return
         val lote = runCatching { JSONObject(File(c.filesDir, LOTE).readText()) }.getOrNull() ?: return
         fun textos(array: JSONArray?) = (0 until (array?.length() ?: 0)).mapNotNull { i ->
             array?.optString(i)?.takeIf { it.isNotBlank() }
         }
-        val med = textos(lote.optJSONArray("medicoes"))
+        val ids = textos(aceitas)
+        if (ids.isNotEmpty()) {
+            ConfirmacaoFila.gravar(c, ids)
+            FilaRelogio(c).removerChaves(ids)
+            FilaRelogio(c, FilaRelogio.FILA_PRIORIDADE).removerChaves(ids)
+        } else {
+            val med = textos(lote.optJSONArray("medicoes"))
+            FilaRelogio(c).removerIguais(med)
+        }
         val pos = textos(lote.optJSONArray("posicoes"))
-        FilaRelogio(c).removerIguais(med)
         FilaRelogio(c, FILA_POS).removerIguais(pos)
         File(c.filesDir, LOTE).delete()
         prefs(c).edit().remove("id").commit()
@@ -77,9 +84,9 @@ class PonteEnvioWorker(contexto: Context, parametros: WorkerParameters) : Corout
             reenviar(c, conta)
             return Result.retry()
         }
-        val medicoes = FilaRelogio(c).primeiras(40)
+        val medicoes = FilaRelogio(c).pendentes(40)
         val posicoes = FilaRelogio(c, "fila_ponte_posicoes.jsonl").primeiras(5)
-        if (medicoes.isEmpty() && posicoes.isEmpty()) return Result.success()
+        // Diagnóstico segue mesmo sem medição ou posição: o painel precisa do estado do relógio.
         if (!temCelular(c)) {
             Diario.registrar(c, "ponte_envio_sem_celular", detalhe = "med ${medicoes.size} pos ${posicoes.size}")
             return Result.retry()
@@ -133,22 +140,36 @@ class PonteEnvioWorker(contexto: Context, parametros: WorkerParameters) : Corout
 
     private fun corpo(c: Context, medicoes: List<String>, posicoes: List<String>): JSONObject {
         val lista = JSONArray()
-        medicoes.forEach { linha -> runCatching { JSONObject(linha) }.getOrNull()?.let { lista.put(it) } }
+        var prioritario = false
+        medicoes.forEach { linha ->
+            runCatching { JSONObject(linha) }.getOrNull()?.let {
+                lista.put(it)
+                if (it.optBoolean("prioritario")) prioritario = true
+            }
+        }
         val locais = JSONArray()
         posicoes.forEach { linha -> runCatching { JSONObject(linha) }.getOrNull()?.let { locais.put(it) } }
         val rede = redeParaEnvio(c, Estado.semConexaoDesde(c)).put("rota", "bluetooth")
+        val agora = Instant.now().toString()
         return JSONObject()
             .put("medicoes", lista)
             .put("versao_app", BuildConfig.VERSION_NAME)
+            .put("version_code", BuildConfig.VERSION_CODE)
+            .put("fabricante", android.os.Build.MANUFACTURER)
+            .put("sistema", "Wear OS ${android.os.Build.VERSION.RELEASE}")
             .put("aparelho", modeloRelogio())
             .put("modelo", android.os.Build.MODEL)
-            .put("enviado_em", Instant.now().toString())
+            .put("enviado_em", agora)
+            .put("transmitido_em", agora)
             .put("permissoes", JSONObject().put("localizacao", Permissoes.localizacaoCompleta(c)))
+            .put("diagnostico_fc", DiagnosticoFc.paraEnvio(c))
             .put("rede", rede)
+            .put("prioritario", prioritario)
             .apply {
-                bateriaParaEnvio(c)?.let { put("bateria", JSONObject().put("relogio", it)) }
+                bateriaParaEnvio(c, comPulso = true)?.let { put("bateria", JSONObject().put("relogio", it)) }
                 if (locais.length() > 0) put("localizacoes", locais)
                 ConfigLocal.confirmacao(c)?.let { put("config_localizacao", it) }
+                LimitesRelogio.confirmacao(c)?.let { put("confirmacao_limites", it) }
             }
     }
 }

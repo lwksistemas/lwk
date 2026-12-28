@@ -46,9 +46,11 @@ O script `mobile/lwk-saude-descoberta/registrar-versao.sh` grava o registro loca
 | Artefato | Versão | versionCode | Situação | Commit | Compilação | SHA-256 | Ambiente | Distribuição |
 |---|---|---|---|---|---|---|---|---|
 | Relógio no Git `main` antes desta branch | 0.4.1 | 16 | Desenvolvimento antigo | `40ca6e5f4` | Não há APK desta versão | — | Desenvolvimento | Não instalada |
-| Relógio no SM-L340 | 0.4.8 | 23 | Instalada | Código não commitado | Atualização no aparelho em 24/12/2026 20:16:51 | APK ainda não extraído | Aparelho de teste | Não homologada, não publicada |
+| Relógio no SM-L340 | 0.4.13 | 29 | Instalada | `3bae88e69` | Atualização no aparelho em 27/12/2026 17:09:20 | debug `4f78abca350d7b1e3946f6bb65b225a360605d09a7f4c854a3b38e667a574089` | Aparelho de teste | Homologação da recuperação automática não aprovada |
+| Relógio local | 0.4.14 | 30 | Desenvolvimento e compilada | Aguardando commit desta versão | 27/12/2026 22:54 debug; 22:58 release | debug `445410c2f53cb916e07eeb376905ed49eb07bc0919393d83677d5e6d4b76035d`; release `986bcdb18baddcf96f7da9c69ec57bba8c369941edb97c71e5c9ee35a2ff58f0` | Máquina local | Não instalada, não homologada |
 | Relógio local | 0.4.10 | 25 | Compilada e preservada | `216c627ff` | 24/12/2026 22:31:35 | `bd062353e6c6645baaf2a8fdda903ed2f7b3be2b60fc4d3451ff2746a53fc38c` | Máquina local | Não instalada |
 | Relógio local | 0.4.11 | 26 | Desenvolvimento e compilada | `0ed0afaa8` | 27/12/2026 11:04 | `b3e5f52adacfd254db8ea62909bcf6a68d395f767bb66f432a0f628182485104` | Máquina local | Não instalada, não homologada |
+| Celular local | 0.4.7 | 13 | Desenvolvimento e compilada | Aguardando commit desta versão | 27/12/2026 22:53 | `cdd8fe380db563fd88f8c1e4023222340ed05c90f29603a8e9521add4d696587` | Máquina local | Não instalada |
 | Celular local | 0.4.6 | 12 | Desenvolvimento e compilada | `216c627ff` | 24/12/2026 22:30:36 | `bcd93ead6f5b98ec02f8ecd2624c5151c1b494aebd4b2f7c4258a19c0eba6b8e` | Máquina local | App de descoberta |
 | Relógio debug antigo | 0.4.6 | 21 | Compilada | Sem código correspondente no Git | 19/12/2026 | `c62f8efe957996ca62b6ae6ad1a53b8b2466b39112a96ca7ddb87ebd55a62607` | Máquina local | Não instalada |
 | Pacote comercial | — | — | Não compilado | — | — | — | — | Não publicado |
@@ -56,7 +58,7 @@ O script `mobile/lwk-saude-descoberta/registrar-versao.sh` grava o registro loca
 
 Assinatura da 0.4.10 compilada: certificado de depuração Android, SHA-256 `83278fb760d024c43777c1fa8211c0969cf958d9f3256997c644a658a659ed3e`. A chave comercial permanece fora deste fluxo.
 
-Testes de 27/12/2026: `manage.py check` sem erro novo do LWK Saúde; 153 testes de `lwk_saude` aprovados, incluindo os cenários de alerta cardíaco.
+Testes de 27/12/2026: `manage.py check` sem erro novo do LWK Saúde; 195 testes de `lwk_saude` aprovados; 13 testes JVM da política do watchdog da 0.4.14 aprovados. Backend de produção permanece `90a4a1d6f`.
 
 ## Diagnóstico técnico
 

@@ -22,9 +22,13 @@ from django.utils.dateparse import parse_datetime
 
 from .models import Dispositivo
 
-SEM_SINAL = timedelta(hours=1)
-RELATO_VALIDO = timedelta(minutes=45)  # carregando / no pulso: relato mais velho que isso não vale
-MEDICAO_RECENTE = timedelta(minutes=60)  # o Wear OS entrega a FC em lotes: p95 do atraso normal ~40 min
+SEM_SINAL = timedelta(hours=1)  # prazo dos alertas técnicos já existentes; não alterar automaticamente
+RELATO_VALIDO = timedelta(minutes=20)  # sensor de uso, bateria e carregamento
+COMUNICACAO_ATUAL = timedelta(minutes=20)
+COMUNICACAO_ATRASADA = timedelta(minutes=60)
+MEDICAO_RECENTE = timedelta(minutes=15)
+MEDICAO_ATRASO = timedelta(minutes=30)
+MEDICAO_DESATUALIZADA = timedelta(minutes=60)
 
 ROTULOS = {
     "ativo": "Monitoramento ativo",
@@ -39,18 +43,38 @@ ROTULOS = {
 CHAVE_NO_PULSO = "lwk_saude:no_pulso:{}"
 
 
-def registrar_no_pulso(dispositivo_id: int, no_pulso, agora) -> None:
+def registrar_no_pulso(dispositivo_id: int, no_pulso, agora, efetivo=None, identificado=None) -> None:
     """Guarda o último relato do sensor de uso e desde quando o valor é o mesmo."""
     if not isinstance(no_pulso, bool):
         return
     try:
         anterior = cache.get(CHAVE_NO_PULSO.format(dispositivo_id)) or {}
-        desde = anterior.get("desde") if anterior.get("valor") is no_pulso else agora.isoformat()
+        identificado_em = identificado or agora
+        efetivo_em = efetivo or identificado_em
+        desde = anterior.get("desde") if anterior.get("valor") is no_pulso else (efetivo_em.isoformat() if hasattr(efetivo_em, "isoformat") else agora.isoformat())
         cache.set(
             CHAVE_NO_PULSO.format(dispositivo_id),
-            {"valor": no_pulso, "em": agora.isoformat(), "desde": desde or agora.isoformat()},
+            {
+                "valor": no_pulso,
+                "em": (identificado_em.isoformat() if hasattr(identificado_em, "isoformat") else agora.isoformat()),
+                "desde": desde or agora.isoformat(),
+                "efetivo_em": efetivo_em.isoformat() if hasattr(efetivo_em, "isoformat") else None,
+                "recebido_em": agora.isoformat(),
+            },
             3 * 24 * 3600,
         )
+    except Exception:
+        pass
+
+
+def invalidar_pulso_atual(dispositivo_id: int) -> None:
+    """Mudança de carga: o estado atual fica desconhecido até um relato novo. O último valor permanece."""
+    try:
+        atual = cache.get(CHAVE_NO_PULSO.format(dispositivo_id)) or {}
+        if not atual:
+            return
+        atual["atual"] = False
+        cache.set(CHAVE_NO_PULSO.format(dispositivo_id), atual, 3 * 24 * 3600)
     except Exception:
         pass
 
@@ -169,7 +193,16 @@ def _no_pulso(dispositivo_id: int):
         d = cache.get(CHAVE_NO_PULSO.format(dispositivo_id)) or {}
     except Exception:
         return None
-    return {"valor": d.get("valor"), "em": parse_datetime(d.get("em") or ""), "desde": parse_datetime(d.get("desde") or "")} if d else None
+    if not d:
+        return None
+    return {
+        "valor": d.get("valor"),
+        "em": parse_datetime(d.get("em") or ""),
+        "desde": parse_datetime(d.get("desde") or ""),
+        "efetivo_em": parse_datetime(d.get("efetivo_em") or "") if d.get("efetivo_em") else None,
+        "recebido_em": parse_datetime(d.get("recebido_em") or "") if d.get("recebido_em") else None,
+        "atual": d.get("atual", True) is not False,
+    }
 
 
 def _energia_saida(dispositivo_id: int, agora) -> dict:
@@ -228,10 +261,11 @@ def estado_relogio(pessoa, agora=None) -> dict:
     if relogio.relogio_carregando and bateria_em and agora - bateria_em <= RELATO_VALIDO:
         return saida("carregando", inicio_carregador(relogio.id) or bateria_em)
     pulso = _no_pulso(relogio.id)
-    if pulso and pulso["valor"] is False and pulso["em"] and agora - pulso["em"] <= RELATO_VALIDO:
+    pulso_atual = bool(pulso and pulso.get("atual") and pulso.get("em") and agora - pulso["em"] <= RELATO_VALIDO)
+    if pulso_atual and pulso["valor"] is False:
         return saida("fora_do_pulso", pulso["desde"] or pulso["em"])
     if ultima is None:
         return saida("desconhecido")
-    if agora - ultima <= MEDICAO_RECENTE:
+    if agora - ultima <= MEDICAO_DESATUALIZADA:
         return saida("ativo")  # início não é rastreado: vale ultima_medicao_em
     return saida("sem_medicoes", ultima)

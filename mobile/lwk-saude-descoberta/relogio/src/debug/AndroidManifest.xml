@@ -12,6 +12,10 @@
                 <action android:name="br.com.lwksistemas.saude.TESTE_QUEDA" />
                 <action android:name="br.com.lwksistemas.saude.TESTE_FC" />
                 <action android:name="br.com.lwksistemas.saude.TESTE_AGENDAR" />
+                <action android:name="br.com.lwksistemas.saude.TESTE_FLUSH" />
+                <action android:name="br.com.lwksistemas.saude.TESTE_CANCELAR" />
+                <action android:name="br.com.lwksistemas.saude.TESTE_REGISTRAR" />
+                <action android:name="br.com.lwksistemas.saude.TESTE_RECUPERAR" />
             </intent-filter>
         </receiver>
         <receiver

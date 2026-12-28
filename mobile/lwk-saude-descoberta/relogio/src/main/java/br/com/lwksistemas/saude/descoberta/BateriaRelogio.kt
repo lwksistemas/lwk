@@ -71,6 +71,10 @@ class BateriaWorker(contexto: Context, parametros: WorkerParameters) : Coroutine
     override suspend fun doWork(): Result =
         try {
             enviarBateria(applicationContext)
+            if (Contas.ler(applicationContext) != null) {
+                WatchdogWorker.agendar(applicationContext)
+                WatchdogWorker.agora(applicationContext, "bateria")
+            }
             Result.success()
         } catch (e: Exception) {
             Result.retry()
@@ -109,8 +113,13 @@ class CarregadorReceiver : BroadcastReceiver() {
         if (Contas.ler(contexto) != null) {
             EnvioWorker.agendar(contexto)
             EnvioWorker.agora(contexto)
-            // Reinício apaga as cercas: registra de novo com a última configuração recebida.
-            if (intent.action == Intent.ACTION_BOOT_COMPLETED) ConfigLocal.aplicarEmSegundoPlano(contexto)
+            WatchdogWorker.agendar(contexto)
+            WatchdogWorker.agora(contexto, "carregador")
+            // Reinício apaga as cercas e a inscrição passiva: registra de novo.
+            if (intent.action == Intent.ACTION_BOOT_COMPLETED) {
+                RecuperacaoEstado.marcarRegistro(contexto, false, "boot")
+                ConfigLocal.aplicarEmSegundoPlano(contexto)
+            }
         }
     }
 }

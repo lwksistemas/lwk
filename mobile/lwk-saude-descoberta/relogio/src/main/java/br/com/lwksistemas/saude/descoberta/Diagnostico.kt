@@ -73,16 +73,25 @@ object Diario {
  * Só uma leitura rápida no envio comum (não atrasa envio urgente). null = relógio não informou.
  */
 object ForaDoPulso {
-    fun noPulso(c: Context, esperaMs: Long = 1500): Boolean? = runCatching {
+    fun noPulso(c: Context, esperaMs: Long = 1500): Boolean? = leitura(c, esperaMs)?.noPulso
+
+    /**
+     * O SensorEvent.timestamp é o horário oficial do evento no relógio (nanossegundos desde o boot).
+     * A leitura pontual não recupera eventos anteriores: se o sensor não entregar agora, o valor fica nulo.
+     */
+    fun leitura(c: Context, esperaMs: Long = 1500): LeituraPulso? = runCatching {
         val sm = c.getSystemService(SensorManager::class.java) ?: return null
         val sensor = sm.getDefaultSensor(Sensor.TYPE_LOW_LATENCY_OFFBODY_DETECT, true)
             ?: sm.getDefaultSensor(Sensor.TYPE_LOW_LATENCY_OFFBODY_DETECT) ?: return null
         val pronto = CountDownLatch(1)
-        var valor: Boolean? = null
+        var leitura: LeituraPulso? = null
         val linha = HandlerThread("lwk-offbody").apply { start() }
         val ouvinte = object : SensorEventListener {
             override fun onSensorChanged(e: SensorEvent) {
-                valor = e.values.firstOrNull()?.let { it >= 0.5f }
+                val noPulso = e.values.firstOrNull()?.let { it >= 0.5f } ?: return
+                val boot = Instant.ofEpochMilli(System.currentTimeMillis() - android.os.SystemClock.elapsedRealtime())
+                val efetivo = boot.plusNanos(e.timestamp)
+                leitura = LeituraPulso(noPulso, efetivo, Instant.now())
                 pronto.countDown()
             }
             override fun onAccuracyChanged(s: Sensor?, a: Int) {}
@@ -94,6 +103,6 @@ object ForaDoPulso {
             sm.unregisterListener(ouvinte)
             linha.quitSafely()
         }
-        valor
+        leitura
     }.getOrNull()
 }

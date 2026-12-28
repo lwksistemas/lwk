@@ -14,6 +14,7 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.google.android.gms.tasks.Tasks
 import com.google.android.gms.wearable.Wearable
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.time.Instant
@@ -120,16 +121,20 @@ object PonteEnvio {
         if (api != "https://api.lwksistemas.com.br" || loja.isBlank() || token.length !in 20..200 || id.isBlank()) return
         val rede = corpo.optJSONObject("rede") ?: JSONObject()
         corpo.put("rede", rede.put("rota", "bluetooth"))
-        corpo.put("enviado_em", Instant.now().toString())
+        // Preserva o horário original do relógio. O celular só acrescenta os próprios horários.
+        if (!corpo.has("relogio_enviado_em")) {
+            corpo.put("relogio_enviado_em", corpo.optString("enviado_em"))
+        }
+        corpo.put("celular_recebido_em", Instant.now().toString())
         json.put("origem", origem)
         FilaQuedaArquivo(c, "fila_ponte_envio.jsonl").adicionar(id, json)
         PonteEnvioWorker.agora(c)
         Log.i("LWKPonte", "envio $id")
     }
 
-    internal fun confirmar(c: Context, origem: String, id: String) {
+    internal fun confirmar(c: Context, origem: String, id: String, aceitas: JSONArray = ApiLwk.ultimoAceitas) {
         if (origem.isBlank() || id.isBlank()) return
-        val corpo = JSONObject().put("id", id).toString().toByteArray(Charsets.UTF_8)
+        val corpo = JSONObject().put("id", id).put("aceitas", aceitas).toString().toByteArray(Charsets.UTF_8)
         Thread {
             runCatching {
                 Tasks.await(Wearable.getMessageClient(c).sendMessage(origem, CAMINHO_OK, corpo), 8, TimeUnit.SECONDS)
@@ -172,14 +177,19 @@ class PonteEnvioWorker(contexto: Context, parametros: WorkerParameters) : Corout
                 fila.remover(linha)
                 continue
             }
+            corpo.put("celular_encaminhado_em", Instant.now().toString())
             val resultado = runCatching {
-                ApiLwk.medicoesDoRelogio(json.optString("api"), json.optString("loja"), json.optString("token"), corpo)
+                ApiLwk.medicoesDoRelogio(c, json.optString("api"), json.optString("loja"), json.optString("token"), corpo)
             }.getOrDefault("tentar")
             when (resultado) {
                 "ok", "descartar" -> {
                     fila.remover(linha)
                     if (resultado == "ok") PonteEnvio.confirmar(c, json.optString("origem"), json.optString("id"))
                     Log.i("LWKPonte", "envio ${json.optString("id")} $resultado")
+                }
+                "bloqueado" -> {
+                    PonteEnvioWorker.aposLimite(c, LimitesCelular.restanteS(c).coerceAtLeast(ApiLwk.ultimoRetryAfterS))
+                    return Result.success()
                 }
                 else -> tentar = true
             }
@@ -197,6 +207,18 @@ class PonteEnvioWorker(contexto: Context, parametros: WorkerParameters) : Corout
                 "lwk-saude-ponte-envio",
                 ExistingWorkPolicy.APPEND_OR_REPLACE,
                 pedido.build(),
+            )
+        }
+
+        fun aposLimite(c: Context, retryAfterS: Int) {
+            val esperaS = retryAfterS.coerceAtLeast(60).coerceAtMost(3600).toLong()
+            WorkManager.getInstance(c).enqueueUniqueWork(
+                "lwk-saude-ponte-envio-apos-limite",
+                ExistingWorkPolicy.REPLACE,
+                OneTimeWorkRequestBuilder<PonteEnvioWorker>()
+                    .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+                    .setInitialDelay(esperaS, TimeUnit.SECONDS)
+                    .build(),
             )
         }
     }

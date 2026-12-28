@@ -72,6 +72,11 @@ class RelogioListenerService : WearableListenerService() {
             PonteEnvio.receber(this, evento.data, evento.sourceNodeId)
             return
         }
+        if (evento.path == BloqueioCanal.CAMINHO) {
+            val json = runCatching { JSONObject(String(evento.data, Charsets.UTF_8)) }.getOrNull() ?: return
+            LimitesCelular.aplicarRemoto(this, json.optInt("retry_after_s", 60))
+            return
+        }
         if (evento.path != Bateria.CAMINHO) return
         val json = runCatching { JSONObject(String(evento.data)) }.getOrNull() ?: return
         val nivel = json.optInt("nivel", -1)
@@ -96,7 +101,14 @@ class RelogioListenerService : WearableListenerService() {
 class EnvioWorker(contexto: Context, parametros: WorkerParameters) : CoroutineWorker(contexto, parametros) {
     override suspend fun doWork(): Result {
         val conta = Contas.atual(applicationContext) ?: return Result.success()
+        if (LimitesCelular.bloqueado(applicationContext)) {
+            EnvioWorker.aposLimite(applicationContext, LimitesCelular.restanteS(applicationContext))
+            return Result.success()
+        }
         val resultado = Sincronizacao.enviar(applicationContext, conta)
+        if (resultado.startsWith("envio falhou") && LimitesCelular.bloqueado(applicationContext)) {
+            return Result.success()
+        }
         return if (resultado.startsWith("envio falhou")) Result.retry() else Result.success()
     }
 
@@ -106,6 +118,17 @@ class EnvioWorker(contexto: Context, parametros: WorkerParameters) : CoroutineWo
                 "lwk-saude-envio-avulso",
                 ExistingWorkPolicy.REPLACE,
                 OneTimeWorkRequestBuilder<EnvioWorker>().build(),
+            )
+        }
+
+        fun aposLimite(contexto: Context, retryAfterS: Int) {
+            val esperaS = retryAfterS.coerceAtLeast(60).coerceAtMost(3600).toLong()
+            WorkManager.getInstance(contexto).enqueueUniqueWork(
+                "lwk-saude-envio-apos-limite",
+                ExistingWorkPolicy.REPLACE,
+                OneTimeWorkRequestBuilder<EnvioWorker>()
+                    .setInitialDelay(esperaS, java.util.concurrent.TimeUnit.SECONDS)
+                    .build(),
             )
         }
     }

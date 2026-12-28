@@ -98,7 +98,8 @@ class PonteAckService : WearableListenerService() {
         val json = runCatching { JSONObject(String(evento.data, Charsets.UTF_8)) }.getOrNull() ?: return
         when (evento.path) {
             PonteQueda.CAMINHO_OK -> PonteQueda.marcar(this, json.optString("id"), json.optBoolean("local"))
-            PonteEnvio.CAMINHO_OK -> PonteEnvio.confirmar(this, json.optString("id"))
+            PonteEnvio.CAMINHO_OK -> PonteEnvio.confirmar(this, json.optString("id"), json.optJSONArray("aceitas"))
+            BloqueioCanal.CAMINHO -> LimitesRelogio.aplicarRemoto(this, json.optInt("retry_after_s", 60))
         }
     }
 }

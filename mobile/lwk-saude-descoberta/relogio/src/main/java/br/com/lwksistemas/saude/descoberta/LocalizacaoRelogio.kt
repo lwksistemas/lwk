@@ -285,9 +285,17 @@ class PosicaoWorker(contexto: Context, parametros: WorkerParameters) : Coroutine
             if (posicoes.length() > 0) {
                 ApiRelogio.reservarPosicoes(c, posicoes)
                 try {
-                    ApiRelogio.enviar(conta, FilaRelogio(c), bateriaParaEnvio(c), posicoes, Permissoes.localizacaoCompleta(c), redeParaEnvio(c, Estado.semConexaoDesde(c)), ConfigLocal.confirmacao(c)) {
-                        Estado.guardarLimites(c, it)
-                        respostaLocalizacao(c, it)
+                    val eventoLocal = motivo.startsWith("cerca") || motivo == "reforco" || motivo == "pedido_servidor"
+                    if (eventoLocal) {
+                        ApiRelogio.enviarPrioridade(
+                            conta, FilaRelogio(c, FilaRelogio.FILA_PRIORIDADE), bateriaParaEnvio(c),
+                            redeParaEnvio(c, Estado.semConexaoDesde(c)), posicoes,
+                        )
+                    } else {
+                        ApiRelogio.enviar(conta, FilaRelogio(c), bateriaParaEnvio(c), posicoes, Permissoes.localizacaoCompleta(c), redeParaEnvio(c, Estado.semConexaoDesde(c)), ConfigLocal.confirmacao(c)) {
+                            Estado.guardarLimites(c, it)
+                            respostaLocalizacao(c, it)
+                        }
                     }
                     Diario.registrar(c, "posicao_enviada", detalhe = motivo)
                 } finally {

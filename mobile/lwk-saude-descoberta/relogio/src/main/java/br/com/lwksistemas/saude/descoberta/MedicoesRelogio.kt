@@ -112,11 +112,38 @@ object Sensores {
         // Tipo extra recusado pelo relógio não pode derrubar frequência e passos.
         val ligou = runCatching { ligar(cliente, base + extras, eventos) }.isSuccess ||
             (extras.isNotEmpty() && runCatching { ligar(cliente, base, eventos) }.isSuccess)
-        if (!ligou) return "Não foi possível ligar a medição."
+        if (!ligou) {
+            RecuperacaoEstado.marcarRegistro(c, false, "Não foi possível ligar a medição.")
+            return "Não foi possível ligar a medição."
+        }
         c.getSharedPreferences("estado_relogio", Context.MODE_PRIVATE).edit()
             .putBoolean("queda_ligada", eventos.isNotEmpty())
             .apply()
+        RecuperacaoEstado.marcarRegistro(c, true)
+        RecuperacaoEstado.marcarQueda(c, eventos.isNotEmpty())
         return ""
+    }
+
+    suspend fun cancelar(c: Context): String {
+        return try {
+            HealthServices.getClient(c).passiveMonitoringClient.clearPassiveListenerServiceAsync().await()
+            RecuperacaoEstado.marcarRegistro(c, false, "cancelado")
+            RecuperacaoEstado.marcarQueda(c, false)
+            ""
+        } catch (e: Exception) {
+            RecuperacaoEstado.marcarErro(c, "cancelar_${e.javaClass.simpleName}")
+            e.message ?: "Falha ao cancelar a inscrição."
+        }
+    }
+
+    suspend fun flush(c: Context): String {
+        return try {
+            HealthServices.getClient(c).passiveMonitoringClient.flushAsync().await()
+            ""
+        } catch (e: Exception) {
+            RecuperacaoEstado.marcarErro(c, "flush_${e.javaClass.simpleName}")
+            e.message ?: "Falha ao pedir o flush."
+        }
     }
 
     fun quedaLigada(c: Context) = c.getSharedPreferences("estado_relogio", Context.MODE_PRIVATE).getBoolean("queda_ligada", false)
@@ -252,10 +279,8 @@ object DiagnosticoFc {
     }
 
     fun religarSeFcParada(c: Context) {
-        val ultima = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("ultima_fc_em", null) ?: return
-        val em = runCatching { Instant.parse(ultima) }.getOrNull() ?: return
-        if (Instant.now().epochSecond - em.epochSecond < 10 * 60) return
-        kotlinx.coroutines.runBlocking { runCatching { Sensores.registrar(c) } }
+        // A recuperação deixou de depender deste callback. O watchdog periódico decide.
+        WatchdogWorker.agora(c, "callback_sem_fc")
     }
 
     fun paraEnvio(c: Context): JSONObject {
@@ -286,6 +311,10 @@ object DiagnosticoFc {
             .put("retry_after_s", LimitesRelogio.retryAfterS(c))
             .put("fila_mais_antiga_em", FilaRelogio(c).maisAntigaEm() ?: JSONObject.NULL)
             .put("situacao_limites", LimitesRelogio.situacao(c))
+            .put("watchdog", RecuperacaoEstado.paraEnvio(c))
+            .put("ultimo_callback_em", RecuperacaoEstado.paraEnvio(c).opt("ultimo_callback_em"))
+            .put("registro_ok", RecuperacaoEstado.registroOk(c))
+            .put("queda_disponivel", RecuperacaoEstado.paraEnvio(c).opt("queda_disponivel"))
     }
 
     fun situacaoFc(c: Context, p: android.content.SharedPreferences = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE)): String {
@@ -321,6 +350,7 @@ class MedicoesService : PassiveListenerService() {
         .put("importacao", false)
 
     override fun onNewDataPointsReceived(dataPoints: DataPointContainer) {
+        RecuperacaoEstado.marcarCallback(this, "medicoes")
         if (Contas.ler(this) == null) return
         val boot = inicioDoBoot()
         val agora = Instant.now()
@@ -350,8 +380,6 @@ class MedicoesService : PassiveListenerService() {
             }
         }
         if (recebidos > 0 || descartados > 0) DiagnosticoFc.somarLeituras(this, recebidos, descartados)
-        // Totais do dia podem chegar sem frequência. Religa o listener se a FC parou.
-        if (recebidos == 0) DiagnosticoFc.religarSeFcParada(this)
         fun <T : Number> totalDoDia(tipo: DeltaDataType<T, IntervalDataPoint<T>>, chaveTipo: String) {
             for (ponto in dataPoints.getData(tipo)) {
                 if (ponto.value.toDouble() <= 0.0) continue
@@ -379,7 +407,11 @@ class MedicoesService : PassiveListenerService() {
             PonteEnvio.pedir(this, null)
         }
         // A cada lote de medições (alguns minutos): faixa de bateria e economia, sem esperar os 15 min.
-        if (runCatching { EnergiaRelogio.verificar(this) }.getOrDefault(false) && !urgente) EnvioWorker.agora(this, urgente = true)
+        // Economia e faixa de bateria pedem envio rápido no canal técnico. A reserva cardíaca fica para FC fora do limite.
+        if (runCatching { EnergiaRelogio.verificar(this) }.getOrDefault(false) && !urgente) {
+            val critica = lerBateria(this)?.let { it.nivel <= 10 && !it.carregando } == true
+            EnvioWorker.agora(this, urgente = critica)
+        }
         // Sem limites válidos: não classifica como normal. Encaminha com intervalo controlado.
         if (!LimitesRelogio.conhecidos(this) && paraFila.isNotEmpty()) {
             val espera = LimitesRelogio.esperaSemLimites(this)
@@ -403,6 +435,7 @@ class MedicoesService : PassiveListenerService() {
     }
 
     override fun onHealthEventReceived(event: HealthEvent) {
+        RecuperacaoEstado.marcarCallback(this, "evento")
         if (event.type != HealthEvent.Type.FALL_DETECTED || Contas.ler(this) == null) return
         // Id único da ocorrência: o servidor não duplica o alerta e liga a localização que vem depois.
         val rota = Rede.rota(this)
@@ -412,6 +445,8 @@ class MedicoesService : PassiveListenerService() {
     }
 
     override fun onPermissionLost() {
+        RecuperacaoEstado.marcarErro(this, "permissao_retirada")
+        RecuperacaoEstado.marcarRegistro(this, false, "permissao_retirada")
         Estado.envioFalhou(this, "Permissão dos sensores retirada. Abra o app e libere de novo.")
     }
 }
@@ -446,7 +481,16 @@ fun bateriaParaEnvio(c: Context, comPulso: Boolean = false): JSONObject? {
         .put("carregando", leitura.carregando)
         .put("em", Instant.now().toString())
         .put("nome", Build.MODEL)
-        .apply { if (comPulso) ForaDoPulso.noPulso(c)?.let { put("no_pulso", it) } }
+        .apply {
+            if (comPulso) {
+                ForaDoPulso.leitura(c)?.let { leitura ->
+                    RecuperacaoEstado.marcarPulso(c, leitura)
+                    put("no_pulso", leitura.noPulso)
+                    put("no_pulso_efetivo_em", leitura.efetivoEm.toString())
+                    put("no_pulso_identificado_em", leitura.identificadoEm.toString())
+                }
+            }
+        }
         // Economia de energia do sistema (PowerManager.isPowerSaveMode): informação complementar no painel.
         .put("economia", c.getSystemService(android.os.PowerManager::class.java)?.isPowerSaveMode == true)
         .apply { EnergiaRelogio.economiaDesde(c)?.let { put("economia_desde", it) } }
@@ -468,8 +512,12 @@ class EnvioWorker(contexto: Context, parametros: WorkerParameters) : CoroutineWo
         val c = applicationContext
         val conta = Contas.ler(c) ?: return Result.success()
         FilaRelogio(c).enxugar()
-        // Garante a medição ligada (o Android pode desfazer após atualização do app).
-        runCatching { Sensores.registrar(c) }
+        WatchdogWorker.agendar(c)
+        // Não reinscreve a cada ciclo. Só registra se ainda não houver confirmação, ou avalia o watchdog.
+        if (!RecuperacaoEstado.registroOk(c)) {
+            runCatching { Sensores.registrar(c) }
+        }
+        WatchdogWorker.agora(c, "envio")
         runCatching { EnergiaRelogio.verificar(c) }
         // Urgente (FC fora do limite) não espera o GPS (até 50 s): a posição vai no próximo envio normal.
         val urgente = inputData.getBoolean(URGENTE, false)
@@ -497,11 +545,15 @@ class EnvioWorker(contexto: Context, parametros: WorkerParameters) : CoroutineWo
             if (urgente) {
                 val filaP = FilaRelogio(c, FilaRelogio.FILA_PRIORIDADE)
                 val enviadoP = runCatching {
-                    ApiRelogio.enviarPrioridade(conta, filaP, bateriaParaEnvio(c), redeParaEnvio(c, desde))
+                    ApiRelogio.enviarPrioridade(conta, filaP, bateriaParaEnvio(c), redeParaEnvio(c, desde), posicoes)
                 }.getOrDefault(false)
                 if (enviadoP) {
-                    // O servidor atual ainda recebe o mesmo lote em /medicoes/; a fila principal confirma e deduplica.
                     Diario.registrar(c, "envio_prioridade_ok")
+                    if (LimitesRelogio.bloqueado(c)) {
+                        ApiRelogio.liberarPosicoes(posicoes)
+                        EnvioWorker.aposLimite(c, LimitesRelogio.restanteBloqueioS(c))
+                        return Result.success()
+                    }
                 }
             }
             val localizacao = ApiRelogio.enviar(

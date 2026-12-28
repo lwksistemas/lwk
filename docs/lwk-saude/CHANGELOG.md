@@ -17,6 +17,20 @@ Nenhuma versão do LWK Saúde está homologada nem publicada comercialmente nest
 
 ## Relógio
 
+### 0.4.14 — versionCode 30 — desenvolvimento e compilada
+
+- Watchdog periódico independente do callback, com ciclo mínimo de 15 min do WorkManager. O Wear OS pode atrasar esse ciclo.
+- Recuperação oficial: flush, cancelamento, novo registro e conferência de medições. Registro bem-sucedido não comprova frequência cardíaca.
+- Não reinscreve o listener a cada `EnvioWorker`.
+- Comandos ADB de depuração: `TESTE_FLUSH`, `TESTE_CANCELAR`, `TESTE_REGISTRAR`, `TESTE_RECUPERAR`. Ausentes no APK release.
+- Bluetooth envia diagnóstico, `versionCode`, pulso, carga, watchdog e fila mesmo sem medição pendente.
+- Horário efetivo do sensor de uso vem do `SensorEvent.timestamp`.
+- Testes JVM da política: 13 aprovados.
+- APK debug SHA-256: `445410c2f53cb916e07eeb376905ed49eb07bc0919393d83677d5e6d4b76035d`.
+- APK release SHA-256: `986bcdb18baddcf96f7da9c69ec57bba8c369941edb97c71e5c9ee35a2ff58f0`.
+- Backend de produção permanece `90a4a1d6f` até a publicação dos critérios de validade.
+- Instalação no relógio depende do ADB. A homologação da recuperação automática ainda não começou.
+
 ### 0.4.13 — versionCode 29 — desenvolvimento e compilada
 
 - APK gerado em 27/12/2026 após a correção do reenvio de localização.
@@ -110,6 +124,14 @@ Não há código, APK nem registro de instalação destas versões.
 - Só o módulo do relógio estava rastreado. Celular, ponte e wrapper Gradle ficaram fora do Git.
 
 ## Celular
+
+### 0.4.7 — versionCode 13 — desenvolvimento e compilada
+
+- Encaminha o diagnóstico Bluetooth sem substituir o horário original do relógio.
+- Acrescenta `relogio_enviado_em`, `celular_recebido_em` e `celular_encaminhado_em`.
+- APK debug gerado em 27/12/2026.
+- SHA-256: `cdd8fe380db563fd88f8c1e4023222340ed05c90f29603a8e9521add4d696587`.
+- Ainda não instalada no celular de desenvolvimento.
 
 ### 0.4.6 — versionCode 12 — desenvolvimento e compilada
 

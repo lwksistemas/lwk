@@ -69,7 +69,7 @@ class ConfirmacaoThrottle(SimpleRateThrottle):
 
 
 class PrioridadeThrottle(_SemCacheLibera, SimpleRateThrottle):
-    """FC alta/baixa, bateria crítica e saída da área: capacidade própria, fora das 120 medições normais.
+    """Reserva cardíaca: FC alta/baixa. Independente das medições normais, da localização e da bateria.
 
     120/h por aparelho cobre o intervalo mínimo de 30 s do envio urgente, sem abrir um canal ilimitado.
     Queda continua no EventoThrottle (600/h), com prioridade maior.
@@ -77,6 +77,30 @@ class PrioridadeThrottle(_SemCacheLibera, SimpleRateThrottle):
 
     scope = "saude_prioridade"
     rate = "120/hour"
+
+    def get_cache_key(self, request, view):
+        token = (request.headers.get("X-Dispositivo-Token") or "").strip()
+        ident = hashlib.sha256(token.encode()).hexdigest()[:32] if token else _get_client_ip(request)
+        return self.cache_format % {"scope": self.scope, "ident": ident}
+
+
+class LocalizacaoEventoThrottle(_SemCacheLibera, SimpleRateThrottle):
+    """Eventos de localização: reserva própria, para o trajeto não esgotar a capacidade cardíaca."""
+
+    scope = "saude_local_evento"
+    rate = "60/hour"
+
+    def get_cache_key(self, request, view):
+        token = (request.headers.get("X-Dispositivo-Token") or "").strip()
+        ident = hashlib.sha256(token.encode()).hexdigest()[:32] if token else _get_client_ip(request)
+        return self.cache_format % {"scope": self.scope, "ident": ident}
+
+
+class BateriaCriticaThrottle(_SemCacheLibera, SimpleRateThrottle):
+    """Bateria crítica: reserva própria, separada da FC e da localização."""
+
+    scope = "saude_bateria"
+    rate = "30/hour"
 
     def get_cache_key(self, request, view):
         token = (request.headers.get("X-Dispositivo-Token") or "").strip()

@@ -16,6 +16,7 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
+import { DiagnosticoTecnicoPainel } from "@/components/lwk-saude/DiagnosticoTecnicoPainel";
 import { EscolherPessoa, usePessoas } from "@/components/lwk-saude/EscolherPessoa";
 import { FiltroPeriodoFc } from "@/components/lwk-saude/pessoa/FiltroPeriodoFc";
 import { quando } from "@/components/lwk-saude/pessoa/situacao";
@@ -124,6 +125,7 @@ export default function FrequenciaCardiacaPage() {
   const [criteriosAbertos, setCriteriosAbertos] = useState(false);
   const [episodioAberto, setEpisodioAberto] = useState<string | null>(null);
   const [usoMedico, setUsoMedico] = useState(true);
+  const [diagAtualizadoEm, setDiagAtualizadoEm] = useState<string | null>(null);
 
   const carregar = useCallback(() => {
     if (!escolhida) return;
@@ -145,7 +147,7 @@ export default function FrequenciaCardiacaPage() {
     }
     if (aba === "sintomas") SaudeAPI.frequenciaSintomas(escolhida, periodo).then((d) => { setSintomas(d.declarados); setAtividadesAuto(d.automaticos); }).catch((e) => setErro(mensagemErro(e)));
     if (aba === "exames") SaudeAPI.frequenciaExames(escolhida).then(setExames).catch((e) => setErro(mensagemErro(e)));
-    if (aba === "diagnostico") SaudeAPI.frequenciaDiagnostico(escolhida, periodo).then(setDiag).catch((e) => setErro(mensagemErro(e)));
+    if (aba === "diagnostico") SaudeAPI.frequenciaDiagnostico(escolhida, periodo).then((d) => { setDiag(d); setDiagAtualizadoEm(new Date().toISOString()); }).catch((e) => setErro(mensagemErro(e)));
     if (aba === "relatorios") SaudeAPI.frequenciaRelatorios(escolhida).then(setRelatorios).catch((e) => setErro(mensagemErro(e)));
     SaudeAPI.usoRelogioFc(escolhida).then(setUso).catch(() => undefined);
   }, [escolhida, periodo, agrupamento, aba, pagina, busca, situacao, fonte, ordem, usoMedico]);
@@ -153,6 +155,24 @@ export default function FrequenciaCardiacaPage() {
   useEffect(() => {
     carregar();
   }, [carregar]);
+
+  useEffect(() => {
+    if (aba !== "diagnostico" || !escolhida) return;
+    const atualizar = () => {
+      if (document.visibilityState !== "visible") return;
+      SaudeAPI.frequenciaDiagnostico(escolhida, periodo).then((d) => {
+        setDiag(d);
+        setDiagAtualizadoEm(new Date().toISOString());
+      }).catch(() => undefined);
+    };
+    const id = window.setInterval(atualizar, 45000);
+    const aoVisivel = () => { if (document.visibilityState === "visible") atualizar(); };
+    document.addEventListener("visibilitychange", aoVisivel);
+    return () => {
+      window.clearInterval(id);
+      document.removeEventListener("visibilitychange", aoVisivel);
+    };
+  }, [aba, escolhida, periodo]);
 
   const serie = useMemo(() => {
     const limites = visao?.limites;
@@ -406,7 +426,7 @@ export default function FrequenciaCardiacaPage() {
 
       {aba === "sintomas" && escolhida ? <AbaSintomas pessoaId={escolhida} itens={sintomas} automaticos={atividadesAuto} aoSalvar={carregar} /> : null}
       {aba === "exames" && escolhida ? <AbaExames pessoaId={escolhida} itens={exames} aoSalvar={carregar} /> : null}
-      {aba === "diagnostico" && diag && escolhida ? <AbaDiagnostico pessoaId={escolhida} dados={diag} aoSalvar={carregar} /> : null}
+      {aba === "diagnostico" && diag && escolhida ? <AbaDiagnostico pessoaId={escolhida} dados={diag} aoSalvar={carregar} atualizadoEm={diagAtualizadoEm} /> : null}
 
       {aba === "relatorios" ? (
         <div className="space-y-3">
@@ -686,7 +706,7 @@ function AbaExames({ pessoaId, itens, aoSalvar }: { pessoaId: number; itens: Exa
   );
 }
 
-function AbaDiagnostico({ pessoaId, dados, aoSalvar }: { pessoaId: number; dados: DiagnosticoFc; aoSalvar: () => void }) {
+function AbaDiagnostico({ pessoaId, dados, aoSalvar, atualizadoEm }: { pessoaId: number; dados: DiagnosticoFc; aoSalvar: () => void; atualizadoEm: string | null }) {
   const [ref, setRef] = useState("medição manual");
   const [aparelho, setAparelho] = useState("oxímetro ou aparelho de pressão");
   const [bpmRef, setBpmRef] = useState("");
@@ -694,6 +714,7 @@ function AbaDiagnostico({ pessoaId, dados, aoSalvar }: { pessoaId: number; dados
   const [quandoComp, setQuandoComp] = useState("");
   return (
     <div className="space-y-3">
+      <DiagnosticoTecnicoPainel dados={dados} atualizadoEm={atualizadoEm} />
       <Cartao className="space-y-2">
         <h2 className="font-semibold">Funcionamento do monitoramento</h2>
         <p className="text-sm">Qualidade: {dados.qualidade}</p>

@@ -217,6 +217,28 @@ class FilaRelogio(private val contexto: Context, nome: String = "fila_medicoes.j
         if (resto.isEmpty()) arquivo.delete() else arquivo.writeText(resto.joinToString("\n", postfix = "\n"))
     }
 
+    /** Tira só os registros confirmados (tipo:chave). Os demais permanecem pendentes. */
+    fun removerChaves(aceitas: Collection<String>) = synchronized(TRAVA) {
+        if (!arquivo.exists() || aceitas.isEmpty()) return@synchronized
+        val tirar = aceitas.toSet()
+        val resto = arquivo.readLines().filter { linha ->
+            if (linha.isBlank()) return@filter false
+            val json = runCatching { JSONObject(linha) }.getOrNull() ?: return@filter true
+            val id = "${json.optString("tipo")}:${json.optString("chave")}"
+            id !in tirar
+        }
+        if (resto.isEmpty()) arquivo.delete() else arquivo.writeText(resto.joinToString("\n", postfix = "\n"))
+    }
+
+    fun pendentes(n: Int): List<String> = synchronized(TRAVA) {
+        if (!arquivo.exists()) return@synchronized emptyList()
+        arquivo.readLines().filter { linha ->
+            if (linha.isBlank()) return@filter false
+            val json = runCatching { JSONObject(linha) }.getOrNull() ?: return@filter true
+            !ConfirmacaoFila.jaAceita(contexto, json.optString("tipo"), json.optString("chave"))
+        }.take(n)
+    }
+
     fun remover(n: Int) = synchronized(TRAVA) {
         if (!arquivo.exists()) return@synchronized
         val resto = arquivo.readLines().filter { it.isNotBlank() }.drop(n)

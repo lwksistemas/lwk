@@ -123,7 +123,7 @@ object ApiRelogio {
         var primeira = true
         var localizacao = false
         while (true) {
-            val linhas = fila.primeiras(LOTE)
+            val linhas = fila.pendentes(LOTE)
             if (linhas.isEmpty() && !primeira) return localizacao
             val medicoes = JSONArray()
             linhas.forEach { linha -> runCatching { JSONObject(linha) }.getOrNull()?.let { medicoes.put(it) } }
@@ -136,6 +136,7 @@ object ApiRelogio {
                 .put("aparelho", modeloRelogio())
                 .put("modelo", android.os.Build.MODEL)
                 .put("enviado_em", Instant.now().toString())
+                .put("transmitido_em", Instant.now().toString())
                 .put("permissoes", JSONObject().put("localizacao", localizacaoPermitida))
                 .put("diagnostico_fc", DiagnosticoFc.paraEnvio(fila.contexto()))
             if (primeira) {
@@ -153,7 +154,11 @@ object ApiRelogio {
             localizacao = resposta.optBoolean("localizacao")
             aoResponder(resposta)
             if (linhas.isEmpty()) return localizacao
-            fila.remover(linhas.size)
+            if (resposta.has("aceitas")) {
+                ConfirmacaoFila.aplicar(fila.contexto(), resposta)
+            } else {
+                fila.removerIguais(linhas)
+            }
         }
     }
 
@@ -166,9 +171,15 @@ object ApiRelogio {
      * Envio prioritário (FC fora do limite, bateria crítica, saída da área).
      * Servidor atual ainda não tem a rota: 404 volta falso e o chamador usa /medicoes/.
      */
-    fun enviarPrioridade(conta: ContaRelogio, fila: FilaRelogio, bateria: JSONObject?, rede: JSONObject?): Boolean {
-        val linhas = fila.primeiras(LOTE)
-        if (linhas.isEmpty() && bateria == null) return true
+    fun enviarPrioridade(
+        conta: ContaRelogio,
+        fila: FilaRelogio,
+        bateria: JSONObject?,
+        rede: JSONObject?,
+        posicoes: JSONArray? = null,
+    ): Boolean {
+        val linhas = fila.pendentes(LOTE)
+        if (linhas.isEmpty() && bateria == null && (posicoes == null || posicoes.length() == 0)) return true
         val medicoes = JSONArray()
         linhas.forEach { linha -> runCatching { JSONObject(linha) }.getOrNull()?.let { medicoes.put(it) } }
         val corpo = JSONObject()
@@ -179,10 +190,17 @@ object ApiRelogio {
             .put("diagnostico_fc", DiagnosticoFc.paraEnvio(fila.contexto()))
         if (bateria != null) corpo.put("bateria", JSONObject().put("relogio", bateria))
         if (rede != null) corpo.put("rede", rede)
+        if (posicoes != null && posicoes.length() > 0) corpo.put("localizacoes", posicoes)
         val http = chamar("${conta.api}/api/lwk-saude/celular/prioridade/", corpo, conta)
-        if (http.codigo == 404) return false
+        // 400: o servidor recusou a prioridade. O lote segue pela rota normal, sem perder a medição.
+        if (http.codigo == 404 || http.codigo == 400) return false
         if (http.codigo != 200) throw erro(http)
-        if (linhas.isNotEmpty()) fila.remover(linhas.size)
+        if (http.corpo.has("aceitas")) {
+            ConfirmacaoFila.aplicar(fila.contexto(), http.corpo)
+        } else if (linhas.isNotEmpty()) {
+            fila.removerIguais(linhas)
+            FilaRelogio(fila.contexto()).removerIguais(linhas)
+        }
         return true
     }
 

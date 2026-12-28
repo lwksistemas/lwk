@@ -19,12 +19,19 @@ object Sincronizacao {
     /** Envia a fila. Devolve um texto curto para o histórico de execuções. Nunca lança exceção. */
     fun enviar(contexto: Context, conta: Conta): String {
         val prefs = contexto.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        if (LimitesCelular.bloqueado(contexto)) {
+            val falta = LimitesCelular.restanteS(contexto)
+            prefs.edit().putString("ultimo_erro", "Aguardando Retry-After: ${falta}s").apply()
+            EnvioWorker.aposLimite(contexto, falta)
+            return "envio falhou: bloqueado por ${falta}s"
+        }
         return try {
             val novas = ApiLwk.enviarFila(contexto, conta, FilaEnvio(contexto), Bateria.paraEnvio(contexto))
             prefs.edit().putLong("ultimo_envio", System.currentTimeMillis()).putString("ultimo_erro", "").apply()
             "enviado ao LWK: $novas novas"
         } catch (e: ErroEnvio) {
             if (e.despareado) desparear(contexto)
+            if (e.limite) EnvioWorker.aposLimite(contexto, e.retryAfterS)
             prefs.edit().putString("ultimo_erro", e.message ?: "erro").apply()
             "envio falhou: ${e.message}"
         } catch (e: Exception) {

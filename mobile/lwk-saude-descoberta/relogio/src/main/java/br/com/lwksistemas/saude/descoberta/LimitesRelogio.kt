@@ -81,6 +81,19 @@ object LimitesRelogio {
             .putInt("retry_after_s", retryAfterS.coerceAtLeast(0))
             .putLong("bloqueado_ate_ms", System.currentTimeMillis() + espera * 1000L)
             .apply()
+        BloqueioCanal.avisarCelular(c, espera)
+    }
+
+    /** Bloqueio recebido do celular, no mesmo token. Não reduz um bloqueio já maior. */
+    fun aplicarRemoto(c: Context, retryAfterS: Int) {
+        val espera = retryAfterS.coerceAtLeast(60)
+        val ate = System.currentTimeMillis() + espera * 1000L
+        val atual = p(c).getLong("bloqueado_ate_ms", 0L)
+        if (ate <= atual) return
+        p(c).edit()
+            .putInt("retry_after_s", retryAfterS.coerceAtLeast(0))
+            .putLong("bloqueado_ate_ms", ate)
+            .apply()
     }
 
     fun bloqueado(c: Context) = System.currentTimeMillis() < p(c).getLong("bloqueado_ate_ms", 0L)

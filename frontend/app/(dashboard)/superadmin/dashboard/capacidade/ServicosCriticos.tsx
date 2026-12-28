@@ -60,6 +60,18 @@ type Contingencia = {
   recuperado_em?: number | null;
   espera_trava_ms_max?: number;
   processos?: number;
+  processos_origem?: string;
+  processos_determinado?: boolean;
+  processos_em_execucao?: number | null;
+  divisor_conservador?: number;
+  cotas_memoria?: {
+    normal?: number;
+    cardiaca?: number;
+    localizacao?: number;
+    bateria?: number;
+    queda?: number;
+    limites_ausentes?: number;
+  };
 };
 
 type Saude = {
@@ -223,6 +235,19 @@ export default function ServicosCriticos({ servidorId }: { servidorId: string })
   const lim = sd.limites_s;
   const cg = sd.contingencia;
   const hora = (v?: number | null) => (v ? new Date(v * 1000).toLocaleString('pt-BR') : '—');
+  const origemProcessos: Record<string, string> = {
+    'gunicorn --workers': 'Linha de comando do Gunicorn (--workers)',
+    GUNICORN_CMD_ARGS: 'GUNICORN_CMD_ARGS',
+    GUNICORN_WORKERS: 'GUNICORN_WORKERS',
+    LWK_GUNICORN_WORKERS: 'LWK_GUNICORN_WORKERS',
+    WEB_CONCURRENCY: 'WEB_CONCURRENCY',
+    'processos em execução': 'Processos em execução',
+    indeterminado: 'Indeterminada',
+  };
+  const cotas = cg?.cotas_memoria;
+  const textoCotas = cotas
+    ? `Normal ${n(cotas.normal)}/h · Cardíaca ${n(cotas.cardiaca)}/h · Localização ${n(cotas.localizacao)}/h · Bateria ${n(cotas.bateria)}/h · Queda ${n(cotas.queda)}/h · Limites ausentes ${n(cotas.limites_ausentes)}/h`
+    : 'Não informado';
   const situacaoContingencia = {
     disponivel: 'Disponível',
     indisponivel: 'Indisponibilidade real',
@@ -256,8 +281,26 @@ export default function ServicosCriticos({ servidorId }: { servidorId: string })
             <Linha rotulo="Falhas do mecanismo alternativo" valor={n(cg.falhas_alternativo)} alerta={(cg.falhas_alternativo ?? 0) > 0} />
             <Linha rotulo="Recuperação" valor={hora(cg.recuperado_em)} />
             <Linha rotulo="Espera máxima da trava" valor={cg.espera_trava_ms_max == null ? '—' : `${cg.espera_trava_ms_max} ms`} />
-            <Linha rotulo="Processos considerados" valor={n(cg.processos)} />
-            <Linha rotulo="Memória após falha do arquivo" valor="Proteção de emergência; o contador se perde se o processo reinicia" />
+            <Linha
+              rotulo="Processos considerados"
+              valor={cg.processos_determinado === false ? `${n(cg.processos)} (indeterminado)` : n(cg.processos)}
+              alerta={cg.processos_determinado === false}
+            />
+            <Linha
+              rotulo="Origem da quantidade"
+              valor={origemProcessos[cg.processos_origem || ''] || cg.processos_origem || 'Não informado'}
+              alerta={cg.processos_determinado === false}
+            />
+            <Linha rotulo="Processos em execução" valor={n(cg.processos_em_execucao)} />
+            <Linha rotulo="Cotas da memória por processo" valor={textoCotas} />
+            <Linha
+              rotulo="Memória após falha do arquivo"
+              valor={
+                cg.processos_determinado === false
+                  ? `Quantidade indeterminada: a memória divide pelo conservador ${n(cg.divisor_conservador)}. Proteção de emergência, sem garantia absoluta do teto global após reinicializações.`
+                  : 'Proteção de emergência; o contador se perde se o processo reinicia e o teto global não fica garantido após reinicializações'
+              }
+            />
           </div>
         </div>
       ) : null}

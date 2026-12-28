@@ -89,6 +89,14 @@ class ContingenciaRedisTests(SimpleTestCase):
             patch.object(BateriaCriticaThrottle, "cache", _CacheQuebrado()),
             patch.object(LocalizacaoEventoThrottle, "cache", _CacheQuebrado()),
             patch.object(LimitesAusentesThrottle, "cache", _CacheQuebrado()),
+            patch.object(cont, "_workers_da_linha_de_comando", return_value=None),
+            patch.object(cont, "_workers_em_execucao", return_value=None),
+            patch.dict(os.environ, {
+                "GUNICORN_WORKERS": "",
+                "WEB_CONCURRENCY": "",
+                "LWK_GUNICORN_WORKERS": "",
+                "GUNICORN_CMD_ARGS": "",
+            }),
         ]
         for item in self.patches:
             item.start()
@@ -238,11 +246,65 @@ class ContingenciaRedisTests(SimpleTestCase):
         self.assertEqual(BateriaCriticaThrottle.rate, "30/hour")
         self.assertEqual(EventoThrottle.rate, "600/hour")
 
+    def test_memoria_com_seis_processos_divide_todas_as_reservas(self):
+        with patch.object(cont, "_contar_arquivo", return_value=None), \
+                patch.dict(os.environ, {"GUNICORN_WORKERS": "6", "WEB_CONCURRENCY": "4"}):
+            comum = sum(1 for _ in range(30) if DispositivoThrottle().allow_request(self._req("n"), None))
+            cardiaca = sum(1 for _ in range(30) if PrioridadeThrottle().allow_request(self._req("c"), None))
+            local = sum(1 for _ in range(20) if LocalizacaoEventoThrottle().allow_request(self._req("l"), None))
+            bateria = sum(1 for _ in range(10) if BateriaCriticaThrottle().allow_request(self._req("b"), None))
+            queda = sum(1 for _ in range(110) if EventoThrottle().allow_request(self._req("q"), None))
+            ausentes = sum(1 for _ in range(30) if LimitesAusentesThrottle().allow_request(self._req("a"), None))
+        self.assertEqual(comum, 20)
+        self.assertEqual(cardiaca, 20)
+        self.assertEqual(local, 10)
+        self.assertEqual(bateria, 5)
+        self.assertEqual(queda, 100)
+        self.assertEqual(ausentes, 20)
+        with patch.object(cont, "_contar_arquivo", return_value=None), \
+                patch.dict(os.environ, {"GUNICORN_WORKERS": "6"}):
+            self.assertFalse(DispositivoThrottle().allow_request(self._req("n"), None))
+            self.assertFalse(PrioridadeThrottle().allow_request(self._req("c"), None))
+            self.assertFalse(LocalizacaoEventoThrottle().allow_request(self._req("l"), None))
+            self.assertFalse(BateriaCriticaThrottle().allow_request(self._req("b"), None))
+            self.assertFalse(EventoThrottle().allow_request(self._req("q"), None))
+            self.assertFalse(LimitesAusentesThrottle().allow_request(self._req("a"), None))
+
     def test_quantidade_de_processos_altera_a_divisao_da_memoria(self):
         with patch.object(cont, "_contar_arquivo", return_value=None), \
                 patch.dict(os.environ, {"GUNICORN_WORKERS": "4"}):
             aceites = sum(1 for _ in range(40) if DispositivoThrottle().allow_request(self._req(), None))
+            cardiaca = sum(1 for _ in range(40) if PrioridadeThrottle().allow_request(self._req("fc4"), None))
+            local = sum(1 for _ in range(20) if LocalizacaoEventoThrottle().allow_request(self._req("loc4"), None))
+            bateria = sum(1 for _ in range(12) if BateriaCriticaThrottle().allow_request(self._req("bat4"), None))
         self.assertEqual(aceites, 30)
+        self.assertEqual(cardiaca, 30)
+        self.assertEqual(local, 15)
+        self.assertEqual(bateria, 7)
+
+    def test_divisao_inteira_nao_multiplica_as_cotas(self):
+        with patch.object(cont, "_contar_arquivo", return_value=None), \
+                patch.dict(os.environ, {"GUNICORN_WORKERS": "7"}):
+            comum = sum(1 for _ in range(30) if DispositivoThrottle().allow_request(self._req("n7"), None))
+            bateria = sum(1 for _ in range(10) if BateriaCriticaThrottle().allow_request(self._req("b7"), None))
+            cfg = cont.configuracao_processos()
+            self.assertEqual(cont.cota_por_processo(120), 17)
+        self.assertEqual(comum, 17)
+        self.assertEqual(bateria, 4)
+        self.assertEqual(cfg["cotas_memoria"]["normal"] * 7, 119)
+        self.assertLessEqual(cfg["cotas_memoria"]["normal"] * 7, 120)
+        self.assertLessEqual(cfg["cotas_memoria"]["bateria"] * 7, 30)
+
+    def test_reinicio_com_outra_quantidade_recalcula_a_cota(self):
+        with patch.object(cont, "_contar_arquivo", return_value=None), \
+                patch.dict(os.environ, {"GUNICORN_WORKERS": "6"}):
+            primeiros = sum(1 for _ in range(25) if DispositivoThrottle().allow_request(self._req("rst"), None))
+        self.assertEqual(primeiros, 20)
+        cont._local = {}
+        with patch.object(cont, "_contar_arquivo", return_value=None), \
+                patch.dict(os.environ, {"GUNICORN_WORKERS": "4"}):
+            depois = sum(1 for _ in range(40) if DispositivoThrottle().allow_request(self._req("rst"), None))
+        self.assertEqual(depois, 30)
 
     def test_arquivo_volta_depois_da_memoria(self):
         with patch.object(cont, "_contar_arquivo", return_value=None), \
@@ -362,13 +424,36 @@ class ContingenciaRedisTests(SimpleTestCase):
         self.assertEqual(aceites, 105)
 
     def test_processos_efetivos_saem_do_gunicorn(self):
-        with patch.dict(os.environ, {"GUNICORN_WORKERS": "", "WEB_CONCURRENCY": "", "LWK_GUNICORN_WORKERS": ""}), \
-                patch.object(cont, "_workers_do_comando", return_value=4):
-            self.assertEqual(cont.processos_web(), 4)
+        with patch.dict(os.environ, {"GUNICORN_WORKERS": "", "WEB_CONCURRENCY": "4", "LWK_GUNICORN_WORKERS": "", "GUNICORN_CMD_ARGS": ""}), \
+                patch.object(cont, "_workers_da_linha_de_comando", return_value=6):
+            cfg = cont.configuracao_processos()
+            self.assertEqual(cfg["quantidade"], 6)
+            self.assertEqual(cfg["origem"], "gunicorn --workers")
+            self.assertEqual(cfg["cotas_memoria"]["normal"], 20)
+            self.assertEqual(cfg["cotas_memoria"]["cardiaca"], 20)
+            self.assertEqual(cfg["cotas_memoria"]["localizacao"], 10)
+            self.assertEqual(cfg["cotas_memoria"]["bateria"], 5)
+            self.assertEqual(cfg["cotas_memoria"]["queda"], 100)
+            self.assertEqual(cfg["cotas_memoria"]["limites_ausentes"], 20)
         with patch.object(cont, "_contar_arquivo", return_value=None), \
                 patch.object(cont, "processos_web", return_value=4):
             aceites = sum(1 for _ in range(40) if DispositivoThrottle().allow_request(self._req("token-proc"), None))
         self.assertEqual(aceites, 30)
+
+    def test_web_concurrency_so_vale_sem_workers_explicito(self):
+        with patch.dict(os.environ, {"GUNICORN_WORKERS": "", "WEB_CONCURRENCY": "4", "LWK_GUNICORN_WORKERS": "", "GUNICORN_CMD_ARGS": ""}):
+            cfg = cont.configuracao_processos()
+        self.assertEqual(cfg["quantidade"], 4)
+        self.assertEqual(cfg["origem"], "WEB_CONCURRENCY")
+
+    def test_quantidade_indeterminada_usa_divisor_conservador(self):
+        with patch.dict(os.environ, {"GUNICORN_WORKERS": "", "WEB_CONCURRENCY": "", "LWK_GUNICORN_WORKERS": "", "GUNICORN_CMD_ARGS": ""}):
+            cfg = cont.configuracao_processos()
+        self.assertFalse(cfg["determinado"])
+        self.assertEqual(cfg["origem"], "indeterminado")
+        self.assertEqual(cfg["quantidade"], cont.DIVISOR_CONSERVADOR)
+        self.assertEqual(cfg["cotas_memoria"]["normal"], 120 // cont.DIVISOR_CONSERVADOR)
+        self.assertEqual(cfg["cotas_memoria"]["bateria"], 30 // cont.DIVISOR_CONSERVADOR)
 
     def test_prioridade_nao_espera_a_trava_do_arquivo_comum(self):
         caminho = cont._arquivo_escopo("saude_prioridade")

@@ -1,15 +1,20 @@
 """Cotas locais quando o Redis das cotas do aparelho não responde.
 
 O arquivo compartilhado, com trava, impede que os workers multipliquem o teto.
-A memória do processo só entra se o arquivo falhar. O tráfego comum divide o
-teto pelo número efetivo de processos. FC, localização, bateria, queda e
-limites ausentes conservam a própria reserva, para a proteção comum não
-segurar o evento prioritário.
+A memória do processo só entra se o arquivo falhar. Cada reserva — comum,
+frequência cardíaca, localização, bateria, queda e limites ausentes — divide
+o próprio teto pelo número efetivo de processos, com divisão inteira para
+baixo. As reservas continuam independentes entre si.
+
+A quantidade de processos segue a precedência do Gunicorn: --workers na
+linha de comando, depois GUNICORN_CMD_ARGS, depois variáveis explícitas da
+aplicação e só então WEB_CONCURRENCY. Sem configuração segura, a memória
+usa o divisor conservador 8 e o painel marca a quantidade como indeterminada.
 
 Limites da memória: o contador some se o processo reinicia; cada processo
 conta só o próprio teto reduzido; se arquivo e Redis falham juntos, a soma
-entre processos pode passar do teto publicado. A memória é proteção de
-emergência, não garantia absoluta.
+entre processos pode passar do teto publicado após reinicializações. A
+memória é proteção de emergência, sem garantia absoluta do teto global.
 """
 from __future__ import annotations
 
@@ -43,47 +48,145 @@ ESCOPOS_PRIORITARIOS = frozenset({
 })
 _ESPERA_COMUM_S = 0.20
 _ESPERA_PRIORITARIA_S = 0.05
+# Sem quantidade segura: divide por 8 para a cota por processo ficar menor
+# do que a configuração atual, sem fixar o número de workers no código.
+DIVISOR_CONSERVADOR = 8
+COTAS_PUBLICADAS = (
+    ("normal", 120),
+    ("cardiaca", 120),
+    ("localizacao", 60),
+    ("bateria", 30),
+    ("queda", 600),
+    ("limites_ausentes", 120),
+)
 
 
-def _workers_do_comando() -> int | None:
-    """Lê --workers do Gunicorn em execução. Produção usa 6 sem variável de ambiente."""
-    candidatos = [os.getpid(), os.getppid(), 1]
-    vistos = set()
-    for pid in candidatos:
-        if pid in vistos or pid <= 0:
-            continue
-        vistos.add(pid)
-        try:
-            bruto = Path(f"/proc/{pid}/cmdline").read_bytes()
-        except OSError:
-            continue
-        args = [parte.decode("utf-8", "ignore") for parte in bruto.split(b"\0") if parte]
-        if "--workers" in args:
-            idx = args.index("--workers")
-            if idx + 1 < len(args) and args[idx + 1].isdigit() and int(args[idx + 1]) > 0:
-                return int(args[idx + 1])
-        for arg in args:
-            if arg.startswith("--workers="):
-                valor = arg.split("=", 1)[1]
-                if valor.isdigit() and int(valor) > 0:
-                    return int(valor)
-    extra = (os.environ.get("GUNICORN_CMD_ARGS") or "").split()
-    if "--workers" in extra:
-        idx = extra.index("--workers")
-        if idx + 1 < len(extra) and extra[idx + 1].isdigit() and int(extra[idx + 1]) > 0:
-            return int(extra[idx + 1])
+def _pids_proc() -> list[int]:
+    try:
+        return [int(item.name) for item in Path("/proc").iterdir() if item.name.isdigit()]
+    except OSError:
+        return [pid for pid in (os.getpid(), os.getppid(), 1) if pid > 0]
+
+
+def _args_de(pid: int) -> list[str]:
+    try:
+        bruto = Path(f"/proc/{pid}/cmdline").read_bytes()
+    except OSError:
+        return []
+    return [parte.decode("utf-8", "ignore") for parte in bruto.split(b"\0") if parte]
+
+
+def _ppid_de(pid: int) -> int | None:
+    try:
+        stat = Path(f"/proc/{pid}/stat").read_text(encoding="utf-8")
+        resto = stat[stat.rfind(")") + 2 :].split()
+        return int(resto[1])
+    except (OSError, IndexError, ValueError):
+        return None
+
+
+def _workers_de_args(args: list[str]) -> int | None:
+    if "--workers" in args:
+        idx = args.index("--workers")
+        if idx + 1 < len(args) and args[idx + 1].isdigit() and int(args[idx + 1]) > 0:
+            return int(args[idx + 1])
+    for arg in args:
+        if arg.startswith("--workers="):
+            valor = arg.split("=", 1)[1]
+            if valor.isdigit() and int(valor) > 0:
+                return int(valor)
     return None
 
 
+def _workers_da_linha_de_comando() -> int | None:
+    """Lê --workers do Gunicorn em execução. A linha de comando vence WEB_CONCURRENCY."""
+    vistos = set()
+    for pid in [os.getpid(), os.getppid(), 1, *_pids_proc()]:
+        if pid in vistos or pid <= 0:
+            continue
+        vistos.add(pid)
+        args = _args_de(pid)
+        if not args or "gunicorn" not in " ".join(args).lower():
+            continue
+        encontrado = _workers_de_args(args)
+        if encontrado:
+            return encontrado
+    return None
+
+
+def _workers_do_comando() -> int | None:
+    """--workers da linha de comando ou de GUNICORN_CMD_ARGS."""
+    linha = _workers_da_linha_de_comando()
+    if linha:
+        return linha
+    extra = (os.environ.get("GUNICORN_CMD_ARGS") or "").split()
+    return _workers_de_args(extra)
+
+
+def _workers_em_execucao() -> int | None:
+    """Conta workers pelo /proc: o processo cujo pai também é gunicorn. Sem o comando ps."""
+    gunicorn = []
+    for pid in _pids_proc():
+        args = _args_de(pid)
+        if args and "gunicorn" in " ".join(args).lower():
+            gunicorn.append(pid)
+    if not gunicorn:
+        return None
+    conjunto = set(gunicorn)
+    workers = [pid for pid in gunicorn if _ppid_de(pid) in conjunto]
+    return len(workers) if workers else None
+
+
+def _inteiro_positivo(nome: str) -> int | None:
+    bruto = (os.environ.get(nome) or "").strip()
+    if bruto.isdigit() and int(bruto) > 0:
+        return int(bruto)
+    return None
+
+
+def configuracao_processos() -> dict:
+    """Quantidade efetiva, origem e cotas da memória. Sem dado clínico."""
+    linha = _workers_da_linha_de_comando()
+    extra = _workers_de_args((os.environ.get("GUNICORN_CMD_ARGS") or "").split())
+    gunicorn_workers = _inteiro_positivo("GUNICORN_WORKERS")
+    lwk_workers = _inteiro_positivo("LWK_GUNICORN_WORKERS")
+    web = _inteiro_positivo("WEB_CONCURRENCY")
+    em_execucao = _workers_em_execucao()
+    if linha:
+        quantidade, origem, determinado = linha, "gunicorn --workers", True
+    elif extra:
+        quantidade, origem, determinado = extra, "GUNICORN_CMD_ARGS", True
+    elif gunicorn_workers:
+        quantidade, origem, determinado = gunicorn_workers, "GUNICORN_WORKERS", True
+    elif lwk_workers:
+        quantidade, origem, determinado = lwk_workers, "LWK_GUNICORN_WORKERS", True
+    elif web:
+        quantidade, origem, determinado = web, "WEB_CONCURRENCY", True
+    elif em_execucao:
+        quantidade, origem, determinado = em_execucao, "processos em execução", True
+    else:
+        quantidade, origem, determinado = DIVISOR_CONSERVADOR, "indeterminado", False
+    cotas = {nome: teto // quantidade for nome, teto in COTAS_PUBLICADAS}
+    return {
+        "quantidade": quantidade,
+        "origem": origem,
+        "determinado": determinado,
+        "em_execucao": em_execucao,
+        "divisor_conservador": DIVISOR_CONSERVADOR,
+        "cotas_memoria": cotas,
+    }
+
+
 def processos_web() -> int:
-    for nome in ("GUNICORN_WORKERS", "WEB_CONCURRENCY", "LWK_GUNICORN_WORKERS"):
-        bruto = (os.environ.get(nome) or "").strip()
-        if bruto.isdigit() and int(bruto) > 0:
-            return int(bruto)
-    detectado = _workers_do_comando()
-    if detectado:
-        return detectado
-    return 6
+    return int(configuracao_processos()["quantidade"])
+
+
+def cota_por_processo(limite: int) -> int:
+    """Divisão inteira para baixo: a soma das cotas não ultrapassa o teto publicado."""
+    processos = processos_web()
+    if processos <= 0:
+        processos = DIVISOR_CONSERVADOR
+    return int(limite) // processos
 
 
 def diretorio() -> Path:
@@ -423,7 +526,7 @@ def admitir_throttle(throttle, request, view) -> bool:
     controle = "arquivo"
     if resultado is None:
         controle = "memoria"
-        teto = limite if prioritario else max(1, limite // processos_web())
+        teto = cota_por_processo(limite)
         resultado = _contar_memoria(throttle.key, teto, duracao, throttle.now)
     _marcar_fora(controle)
     admitido, inicio = resultado
@@ -453,6 +556,7 @@ def espelhar_apos_redis(throttle) -> None:
 def painel() -> dict:
     """Indicadores técnicos para o Superadmin. Sem dado clínico ou pessoal."""
     info = estado()
+    cfg = configuracao_processos()
     redis_cotas = "disponivel" if info.get("redis_ok") and not info.get("ativo") else "indisponivel"
     try:
         from django.core.cache import cache
@@ -531,6 +635,11 @@ def painel() -> dict:
         "atualizado_em": atualizado_em,
         "desatualizado": desatualizado,
         "espera_trava_ms_max": info.get("espera_trava_ms_max") or 0,
-        "processos": info.get("processos") or processos_web(),
+        "processos": cfg["quantidade"],
+        "processos_origem": cfg["origem"],
+        "processos_determinado": cfg["determinado"],
+        "processos_em_execucao": cfg["em_execucao"],
+        "divisor_conservador": cfg["divisor_conservador"],
+        "cotas_memoria": cfg["cotas_memoria"],
         "memoria_garantia_absoluta": False,
     }

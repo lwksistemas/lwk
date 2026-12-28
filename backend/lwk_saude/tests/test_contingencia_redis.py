@@ -446,6 +446,29 @@ class ContingenciaRedisTests(SimpleTestCase):
         self.assertEqual(cfg["quantidade"], 4)
         self.assertEqual(cfg["origem"], "WEB_CONCURRENCY")
 
+    def test_conta_workers_reais_sem_incluir_o_master(self):
+        cmd = {
+            1: ["runuser", "-u", "app", "--", "gunicorn", "config.wsgi", "--workers", "6"],
+            17: ["gunicorn", "config.wsgi", "--workers", "6"],
+            18: ["gunicorn", "config.wsgi", "--workers", "6"],
+            19: ["gunicorn", "config.wsgi", "--workers", "6"],
+            20: ["gunicorn", "config.wsgi", "--workers", "6"],
+            21: ["gunicorn", "config.wsgi", "--workers", "6"],
+            22: ["gunicorn", "config.wsgi", "--workers", "6"],
+            23: ["gunicorn", "config.wsgi", "--workers", "6"],
+        }
+        pais = {1: 0, 17: 1, 18: 17, 19: 17, 20: 17, 21: 17, 22: 17, 23: 17}
+        for item in self.patches:
+            item.stop()
+        try:
+            with patch.object(cont, "_pids_proc", return_value=list(cmd)), \
+                    patch.object(cont, "_args_de", side_effect=lambda pid: cmd.get(pid, [])), \
+                    patch.object(cont, "_ppid_de", side_effect=lambda pid: pais.get(pid)):
+                self.assertEqual(cont._workers_em_execucao(), 6)
+        finally:
+            for item in self.patches:
+                item.start()
+
     def test_quantidade_indeterminada_usa_divisor_conservador(self):
         with patch.dict(os.environ, {"GUNICORN_WORKERS": "", "WEB_CONCURRENCY": "", "LWK_GUNICORN_WORKERS": "", "GUNICORN_CMD_ARGS": ""}):
             cfg = cont.configuracao_processos()

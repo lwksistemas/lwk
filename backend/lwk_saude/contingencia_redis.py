@@ -133,7 +133,12 @@ def _workers_em_execucao() -> int | None:
     if not gunicorn:
         return None
     conjunto = set(gunicorn)
-    workers = [pid for pid in gunicorn if _ppid_de(pid) in conjunto]
+    # O master tem filhos gunicorn. O worker não. Assim o runuser do pid 1,
+    # cujo cmdline também cita gunicorn, não faz o master entrar na conta.
+    workers = [
+        pid for pid in gunicorn
+        if _ppid_de(pid) in conjunto and not any(_ppid_de(filho) == pid for filho in gunicorn)
+    ]
     return len(workers) if workers else None
 
 

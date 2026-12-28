@@ -145,8 +145,46 @@ class FilaRelogio(private val contexto: Context, nome: String = "fila_medicoes.j
 
     fun adicionar(itens: List<JSONObject>) = synchronized(TRAVA) {
         if (itens.isEmpty()) return@synchronized
-        arquivo.appendText(itens.joinToString("\n", postfix = "\n") { it.toString() })
+        val carimbados = itens.map { JSONObject(FilaRevisao.carimbar(it.toString())) }
+        val atuais = if (arquivo.exists()) arquivo.readLines().filter { it.isNotBlank() } else emptyList()
+        gravarAtomico(compactarTotais(atuais + carimbados.map { it.toString() }))
         reduzirSePreciso()
+    }
+
+    /** Totais do dia: só a atualização pendente mais recente. Frequência e eventos não entram nesta troca. */
+    private fun compactarTotais(linhas: List<String>): List<String> {
+        val saida = mutableListOf<String>()
+        val ultimo = linkedMapOf<String, String>()
+        for (linha in linhas) {
+            val tipo = FilaRevisao.campo(linha, "tipo")
+            val prioritario = FilaRevisao.campo(linha, "prioritario") == "true"
+            if (tipo in FilaRevisao.TOTAIS_DIARIOS && !prioritario) {
+                val id = FilaRevisao.idLegado(linha)
+                val anterior = ultimo[id]
+                ultimo[id] = if (anterior == null) linha else FilaRevisao.maisNova(anterior, linha)
+            } else {
+                saida += linha
+            }
+        }
+        saida += ultimo.values
+        return saida
+    }
+
+    private fun gravarAtomico(linhas: List<String>) {
+        val tmp = File(arquivo.parentFile, arquivo.name + ".tmp")
+        if (linhas.isEmpty()) {
+            arquivo.delete()
+            tmp.delete()
+            return
+        }
+        tmp.writeText(linhas.joinToString("\n", postfix = "\n"))
+        if (arquivo.exists() && !arquivo.delete()) {
+            // A troca abaixo ainda tenta substituir o arquivo anterior.
+        }
+        if (!tmp.renameTo(arquivo)) {
+            arquivo.writeText(tmp.readText())
+            tmp.delete()
+        }
     }
 
     /** Acima de 3.000 linhas, tira primeiro medição normal antiga. Evento prioritário não sai em silêncio. */
@@ -168,7 +206,7 @@ class FilaRelogio(private val contexto: Context, nome: String = "fila_medicoes.j
             prefs.edit().putInt("descartados", prefs.getInt("descartados", 0) + descartados).apply()
         }
         val resto = manterNormais + prioridade
-        if (resto.isEmpty()) arquivo.delete() else arquivo.writeText(resto.joinToString("\n", postfix = "\n"))
+        gravarAtomico(resto)
     }
 
     /** Uma frequência cardíaca por minuto, com a mínima e a máxima daquele minuto. */
@@ -199,11 +237,12 @@ class FilaRelogio(private val contexto: Context, nome: String = "fila_medicoes.j
             json.put("chave", "relogio-fc-m-$minuto")
             json.put("valor_min", minPorMinuto[minuto])
             json.put("valor_max", maxPorMinuto[minuto])
-            json.toString()
+            json.remove("revisao")
+            FilaRevisao.carimbar(json.toString())
         }
         val resto = outras + fc
         if (resto == linhas) return@synchronized
-        if (resto.isEmpty()) arquivo.delete() else arquivo.writeText(resto.joinToString("\n", postfix = "\n"))
+        gravarAtomico(resto)
     }
 
     fun primeiras(n: Int): List<String> = synchronized(TRAVA) {
@@ -213,36 +252,35 @@ class FilaRelogio(private val contexto: Context, nome: String = "fila_medicoes.j
     fun removerIguais(linhas: Collection<String>) = synchronized(TRAVA) {
         if (!arquivo.exists() || linhas.isEmpty()) return@synchronized
         val tirar = linhas.toSet()
-        val resto = arquivo.readLines().filter { it.isNotBlank() && it !in tirar }
-        if (resto.isEmpty()) arquivo.delete() else arquivo.writeText(resto.joinToString("\n", postfix = "\n"))
+        gravarAtomico(arquivo.readLines().filter { it.isNotBlank() && it !in tirar })
     }
 
-    /** Tira só os registros confirmados (tipo:chave). Os demais permanecem pendentes. */
+    /** Tira só a revisão confirmada. Uma confirmação antiga da mesma chave não remove a atualização nova. */
     fun removerChaves(aceitas: Collection<String>) = synchronized(TRAVA) {
         if (!arquivo.exists() || aceitas.isEmpty()) return@synchronized
-        val tirar = aceitas.toSet()
-        val resto = arquivo.readLines().filter { linha ->
-            if (linha.isBlank()) return@filter false
-            val json = runCatching { JSONObject(linha) }.getOrNull() ?: return@filter true
-            val id = "${json.optString("tipo")}:${json.optString("chave")}"
-            id !in tirar
-        }
-        if (resto.isEmpty()) arquivo.delete() else arquivo.writeText(resto.joinToString("\n", postfix = "\n"))
+        val resto = FilaRevisao.removerConfirmadas(arquivo.readLines(), aceitas.toSet())
+        gravarAtomico(resto)
+        contexto.getSharedPreferences("fila_relogio", Context.MODE_PRIVATE)
+            .edit().putString("ultima_remocao_em", java.time.Instant.now().toString()).apply()
     }
 
     fun pendentes(n: Int): List<String> = synchronized(TRAVA) {
         if (!arquivo.exists()) return@synchronized emptyList()
+        val aceitas = ConfirmacaoFila.idsGravados(contexto)
         arquivo.readLines().filter { linha ->
-            if (linha.isBlank()) return@filter false
-            val json = runCatching { JSONObject(linha) }.getOrNull() ?: return@filter true
-            !ConfirmacaoFila.jaAceita(contexto, json.optString("tipo"), json.optString("chave"))
+            linha.isNotBlank() && !FilaRevisao.confirmada(linha, aceitas)
         }.take(n)
+    }
+
+    fun substituir(linhas: List<String>) = synchronized(TRAVA) { gravarAtomico(linhas) }
+
+    fun linhas(): List<String> = synchronized(TRAVA) {
+        if (arquivo.exists()) arquivo.readLines().filter { it.isNotBlank() } else emptyList()
     }
 
     fun remover(n: Int) = synchronized(TRAVA) {
         if (!arquivo.exists()) return@synchronized
-        val resto = arquivo.readLines().filter { it.isNotBlank() }.drop(n)
-        if (resto.isEmpty()) arquivo.delete() else arquivo.writeText(resto.joinToString("\n", postfix = "\n"))
+        gravarAtomico(arquivo.readLines().filter { it.isNotBlank() }.drop(n))
     }
 
     fun tamanho(): Int = synchronized(TRAVA) { if (arquivo.exists()) arquivo.readLines().count { it.isNotBlank() } else 0 }
@@ -255,6 +293,24 @@ class FilaRelogio(private val contexto: Context, nome: String = "fila_medicoes.j
     }
 
     fun bytes(): Long = synchronized(TRAVA) { if (arquivo.exists()) arquivo.length() else 0L }
+
+    fun porTipoPendentes(): Map<String, Int> = synchronized(TRAVA) {
+        if (!arquivo.exists()) return@synchronized emptyMap()
+        val aceitas = ConfirmacaoFila.idsGravados(contexto)
+        val contagem = mutableMapOf<String, Int>()
+        for (linha in arquivo.readLines()) {
+            if (linha.isBlank() || FilaRevisao.confirmada(linha, aceitas)) continue
+            val tipo = FilaRevisao.campo(linha, "tipo").ifBlank { "outro" }
+            contagem[tipo] = (contagem[tipo] ?: 0) + 1
+        }
+        contagem
+    }
+
+    fun confirmadasNoArquivo(): Int = synchronized(TRAVA) {
+        if (!arquivo.exists()) return@synchronized 0
+        val aceitas = ConfirmacaoFila.idsGravados(contexto)
+        arquivo.readLines().count { it.isNotBlank() && FilaRevisao.confirmada(it, aceitas) }
+    }
 
     fun porTipo(): Map<String, Int> = synchronized(TRAVA) {
         if (!arquivo.exists()) return@synchronized emptyMap()

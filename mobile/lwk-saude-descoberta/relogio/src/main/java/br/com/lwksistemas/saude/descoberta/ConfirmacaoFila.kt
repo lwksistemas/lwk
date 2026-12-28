@@ -24,7 +24,14 @@ object ConfirmacaoFila {
                 if (id.isNotBlank() && id !in atuais) atuais += id
             }
             val manter = if (atuais.size > MAXIMO) atuais.takeLast(MAXIMO) else atuais
-            arquivo(c).writeText(JSONArray(manter).toString())
+            val tmp = File(c.filesDir, "$ARQUIVO.tmp")
+            tmp.writeText(JSONArray(manter).toString())
+            if (!tmp.renameTo(arquivo(c))) {
+                arquivo(c).writeText(tmp.readText())
+                tmp.delete()
+            }
+            c.getSharedPreferences("fila_relogio", Context.MODE_PRIVATE)
+                .edit().putString("ultima_confirmacao_em", java.time.Instant.now().toString()).apply()
         }
     }
 
@@ -32,6 +39,8 @@ object ConfirmacaoFila {
         if (tipo.isBlank() || chave.isBlank()) return false
         return "$tipo:$chave" in ler(c)
     }
+
+    fun idsGravados(c: Context): Set<String> = ler(c).toSet()
 
     fun ids(resposta: JSONObject): List<String> {
         val array = resposta.optJSONArray("aceitas") ?: return emptyList()

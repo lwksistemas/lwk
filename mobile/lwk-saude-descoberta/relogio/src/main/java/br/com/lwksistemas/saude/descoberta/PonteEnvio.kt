@@ -80,6 +80,7 @@ class PonteEnvioWorker(contexto: Context, parametros: WorkerParameters) : Corout
     override suspend fun doWork(): Result {
         val c = applicationContext
         val conta = Contas.ler(c) ?: return Result.success()
+        FilaMigracao.aplicar(c)
         if (PonteEnvio.loteAtual(c).isNotEmpty()) {
             reenviar(c, conta)
             return Result.retry()
@@ -143,6 +144,7 @@ class PonteEnvioWorker(contexto: Context, parametros: WorkerParameters) : Corout
         var prioritario = false
         medicoes.forEach { linha ->
             runCatching { JSONObject(linha) }.getOrNull()?.let {
+                it.put("rota_envio", "bluetooth")
                 lista.put(it)
                 if (it.optBoolean("prioritario")) prioritario = true
             }

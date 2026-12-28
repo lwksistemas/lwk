@@ -286,11 +286,17 @@ object DiagnosticoFc {
     fun paraEnvio(c: Context): JSONObject {
         val p = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         return JSONObject()
-            .put("fila_pendente", FilaRelogio(c).tamanho())
+            .put("fila_pendente", FilaRelogio(c).pendentes(FilaRelogio.MAXIMO).size)
+            .put("fila_linhas", FilaRelogio(c).tamanho())
             .put("fila_bytes", FilaRelogio(c).bytes())
             .put("fila_descartados", FilaRelogio(c).descartados())
-            .put("fila_por_tipo", JSONObject(FilaRelogio(c).porTipo()))
-            .put("fila_prioridade_pendente", FilaRelogio(c, FilaRelogio.FILA_PRIORIDADE).tamanho())
+            .put("fila_por_tipo", JSONObject(FilaRelogio(c).porTipoPendentes()))
+            .put("fila_linhas_por_tipo", JSONObject(FilaRelogio(c).porTipo()))
+            .put("fila_prioridade_pendente", FilaRelogio(c, FilaRelogio.FILA_PRIORIDADE).pendentes(FilaRelogio.MAXIMO).size)
+            .put("fila_confirmadas_no_arquivo", FilaRelogio(c).confirmadasNoArquivo())
+            .put("fila_migracao", FilaMigracao.relato(c))
+            .put("ultima_confirmacao_em", c.getSharedPreferences("fila_relogio", Context.MODE_PRIVATE).getString("ultima_confirmacao_em", null) ?: JSONObject.NULL)
+            .put("ultima_remocao_em", c.getSharedPreferences("fila_relogio", Context.MODE_PRIVATE).getString("ultima_remocao_em", null) ?: JSONObject.NULL)
             .put("ultima_fc_em", p.getString("ultima_fc_em", null) ?: JSONObject.NULL)
             .put("ultima_fc_bpm", p.getString("ultima_fc_bpm", null)?.toDoubleOrNull() ?: JSONObject.NULL)
             .put("hr_recebidos", p.getInt("hr_recebidos", 0))
@@ -327,7 +333,7 @@ object DiagnosticoFc {
         }
         val em = runCatching { Instant.parse(ultima) }.getOrNull() ?: return "aplicativo_sem_dados_do_sensor"
         if (Instant.now().epochSecond - em.epochSecond > 10 * 60) return "relogio_conectado_sem_fc"
-        if (FilaRelogio(c).tamanho() > 0) return "medicoes_aguardando_transmissao"
+        if (FilaRelogio(c).pendentes(1).isNotEmpty()) return "medicoes_aguardando_transmissao"
         return "fc_valida_recente"
     }
 }
@@ -397,6 +403,7 @@ class MedicoesService : PassiveListenerService() {
         totalDoDia(DataType.ELEVATION_GAIN_DAILY, "elevacao")
         // O sensor manda cada batida (cerca de 1 por segundo). A fila e o banco guardam uma por minuto.
         val paraFila = resumirFrequencia(this, itens).filterNot { it.optBoolean("invalida") }
+        FilaMigracao.aplicar(this)
         FilaRelogio(this).adicionar(paraFila)
         val prioridade = paraFila.filter { it.optBoolean("prioritario") }
         if (prioridade.isNotEmpty()) FilaRelogio(this, FilaRelogio.FILA_PRIORIDADE).adicionar(prioridade)
@@ -511,6 +518,7 @@ class EnvioWorker(contexto: Context, parametros: WorkerParameters) : CoroutineWo
     override suspend fun doWork(): Result {
         val c = applicationContext
         val conta = Contas.ler(c) ?: return Result.success()
+        FilaMigracao.aplicar(c)
         FilaRelogio(c).enxugar()
         WatchdogWorker.agendar(c)
         // Não reinscreve a cada ciclo. Só registra se ainda não houver confirmação, ou avalia o watchdog.

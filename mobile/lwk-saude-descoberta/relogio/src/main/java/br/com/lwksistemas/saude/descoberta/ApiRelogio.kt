@@ -126,7 +126,12 @@ object ApiRelogio {
             val linhas = fila.pendentes(LOTE)
             if (linhas.isEmpty() && !primeira) return localizacao
             val medicoes = JSONArray()
-            linhas.forEach { linha -> runCatching { JSONObject(linha) }.getOrNull()?.let { medicoes.put(it) } }
+            linhas.forEach { linha ->
+                runCatching { JSONObject(linha) }.getOrNull()?.let { item ->
+                    item.put("rota_envio", rede?.optString("rota").orEmpty().ifBlank { "wifi" })
+                    medicoes.put(item)
+                }
+            }
             val corpo = JSONObject()
                 .put("medicoes", medicoes)
                 .put("versao_app", BuildConfig.VERSION_NAME)

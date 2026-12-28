@@ -188,6 +188,13 @@ class RecuperacaoGravacaoTests(unittest.TestCase):
             self._recuperar()
         self.assertFalse(Medicao.objects.filter(chave=chave_recuperacao(self.alerta.id)).exists())
 
+    def test_chave_teste_falsa_nao_bloqueia_alerta_real(self):
+        self.alerta.contexto = {"teste": False, "limites": {"fc_maxima": 125}}
+        self.alerta.save(update_fields=["contexto"])
+        resultado = self._recuperar()
+        self.assertTrue(resultado["criada"])
+        self.assertTrue(Medicao.objects.filter(chave=chave_recuperacao(self.alerta.id), valor=127).exists())
+
 
 def executar_recuperacao():
     suite = unittest.defaultTestLoader.loadTestsFromTestCase(RecuperacaoGravacaoTests)

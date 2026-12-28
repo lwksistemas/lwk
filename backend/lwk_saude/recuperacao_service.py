@@ -53,8 +53,8 @@ def recuperar_fc_do_alerta(
     if alerta.tipo not in ("fc_alta", "fc_baixa"):
         raise ValueError("Só alerta cardíaco pode recuperar frequência.")
     contexto = alerta.contexto or {}
-    texto = f"{alerta.valor} {alerta.mensagem} {contexto}".upper()
-    if contexto.get("teste") or contexto.get("simulado") or "TESTE" in texto:
+    texto = f"{alerta.valor} {alerta.mensagem}".upper()
+    if contexto.get("teste") is True or contexto.get("simulado") is True or "TESTE" in texto:
         raise ValueError("Alerta de teste não recupera medição real.")
     bpm = _bpm_do_alerta(alerta)
     if bpm is None or alerta.medido_em is None or alerta.recebido_em is None:

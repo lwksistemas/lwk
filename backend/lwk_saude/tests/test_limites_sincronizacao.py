@@ -65,3 +65,31 @@ class LimitesSincronizacaoTests(SimpleTestCase):
         self.assertEqual(relogio.diagnostico_fc, gravado)
         registrar_diagnostico_fc(relogio, {"ultima_fc_bpm": 87, "hr_recebidos": 11400, "qualidade_oficial": "ACCURACY_HIGH"})
         self.assertEqual(relogio.diagnostico_fc["ultima_fc_bpm"], 87)
+
+    def test_diagnostico_antigo_continua_sem_os_campos_novos(self):
+        relogio = SimpleNamespace(tipo="relogio", diagnostico_fc={}, save=lambda **kwargs: None)
+        registrar_diagnostico_fc(relogio, {"ultima_fc_bpm": 80, "fila_pendente": 1, "version_code": 31})
+        self.assertEqual(relogio.diagnostico_fc["ultima_fc_bpm"], 80)
+        self.assertIsNone(relogio.diagnostico_fc.get("agendamento"))
+
+    def test_agendamento_hibrido_e_migracao_original_ficam_no_diagnostico(self):
+        relogio = SimpleNamespace(tipo="relogio", diagnostico_fc={}, save=lambda **kwargs: None)
+        registrar_diagnostico_fc(relogio, {
+            "ultima_fc_bpm": 78,
+            "fila_pendente": 2,
+            "version_code": 32,
+            "diagnostico_antes_confirmacao": True,
+            "migracao_original_perdida": True,
+            "fila_migracao_original": '{"resultado":"original_indisponivel"}',
+            "fila_migracao_verificacao": '{"resultado":"repetida"}',
+            "agendamento": {
+                "motivo": "callback_fc_normal:agrupamento",
+                "rota_callback": "wifi",
+                "rota_inicio": "wifi",
+                "previsto_execucao_em": "2026-12-28T10:40:00+00:00",
+            },
+        })
+        self.assertTrue(relogio.diagnostico_fc["diagnostico_antes_confirmacao"])
+        self.assertTrue(relogio.diagnostico_fc["migracao_original_perdida"])
+        self.assertEqual(relogio.diagnostico_fc["agendamento"]["rota_callback"], "wifi")
+        self.assertIn("original_indisponivel", relogio.diagnostico_fc["fila_migracao_original"])

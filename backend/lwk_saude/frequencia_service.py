@@ -975,6 +975,16 @@ def _relogio_diagnostico(pessoa) -> dict:
         "fila_confirmadas_no_arquivo": diag.get("fila_confirmadas_no_arquivo"),
         "ultima_confirmacao_em": diag.get("ultima_confirmacao_em"),
         "ultima_remocao_em": diag.get("ultima_remocao_em"),
+        "diagnostico_antes_confirmacao": diag.get("diagnostico_antes_confirmacao"),
+        "agendamento": diag.get("agendamento") if isinstance(diag.get("agendamento"), dict) else None,
+        "fila_migracao_original": diag.get("fila_migracao_original"),
+        "fila_migracao_verificacao": diag.get("fila_migracao_verificacao"),
+        "migracao_original_perdida": diag.get("migracao_original_perdida"),
+        "diagnostico_antes_confirmacao": diag.get("diagnostico_antes_confirmacao"),
+        "agendamento": diag.get("agendamento") if isinstance(diag.get("agendamento"), dict) else None,
+        "fila_migracao_original": diag.get("fila_migracao_original"),
+        "fila_migracao_verificacao": diag.get("fila_migracao_verificacao"),
+        "migracao_original_perdida": diag.get("migracao_original_perdida"),
         "tempo_no_pulso": None,
         "tempo_no_pulso_nota": "O tempo contínuo de uso no pulso ainda não é gravado. O último relato do sensor de uso aparece acima, quando existir. Tempo sem medição não é tratado como fora do pulso.",
         "nota_comunicacao": "Comunicação do relógio não comprova recebimento de frequência cardíaca. Totais de passos, distância ou calorias podem atualizar a última medição sem nova frequência.",
@@ -1312,6 +1322,27 @@ def _instante_diagnostico(valor):
     return data
 
 
+def _agendamento_limpo(bruto):
+    if not isinstance(bruto, dict):
+        return None
+    campos = (
+        "diagnostico_antes_confirmacao", "primeira_pendente_em", "solicitacao_em", "previsto_execucao_em",
+        "inicio_worker_em", "motivo", "trabalho_existente", "restricao_rede", "rota_callback", "rota_inicio",
+        "rota_usada", "economia", "transmissao_em", "confirmacao_em", "remocao_em", "resultado",
+        "callback_em", "entrada_fila_em", "captura_em", "disponibilizacao_em", "em_execucao", "envios_na_hora",
+    )
+    limpo = {}
+    for campo in campos:
+        if campo not in bruto:
+            continue
+        valor = bruto.get(campo)
+        if isinstance(valor, str):
+            limpo[campo] = valor[:80]
+        else:
+            limpo[campo] = valor
+    return limpo
+
+
 def _watchdog_limpo(bruto):
     if not isinstance(bruto, dict):
         return None
@@ -1408,7 +1439,12 @@ def registrar_diagnostico_fc(dispositivo, dados):
         "fila_linhas": dados.get("fila_linhas"),
         "fila_linhas_por_tipo": dados.get("fila_linhas_por_tipo") if isinstance(dados.get("fila_linhas_por_tipo"), dict) else None,
         "fila_confirmadas_no_arquivo": dados.get("fila_confirmadas_no_arquivo"),
-        "fila_migracao": str(dados.get("fila_migracao") or "")[:400] if "fila_migracao" in dados else None,
+        "fila_migracao": str(dados.get("fila_migracao") or "")[:2000] if "fila_migracao" in dados else None,
+        "fila_migracao_original": str(dados.get("fila_migracao_original") or "")[:1200] if "fila_migracao_original" in dados else None,
+        "fila_migracao_verificacao": str(dados.get("fila_migracao_verificacao") or "")[:1200] if "fila_migracao_verificacao" in dados else None,
+        "migracao_original_perdida": dados.get("migracao_original_perdida") if "migracao_original_perdida" in dados else None,
+        "diagnostico_antes_confirmacao": dados.get("diagnostico_antes_confirmacao") if "diagnostico_antes_confirmacao" in dados else None,
+        "agendamento": _agendamento_limpo(dados.get("agendamento")),
         "ultima_confirmacao_em": str(dados.get("ultima_confirmacao_em") or "")[:40] if "ultima_confirmacao_em" in dados else None,
         "ultima_remocao_em": str(dados.get("ultima_remocao_em") or "")[:40] if "ultima_remocao_em" in dados else None,
         "fila_prioridade_pendente": dados.get("fila_prioridade_pendente"),

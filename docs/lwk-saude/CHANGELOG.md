@@ -30,7 +30,10 @@ Nenhuma versão do LWK Saúde está homologada nem publicada comercialmente nest
 - APK debug SHA-256: `445410c2f53cb916e07eeb376905ed49eb07bc0919393d83677d5e6d4b76035d`.
 - APK release SHA-256: `986bcdb18baddcf96f7da9c69ec57bba8c369941edb97c71e5c9ee35a2ff58f0`.
 - Backend de produção permanece `90a4a1d6f` até a publicação dos critérios de validade.
-- Instalação no relógio depende do ADB. A homologação da recuperação automática ainda não começou.
+- Instalada no SM-L340 em 27/12/2026 às 23:04:53 com `adb install -r`. `firstInstallTime` permaneceu 14/12/2026 08:37:20. Pareamento, limites 40–125 e identificação foram preservados.
+- A atualização restabeleceu callbacks e o envio de medições atrasadas. Isso conta como recuperação após a atualização, não como recuperação automática após a carga.
+- A recuperação manual por ADB não foi disparada. A homologação do watchdog automático ainda não começou.
+- Celular permanece 0.4.6. Backend de produção permanece `90a4a1d6f`.
 
 ### 0.4.13 — versionCode 29 — desenvolvimento e compilada
 
